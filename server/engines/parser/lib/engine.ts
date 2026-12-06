@@ -143,10 +143,10 @@ function parseFiles(
     if (extraction === undefined) continue;
 
     const references = extraction.imports.map((raw) => toReference(entry.path, raw, run, resolver));
-    run.addImports(entry.path, references);
+    const kept = run.addImports(entry.path, references);
     exportCounts.set(entry.path, extraction.exportCount);
     const specifiers = specifierSets.get(entry.path) ?? new Set<string>();
-    for (const reference of references) specifiers.add(reference.specifier);
+    for (const reference of kept) specifiers.add(reference.specifier);
     specifierSets.set(entry.path, specifiers);
   }
 
@@ -199,7 +199,10 @@ function toReference(
   resolver: SourceResolver,
 ): ImportReference {
   const capped = capSpecifier(raw.specifier);
-  if (capped.tooLong) run.diagnose(fromPath, 'specifier_too_long');
+  if (capped.tooLong) {
+    run.truncated = true;
+    run.diagnose(fromPath, 'specifier_too_long');
+  }
   const resolution =
     capped.tooLong || raw.dynamicExpression
       ? ({ kind: 'unresolved' } as const)

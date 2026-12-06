@@ -222,12 +222,14 @@ export class ParseRun {
     this.pythonRootManifests.push(manifest);
   }
 
-  addImports(path: string, references: readonly ImportReference[]): void {
+  addImports(path: string, references: readonly ImportReference[]): readonly ImportReference[] {
     if (references.length > MAX_IMPORTS_PER_FILE) {
       this.truncated = true;
       this.diagnose(path, 'imports_capped');
     }
-    this.importReferences.push(...references.slice(0, MAX_IMPORTS_PER_FILE));
+    const kept = references.slice(0, MAX_IMPORTS_PER_FILE);
+    this.importReferences.push(...kept);
+    return kept;
   }
 
   private cancellationCode(): 'aborted' | 'parse_budget_exhausted' | undefined {
