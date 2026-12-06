@@ -25,6 +25,18 @@ export {
   safeRelativePathSchema,
 } from './lib/schemas';
 export {
+  BINARY_SNIFF_BYTES,
+  type ExtractTarballOptions,
+  extractTarballSnapshot,
+  MAX_COMPRESSED_BYTES,
+  MAX_DECOMPRESSED_BYTES,
+  MAX_FILE_BYTES,
+  MAX_FILES,
+  NOISE_DIRECTORIES,
+  type Snapshot,
+  type SnapshotFileEntry,
+} from './lib/tarball';
+export {
   buildFileTree,
   findImportantFiles,
   IMPORTANT_FILES_LIMIT,
