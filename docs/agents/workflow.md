@@ -19,7 +19,7 @@ Do not `/compact` or `/clear` until after `/to-tickets` so grilling, research, s
 ## 2. Implementation (`/implement-spec` via Orca)
 
 1. Create integration branch `feat/m<N>-<slug>` from `main` (commit any prep docs/configs onto it first).
-2. Work the ready ticket frontier in parallel child worktrees using Orca with `--agent opencode` (or `--agent opencode2`) in terminal mode and Token Harbor models: use `--model tokenharbor/deepseek-v4.1-flash-1017` by default for standard tickets, or `--model tokenharbor/claude-haiku-5.5` for complex or higher-attention tasks (create the child worktree first with `orca worktree create ...`, then launch `orca orchestration worker-start --worktree <selector> --agent opencode --model <id>`; omit `--effort`, which is unsupported on OpenCode). Note: `orca orchestration worker-start` has no `--surface` flag and follows Orca's `Chat | CLI` setting; if OpenCode Token Harbor quota is exhausted, switch immediately from then on to **OpenCode Chat** in a child worktree via `orca worktree create --name <name> --base-branch <ref> --agent opencode --surface chat --model nexus-fireworks/auto --prompt "..."` (monitored with `orca agent read` / `orca agent wait`, or switch Orca's `Chat | CLI` setting to Chat for `worker-start`), with `--agent codex --model nexus/auto` as secondary fallback.
+2. Work the ready ticket frontier in parallel child worktrees using Orca (`orca worktree create` followed by `orca orchestration worker-start`); see **Orca workers** under `## Local Environment Gotchas` for exact agent flags, Token Harbor models, and the OpenCode Chat / Codex fallback.
 3. Brief workers via sparse context pointers (Spec issue, ticket issue, `docs/research/...`, `server/modules/README.md`). Every worker drives **`/tdd`** (red → green through public entry points) and passes `bun run check` (`lint`, `lint:boundaries`, `typecheck`, `test`).
 4. Merge each settled worker branch into the integration branch, release the worker (`orca orchestration worker-release`), remove merged child worktrees (`orca worktree rm ... --delete-branch`), and dispatch the newly unblocked frontier.
 5. Run any milestone-specific manual smoke checks (e.g., live public repo ingestion, visual verification) before opening the PR for final review.
@@ -29,10 +29,10 @@ Do not `/compact` or `/clear` until after `/to-tickets` so grilling, research, s
 ## 3. Review, PR, Retro & Merge
 
 1. **Two-axis review (`/code-review`):** Run parallel Standards (`CODING_STANDARDS.md` + Fowler smell baseline + `security-audit` guidance mode) and Spec (against the GitHub Spec issue) subagents on `main...HEAD`, then fix all findings.
-2. **Pull Request (`/pr`):** Open/ready the PR closing the Spec and all sub-issues with summary visual, before/after evidence, and merge-danger call.
+2. **Pull Request (`/pr`):** Ask for explicit, standalone user permission before running `git push`; once approved, push the branch and open/ready the PR closing the Spec and all sub-issues with summary visual, before/after evidence, and merge-danger call.
 3. **Wait for automated gates & verify every finding:** Wait for GitHub Actions CI, Cubic review, and Semgrep scan to complete. Never blindly trust or apply Cubic / automated PR review suggestions: verify each comment first against actual code and runtime behavior (directly or via a read-only verification subagent), fix confirmed issues, reply with evidence and resolve false positives, then re-verify green checks.
 4. **Retrospective (`/retro`):** Run `/retro` in the same session before clearing to turn mechanical mistakes into automated checks and judgement calls into `CODING_STANDARDS.md` updates.
-5. **Merge & sync:** Squash-merge into `main`, verify clean local `main` synced with `origin/main`.
+5. **Merge & sync:** Ask for explicit, standalone user permission before running `gh pr merge` (never bundle merge into a retro or edit approval). Once approved, squash-merge into `main` and verify clean local `main` synced with `origin/main`.
 
 ## Specialist Skills by Phase
 

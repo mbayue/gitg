@@ -7,9 +7,12 @@ boundaries, and cycle checks), so they are intentionally not repeated here.
 
 ## API routes
 
-- Every `/api/v1` route declares Zod v4 `body`/`query`/`params`/`response`
-  schemas and documents its non-2xx `application/problem+json` responses in
-  OpenAPI so the spec matches the wire.
+- Every `/api/v1` route validates inputs with Zod v4 `body`/`query`/`params`
+  schemas and defines Zod v4 response schemas. Routes with non-2xx
+  `application/problem+json` responses document both success and error
+  contracts via `detail.responses` derived with `z.toJSONSchema(...)` (rather
+  than Elysia's `response` hook, which overrides custom problem media types)
+  so `/openapi/json` matches the wire.
 - Problem Details use the RFC 9457 `problemDetailsSchema`. Keep `about:blank`
   titles equal to the standard HTTP status phrase; use a custom `type` URI when
   a custom `title` is needed.
