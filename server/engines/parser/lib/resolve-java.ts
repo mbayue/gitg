@@ -151,7 +151,7 @@ function addJavaDirectories(path: string, directories: Set<string>): void {
   directories.add('');
   let current = '';
   for (const segment of directorySegments(path)) {
-    current = current === '' ? segment : `${current}/${segment}`;
+    current = joinPath(current, segment);
     directories.add(current);
   }
 }

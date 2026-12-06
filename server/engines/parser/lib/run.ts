@@ -187,6 +187,8 @@ export class ParseRun {
   readonly #paths: ReadonlySet<string>;
   readonly #dependencyCounts = new Map<string, number>();
   readonly #cappedOnce = new Set<string>();
+  readonly #mavenModulePaths = new Set<string>();
+  readonly #mavenManifestPaths = new Set<string>();
   #stopped = false;
   #stopCode: StopCode | undefined;
   #diagnosticsCapped = false;
@@ -327,14 +329,14 @@ export class ParseRun {
   }
 
   addMavenModule(module: MavenModuleInfo): void {
-    if (this.mavenModules.some((existing) => existing.manifestPath === module.manifestPath)) return;
+    if (this.#mavenModulePaths.has(module.manifestPath)) return;
+    this.#mavenModulePaths.add(module.manifestPath);
     this.mavenModules.push(module);
   }
 
   addMavenManifest(manifest: MavenManifestInfo): void {
-    if (this.mavenManifests.some((existing) => existing.manifestPath === manifest.manifestPath)) {
-      return;
-    }
+    if (this.#mavenManifestPaths.has(manifest.manifestPath)) return;
+    this.#mavenManifestPaths.add(manifest.manifestPath);
     this.mavenManifests.push(manifest);
   }
 
