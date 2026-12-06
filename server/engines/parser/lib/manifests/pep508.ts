@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ParseRun } from '../run';
-import type { DependencyKind } from '../types';
+import type { DependencyKind, DependencyReference } from '../types';
 
 /** A PEP 508 requirement: a name plus an optional version specifier or URL. */
 export interface Requirement {
@@ -71,6 +71,7 @@ export function addUniqueDependency(
   packageRootPath: string,
   requirement: Requirement,
   kind: DependencyKind,
+  reference?: DependencyReference,
 ): void {
   const key = JSON.stringify([
     manifestPath,
@@ -78,6 +79,7 @@ export function addUniqueDependency(
     requirement.name,
     kind,
     requirement.versionSpec ?? null,
+    reference ?? null,
   ]);
   if (seen.has(key)) return;
   seen.add(key);
@@ -88,5 +90,6 @@ export function addUniqueDependency(
     kind,
     manifestPath,
     packageRootPath,
+    ...(reference === undefined ? {} : { reference }),
   });
 }

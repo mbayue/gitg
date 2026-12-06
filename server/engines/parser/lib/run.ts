@@ -2,6 +2,7 @@ import { directorySegments } from './paths';
 import type { WorkspaceEntry } from './resolve-workspace';
 import type {
   Dependency,
+  DependencyReference,
   DependencyKind,
   DiagnosticCode,
   Ecosystem,
@@ -79,6 +80,19 @@ export interface PythonRootManifest {
   readonly name?: string;
 }
 
+/** A Maven `<module>` entry; its `Package` is finalized once every pom is known. */
+export interface MavenModuleInfo {
+  readonly rootPath: string;
+  readonly manifestPath: string;
+  readonly declaredBy: string;
+}
+
+/** A parsed `pom.xml`, kept for the artifactId that names its module `Package`. */
+export interface MavenManifestInfo {
+  readonly manifestPath: string;
+  readonly artifactId?: string;
+}
+
 /** The entry fields a workspace package exposes to bare imports. */
 export interface NpmPackageEntry {
   readonly exports?: unknown;
@@ -122,6 +136,8 @@ export interface DependencyInput {
   readonly packageRootPath: string;
   readonly indirect?: boolean;
   readonly replacedBy?: string;
+  readonly reference?: DependencyReference;
+  readonly scope?: string;
 }
 
 export function capSpecifier(specifier: string): {
@@ -144,6 +160,9 @@ export class ParseRun {
   readonly cargoWorkspaceCrates = new Map<string, string>();
   /** Root Python manifests; nested manifests never become `Package`s. */
   readonly pythonRootManifests: PythonRootManifest[] = [];
+  /** Maven `<module>` entries, finalized after every pom is parsed. */
+  readonly mavenModules: MavenModuleInfo[] = [];
+  readonly mavenManifests: MavenManifestInfo[] = [];
   /** Every valid `package.json`, including nested ones that no workspace declares. */
   readonly npmManifests: NpmManifest[] = [];
   readonly pnpmWorkspaces: PnpmWorkspaceManifest[] = [];
@@ -265,6 +284,18 @@ export class ParseRun {
 
   addPythonRootManifest(manifest: PythonRootManifest): void {
     this.pythonRootManifests.push(manifest);
+  }
+
+  addMavenModule(module: MavenModuleInfo): void {
+    if (this.mavenModules.some((existing) => existing.manifestPath === module.manifestPath)) return;
+    this.mavenModules.push(module);
+  }
+
+  addMavenManifest(manifest: MavenManifestInfo): void {
+    if (this.mavenManifests.some((existing) => existing.manifestPath === manifest.manifestPath)) {
+      return;
+    }
+    this.mavenManifests.push(manifest);
   }
 
   addNpmManifest(manifest: NpmManifest): void {

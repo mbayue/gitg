@@ -79,13 +79,6 @@ export function createJavaResolutionContext(paths: readonly string[]): JavaResol
   };
 
   const resolve = (fromPath: string, specifier: string, kind: RawImportKind): ImportResolution => {
-    if (kind === 'package') {
-      const directory = directorySegments(fromPath).join('/');
-      return javaDirectories.has(directory)
-        ? { kind: 'directory', targetPath: directory }
-        : { kind: 'unresolved' };
-    }
-
     const segments = splitName(specifier);
     if (segments === undefined) return { kind: 'unresolved' };
 

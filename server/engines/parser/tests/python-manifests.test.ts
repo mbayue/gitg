@@ -201,7 +201,7 @@ describe('root Python Package', () => {
 });
 
 describe('requirements.txt dependencies', () => {
-  it('parses PEP 508 lines and skips -r, -e paths, and option lines', async () => {
+  it('records PEP 508 lines and records -r, -e paths, and option lines without following them', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file(
@@ -215,6 +215,7 @@ describe('requirements.txt dependencies', () => {
           '--index-url https://example.com/simple',
           '-e git+https://example.com/repo.git#egg=editable-pkg',
           '-e .',
+          '-e ./local',
           './local-wheel.whl',
           'https://example.com/pkg-1.0.tar.gz',
           'django (>=4.2,<5.0)',
@@ -227,6 +228,9 @@ describe('requirements.txt dependencies', () => {
     ]);
 
     expect(rows(result.dependencies)).toEqual([
+      ['--index-url', 'https://example.com/simple', 'prod', 'requirements.txt'],
+      ['.', null, 'prod', 'requirements.txt'],
+      ['./local', null, 'prod', 'requirements.txt'],
       ['cont', '==1.2', 'prod', 'requirements.txt'],
       ['direct', 'https://example.com/direct-1.0.whl', 'prod', 'requirements.txt'],
       ['django', '>=4.2,<5.0', 'prod', 'requirements.txt'],
@@ -234,7 +238,19 @@ describe('requirements.txt dependencies', () => {
       ['flask', null, 'prod', 'requirements.txt'],
       ['numpy', '==2.0.0', 'prod', 'requirements.txt'],
       ['requests', '==2.31.0', 'prod', 'requirements.txt'],
+      ['requirements-dev.txt', null, 'prod', 'requirements.txt'],
       ['uvicorn', '>=0.30', 'prod', 'requirements.txt'],
+    ]);
+    expect(
+      result.dependencies
+        .filter((dep) => dep.reference !== undefined)
+        .map((dep) => [dep.name, dep.reference]),
+    ).toEqual([
+      ['--index-url', 'option'],
+      ['.', 'editable'],
+      ['./local', 'editable'],
+      ['editable-pkg', 'editable'],
+      ['requirements-dev.txt', 'requirements'],
     ]);
     expect(result.dependencies.every((dep) => dep.ecosystem === 'pip')).toBe(true);
     expect(result.diagnostics).toEqual([]);

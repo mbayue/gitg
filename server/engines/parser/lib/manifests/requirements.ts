@@ -1,8 +1,10 @@
 import { baseName, directorySegments } from '../paths';
 import type { ParseRun } from '../run';
-import { addUniqueDependency, parseRequirement } from './pep508';
+import { addUniqueDependency, parseRequirement, type Requirement } from './pep508';
 
 const OPTION_PREFIX = /^-{1,2}/;
+const OPTION_LINE = /^(--?[A-Za-z][A-Za-z0-9-]*)(?:\s+|=)?(.*)$/;
+const EGG_NAME = /#egg=([A-Za-z0-9._-]+)/;
 
 export function isRequirementsPath(path: string): boolean {
   return baseName(path).toLowerCase() === 'requirements.txt';
@@ -22,7 +24,7 @@ export function parseRequirements(path: string, content: string, run: ParseRun):
     if (line === '') continue;
 
     if (OPTION_PREFIX.test(line)) {
-      addEditable(line, path, packageRoot, run, seen);
+      recordOptionLine(line, path, packageRoot, run, seen);
       continue;
     }
     if (isReference(line)) continue;
@@ -38,27 +40,64 @@ export function parseRequirements(path: string, content: string, run: ParseRun):
   if (malformed) run.diagnose(path, 'manifest_malformed');
 }
 
-function addEditable(
+/**
+ * `-r`/`-c` files, `-e` targets, and every other option line are recorded as
+ * references and never followed: requirements content is never read again.
+ */
+function recordOptionLine(
   line: string,
   path: string,
   packageRoot: string,
   run: ParseRun,
   seen: Set<string>,
 ): void {
-  const match = /^--?(?:e|editable)(?:\s+|=)(.+)$/.exec(line);
+  const match = OPTION_LINE.exec(line);
   if (match === null) return;
+  const option = match[1] ?? '';
+  const value = (match[2] ?? '').trim();
 
-  const target = match[1]?.trim() ?? '';
-  const egg = /#egg=([A-Za-z0-9._-]+)/.exec(target);
-  if (egg !== null && egg[1] !== undefined) {
-    addUniqueDependency(run, seen, path, packageRoot, { name: egg[1] }, 'prod');
+  if (option === '-r' || option === '--requirement' || option === '-c' || option === '--constraint') {
+    if (value !== '') {
+      addUniqueDependency(run, seen, path, packageRoot, { name: value }, 'prod', 'requirements');
+    }
     return;
   }
 
-  if (target === '' || target.startsWith('.') || target.startsWith('/')) return;
+  if (option === '-e' || option === '--editable') {
+    addUniqueDependency(
+      run,
+      seen,
+      path,
+      packageRoot,
+      editableRequirement(value),
+      'prod',
+      'editable',
+    );
+    return;
+  }
+
+  addUniqueDependency(
+    run,
+    seen,
+    path,
+    packageRoot,
+    value === '' ? { name: option } : { name: option, versionSpec: value },
+    'prod',
+    'option',
+  );
+}
+
+function editableRequirement(target: string): Requirement {
+  const egg = EGG_NAME.exec(target);
+  if (egg?.[1] !== undefined) return { name: egg[1] };
+
+  if (target === '' || target.startsWith('.') || target.startsWith('/')) {
+    return { name: target === '' ? 'editable' : target };
+  }
+
   const requirement = parseRequirement(target);
-  if (requirement !== undefined)
-    addUniqueDependency(run, seen, path, packageRoot, requirement, 'prod');
+  if (requirement !== undefined) return requirement;
+  return { name: target };
 }
 
 function isReference(line: string): boolean {
@@ -74,19 +113,25 @@ function stripComment(line: string): string {
   return index < 0 ? line : line.slice(0, index);
 }
 
+/** Joins backslash continuations by collecting parts and joining once per logical line. */
 function logicalLines(content: string): string[] {
   const lines: string[] = [];
-  let pending = '';
+  let parts: string[] = [];
+
   for (const raw of content.split(/\r?\n/)) {
-    const line = pending + raw;
-    if (hasContinuation(line)) {
-      pending = `${line.slice(0, -1)} `;
+    if (hasContinuation(raw)) {
+      parts.push(raw.slice(0, -1));
       continue;
     }
-    pending = '';
-    lines.push(line);
+    if (parts.length === 0) {
+      lines.push(raw);
+      continue;
+    }
+    parts.push(raw);
+    lines.push(parts.join(' '));
+    parts = [];
   }
-  if (pending !== '') lines.push(pending);
+  if (parts.length > 0) lines.push(parts.join(' '));
   return lines;
 }
 

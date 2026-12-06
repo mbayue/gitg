@@ -38,6 +38,12 @@ export function parsePom(path: string, content: string, run: ParseRun): void {
   }
 
   const packageRoot = directorySegments(path).join('/');
+  run.addMavenManifest({
+    manifestPath: path,
+    ...(typeof project.artifactId === 'string' && project.artifactId !== ''
+      ? { artifactId: project.artifactId }
+      : {}),
+  });
   if (packageRoot === '') {
     const name = projectName(project);
     run.addPackage({
@@ -53,6 +59,31 @@ export function parsePom(path: string, content: string, run: ParseRun): void {
   malformed = recordModules(project.modules, path, run) || malformed;
   malformed = recordDependencies(project.dependencies, path, packageRoot, run) || malformed;
   if (malformed) run.diagnose(path, 'manifest_malformed');
+}
+
+/** Adds the Maven `Package`s that are only known once every pom has been parsed. */
+export function finalizeMavenManifests(run: ParseRun): void {
+  const artifactIds = new Map(
+    run.mavenManifests.map((manifest) => [manifest.manifestPath, manifest.artifactId]),
+  );
+  const missing = new Set<string>();
+
+  for (const module of run.mavenModules) {
+    if (!run.hasFile(module.manifestPath)) {
+      missing.add(module.declaredBy);
+      continue;
+    }
+    const artifactId = artifactIds.get(module.manifestPath);
+    run.addPackage({
+      ecosystem: 'maven',
+      manager: 'maven',
+      ...(artifactId === undefined ? {} : { name: artifactId }),
+      rootPath: module.rootPath,
+      manifestPath: module.manifestPath,
+    });
+  }
+
+  for (const path of [...missing].sort()) run.diagnose(path, 'manifest_malformed');
 }
 
 function recordModules(value: unknown, path: string, run: ParseRun): boolean {
@@ -73,11 +104,10 @@ function recordModules(value: unknown, path: string, run: ParseRun): boolean {
       continue;
     }
 
-    run.addPackage({
-      ecosystem: 'maven',
-      manager: 'maven',
+    run.addMavenModule({
       rootPath,
       manifestPath: rootPath === '' ? 'pom.xml' : `${rootPath}/pom.xml`,
+      declaredBy: path,
     });
   }
   return malformed;
@@ -109,6 +139,7 @@ function recordDependencies(
       kind: dependencyKind(scope, optional),
       manifestPath: path,
       packageRootPath: packageRoot,
+      ...(scope === undefined || scope === '' ? {} : { scope }),
     });
   }
   return malformed;

@@ -1,7 +1,7 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
 
 /** What a Java specifier names, so its resolver can pick a class file or a package directory. */
-export type RawImportKind = 'single-type' | 'static' | 'wildcard' | 'static-wildcard' | 'package';
+export type RawImportKind = 'single-type' | 'static' | 'wildcard' | 'static-wildcard';
 
 export interface RawImport {
   readonly specifier: string;

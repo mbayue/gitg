@@ -139,12 +139,13 @@ describe('Maven pom.xml dependencies', () => {
         dependency.name,
         dependency.versionSpec ?? null,
         dependency.kind,
+        dependency.scope ?? null,
       ]),
     ).toEqual([
-      ['com.example:optional-lib', '1.0.0', 'optional'],
-      ['jakarta.servlet:jakarta.servlet-api', '6.0.0', 'prod'],
-      ['org.junit.jupiter:junit-jupiter', '5.10.0', 'dev'],
-      ['org.slf4j:slf4j-api', '2.0.13', 'prod'],
+      ['com.example:optional-lib', '1.0.0', 'optional', null],
+      ['jakarta.servlet:jakarta.servlet-api', '6.0.0', 'prod', 'provided'],
+      ['org.junit.jupiter:junit-jupiter', '5.10.0', 'dev', 'test'],
+      ['org.slf4j:slf4j-api', '2.0.13', 'prod', null],
     ]);
     expect(result.dependencies.every((dependency) => dependency.ecosystem === 'maven')).toBe(true);
   });
@@ -165,11 +166,12 @@ describe('Maven pom.xml dependencies', () => {
           '</project>',
         ].join('\n'),
       ),
+      file('prototype/pom.xml', '<project><artifactId>prototype</artifactId></project>'),
     ]);
 
     expect(result.packages.map((pkg) => [pkg.name ?? null, pkg.rootPath])).toEqual([
       ['__proto__:constructor', ''],
-      [null, 'prototype'],
+      ['prototype', 'prototype'],
     ]);
     expect(result.dependencies.map((dependency) => dependency.name)).toEqual([
       '__proto__:prototype',
@@ -179,13 +181,14 @@ describe('Maven pom.xml dependencies', () => {
 });
 
 describe('Maven modules', () => {
-  it('turns a single <module> child into one Package', async () => {
+  it('turns a single <module> child into one named Package from its own pom', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file(
         'pom.xml',
         '<project><artifactId>parent</artifactId><modules><module>core</module></modules></project>',
       ),
+      file('core/pom.xml', '<project><artifactId>core-module</artifactId></project>'),
     ]);
 
     expect(result.packages).toEqual([
@@ -196,11 +199,17 @@ describe('Maven modules', () => {
         rootPath: '',
         manifestPath: 'pom.xml',
       },
-      { ecosystem: 'maven', manager: 'maven', rootPath: 'core', manifestPath: 'core/pom.xml' },
+      {
+        ecosystem: 'maven',
+        manager: 'maven',
+        name: 'core-module',
+        rootPath: 'core',
+        manifestPath: 'core/pom.xml',
+      },
     ]);
   });
 
-  it('turns many <module> children into Packages with relative roots', async () => {
+  it('turns many <module> children into Packages with relative roots and artifact names', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file(
@@ -215,12 +224,32 @@ describe('Maven modules', () => {
           '</project>',
         ].join('\n'),
       ),
+      file('core/pom.xml', '<project><artifactId>core</artifactId></project>'),
+      file('services/api/pom.xml', '<project><artifactId>api</artifactId></project>'),
     ]);
 
-    expect(result.packages.map((pkg) => [pkg.rootPath, pkg.manifestPath])).toEqual([
-      ['', 'pom.xml'],
-      ['core', 'core/pom.xml'],
-      ['services/api', 'services/api/pom.xml'],
+    expect(result.packages.map((pkg) => [pkg.name ?? null, pkg.rootPath, pkg.manifestPath])).toEqual(
+      [
+        ['parent', '', 'pom.xml'],
+        ['core', 'core', 'core/pom.xml'],
+        ['api', 'services/api', 'services/api/pom.xml'],
+      ],
+    );
+  });
+
+  it('does not create a Package for a module whose pom.xml is not in the snapshot', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'pom.xml',
+        '<project><artifactId>parent</artifactId><modules><module>nope</module></modules></project>',
+      ),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['']);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'pom.xml',
+      'manifest_malformed',
     ]);
   });
 });
@@ -260,14 +289,13 @@ describe('malformed Maven manifests', () => {
 });
 
 describe('Java ImportReference extraction', () => {
-  it('records package, single-type, static, and wildcard declarations with line numbers', async () => {
+  it('records single-type, static, and wildcard declarations but not the package line', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('src/main/java/com/example/app/App.java', APP_SOURCE),
     ]);
 
     expect(result.importReferences.map((ref) => [ref.specifier, ref.line, ref.typeOnly])).toEqual([
-      ['com.example.app', 1, false],
       ['com.example.util.Strings', 3, false],
       ['com.example.util.Strings.join', 4, false],
       ['com.example.util.Strings', 5, false],
@@ -276,6 +304,9 @@ describe('Java ImportReference extraction', () => {
       ['org.junit.jupiter.api.Test', 8, false],
       ['com.example.missing.Gone', 9, false],
     ]);
+    expect(result.fileMetrics.find((metric) => metric.path.endsWith('App.java'))?.importCount).toBe(
+      6,
+    );
   });
 });
 
@@ -288,7 +319,6 @@ describe('Java import resolution', () => {
     ]);
 
     expect(resolutions(fromApp(result.importReferences))).toEqual([
-      ['com.example.app', 1, 'dir:src/main/java/com/example/app', 'directory'],
       ['com.example.util.Strings', 3, 'src/main/java/com/example/util/Strings.java', 'file'],
       ['com.example.util.Strings.join', 4, 'src/main/java/com/example/util/Strings.java', 'file'],
       ['com.example.util.Strings', 5, 'src/main/java/com/example/util/Strings.java', 'file'],
@@ -325,7 +355,6 @@ describe('Java import resolution', () => {
         result.importReferences.filter((ref) => ref.fromPath === 'custom/com/example/app/App.java'),
       ),
     ).toEqual([
-      ['com.example.app', 1, 'dir:custom/com/example/app', 'directory'],
       ['com.example.util.Strings', 3, 'custom/com/example/util/Strings.java', 'file'],
       ['com.example.util.Strings.join', 4, 'custom/com/example/util/Strings.java', 'file'],
     ]);

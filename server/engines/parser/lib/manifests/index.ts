@@ -10,7 +10,7 @@ import {
   parsePackageJson,
   parsePnpmWorkspace,
 } from './npm';
-import { isPomPath, parsePom } from './pom';
+import { isPomPath, parsePom, finalizeMavenManifests } from './pom';
 import { isPyprojectPath, parsePyproject } from './pyproject';
 import { finalizePythonManifests } from './python';
 import { isRequirementsPath, parseRequirements } from './requirements';
@@ -41,4 +41,5 @@ export function finalizeManifests(run: ParseRun): void {
   finalizeCargoManifests(run);
   finalizePythonManifests(run);
   finalizeNpmManifests(run);
+  finalizeMavenManifests(run);
 }
