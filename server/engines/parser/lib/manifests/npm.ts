@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { baseName, compareStrings, directorySegments } from '../paths';
-import type { NpmManifest, NpmPackageEntry, ParseRun } from '../run';
+import {
+  MAX_WORKSPACE_GLOB_LENGTH,
+  MAX_WORKSPACE_GLOBS,
+  type NpmManifest,
+  type NpmPackageEntry,
+  type ParseRun,
+} from '../run';
 import type { DependencyKind } from '../types';
 import { isRecord } from '../values';
-
-const MAX_WORKSPACE_GLOBS = 200;
-const MAX_WORKSPACE_GLOB_LENGTH = 256;
 
 const MANAGERS: ReadonlySet<string> = new Set(['npm', 'yarn', 'bun', 'pnpm']);
 
@@ -206,10 +209,7 @@ function capWorkspacePatterns(
   }
   if (patterns.length > MAX_WORKSPACE_GLOBS) capped = true;
 
-  if (capped) {
-    run.truncated = true;
-    run.diagnose(path, 'workspace_globs_capped');
-  }
+  if (capped) run.capWorkspaceGlobs(path);
   return kept;
 }
 

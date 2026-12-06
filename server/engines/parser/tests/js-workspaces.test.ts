@@ -347,4 +347,38 @@ describe('workspace bare-import resolution', () => {
       { kind: 'workspace', packageRootPath: 'packages/ctor', targetPath: 'packages/ctor/index.ts' },
     ]);
   });
+
+  it('resolves a workspace package when no tsconfig alias matches', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('tsconfig.json', JSON.stringify({ compilerOptions: { paths: { '~/*': ['./src/*'] } } })),
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/ui/package.json', JSON.stringify({ name: '@acme/ui' })),
+      file('packages/ui/src/index.ts', ''),
+      file('apps/web/src/a.ts', "import '@acme/ui';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'packages/ui', targetPath: 'packages/ui/src/index.ts' },
+    ]);
+  });
+
+  it('lets a matching tsconfig alias win over a workspace package of the same name', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'tsconfig.json',
+        JSON.stringify({ compilerOptions: { paths: { '@acme/ui': ['./ui-alias.ts'] } } }),
+      ),
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/ui/package.json', JSON.stringify({ name: '@acme/ui' })),
+      file('packages/ui/src/index.ts', ''),
+      file('ui-alias.ts', ''),
+      file('apps/web/src/a.ts', "import '@acme/ui';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'file', targetPath: 'ui-alias.ts' },
+    ]);
+  });
 });

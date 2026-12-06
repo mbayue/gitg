@@ -1,4 +1,5 @@
 import { Language, Parser, Query, type Tree } from 'web-tree-sitter';
+import type { RawImport } from './extract-js';
 import {
   GRAMMAR_IDS,
   GRAMMAR_QUERIES,
@@ -14,6 +15,7 @@ import { compareStrings, extensionOf } from './paths';
 import { createPythonResolutionContext } from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
 import { createSourceResolvers, type SourceResolver } from './source-resolvers';
+import { createTsConfigIndex } from './tsconfig';
 import type {
   Dependency,
   FileMetrics,
@@ -92,11 +94,12 @@ function parseFiles(
   const fileMetrics: FileMetrics[] = [];
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
+  const tsconfigs = createTsConfigIndex(textFiles, run);
   const python = createPythonResolutionContext(
     textFiles.map((entry) => entry.path),
     run,
   );
-  const resolvers = createSourceResolvers(run, python);
+  const resolvers = createSourceResolvers(run, python, tsconfigs);
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -191,12 +194,7 @@ function parseSource(
 
 function toReference(
   fromPath: string,
-  raw: {
-    readonly specifier: string;
-    readonly line: number;
-    readonly typeOnly: boolean;
-    readonly dynamicExpression: boolean;
-  },
+  raw: RawImport,
   run: ParseRun,
   resolver: SourceResolver,
 ): ImportReference {
@@ -205,7 +203,7 @@ function toReference(
   const resolution =
     capped.tooLong || raw.dynamicExpression
       ? ({ kind: 'unresolved' } as const)
-      : resolver(fromPath, capped.specifier);
+      : resolver(fromPath, capped.specifier, raw);
   return {
     fromPath,
     specifier: capped.specifier,
