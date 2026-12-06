@@ -161,6 +161,38 @@ describe('workspace Package detection', () => {
     expect(packageRows(result).map((row) => (row as unknown[])[3])).toEqual(['', 'packages/a']);
   });
 
+  it('resolves a deep declared chain once even with thousands of undeclared manifests', async () => {
+    const engine = await loadTestEngine();
+    const depth = 300;
+    const files = [
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['chain/c0'] })),
+    ];
+    let directory = 'chain';
+    for (let index = 0; index < depth; index += 1) {
+      directory = `${directory}/c${index}`;
+      files.push(
+        file(
+          `${directory}/package.json`,
+          JSON.stringify({
+            name: `c${index}`,
+            ...(index + 1 < depth ? { workspaces: [`c${index + 1}`] } : {}),
+          }),
+        ),
+      );
+    }
+    for (let index = 0; index < 3_000; index += 1) {
+      files.push(file(`loose/u${index}/package.json`, JSON.stringify({ name: `u${index}` })));
+    }
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot(files);
+    const elapsed = performance.now() - start;
+
+    expect(result.packages.filter((pkg) => pkg.rootPath.startsWith('chain/'))).toHaveLength(depth);
+    expect(result.packages.some((pkg) => pkg.rootPath.startsWith('loose/'))).toBe(false);
+    expect(elapsed).toBeLessThan(1_000);
+  });
+
   it('caps workspace globs at 200 patterns and sets truncated with a diagnostic', async () => {
     const engine = await loadTestEngine();
     const patterns = Array.from({ length: 201 }, (_, index) => `dir${index}/*`);

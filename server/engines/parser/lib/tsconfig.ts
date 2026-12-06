@@ -160,10 +160,10 @@ class ConfigResolver implements TsConfigIndex {
 
   /** Memoized per (depth, config): the graph is acyclic after `detectCycles`, so this is linear. */
   private settingsOf(path: string, depth: number): Settings {
-    if (this.#run.stopIfCancelled()) return NO_SETTINGS;
     const key = `${depth}\u0000${path}`;
     const cached = this.#effective.get(key);
     if (cached !== undefined) return cached;
+    if (this.#run.isCancelled()) return NO_SETTINGS;
 
     const own = this.ownConfig(path);
     let settings: Settings = NO_SETTINGS;
@@ -183,9 +183,9 @@ class ConfigResolver implements TsConfigIndex {
   }
 
   private refsOf(path: string): readonly ExtendsRef[] {
-    if (this.#run.stopIfCancelled()) return [];
     const memoized = this.#refs.get(path);
     if (memoized !== undefined) return memoized;
+    if (this.#run.isCancelled()) return [];
 
     const own = this.ownConfig(path);
     const refs = (own?.extends ?? []).map((reference): ExtendsRef => {

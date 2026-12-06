@@ -165,6 +165,25 @@ describe('Python absolute import resolution', () => {
     ]);
   });
 
+  it('resolves a 500 KB file of 64-segment imports across 100 roots in under 2 s', async () => {
+    const engine = await loadTestEngine();
+    const files = [];
+    for (let index = 0; index < 98; index += 1) {
+      const project = `projects/p${String(index).padStart(3, '0')}`;
+      files.push(file(`${project}/pyproject.toml`, '[project]\nname = "x"\n'));
+    }
+    const tail = Array.from({ length: 63 }, () => 'a').join('.');
+    const lines = Array.from({ length: 3_800 }, (_unused, index) => `import s${index}.${tail}`);
+    files.push(file('main.py', lines.join('\n')));
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot(files);
+    const elapsed = performance.now() - start;
+
+    expect(result.importReferences).toHaveLength(3_800);
+    expect(elapsed).toBeLessThan(2_000);
+  });
+
   it('cuts an overlong Python specifier to 1,024 characters and resolves it as unresolved', async () => {
     const engine = await loadTestEngine();
     const long = `pkg.${'a'.repeat(1100)}`;

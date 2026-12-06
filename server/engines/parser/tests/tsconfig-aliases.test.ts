@@ -332,16 +332,32 @@ describe('paths matching and targets', () => {
     });
   });
 
-  it('falls back to external resolution when an alias target does not exist', async () => {
+  it('keeps a paths alias after the byte budget stops source parsing', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [
+        file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '@/*': ['./src/*'] } } })),
+        file('src/a.ts', "import '@/x';\n"),
+        file('src/x.ts', ''),
+        file('z-big.ts', 'x'.repeat(200)),
+      ],
+      { parsedBytesBudget: 30 },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.importReferences.map((ref) => ref.resolution)).toContainEqual({
+      kind: 'file',
+      targetPath: 'src/x.ts',
+    });
+  });
+
+  it('keeps a paths alias with no target and a non-package specifier unresolved', async () => {
     const result = await parse([
       file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '@/*': ['./src/*'] } } })),
       file('main.ts', "import '@/nope';\n"),
     ]);
 
-    expect(resolutionOf(result, 'main.ts', '@/nope')).toEqual({
-      kind: 'external',
-      packageName: '@/nope',
-    });
+    expect(resolutionOf(result, 'main.ts', '@/nope')).toEqual({ kind: 'unresolved' });
   });
 
   it('falls back to workspace and external resolution when a wildcard paths pattern has no target', async () => {
@@ -431,10 +447,7 @@ describe('paths caps and malformed configs', () => {
       code: 'config_malformed',
       message: expect.any(String),
     });
-    expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({
-      kind: 'external',
-      packageName: '@/x',
-    });
+    expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({ kind: 'unresolved' });
     expect(resolutionOf(result, 'main.ts', './y')).toEqual({ kind: 'file', targetPath: 'y.ts' });
   });
 

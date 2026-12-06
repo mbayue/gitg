@@ -51,6 +51,8 @@ function resolveBare(
     if (target !== undefined) return { kind: 'file', targetPath: target };
   }
 
+  if (!isPackageSpecifier(specifier)) return { kind: 'unresolved' };
+
   const packageName = packageNameOf(specifier);
   const workspace = workspaces?.get(packageName);
   if (workspace === undefined) return { kind: 'external', packageName };
@@ -82,6 +84,25 @@ function isRelative(specifier: string): boolean {
 function packageNameOf(specifier: string): string {
   const parts = specifier.split('/');
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? '');
+}
+
+/** npm-shaped names only: `name`, `name/sub`, `@scope/name`, `@scope/name/sub`. */
+const PACKAGE_PART = /^[A-Za-z0-9._-]+$/;
+
+function isPackageSpecifier(specifier: string): boolean {
+  const parts = specifier.split('/');
+  if (parts.some((part) => part === '')) return false;
+  if (specifier.startsWith('@')) {
+    const [scope, name, ...rest] = parts;
+    if (scope === undefined || name === undefined) return false;
+    return (
+      scope.length > 1 &&
+      PACKAGE_PART.test(scope.slice(1)) &&
+      PACKAGE_PART.test(name) &&
+      rest.every((part) => PACKAGE_PART.test(part))
+    );
+  }
+  return parts.every((part) => PACKAGE_PART.test(part));
 }
 
 /** Resolves a file-or-directory base path, without the `/index` fallback, to a file. */
