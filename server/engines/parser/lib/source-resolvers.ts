@@ -28,7 +28,13 @@ export function createSourceResolvers(
   tsconfigs: TsConfigIndex,
 ): ReadonlyMap<GrammarId, SourceResolver> {
   const js: SourceResolver = (fromPath, specifier) =>
-    resolveJsImport(fromPath, specifier, (path) => run.hasFile(path), tsconfigs.forFile(fromPath));
+    resolveJsImport(
+      fromPath,
+      specifier,
+      (path) => run.hasFile(path),
+      tsconfigs.forFile(fromPath),
+      run.workspaces,
+    );
 
   return new Map<GrammarId, SourceResolver>([
     ['typescript', js],

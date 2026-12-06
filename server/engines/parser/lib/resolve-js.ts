@@ -1,4 +1,5 @@
 import { directorySegments, extensionOf, normalizeRepoPath } from './paths';
+import { resolveWorkspaceImport, type WorkspaceEntry } from './resolve-workspace';
 import type { ProjectConfig } from './tsconfig';
 import type { ImportResolution } from './types';
 
@@ -16,9 +17,10 @@ export function resolveJsImport(
   specifier: string,
   hasFile: (path: string) => boolean,
   project?: ProjectConfig,
+  workspaces?: ReadonlyMap<string, WorkspaceEntry>,
 ): ImportResolution {
   if (specifier === '' || specifier.startsWith('/')) return { kind: 'unresolved' };
-  if (!isRelative(specifier)) return resolveBare(specifier, hasFile, project);
+  if (!isRelative(specifier)) return resolveBare(specifier, hasFile, project, workspaces);
 
   const base = normalizeRepoPath([...directorySegments(fromPath), ...specifier.split('/')]);
   if (base === null) return { kind: 'unresolved' };
@@ -27,10 +29,16 @@ export function resolveJsImport(
   return target === undefined ? { kind: 'unresolved' } : { kind: 'file', targetPath: target };
 }
 
+/**
+ * Order: tsconfig `paths` (an alias that matched owns the specifier, even when
+ * its targets are missing), then legacy `baseUrl`, then a workspace Package,
+ * then an external package.
+ */
 function resolveBare(
   specifier: string,
   hasFile: (path: string) => boolean,
   project: ProjectConfig | undefined,
+  workspaces: ReadonlyMap<string, WorkspaceEntry> | undefined,
 ): ImportResolution {
   const targets = project?.bareTargets(specifier);
   if (targets !== undefined && targets.paths !== undefined) {
@@ -42,7 +50,13 @@ function resolveBare(
     const target = firstExistingBase([targets.baseUrl], hasFile);
     if (target !== undefined) return { kind: 'file', targetPath: target };
   }
-  return { kind: 'external', packageName: packageNameOf(specifier) };
+
+  const packageName = packageNameOf(specifier);
+  const workspace = workspaces?.get(packageName);
+  if (workspace === undefined) return { kind: 'external', packageName };
+
+  const subpath = specifier === packageName ? '.' : `.${specifier.slice(packageName.length)}`;
+  return resolveWorkspaceImport(workspace, subpath, (base) => resolveModuleFile(base, hasFile));
 }
 
 function firstExistingBase(
@@ -68,6 +82,14 @@ function isRelative(specifier: string): boolean {
 function packageNameOf(specifier: string): string {
   const parts = specifier.split('/');
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? '');
+}
+
+/** Resolves a file-or-directory base path, without the `/index` fallback, to a file. */
+export function resolveModuleFile(
+  base: string,
+  hasFile: (path: string) => boolean,
+): string | undefined {
+  return firstExisting(candidatesFor(base), hasFile);
 }
 
 function candidatesFor(base: string): string[] {

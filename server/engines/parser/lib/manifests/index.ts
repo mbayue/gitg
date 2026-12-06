@@ -3,6 +3,13 @@ import type { Ecosystem } from '../types';
 import { finalizeCargoManifests, isCargoTomlPath, parseCargoToml } from './cargo';
 import { isDockerfilePath, parseDockerfile } from './dockerfile';
 import { finalizeGoManifests, isGoModPath, isGoWorkPath, parseGoMod, parseGoWork } from './go';
+import {
+  finalizeNpmManifests,
+  isPackageJsonPath,
+  isPnpmWorkspacePath,
+  parsePackageJson,
+  parsePnpmWorkspace,
+} from './npm';
 import { isPomPath, parsePom } from './pom';
 import { isPyprojectPath, parsePyproject } from './pyproject';
 import { finalizePythonManifests } from './python';
@@ -24,6 +31,8 @@ export const MANIFEST_PARSERS: readonly ManifestParser[] = [
   { ecosystem: 'pip', manager: 'pip', matches: isPyprojectPath, parse: parsePyproject },
   { ecosystem: 'pip', manager: 'pip', matches: isRequirementsPath, parse: parseRequirements },
   { ecosystem: 'maven', manager: 'maven', matches: isPomPath, parse: parsePom },
+  { ecosystem: 'npm', manager: 'npm', matches: isPackageJsonPath, parse: parsePackageJson },
+  { ecosystem: 'npm', manager: 'pnpm', matches: isPnpmWorkspacePath, parse: parsePnpmWorkspace },
 ];
 
 /** Adds Packages that depend on facts from more than one manifest (for example `go.work`). */
@@ -31,4 +40,5 @@ export function finalizeManifests(run: ParseRun): void {
   finalizeGoManifests(run);
   finalizeCargoManifests(run);
   finalizePythonManifests(run);
+  finalizeNpmManifests(run);
 }
