@@ -1,0 +1,294 @@
+import { describe, expect, it } from 'bun:test';
+import { file, loadTestEngine } from './fixtures';
+
+describe('go.mod manifest', () => {
+  it('records require versions, // indirect marking, and replace directives', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'go.mod',
+        [
+          'module example.com/m',
+          '',
+          'go 1.22',
+          '',
+          'require (',
+          '\texample.com/direct v1.2.3',
+          '\texample.com/indirect v2.3.4 // indirect',
+          ')',
+          '',
+          'require example.com/single v0.1.0',
+          '',
+          'replace example.com/direct => ../direct',
+          'replace example.com/single => example.com/fork v1.5.0',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(
+      result.dependencies.map((dep) => [
+        dep.name,
+        dep.versionSpec ?? null,
+        dep.indirect ?? false,
+        dep.replacedBy ?? null,
+      ]),
+    ).toEqual([
+      ['example.com/direct', 'v1.2.3', false, '../direct'],
+      ['example.com/indirect', 'v2.3.4', true, null],
+      ['example.com/single', 'v0.1.0', false, 'example.com/fork v1.5.0'],
+    ]);
+
+    expect(result.dependencies.every((dep) => dep.ecosystem === 'go')).toBe(true);
+    expect(result.dependencies.every((dep) => dep.manifestPath === 'go.mod')).toBe(true);
+    expect(result.dependencies.every((dep) => dep.packageRootPath === '')).toBe(true);
+  });
+
+  it('reports one Package per go.work use member using each go.mod module path', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.work', 'go 1.22\n\nuse (\n\t./app\n\t./lib\n)\n'),
+      file('app/go.mod', 'module example.com/app\n'),
+      file('lib/go.mod', 'module example.com/lib\n'),
+      file('app/main.go', 'package main\n'),
+      file('lib/pkg/x.go', 'package pkg\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'go',
+        manager: 'go',
+        name: 'example.com/app',
+        rootPath: 'app',
+        manifestPath: 'app/go.mod',
+      },
+      {
+        ecosystem: 'go',
+        manager: 'go',
+        name: 'example.com/lib',
+        rootPath: 'lib',
+        manifestPath: 'lib/go.mod',
+      },
+    ]);
+  });
+
+  it('reports a root Package for a single-module repository', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('go.mod', 'module example.com/m\n')]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'go',
+        manager: 'go',
+        name: 'example.com/m',
+        rootPath: '',
+        manifestPath: 'go.mod',
+      },
+    ]);
+  });
+});
+
+describe('Go ImportReferences', () => {
+  const sourceRoot = [
+    'package main',
+    '',
+    'import "fmt"',
+    '',
+    'import (',
+    '\t"example.com/m/internal/util"',
+    '\talias "example.com/m/pkg/a"',
+    '\t_ "example.com/m/pkg/blank"',
+    '\t. "example.com/m/pkg/dot"',
+    ')',
+    '',
+    'func main() {}',
+    '',
+  ].join('\n');
+
+  it('extracts single, grouped, alias, blank, and dot imports with line numbers', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/m\n'),
+      file('main.go', sourceRoot),
+      file('internal/util/util.go', 'package util\n'),
+      file('pkg/a/a.go', 'package a\n'),
+      file('pkg/blank/b.go', 'package blank\n'),
+      file('pkg/dot/d.go', 'package dot\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => [ref.specifier, ref.line, ref.typeOnly])).toEqual([
+      ['fmt', 3, false],
+      ['example.com/m/internal/util', 6, false],
+      ['example.com/m/pkg/a', 7, false],
+      ['example.com/m/pkg/blank', 8, false],
+      ['example.com/m/pkg/dot', 9, false],
+    ]);
+    expect(result.importReferences.every((ref) => ref.fromPath === 'main.go')).toBe(true);
+  });
+
+  it('resolves imports under the module path to package directories and everything else external', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/m\n'),
+      file('main.go', sourceRoot),
+      file('internal/util/util.go', 'package util\n'),
+      file('pkg/a/a.go', 'package a\n'),
+      file('pkg/blank/b.go', 'package blank\n'),
+      file('pkg/dot/d.go', 'package dot\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'external', packageName: 'fmt' },
+      { kind: 'directory', targetPath: 'internal/util' },
+      { kind: 'directory', targetPath: 'pkg/a' },
+      { kind: 'directory', targetPath: 'pkg/blank' },
+      { kind: 'directory', targetPath: 'pkg/dot' },
+    ]);
+    const [metric] = result.fileMetrics.filter((fileMetric) => fileMetric.path === 'main.go');
+    expect(metric?.importCount).toBe(5);
+  });
+
+  it('resolves imports across go.work member module paths', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.work', 'go 1.22\n\nuse (\n\t./app\n\t./lib\n)\n'),
+      file('app/go.mod', 'module example.com/app\n'),
+      file('lib/go.mod', 'module example.com/lib\n'),
+      file('app/main.go', 'package main\n\nimport "example.com/lib/pkg"\n'),
+      file('lib/pkg/x.go', 'package pkg\n'),
+    ]);
+
+    const reference = result.importReferences.find(
+      (ref) => ref.specifier === 'example.com/lib/pkg',
+    );
+    expect(reference?.resolution).toEqual({ kind: 'directory', targetPath: 'lib/pkg' });
+  });
+
+  it('marks an import of a module path prefix without a separator as external', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/a\n'),
+      file('main.go', 'package main\n\nimport "example.com/ab/pkg"\n'),
+    ]);
+
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'external',
+      packageName: 'example.com/ab/pkg',
+    });
+  });
+});
+
+describe('malformed Go manifests', () => {
+  it('turns malformed go.mod and go.work into manifest_malformed without throwing', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module\nrequire (\n'),
+      file('go.work', 'use (\n\t./app\n'),
+      file('app/x.go', 'package app\n'),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'go.mod',
+      'manifest_malformed',
+    ]);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'go.work',
+      'manifest_malformed',
+    ]);
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual([
+      'app/x.go',
+      'go.mod',
+      'go.work',
+    ]);
+  });
+
+  it('reports an unknown directive as manifest_malformed and skips it', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/m\nnonsense directive here\n'),
+    ]);
+
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('manifest_malformed');
+  });
+});
+
+describe('Go manifest edge cases', () => {
+  it('records replace block directives, including a replace with no matching require', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'go.mod',
+        [
+          'module example.com/m',
+          '',
+          'require example.com/kept v1.0.0',
+          '',
+          'replace (',
+          '\texample.com/kept => ../kept',
+          '\texample.com/orphan => example.com/fork v2.0.0',
+          ')',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(
+      result.dependencies.map((dep) => [dep.name, dep.versionSpec ?? null, dep.replacedBy ?? null]),
+    ).toEqual([
+      ['example.com/kept', 'v1.0.0', '../kept'],
+      ['example.com/orphan', null, 'example.com/fork v2.0.0'],
+    ]);
+  });
+
+  it('accepts a quoted module path and a single-line go.work use directive', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.work', 'go 1.22\nuse ./app\n'),
+      file('app/go.mod', 'module "example.com/app"\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'go',
+        manager: 'go',
+        name: 'example.com/app',
+        rootPath: 'app',
+        manifestPath: 'app/go.mod',
+      },
+    ]);
+  });
+
+  it('resolves an import of the module path itself to the module root directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.work', 'go 1.22\nuse ./app\n'),
+      file('app/go.mod', 'module example.com/app\n'),
+      file('app/main.go', 'package main\n\nimport "example.com/app"\n'),
+    ]);
+
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'directory',
+      targetPath: 'app',
+    });
+  });
+});
+
+describe('Go manifest names', () => {
+  it('round-trips prototype-like names as ordinary names', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'go.mod',
+        'module __proto__\n\nrequire (\n\t__proto__ v1.0.0\n\tconstructor v2.0.0\n\tprototype v3.0.0\n)\n',
+      ),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.name)).toEqual(['__proto__']);
+    expect(result.dependencies.map((dep) => dep.name)).toEqual([
+      '__proto__',
+      'constructor',
+      'prototype',
+    ]);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});
