@@ -37,6 +37,57 @@ describe('safety limits', () => {
     ]);
   });
 
+  it('emits one dependencies_capped diagnostic per manifest', async () => {
+    const engine = await loadTestEngine();
+    const requirements = Array.from({ length: 2_001 }, (_unused, index) => `pkg${index}\n`).join('');
+    const dependencies: Record<string, string> = {};
+    for (let index = 0; index < 2_001; index += 1) dependencies[`dep-${index}`] = '1.0.0';
+
+    const result = await engine.parseSnapshot([
+      file('requirements.txt', requirements),
+      file('package.json', JSON.stringify({ name: 'root', dependencies })),
+    ]);
+
+    const capped = result.diagnostics.filter((diag) => diag.code === 'dependencies_capped');
+    expect(capped.map((diag) => diag.path)).toEqual(['package.json', 'requirements.txt']);
+  });
+
+  it('cuts overlong names to 1,024 characters with one name_too_long per manifest', async () => {
+    const engine = await loadTestEngine();
+    const long = 'a'.repeat(2_000);
+
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: long, dependencies: { [long]: '1.0.0' } })),
+      file('Cargo.toml', `[package]\nname = "${long}"\n`),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.name?.length)).toEqual([1_024, 1_024]);
+    expect(result.dependencies.map((dep) => dep.name.length)).toEqual([1_024]);
+    expect(
+      result.diagnostics.filter((diag) => diag.code === 'name_too_long').map((diag) => diag.path),
+    ).toEqual(['Cargo.toml', 'package.json']);
+    expect(result.truncated).toBe(true);
+  });
+
+  it('emits parse_budget_exhausted once per leftover source file', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [
+        file('a.ts', "import './a';\n"),
+        file('b.ts', "import './b';\n"),
+        file('c.ts', "import './c';\n"),
+      ],
+      { parsedBytesBudget: 20 },
+    );
+
+    expect(result.importReferences.map((ref) => ref.fromPath)).toEqual(['a.ts']);
+    expect(
+      result.diagnostics
+        .filter((diag) => diag.code === 'parse_budget_exhausted')
+        .map((diag) => diag.path),
+    ).toEqual(['b.ts', 'c.ts']);
+  });
+
   it('ends an already-passed-deadline run without rejecting', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([file('a.ts', "import './a';\n")], {
@@ -44,7 +95,9 @@ describe('safety limits', () => {
     });
 
     expect(result.truncated).toBe(true);
-    expect(result.diagnostics.map((diag) => diag.code)).toContain('parse_budget_exhausted');
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({ path: 'a.ts', code: 'deadline_exceeded' }),
+    );
     expect(result.importReferences).toEqual([]);
     expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
   });

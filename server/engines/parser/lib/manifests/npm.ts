@@ -121,7 +121,10 @@ export function finalizeNpmManifests(run: ParseRun): void {
       manifestPath: manifest.path,
     });
     if (manifest.name !== undefined && manifest.name !== '') {
-      run.addWorkspace(manifest.name, { packageRootPath: manifest.directory, ...manifest.entry });
+      run.addWorkspace(manifest.path, manifest.name, {
+        packageRootPath: manifest.directory,
+        ...manifest.entry,
+      });
     }
   }
 

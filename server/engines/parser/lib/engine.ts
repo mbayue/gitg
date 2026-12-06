@@ -108,11 +108,10 @@ function parseFiles(
   const java = createJavaResolutionContext(paths);
   const resolvers = createSourceResolvers(run, python, java, tsconfigs);
   const pending: PendingReference[] = [];
+  const attempted = new Set<string>();
 
   for (const entry of textFiles) {
-    if (run.isStopped) break;
-    run.stopIfCancelled();
-    if (run.isStopped) break;
+    if (run.stopIfCancelled()) break;
     const manifest = MANIFEST_PARSERS.find((candidate) => candidate.matches(entry.path));
     if (manifest === undefined) continue;
     manifest.parse(entry.path, entry.content, run);
@@ -120,9 +119,7 @@ function parseFiles(
   finalizeManifests(run);
 
   for (const entry of textFiles) {
-    if (run.isStopped) break;
-    run.stopIfCancelled();
-    if (run.isStopped) break;
+    if (run.stopIfCancelled()) break;
     const language = sourceLanguageFor(extensionOf(entry.path));
     if (language === undefined) continue;
     const query = queries.get(language.grammar);
@@ -138,6 +135,7 @@ function parseFiles(
       break;
     }
     run.bytesUsed += size;
+    attempted.add(entry.path);
 
     const extraction = parseSource(
       parser,
@@ -156,6 +154,8 @@ function parseFiles(
     }
     exportCounts.set(entry.path, extraction.exportCount);
   }
+
+  reportLeftoverSourceFiles(run, textFiles, attempted);
 
   const referencesByPath = new Map<string, ImportReference[]>();
   for (const pendingReference of pending) {
@@ -192,6 +192,20 @@ function parseFiles(
   return finalize(run, fileMetrics);
 }
 
+function reportLeftoverSourceFiles(
+  run: ParseRun,
+  textFiles: readonly (ParseFileInput & { content: string })[],
+  attempted: ReadonlySet<string>,
+): void {
+  const code = run.stopCode;
+  if (code !== 'parse_budget_exhausted' && code !== 'deadline_exceeded') return;
+  for (const entry of textFiles) {
+    if (attempted.has(entry.path)) continue;
+    if (sourceLanguageFor(extensionOf(entry.path)) === undefined) continue;
+    run.diagnose(entry.path, code);
+  }
+}
+
 function parseSource(
   parser: Parser,
   grammar: Language,
@@ -208,7 +222,12 @@ function parseSource(
     if (tree === null) {
       parser.reset();
       run.stopIfCancelled();
-      if (!run.isStopped) run.diagnose(path, 'source_parse_failed');
+      const code = run.stopCode;
+      if (code === 'parse_budget_exhausted' || code === 'deadline_exceeded') {
+        run.diagnose(path, code);
+      } else if (!run.isStopped) {
+        run.diagnose(path, 'source_parse_failed');
+      }
       return undefined;
     }
     if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_partial');

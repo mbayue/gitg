@@ -16,6 +16,7 @@ export const MAX_DIAGNOSTICS = 10_000;
 export const MAX_IMPORTS_PER_FILE = 5_000;
 export const MAX_DEPENDENCIES_PER_MANIFEST = 2_000;
 export const MAX_SPECIFIER_LENGTH = 1_024;
+export const MAX_NAME_LENGTH = 1_024;
 export const MAX_WORKSPACE_GLOBS = 200;
 export const MAX_WORKSPACE_GLOB_LENGTH = 256;
 
@@ -26,7 +27,10 @@ const MESSAGES: Record<DiagnosticCode, string> = {
     'Source file was only partially parsed; the imports that were found are recorded.',
   imports_capped: 'File exceeded the import reference limit; extra imports were dropped.',
   dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
-  parse_budget_exhausted: 'Parsing stopped early; remaining source files only have line counts.',
+  parse_budget_exhausted:
+    'Parsing stopped at the aggregate byte budget before this file; it only has a line count.',
+  deadline_exceeded: 'Parsing stopped at the deadline before this file; it only has a line count.',
+  name_too_long: 'A name exceeded the length limit and was cut off.',
   specifier_too_long: 'Import specifier exceeded the length limit and was cut off.',
   tsconfig_extends_unsupported:
     'Config extends a package or absolute path, which is not followed; its settings were skipped.',
@@ -48,6 +52,9 @@ export interface RunOptions {
   readonly deadline: number | undefined;
   readonly signal: AbortSignal | undefined;
 }
+
+/** Why a run stopped early: the byte budget, the deadline, or an abort signal. */
+export type StopCode = 'aborted' | 'parse_budget_exhausted' | 'deadline_exceeded';
 
 /** A Go module declared by a `go.mod`, used to resolve module-path imports. */
 export interface GoModuleInfo {
@@ -178,7 +185,9 @@ export class ParseRun {
   readonly #options: RunOptions;
   readonly #paths: ReadonlySet<string>;
   readonly #dependencyCounts = new Map<string, number>();
+  readonly #cappedOnce = new Set<string>();
   #stopped = false;
+  #stopCode: StopCode | undefined;
   #diagnosticsCapped = false;
 
   constructor(options: RunOptions, paths: ReadonlySet<string>) {
@@ -205,6 +214,11 @@ export class ParseRun {
     return this.#stopped;
   }
 
+  /** Why the run stopped, when it stopped early. */
+  get stopCode(): StopCode | undefined {
+    return this.#stopCode;
+  }
+
   hasFile(path: string): boolean {
     return this.#paths.has(path);
   }
@@ -213,16 +227,37 @@ export class ParseRun {
     return this.cancellationCode() !== undefined;
   }
 
-  stopIfCancelled(): void {
-    const code = this.cancellationCode();
-    if (code !== undefined) this.stop(code);
+  /** Checks cancellation; returns true when the run must not continue. */
+  stopIfCancelled(): boolean {
+    if (!this.#stopped) {
+      const code = this.cancellationCode();
+      if (code !== undefined) this.stop(code);
+    }
+    return this.#stopped;
   }
 
-  stop(code: 'aborted' | 'parse_budget_exhausted'): void {
+  stop(code: StopCode): void {
     if (this.#stopped) return;
     this.#stopped = true;
+    this.#stopCode = code;
     this.truncated = true;
-    this.diagnose(null, code);
+    if (code === 'aborted') this.diagnose(null, 'aborted');
+  }
+
+  /** A cap was hit: the run is truncated and the diagnostic is reported once. */
+  cap(path: string | null, code: DiagnosticCode): void {
+    this.truncated = true;
+    const key = `${path === null ? '' : path}\u0000${code}`;
+    if (this.#cappedOnce.has(key)) return;
+    this.#cappedOnce.add(key);
+    this.diagnose(path, code);
+  }
+
+  /** Cuts an attacker-chosen name to the limit, reporting once per manifest. */
+  capName(manifestPath: string, name: string): string {
+    if (name.length <= MAX_NAME_LENGTH) return name;
+    this.cap(manifestPath, 'name_too_long');
+    return name.slice(0, MAX_NAME_LENGTH);
   }
 
   diagnose(path: string | null, code: DiagnosticCode): void {
@@ -245,18 +280,23 @@ export class ParseRun {
     const exists = this.packages.some(
       (existing) => existing.rootPath === pkg.rootPath && existing.ecosystem === pkg.ecosystem,
     );
-    if (!exists) this.packages.push(pkg);
+    if (exists) return;
+    this.packages.push(
+      pkg.name === undefined ? pkg : { ...pkg, name: this.capName(pkg.manifestPath, pkg.name) },
+    );
   }
 
   addDependency(dependency: DependencyInput): void {
     const count = this.#dependencyCounts.get(dependency.manifestPath) ?? 0;
     if (count >= MAX_DEPENDENCIES_PER_MANIFEST) {
-      this.truncated = true;
-      this.diagnose(dependency.manifestPath, 'dependencies_capped');
+      this.cap(dependency.manifestPath, 'dependencies_capped');
       return;
     }
     this.#dependencyCounts.set(dependency.manifestPath, count + 1);
-    this.dependencies.push(dependency);
+    this.dependencies.push({
+      ...dependency,
+      name: this.capName(dependency.manifestPath, dependency.name),
+    });
   }
 
   addGoModule(info: GoModuleInfo): void {
@@ -278,8 +318,7 @@ export class ParseRun {
 
   /** Marks a manifest-level workspace glob cap hit: truncated plus a diagnostic. */
   capWorkspaceGlobs(manifestPath: string): void {
-    this.truncated = true;
-    this.diagnose(manifestPath, 'workspace_globs_capped');
+    this.cap(manifestPath, 'workspace_globs_capped');
   }
 
   addPythonRootManifest(manifest: PythonRootManifest): void {
@@ -306,24 +345,22 @@ export class ParseRun {
     this.pnpmWorkspaces.push(workspace);
   }
 
-  addWorkspace(name: string, entry: WorkspaceEntry): void {
-    if (!this.workspaces.has(name)) this.workspaces.set(name, entry);
+  addWorkspace(manifestPath: string, name: string, entry: WorkspaceEntry): void {
+    const cappedName = this.capName(manifestPath, name);
+    if (!this.workspaces.has(cappedName)) this.workspaces.set(cappedName, entry);
   }
 
   addImports(path: string, references: readonly ImportReference[]): readonly ImportReference[] {
-    if (references.length > MAX_IMPORTS_PER_FILE) {
-      this.truncated = true;
-      this.diagnose(path, 'imports_capped');
-    }
+    if (references.length > MAX_IMPORTS_PER_FILE) this.cap(path, 'imports_capped');
     const kept = references.slice(0, MAX_IMPORTS_PER_FILE);
     this.importReferences.push(...kept);
     return kept;
   }
 
-  private cancellationCode(): 'aborted' | 'parse_budget_exhausted' | undefined {
+  private cancellationCode(): 'aborted' | 'deadline_exceeded' | undefined {
     if (this.#options.signal?.aborted) return 'aborted';
     const deadline = this.#options.deadline;
-    if (deadline !== undefined && Date.now() > deadline) return 'parse_budget_exhausted';
+    if (deadline !== undefined && Date.now() > deadline) return 'deadline_exceeded';
     return undefined;
   }
 }

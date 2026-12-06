@@ -95,6 +95,8 @@ export type DiagnosticCode =
   | 'imports_capped'
   | 'dependencies_capped'
   | 'parse_budget_exhausted'
+  | 'deadline_exceeded'
+  | 'name_too_long'
   | 'specifier_too_long'
   | 'tsconfig_extends_unsupported'
   | 'tsconfig_extends_cycle'
