@@ -69,6 +69,18 @@ describe('safety limits', () => {
     expect(result.truncated).toBe(true);
   });
 
+  it('drops imports beyond the per-file cap before resolving them', async () => {
+    const engine = await loadTestEngine();
+    const lines = Array.from({ length: 5_000 }, (_unused, index) => `import './m${index}';`);
+    lines.push(`import './${'a'.repeat(1_100)}';`);
+
+    const result = await engine.parseSnapshot([file('many.ts', lines.join('\n'))]);
+
+    expect(result.importReferences).toHaveLength(5_000);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('imports_capped');
+    expect(result.diagnostics.map((diag) => diag.code)).not.toContain('specifier_too_long');
+  });
+
   it('emits parse_budget_exhausted once per leftover source file', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot(

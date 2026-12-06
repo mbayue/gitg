@@ -1,8 +1,10 @@
 import type { RawImportKind } from './extract-js';
 import { compareStrings, directorySegments } from './paths';
+import type { ParseRun } from './run';
 import type { ImportResolution } from './types';
 
 const STANDARD_ROOTS = ['src/main/java', 'src/test/java'] as const;
+const MAX_SOURCE_ROOTS = 100;
 
 export interface JavaResolutionContext {
   /** Records the source root a file's `package` line implies. */
@@ -17,17 +19,31 @@ export interface JavaResolutionContext {
  * `src/test/java`, prefixed forms such as `service/src/main/java`, and the
  * source root each file's `package` line implies.
  */
-export function createJavaResolutionContext(paths: readonly string[]): JavaResolutionContext {
+export function createJavaResolutionContext(
+  paths: readonly string[],
+  run: ParseRun,
+): JavaResolutionContext {
   const files = new Set(paths);
   const roots = new Set<string>(STANDARD_ROOTS);
   const javaDirectories = new Set<string>();
   const ownRoots = new Map<string, string>();
   let sortedRoots: readonly string[] | undefined;
 
+  const addRoot = (root: string): void => {
+    if (roots.has(root)) return;
+    if (roots.size >= MAX_SOURCE_ROOTS) {
+      run.cap(null, 'source_roots_capped');
+      return;
+    }
+    roots.add(root);
+    sortedRoots = undefined;
+  };
+
   for (const path of paths) {
     if (!path.endsWith('.java')) continue;
     addJavaDirectories(path, javaDirectories);
-    addStandardRoot(path, roots);
+    const root = standardRootOf(path);
+    if (root !== undefined) addRoot(root);
   }
 
   const rootList = (): readonly string[] => {
@@ -114,9 +130,8 @@ export function createJavaResolutionContext(paths: readonly string[]): JavaResol
     }
 
     const root = directory.slice(0, offset).join('/');
-    roots.add(root);
+    addRoot(root);
     ownRoots.set(path, root);
-    sortedRoots = undefined;
   };
 
   return { addPackageDeclaration, resolve };
@@ -141,14 +156,13 @@ function addJavaDirectories(path: string, directories: Set<string>): void {
   }
 }
 
-function addStandardRoot(path: string, roots: Set<string>): void {
+/** The source root a prefixed standard layout implies, such as `service/src/main/java`. */
+function standardRootOf(path: string): string | undefined {
   for (const standard of STANDARD_ROOTS) {
-    if (path.startsWith(`${standard}/`)) {
-      roots.add(standard);
-      continue;
-    }
+    if (path.startsWith(`${standard}/`)) return standard;
     const marker = `/${standard}/`;
     const index = path.indexOf(marker);
-    if (index >= 0) roots.add(path.slice(0, index + marker.length - 1));
+    if (index >= 0) return path.slice(0, index + marker.length - 1);
   }
+  return undefined;
 }

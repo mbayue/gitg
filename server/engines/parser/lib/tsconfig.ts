@@ -108,8 +108,14 @@ class ConfigResolver implements TsConfigIndex {
 
     const roots = textFiles.filter((file) => isConfigName(file.path)).map((file) => file.path);
     const color = new Map<string, 'grey' | 'black'>();
-    for (const root of roots) this.detectCycles(root, 0, color);
-    for (const root of roots) this.settingsOf(root, 0);
+    for (const root of roots) {
+      if (this.#run.stopIfCancelled()) return;
+      this.detectCycles(root, 0, color);
+    }
+    for (const root of roots) {
+      if (this.#run.stopIfCancelled()) return;
+      this.settingsOf(root, 0);
+    }
   }
 
   forFile(path: string): ProjectConfig | undefined {
@@ -137,6 +143,7 @@ class ConfigResolver implements TsConfigIndex {
 
   /** Marks the extends edge that closes a loop, so later passes never follow it. */
   private detectCycles(path: string, depth: number, color: Map<string, 'grey' | 'black'>): void {
+    if (this.#run.stopIfCancelled()) return;
     color.set(path, 'grey');
     for (const ref of this.refsOf(path)) {
       if (ref.kind !== 'target') continue;
@@ -153,6 +160,7 @@ class ConfigResolver implements TsConfigIndex {
 
   /** Memoized per (depth, config): the graph is acyclic after `detectCycles`, so this is linear. */
   private settingsOf(path: string, depth: number): Settings {
+    if (this.#run.stopIfCancelled()) return NO_SETTINGS;
     const key = `${depth}\u0000${path}`;
     const cached = this.#effective.get(key);
     if (cached !== undefined) return cached;
@@ -176,6 +184,7 @@ class ConfigResolver implements TsConfigIndex {
   }
 
   private refsOf(path: string): readonly ExtendsRef[] {
+    if (this.#run.stopIfCancelled()) return [];
     const memoized = this.#refs.get(path);
     if (memoized !== undefined) return memoized;
 

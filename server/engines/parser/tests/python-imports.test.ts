@@ -174,4 +174,17 @@ describe('Python absolute import resolution', () => {
     expect(result.importReferences[0]?.resolution).toEqual({ kind: 'unresolved' });
     expect(result.diagnostics.map((diag) => diag.code)).toContain('specifier_too_long');
   });
+
+  it('does not search more than 64 dotted segments for an absolute import', async () => {
+    const engine = await loadTestEngine();
+    const longSegments = Array.from({ length: 512 }, () => 'a');
+    const prefix = longSegments.slice(0, 64).join('/');
+
+    const result = await engine.parseSnapshot([
+      file('main.py', `import ${longSegments.join('.')}\n`),
+      file(`${prefix}.py`, ''),
+    ]);
+
+    expect(result.importReferences[0]?.resolution).toEqual({ kind: 'unresolved' });
+  });
 });

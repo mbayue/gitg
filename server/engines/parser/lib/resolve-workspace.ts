@@ -15,6 +15,10 @@ export type FileFinder = (base: string) => string | undefined;
 
 const CONDITIONS: ReadonlySet<string> = new Set(['types', 'import', 'default']);
 const MAX_NESTING = 16;
+const MAX_TARGETS_PER_KEY = 20;
+
+/** Resolved target per package entry and subpath, so repeated imports reuse one search. */
+const RESOLVED_TARGETS = new WeakMap<WorkspaceEntry, Map<string, string | undefined>>();
 
 /**
  * `subpath` is `.` for the bare package name, or `./sub/path` for a subpath.
@@ -27,9 +31,20 @@ export function resolveWorkspaceImport(
   subpath: string,
   findFile: FileFinder,
 ): ImportResolution {
-  const exported =
-    entry.exports === undefined ? undefined : resolveExported(entry, subpath, findFile);
-  const targetPath = exported ?? resolveUnexported(entry, subpath, findFile);
+  let cache = RESOLVED_TARGETS.get(entry);
+  if (cache === undefined) {
+    cache = new Map<string, string | undefined>();
+    RESOLVED_TARGETS.set(entry, cache);
+  }
+
+  let targetPath = cache.get(subpath);
+  if (!cache.has(subpath)) {
+    const exported =
+      entry.exports === undefined ? undefined : resolveExported(entry, subpath, findFile);
+    targetPath = exported ?? resolveUnexported(entry, subpath, findFile);
+    cache.set(subpath, targetPath);
+  }
+
   return targetPath === undefined
     ? { kind: 'workspace', packageRootPath: entry.packageRootPath }
     : { kind: 'workspace', packageRootPath: entry.packageRootPath, targetPath };
@@ -109,7 +124,7 @@ function resolveTarget(
     return resolveRelative(entry.packageRootPath, target, star, findFile);
   }
   if (Array.isArray(target)) {
-    for (const item of target) {
+    for (const item of target.slice(0, MAX_TARGETS_PER_KEY)) {
       const found = resolveTarget(entry, item, star, findFile, depth + 1);
       if (found !== undefined) return found;
     }

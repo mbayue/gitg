@@ -14,7 +14,7 @@ import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
 import { createJavaResolutionContext } from './resolve-java';
 import { createPythonResolutionContext } from './resolve-python';
-import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
+import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, MAX_IMPORTS_PER_FILE, ParseRun } from './run';
 import { createSourceResolvers, type SourceResolver } from './source-resolvers';
 import { createTsConfigIndex } from './tsconfig';
 import type {
@@ -105,7 +105,7 @@ function parseFiles(
   const paths = textFiles.map((entry) => entry.path);
   const tsconfigs = createTsConfigIndex(textFiles, run);
   const python = createPythonResolutionContext(paths, run);
-  const java = createJavaResolutionContext(paths);
+  const java = createJavaResolutionContext(paths, run);
   const resolvers = createSourceResolvers(run, python, java, tsconfigs);
   const pending: PendingReference[] = [];
   const attempted = new Set<string>();
@@ -148,7 +148,11 @@ function parseFiles(
     );
     if (extraction === undefined) continue;
 
-    for (const raw of extraction.imports) pending.push({ fromPath: entry.path, raw, resolver });
+    const rawImports = extraction.imports;
+    if (rawImports.length > MAX_IMPORTS_PER_FILE) run.cap(entry.path, 'imports_capped');
+    for (const raw of rawImports.slice(0, MAX_IMPORTS_PER_FILE)) {
+      pending.push({ fromPath: entry.path, raw, resolver });
+    }
     if (extraction.packageName !== undefined) {
       java.addPackageDeclaration(entry.path, extraction.packageName);
     }
@@ -159,6 +163,10 @@ function parseFiles(
 
   const referencesByPath = new Map<string, ImportReference[]>();
   for (const pendingReference of pending) {
+    if (run.isCancelled()) {
+      run.stopIfCancelled();
+      break;
+    }
     const reference = toReference(
       pendingReference.fromPath,
       pendingReference.raw,

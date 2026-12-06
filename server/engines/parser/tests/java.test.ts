@@ -310,6 +310,56 @@ describe('Java ImportReference extraction', () => {
   });
 });
 
+describe('Java source roots', () => {
+  it('caps discovered source roots at 100, dedupes them, and sets truncated with a diagnostic', async () => {
+    const engine = await loadTestEngine();
+    const files = [
+      file(
+        'm000/src/main/java/com/example/app/App.java',
+        'package com.example.app;\n\nimport com.example.util.Strings;\n',
+      ),
+      file('m000/src/main/java/com/example/util/Strings.java', 'package com.example.util;\n'),
+    ];
+    for (let index = 0; index < 150; index += 1) {
+      const module = `m${String(index).padStart(3, '0')}`;
+      files.push(file(`${module}/src/main/java/com/example/app/App${index}.java`, 'package com.example.app;\n'));
+    }
+
+    const result = await engine.parseSnapshot(files);
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      null,
+      'source_roots_capped',
+    ]);
+    const reference = result.importReferences.find(
+      (ref) => ref.fromPath === 'm000/src/main/java/com/example/app/App.java',
+    );
+    expect(reference?.resolution).toEqual({
+      kind: 'file',
+      targetPath: 'm000/src/main/java/com/example/util/Strings.java',
+    });
+  });
+
+  it('does not spend source-root slots on files that share a root', async () => {
+    const engine = await loadTestEngine();
+    const files = [];
+    for (let index = 0; index < 150; index += 1) {
+      files.push(
+        file(
+          `shared/src/main/java/com/example/app/App${index}.java`,
+          'package com.example.app;\n',
+        ),
+      );
+    }
+
+    const result = await engine.parseSnapshot(files);
+
+    expect(result.truncated).toBe(false);
+    expect(result.diagnostics.map((diag) => diag.code)).not.toContain('source_roots_capped');
+  });
+});
+
 describe('Java import resolution', () => {
   it('resolves single-type and static imports to class files, wildcards to directories, and others external', async () => {
     const engine = await loadTestEngine();

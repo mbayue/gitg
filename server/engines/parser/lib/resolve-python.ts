@@ -3,6 +3,7 @@ import type { ParseRun } from './run';
 import type { ImportResolution } from './types';
 
 const MAX_SOURCE_ROOTS = 100;
+const MAX_ABSOLUTE_SEGMENTS = 64;
 const INIT_MODULE = '__init__.py';
 
 export interface PythonResolutionContext {
@@ -51,6 +52,7 @@ export function resolvePythonImport(
   if (specifier.startsWith('.')) return resolveRelative(fromPath, specifier, context);
 
   const segments = specifier.split('.');
+  if (segments.length > MAX_ABSOLUTE_SEGMENTS) return { kind: 'unresolved' };
   if (segments.some((segment) => segment === '')) return { kind: 'unresolved' };
 
   // The longest existing module path wins, across every source root.

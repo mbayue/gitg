@@ -37,9 +37,15 @@ export const MANIFEST_PARSERS: readonly ManifestParser[] = [
 
 /** Adds Packages that depend on facts from more than one manifest (for example `go.work`). */
 export function finalizeManifests(run: ParseRun): void {
-  finalizeGoManifests(run);
-  finalizeCargoManifests(run);
-  finalizePythonManifests(run);
-  finalizeNpmManifests(run);
-  finalizeMavenManifests(run);
+  const finalizers = [
+    finalizeGoManifests,
+    finalizeCargoManifests,
+    finalizePythonManifests,
+    finalizeNpmManifests,
+    finalizeMavenManifests,
+  ];
+  for (const finalize of finalizers) {
+    if (run.stopIfCancelled()) return;
+    finalize(run);
+  }
 }

@@ -281,6 +281,27 @@ describe('workspace bare-import resolution', () => {
     ]);
   });
 
+  it('caps exports target arrays at 20 entries per key', async () => {
+    const engine = await loadTestEngine();
+    const targets = Array.from({ length: 20 }, (_, index) => `./missing-${index}.js`);
+    targets.push('./special/entry.js');
+
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file(
+        'libs/ui/package.json',
+        JSON.stringify({ name: 'ui', exports: { '.': targets } }),
+      ),
+      file('libs/ui/special/entry.ts', ''),
+      file('apps/x.ts', "import 'ui';\nimport 'ui';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'libs/ui' },
+      { kind: 'workspace', packageRootPath: 'libs/ui' },
+    ]);
+  });
+
   it('resolves a bare workspace import to the exports entry, honouring condition object order', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
