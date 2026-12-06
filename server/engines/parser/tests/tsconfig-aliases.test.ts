@@ -68,6 +68,30 @@ describe('alias resolution through the nearest config', () => {
     });
   });
 
+  it('prefers a nested jsconfig.json over a root tsconfig.json', async () => {
+    const result = await parse([
+      file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '@/*': ['./root/*'] } } })),
+      file(
+        'packages/a/jsconfig.json',
+        tsconfig({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }),
+      ),
+      file('packages/a/src/main.js', "import '@/x';\n"),
+      file('packages/a/src/x.js', ''),
+      file('root/x.js', ''),
+      file('main.ts', "import '@/x';\n"),
+      file('root/x.ts', ''),
+    ]);
+
+    expect(resolutionOf(result, 'packages/a/src/main.js', '@/x')).toEqual({
+      kind: 'file',
+      targetPath: 'packages/a/src/x.js',
+    });
+    expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({
+      kind: 'file',
+      targetPath: 'root/x.ts',
+    });
+  });
+
   it('resolves two packages with different configs in one repo independently', async () => {
     const result = await parse([
       file(

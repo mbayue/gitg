@@ -11,15 +11,14 @@ import {
 import { finalizeManifests, MANIFEST_PARSERS } from './manifests';
 import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
-import { resolveGoImport } from './resolve-go';
-import { resolveJsImport } from './resolve-js';
+import { createPythonResolutionContext } from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
+import { createSourceResolvers, type SourceResolver } from './source-resolvers';
 import { createTsConfigIndex } from './tsconfig';
 import type {
   Dependency,
   FileMetrics,
   ImportReference,
-  ImportResolution,
   Package,
   ParsedSnapshot,
   ParseFileInput,
@@ -95,6 +94,11 @@ function parseFiles(
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
   const tsconfigs = createTsConfigIndex(textFiles, run);
+  const python = createPythonResolutionContext(
+    textFiles.map((entry) => entry.path),
+    run,
+  );
+  const resolvers = createSourceResolvers(run, python, tsconfigs);
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -115,7 +119,9 @@ function parseFiles(
     const query = queries.get(language.grammar);
     const grammar = languages.get(language.grammar);
     const extractor = SOURCE_EXTRACTORS.get(language.grammar);
+    const resolver = resolvers.get(language.grammar);
     if (query === undefined || grammar === undefined || extractor === undefined) continue;
+    if (resolver === undefined) continue;
 
     const size = Buffer.byteLength(entry.content, 'utf8');
     if (run.bytesUsed + size > run.bytesBudget) {
@@ -135,12 +141,6 @@ function parseFiles(
     );
     if (extraction === undefined) continue;
 
-    const project = tsconfigs.forFile(entry.path);
-    const resolver: (specifier: string) => ImportResolution =
-      language.grammar === 'go'
-        ? (specifier) => resolveGoImport(specifier, run.goModules, run.goPackageDirectories)
-        : (specifier) =>
-            resolveJsImport(entry.path, specifier, (path) => run.hasFile(path), project);
     const references = extraction.imports.map((raw) => toReference(entry.path, raw, run, resolver));
     run.addImports(entry.path, references);
     exportCounts.set(entry.path, extraction.exportCount);
@@ -200,13 +200,14 @@ function toReference(
     readonly dynamicExpression: boolean;
   },
   run: ParseRun,
-  resolver: (specifier: string) => ImportResolution,
+  resolver: SourceResolver,
 ): ImportReference {
   const capped = capSpecifier(raw.specifier);
   if (capped.tooLong) run.diagnose(fromPath, 'specifier_too_long');
-  const resolution = raw.dynamicExpression
-    ? ({ kind: 'unresolved' } as const)
-    : resolver(capped.specifier);
+  const resolution =
+    capped.tooLong || raw.dynamicExpression
+      ? ({ kind: 'unresolved' } as const)
+      : resolver(fromPath, capped.specifier);
   return {
     fromPath,
     specifier: capped.specifier,

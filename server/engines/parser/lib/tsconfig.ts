@@ -126,8 +126,8 @@ class ConfigResolver implements TsConfigIndex {
 
   private nearestConfig(path: string): string | undefined {
     const parts = directorySegments(path);
-    for (const name of CONFIG_NAMES) {
-      for (let depth = parts.length; depth >= 0; depth -= 1) {
+    for (let depth = parts.length; depth >= 0; depth -= 1) {
+      for (const name of CONFIG_NAMES) {
         const candidate = [...parts.slice(0, depth), name].join('/');
         if (this.#texts.has(candidate)) return candidate;
       }
