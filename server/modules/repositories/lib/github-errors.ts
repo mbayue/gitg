@@ -12,16 +12,12 @@ function toRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
 }
 
-function statusOf(error: unknown): number | null {
+/** The HTTP status Octokit attached to a thrown request error, or `null`. */
+export function upstreamStatus(error: unknown): number | null {
   const record = toRecord(error);
   if (!record) return null;
   const status = record.status;
   return typeof status === 'number' && Number.isInteger(status) ? status : null;
-}
-
-/** The HTTP status Octokit attached to a thrown request error, or `null`. */
-export function upstreamStatus(error: unknown): number | null {
-  return statusOf(error);
 }
 
 /** Reads a response header off an Octokit `RequestError` (`error.response.headers`). */
@@ -41,7 +37,7 @@ function headerOf(error: unknown, name: string): string | null {
  * Octokit rewrites a `TimeoutError`/`AbortError` fetch rejection into a `500`
  * `RequestError`, so the abort signal only survives in the `cause` chain.
  */
-function isAbortLike(error: unknown): boolean {
+export function isAbortLike(error: unknown): boolean {
   let current: unknown = error;
 
   for (let depth = 0; depth < 4 && current !== undefined && current !== null; depth += 1) {
@@ -65,19 +61,54 @@ function isRateLimit(error: unknown): boolean {
   return headerOf(error, 'retry-after') !== null;
 }
 
+const MAX_RETRY_AFTER_SECONDS = 86_400;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function sanitizeRetryAfter(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed)) {
+      return String(Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(0, parsed)));
+    }
+    return null;
+  }
+
+  // Reject control characters / CR-LF before attempting HTTP-date parsing.
+  if (hasControlChar(trimmed)) return null;
+  const timestamp = Date.parse(trimmed);
+  if (!Number.isFinite(timestamp)) return null;
+  const seconds = Math.ceil((timestamp - Date.now()) / 1000);
+  return String(Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(0, seconds)));
+}
+
 /**
  * Seconds the client should wait before retrying. Prefers GitHub's
- * `retry-after`; falls back to computing seconds until `x-ratelimit-reset`.
+ * `retry-after` (sanitized); falls back to computing seconds until
+ * `x-ratelimit-reset`.
  */
 function retryAfterSeconds(error: unknown): string | null {
   const retryAfter = headerOf(error, 'retry-after');
-  if (retryAfter !== null) return retryAfter;
+  if (retryAfter !== null) {
+    const sanitized = sanitizeRetryAfter(retryAfter);
+    if (sanitized !== null) return sanitized;
+  }
 
   const reset = headerOf(error, 'x-ratelimit-reset');
   if (reset !== null) {
     const epochSeconds = Number(reset);
     if (Number.isFinite(epochSeconds)) {
-      const seconds = Math.max(0, Math.ceil(epochSeconds - Date.now() / 1000));
+      const seconds = Math.min(
+        MAX_RETRY_AFTER_SECONDS,
+        Math.max(0, Math.ceil(epochSeconds - Date.now() / 1000)),
+      );
       return String(seconds);
     }
   }
@@ -93,12 +124,21 @@ function rateLimitProblem(error: unknown): ApiProblemError {
   });
 }
 
+export interface MapGitHubErrorOptions {
+  /** Whether the caller supplied an explicit BYOK token (`x-github-token`). */
+  readonly hasCallerToken?: boolean;
+}
+
 /**
  * Normalizes any thrown value from an Octokit call into a sanitized RFC 9457
  * problem. `context` is a short, client-safe noun phrase (for example
  * `'repository "octo/hello"'`).
  */
-export function mapGitHubError(error: unknown, context: string): ApiProblemError {
+export function mapGitHubError(
+  error: unknown,
+  context: string,
+  options: MapGitHubErrorOptions = {},
+): ApiProblemError {
   if (error instanceof ApiProblemError) return error;
 
   if (isAbortLike(error)) {
@@ -107,7 +147,7 @@ export function mapGitHubError(error: unknown, context: string): ApiProblemError
     });
   }
 
-  const status = statusOf(error);
+  const status = upstreamStatus(error);
   if (status === null) {
     return new ApiProblemError(502, `Could not reach GitHub while fetching ${context}.`, {
       cause: error,
@@ -115,6 +155,9 @@ export function mapGitHubError(error: unknown, context: string): ApiProblemError
   }
 
   if (status === 401) {
+    if (options.hasCallerToken === false) {
+      return new ApiProblemError(502, 'GitHub is temporarily unavailable.', { cause: error });
+    }
     return new ApiProblemError(401, 'GitHub rejected the supplied token.', { cause: error });
   }
 

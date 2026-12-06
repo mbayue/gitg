@@ -13,7 +13,8 @@ import { Readable, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { extract as createTarExtract, type ExtractEvents } from 'tar-stream';
-import { classifyFile, type FileClassification } from './classifier';
+import { classifyFile, type FileClass } from './classifier';
+import { isAbortLike } from './github-errors';
 import { safeRelativePathSchema } from './schemas';
 import { buildFileTree, findImportantFiles, type TreeNode } from './tree';
 
@@ -61,12 +62,17 @@ export interface ExtractTarballOptions {
   readonly maxDecompressedBytes?: number;
   readonly maxFileBytes?: number;
   readonly maxFiles?: number;
+  /** Optional abort signal bounding stream extraction to the ingestion budget. */
+  readonly signal?: AbortSignal;
 }
 
 /** One sanitized file from a {@link Snapshot}, with retained UTF-8 content. */
 export interface SnapshotFileEntry {
   readonly path: string;
   readonly size: number;
+  readonly fileClass: FileClass;
+  readonly isManifest: boolean;
+  readonly language: string | null;
   readonly isBinary: boolean;
   readonly contentTruncated: boolean;
   readonly content: string | null;
@@ -133,7 +139,7 @@ export async function extractTarballSnapshot(
       ),
     );
 
-  const files: SnapshotFileEntry[] = [];
+  const filesByPath = new Map<string, SnapshotFileEntry>();
   const root: { name: string | null } = { name: null };
 
   const tarExtract = createTarExtract();
@@ -160,31 +166,51 @@ export async function extractTarballSnapshot(
       return;
     }
 
-    void readEntryPayload(stream, header.size, maxFileBytes).then((payload) => {
-      files.push({
-        path,
-        size: header.size,
-        isBinary: payload.isBinary,
-        contentTruncated: payload.contentTruncated,
-        content: payload.content,
-      });
-      next();
-    });
+    const classification = classifyFile(path);
+    void readEntryPayload(stream, header.size, maxFileBytes).then(
+      (payload) => {
+        filesByPath.set(path, {
+          path,
+          size: header.size,
+          fileClass: classification.fileClass,
+          isManifest: classification.isManifest,
+          language: classification.language,
+          isBinary: payload.isBinary,
+          contentTruncated: payload.contentTruncated,
+          content: payload.content,
+        });
+        next();
+      },
+      (error) => {
+        tarExtract.destroy(asError(error));
+      },
+    );
   });
 
   const readable = Readable.fromWeb(
     decompressed as unknown as Parameters<typeof Readable.fromWeb>[0],
   );
   try {
-    await pipeline(readable, tarExtract as unknown as Writable);
+    if (options.signal) {
+      await pipeline(readable, tarExtract as unknown as Writable, { signal: options.signal });
+    } else {
+      await pipeline(readable, tarExtract as unknown as Writable);
+    }
   } catch (error) {
     if (error instanceof ApiProblemError) throw error;
+    if (isAbortLike(error) || options.signal?.aborted) {
+      throw new ApiProblemError(
+        504,
+        'GitHub did not respond in time while streaming the repository archive.',
+        { cause: error },
+      );
+    }
     throw new ApiProblemError(422, 'the archive is not a readable gzip-compressed tar stream', {
       cause: error,
     });
   }
 
-  const selection = selectFiles(files, maxFiles);
+  const selection = selectFiles(Array.from(filesByPath.values()), maxFiles);
   return {
     totalFiles: selection.totalFiles,
     indexedFiles: selection.indexedFiles,
@@ -273,47 +299,93 @@ function drainEntry(stream: EntryStream, next: (error?: Error | null) => void): 
 }
 
 /**
- * Read one file entry, sniffing the first {@link BINARY_SNIFF_BYTES} for binary
- * content. Binary payloads and text files over `maxFileBytes` are discarded
- * without buffering; text files at or below the cap are decoded as UTF-8.
+ * Read one file entry, sniffing the first {@link BINARY_SNIFF_BYTES} as soon as
+ * they arrive. Binary payloads are discarded immediately once detected; text
+ * files over `maxFileBytes` are drained without retaining the full buffer;
+ * text files at or below the cap are decoded as UTF-8.
  */
 function readEntryPayload(
   stream: EntryStream,
   declaredSize: number,
   maxFileBytes: number,
 ): Promise<EntryPayload> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const retainPayload = declaredSize <= maxFileBytes;
     const chunks: Uint8Array[] = [];
     let buffered = 0;
+    let sniffed = false;
+    let discardedAsBinary = false;
+    let settled = false;
+
+    const finishResolve = (payload: EntryPayload): void => {
+      if (settled) return;
+      settled = true;
+      resolve(payload);
+    };
+
+    const finishReject = (error: unknown): void => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
 
     stream.on('data', (chunk: unknown) => {
-      if (!(chunk instanceof Uint8Array)) return;
+      if (!(chunk instanceof Uint8Array) || discardedAsBinary) return;
+
       if (retainPayload) {
         chunks.push(chunk);
         buffered += chunk.byteLength;
-        return;
-      }
-      if (buffered < BINARY_SNIFF_BYTES) {
+      } else if (buffered < BINARY_SNIFF_BYTES) {
         const sampleSize = Math.min(BINARY_SNIFF_BYTES - buffered, chunk.byteLength);
         chunks.push(chunk.subarray(0, sampleSize));
         buffered += sampleSize;
       }
+
+      if (!sniffed && buffered >= BINARY_SNIFF_BYTES) {
+        sniffed = true;
+        const sample = concatBytes(chunks, Math.min(buffered, BINARY_SNIFF_BYTES));
+        if (looksBinary(sample)) {
+          discardedAsBinary = true;
+          chunks.length = 0;
+          buffered = 0;
+        }
+      }
+    });
+
+    stream.on('error', (error: unknown) => {
+      chunks.length = 0;
+      finishReject(error);
+    });
+
+    stream.on('close', () => {
+      if (!settled) {
+        chunks.length = 0;
+        finishReject(new Error('archive entry stream closed before completing'));
+      }
     });
 
     stream.on('end', () => {
+      if (discardedAsBinary) {
+        finishResolve({ content: null, isBinary: true, contentTruncated: false });
+        return;
+      }
+
       const payload = concatBytes(chunks, buffered);
-      const isBinary = looksBinary(payload.subarray(0, BINARY_SNIFF_BYTES));
+      const isBinary = !sniffed && looksBinary(payload.subarray(0, BINARY_SNIFF_BYTES));
 
       if (isBinary) {
-        resolve({ content: null, isBinary: true, contentTruncated: false });
+        finishResolve({ content: null, isBinary: true, contentTruncated: false });
         return;
       }
       if (!retainPayload) {
-        resolve({ content: null, isBinary: false, contentTruncated: true });
+        finishResolve({ content: null, isBinary: false, contentTruncated: true });
         return;
       }
-      resolve({ content: UTF8_DECODER.decode(payload), isBinary: false, contentTruncated: false });
+      finishResolve({
+        content: UTF8_DECODER.decode(payload),
+        isBinary: false,
+        contentTruncated: false,
+      });
     });
   });
 }
@@ -339,14 +411,11 @@ function looksBinary(sample: Uint8Array): boolean {
  */
 function selectFiles(files: readonly SnapshotFileEntry[], maxFiles: number): Selection {
   const totalFiles = files.length;
-  const prioritized: PrioritizedFile[] = files.map((file) => {
-    const classification: FileClassification = classifyFile(file.path);
-    return {
-      file,
-      tier: priorityTier(classification),
-      depth: file.path.split('/').length - 1,
-    };
-  });
+  const prioritized: PrioritizedFile[] = files.map((file) => ({
+    file,
+    tier: priorityTier(file),
+    depth: file.path.split('/').length - 1,
+  }));
 
   prioritized.sort(comparePriority);
 
@@ -361,14 +430,10 @@ function selectFiles(files: readonly SnapshotFileEntry[], maxFiles: number): Sel
   };
 }
 
-function priorityTier(classification: FileClassification): number {
-  if (classification.isManifest) return 1;
-  if (classification.fileClass === 'entry' || classification.fileClass === 'source') return 2;
-  if (
-    classification.fileClass === 'test' ||
-    classification.fileClass === 'doc' ||
-    classification.fileClass === 'config'
-  ) {
+function priorityTier(file: Pick<SnapshotFileEntry, 'fileClass' | 'isManifest'>): number {
+  if (file.isManifest) return 1;
+  if (file.fileClass === 'entry' || file.fileClass === 'source') return 2;
+  if (file.fileClass === 'test' || file.fileClass === 'doc' || file.fileClass === 'config') {
     return 3;
   }
   return 4;
@@ -390,8 +455,15 @@ function concatBytes(chunks: readonly Uint8Array[], total: number): Uint8Array {
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
+    const remaining = total - offset;
+    if (remaining <= 0) break;
+    if (chunk.byteLength <= remaining) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    } else {
+      out.set(chunk.subarray(0, remaining), offset);
+      offset += remaining;
+    }
   }
   return out;
 }

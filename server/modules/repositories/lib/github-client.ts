@@ -42,11 +42,31 @@ export interface TarballDownload {
   readonly contentLength: number | null;
 }
 
+/** Optional per-call request controls threaded across the `GitHubClient` seam. */
+export interface GitHubRequestOptions {
+  /** Shared abort signal bounding an entire ingestion lifecycle. */
+  readonly signal?: AbortSignal;
+}
+
 /** The narrow external seam: metadata, revision resolution, and streaming archives. */
 export interface GitHubClient {
-  getRepository(owner: string, repo: string): Promise<RepositoryMetadata>;
-  resolveRevision(owner: string, repo: string, ref?: string): Promise<ResolvedRevision>;
-  downloadTarball(owner: string, repo: string, ref: string): Promise<TarballDownload>;
+  getRepository(
+    owner: string,
+    repo: string,
+    options?: GitHubRequestOptions,
+  ): Promise<RepositoryMetadata>;
+  resolveRevision(
+    owner: string,
+    repo: string,
+    ref?: string,
+    options?: GitHubRequestOptions,
+  ): Promise<ResolvedRevision>;
+  downloadTarball(
+    owner: string,
+    repo: string,
+    ref: string,
+    options?: GitHubRequestOptions,
+  ): Promise<TarballDownload>;
 }
 
 /** Injectable `fetch`, matching the platform signature (Octokit `request.fetch`). */

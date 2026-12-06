@@ -348,7 +348,7 @@ describe('private-repository isolation', () => {
     const problem = await captureProblem(service.getSnapshot({ owner: 'octo', repo: 'secret' }));
 
     expect(problem.status).toBe(404);
-    expect(problem.detail).toBe('Repository not found.');
+    expect(problem.detail).toBe('GitHub could not find repository "octo/secret".');
     expect(fake.commitUrls.length).toBe(0);
     expect(fake.tarballUrls.length).toBe(0);
   });
@@ -602,5 +602,85 @@ describe('getFile content and omission', () => {
       service.getFile({ owner: 'octo', repo: 'content', path: 'missing.txt' }),
     );
     expect(problem.status).toBe(404);
+  });
+});
+
+describe('review regression invariants', () => {
+  it('preserves the requested revision ref on a cache hit for the same SHA', async () => {
+    const sharedSha = 'deadbeef'.repeat(5);
+    const fake = createFakeGitHub({
+      'octo/tagged': {
+        sha: sharedSha,
+        files: { 'README.md': '# Tagged\n' },
+      },
+    });
+    const service = createRepositoryService({ hmacSecret: SECRET, fetch: fake.fetch });
+
+    const fromMain = await service.getSnapshot({ owner: 'octo', repo: 'tagged', ref: 'main' });
+    const fromTag = await service.getSnapshot({ owner: 'octo', repo: 'tagged', ref: 'v1.0.0' });
+
+    expect(fromMain.revision).toEqual({ ref: 'main', sha: sharedSha });
+    expect(fromTag.revision).toEqual({ ref: 'v1.0.0', sha: sharedSha });
+    expect(tarballCallsFor(fake, 'tagged')).toBe(1);
+  });
+
+  it('caches snapshots with large discarded binary files based on retained bytes only', async () => {
+    const bigBinary = new Uint8Array(20 * 1024);
+    bigBinary[0] = 0x00;
+    const fake = createFakeGitHub({
+      'octo/media': {
+        files: {
+          'README.md': '# Media\n',
+          'video.bin': bigBinary,
+        },
+      },
+    });
+    const service = createRepositoryService({
+      hmacSecret: SECRET,
+      fetch: fake.fetch,
+      cache: { maxTotalBytes: 8 * 1024, maxEntryBytes: 4 * 1024 },
+    });
+
+    await service.getSnapshot({ owner: 'octo', repo: 'media' });
+    await service.getSnapshot({ owner: 'octo', repo: 'media' });
+
+    expect(tarballCallsFor(fake, 'media')).toBe(1);
+  });
+
+  it('returns the exact same 404 detail for a hidden private repo as for a nonexistent repo', async () => {
+    const fake = createFakeGitHub({
+      'octo/secret': { private: true, files: { 'a.txt': 'hidden' } },
+    });
+    const service = createRepositoryService({
+      hmacSecret: SECRET,
+      serverToken: 'ghp_server_only_token',
+      fetch: fake.fetch,
+    });
+
+    const hiddenPrivate = await captureProblem(
+      service.getSnapshot({ owner: 'octo', repo: 'secret' }),
+    );
+    const missing = await captureProblem(service.getSnapshot({ owner: 'octo', repo: 'missing' }));
+
+    expect(hiddenPrivate.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(hiddenPrivate.detail).toBe(missing.detail.replace('missing', 'secret'));
+  });
+
+  it('maps a 401 from an invalid serverToken on an anonymous request to 502 instead of 401', async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ message: 'Bad credentials' }), {
+        status: 401,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch;
+
+    const service = createRepositoryService({
+      hmacSecret: SECRET,
+      serverToken: 'ghp_expired_server_token',
+      fetch: fakeFetch,
+    });
+
+    const problem = await captureProblem(service.getSnapshot({ owner: 'octo', repo: 'pub' }));
+    expect(problem.status).toBe(502);
   });
 });

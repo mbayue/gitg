@@ -171,6 +171,9 @@ describe('extractTarballSnapshot', () => {
     expect(packageJson).toEqual({
       path: 'package.json',
       size: 18,
+      fileClass: 'config',
+      isManifest: true,
+      language: 'JSON',
       isBinary: false,
       contentTruncated: false,
       content: '{ "name": "demo" }',
@@ -315,6 +318,9 @@ describe('extractTarballSnapshot', () => {
       {
         path: 'a.bin',
         size: 3,
+        fileClass: 'other',
+        isManifest: false,
+        language: null,
         isBinary: true,
         contentTruncated: false,
         content: null,
@@ -322,6 +328,9 @@ describe('extractTarballSnapshot', () => {
       {
         path: 'b.bin',
         size: 64,
+        fileClass: 'other',
+        isManifest: false,
+        language: null,
         isBinary: true,
         contentTruncated: false,
         content: null,
@@ -351,6 +360,9 @@ describe('extractTarballSnapshot', () => {
     expect(snapshot.files[0]).toEqual({
       path: 'big.txt',
       size: 200,
+      fileClass: 'doc',
+      isManifest: false,
+      language: 'Text',
       isBinary: false,
       contentTruncated: true,
       content: null,
@@ -427,5 +439,51 @@ describe('extractTarballSnapshot', () => {
       { maxFiles: 1 },
     );
     expect(lexical.files.map((file) => file.path)).toEqual(['aaa.ts']);
+  });
+
+  it('deduplicates repeated tar entry paths so tree and files stay in sync', async () => {
+    const snapshot = await extractEntries([
+      { name: 'owner-repo-sha/src/app.ts', body: 'export const v = 1;\n' },
+      { name: 'owner-repo-sha/src/app.ts', body: 'export const v = 2;\n' },
+    ]);
+
+    expect(snapshot.totalFiles).toBe(1);
+    expect(snapshot.indexedFiles).toBe(1);
+    expect(snapshot.files.map((file) => file.path)).toEqual(['src/app.ts']);
+    expect(snapshot.files[0]?.content).toBe('export const v = 2;\n');
+    const srcDir = snapshot.tree[0];
+    expect(srcDir?.type).toBe('directory');
+    if (srcDir?.type === 'directory') {
+      expect(srcDir.children).toHaveLength(1);
+    }
+  });
+
+  it('maps an aborted extraction signal mid-stream to 504 instead of 422', async () => {
+    const controller = new AbortController();
+    const stalled = new ReadableStream<Uint8Array>({
+      start() {
+        controller.abort(new DOMException('The operation timed out', 'TimeoutError'));
+      },
+    });
+
+    await expectProblem(extractTarballSnapshot(stalled, { signal: controller.signal }), 504);
+  });
+
+  it('discards binary payloads larger than 8 KB as soon as binary bytes are sniffed', async () => {
+    const payload = new Uint8Array(64 * 1024);
+    payload.fill(0x41);
+    payload[100] = 0x00;
+
+    const snapshot = await extractEntries([
+      { name: 'owner-repo-sha/assets/font.bin', body: payload },
+    ]);
+
+    expect(snapshot.files[0]).toMatchObject({
+      path: 'assets/font.bin',
+      size: 64 * 1024,
+      isBinary: true,
+      contentTruncated: false,
+      content: null,
+    });
   });
 });

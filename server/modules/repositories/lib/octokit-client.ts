@@ -17,6 +17,7 @@ import {
   type GitHubClient,
   type GitHubClientFetch,
   type GitHubClientLogger,
+  type GitHubRequestOptions,
   MAX_RATE_LIMIT_RETRIES,
   MAX_RATE_LIMIT_RETRY_AFTER_SECONDS,
   MAX_TARBALL_BYTES,
@@ -38,6 +39,11 @@ const SILENT_OCTOKIT_LOG = { debug: NOOP, info: NOOP, warn: NOOP, error: NOOP };
 export interface OctokitGitHubClientOptions {
   /** Optional GitHub token; when absent GitHub is queried unauthenticated. */
   readonly token?: string;
+  /**
+   * Whether `token` came from the caller (`x-github-token`) rather than a
+   * server-configured fallback token. Defaults to `true` when `token` is set.
+   */
+  readonly hasCallerToken?: boolean;
   /** Injectable fetch used for every request (Octokit `request.fetch`). */
   readonly fetch?: GitHubClientFetch;
   /** Optional structured logger; never receives tokens or raw upstream bodies. */
@@ -148,6 +154,8 @@ async function discardStream(stream: ReadableStream<Uint8Array> | null): Promise
 export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = {}): GitHubClient {
   const timeoutMs = options.timeoutMs ?? DEFAULT_GITHUB_TIMEOUT_MS;
   const retryAfterBaseValue = options.retryAfterBaseValue ?? DEFAULT_RETRY_AFTER_BASE_VALUE_MS;
+  const hasCallerToken = options.hasCallerToken ?? true;
+  const errorMapOptions = { hasCallerToken };
   const { logger } = options;
 
   // Octokit's built-in logger defaults to `console.warn`/`console.error`; route
@@ -174,22 +182,26 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
     },
   });
 
-  function requestSignal(): AbortSignal {
-    return AbortSignal.timeout(timeoutMs);
+  function requestSignal(requestOptions?: GitHubRequestOptions): AbortSignal {
+    return requestOptions?.signal ?? AbortSignal.timeout(timeoutMs);
   }
 
-  async function getRepository(owner: string, repo: string): Promise<RepositoryMetadata> {
+  async function getRepository(
+    owner: string,
+    repo: string,
+    requestOptions?: GitHubRequestOptions,
+  ): Promise<RepositoryMetadata> {
     const context = `repository "${owner}/${repo}"`;
     try {
       const response = await octokit.rest.repos.get({
         owner,
         repo,
-        request: { signal: requestSignal() },
+        request: { signal: requestSignal(requestOptions) },
       });
       logger?.debug({ owner, repo }, 'fetched GitHub repository metadata');
       return toRepositoryMetadata(owner, repo, response.data);
     } catch (error) {
-      throw mapGitHubError(error, context);
+      throw mapGitHubError(error, context, errorMapOptions);
     }
   }
 
@@ -197,12 +209,13 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
     owner: string,
     repo: string,
     ref?: string,
+    requestOptions?: GitHubRequestOptions,
   ): Promise<ResolvedRevision> {
     const context = `revision in "${owner}/${repo}"`;
 
     let targetRef = ref?.trim() ?? '';
     if (targetRef.length === 0) {
-      const metadata = await getRepository(owner, repo);
+      const metadata = await getRepository(owner, repo, requestOptions);
       targetRef = metadata.defaultBranch;
     }
 
@@ -211,7 +224,7 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
         owner,
         repo,
         ref: targetRef,
-        request: { signal: requestSignal() },
+        request: { signal: requestSignal(requestOptions) },
       });
       const sha = readOptionalString(toRecord(response.data), 'sha');
       if (sha === null) {
@@ -232,7 +245,7 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
           { cause: error },
         );
       }
-      throw mapGitHubError(error, context);
+      throw mapGitHubError(error, context, errorMapOptions);
     }
   }
 
@@ -240,6 +253,7 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
     owner: string,
     repo: string,
     ref: string,
+    requestOptions?: GitHubRequestOptions,
   ): Promise<TarballDownload> {
     const context = `repository archive "${owner}/${repo}@${ref}"`;
 
@@ -248,7 +262,7 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
         owner,
         repo,
         ref,
-        request: { parseSuccessResponseBody: false, signal: requestSignal() },
+        request: { parseSuccessResponseBody: false, signal: requestSignal(requestOptions) },
       });
 
       const contentLength = parseContentLength(response.headers['content-length']);
@@ -265,7 +279,7 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
       logger?.debug({ owner, repo, ref, contentLength }, 'streamed GitHub repository archive');
       return { stream, contentLength };
     } catch (error) {
-      throw mapGitHubError(error, context);
+      throw mapGitHubError(error, context, errorMapOptions);
     }
   }
 

@@ -10,7 +10,7 @@
 
 import { ApiProblemError } from '@server/lib/http/problem';
 import { createSnapshotCache } from './cache';
-import { classifyFile, type FileClass } from './classifier';
+import type { FileClass } from './classifier';
 import {
   DEFAULT_GITHUB_TIMEOUT_MS,
   type GitHubClient,
@@ -162,18 +162,36 @@ function cacheKey(owner: string, repo: string, sha: string | null, scope: string
   return `${owner.toLowerCase()}/${repo.toLowerCase()}@${sha ?? 'null'}:${scope}`;
 }
 
+const FILE_METADATA_OVERHEAD_BYTES = 128;
+
 /**
- * Retained snapshot size used by `lru-cache`: the sum of retained file metadata
- * plus content bytes. Always at least `1` so `sizeCalculation` stays valid.
+ * Retained snapshot size used by `lru-cache`: per-file metadata overhead plus
+ * retained UTF-8 content bytes only. Discarded binary and oversized payloads
+ * (`content === null`) never inflate cache accounting. Always at least `1`.
  */
 function snapshotSize(result: RepositorySnapshotResult): number {
   let bytes = 0;
   for (const file of result.files.values()) {
-    bytes += file.size;
-    bytes += file.path.length;
-    if (file.content !== null) bytes += file.content.length;
+    bytes += FILE_METADATA_OVERHEAD_BYTES + file.path.length * 2;
+    if (file.content !== null) {
+      bytes += Buffer.byteLength(file.content, 'utf8');
+    }
   }
   return Math.max(1, bytes);
+}
+
+function withRequestedRef(
+  result: RepositorySnapshotResult,
+  requestedRef: string,
+): RepositorySnapshotResult {
+  if (result.revision.ref === requestedRef) return result;
+  return {
+    ...result,
+    revision: {
+      ref: requestedRef,
+      sha: result.revision.sha,
+    },
+  };
 }
 
 function emptySnapshot(
@@ -242,10 +260,16 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   const inFlight = new Map<string, Promise<RepositorySnapshotResult>>();
 
   /** The single mock/live dispatch point for the whole module. */
-  function selectClient(owner: string, repo: string, effectiveToken: string | null): GitHubClient {
+  function selectClient(
+    owner: string,
+    repo: string,
+    effectiveToken: string | null,
+    hasCallerToken: boolean,
+  ): GitHubClient {
     if (isMockRepository(owner, repo)) return mockClient;
     return createOctokitGitHubClient({
       ...(effectiveToken !== null ? { token: effectiveToken } : {}),
+      hasCallerToken,
       ...(fetchImpl !== undefined ? { fetch: fetchImpl } : {}),
       ...(logger !== undefined ? { logger } : {}),
       timeoutMs,
@@ -257,18 +281,25 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   ): Promise<RepositorySnapshotResult> {
     const callerToken = normalizeToken(query.token);
     const effectiveToken = callerToken ?? serverToken;
-    const client = selectClient(query.owner, query.repo, effectiveToken);
+    const client = selectClient(query.owner, query.repo, effectiveToken, callerToken !== null);
+    const signal = AbortSignal.timeout(timeoutMs);
 
-    const repository = await client.getRepository(query.owner, query.repo);
+    const repository = await client.getRepository(query.owner, query.repo, { signal });
 
     // The server token may reach private repositories, but anonymous callers
-    // must never learn that. Stop before resolving a revision or caching.
+    // must never learn that. Match GitHub's missing-repository 404 detail so
+    // private vs nonexistent repos are indistinguishable.
     if (callerToken === null && repository.private) {
-      throw new ApiProblemError(404, 'Repository not found.');
+      throw new ApiProblemError(
+        404,
+        `GitHub could not find repository "${query.owner}/${query.repo}".`,
+      );
     }
 
     const requestedRef = normalizeRef(query.ref) ?? repository.defaultBranch;
-    const revision = await client.resolveRevision(query.owner, query.repo, requestedRef);
+    const revision = await client.resolveRevision(query.owner, query.repo, requestedRef, {
+      signal,
+    });
     const resolvedRevision: RepositoryRevision = { ref: revision.ref, sha: revision.sha };
 
     if (revision.empty) {
@@ -294,11 +325,13 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         { owner: query.owner, repo: query.repo, sha: revision.sha, private: repository.private },
         'served repository snapshot from cache',
       );
-      return cached;
+      return withRequestedRef(cached, resolvedRevision.ref);
     }
 
     const pendingLoad = inFlight.get(key);
-    if (pendingLoad !== undefined) return pendingLoad;
+    if (pendingLoad !== undefined) {
+      return withRequestedRef(await pendingLoad, resolvedRevision.ref);
+    }
 
     const pending = (async () => {
       logger?.debug(
@@ -315,8 +348,9 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         query.owner,
         query.repo,
         revision.sha ?? revision.ref,
+        { signal },
       );
-      const extracted = await extractTarballSnapshot(download.stream);
+      const extracted = await extractTarballSnapshot(download.stream, { signal });
       return toSnapshotResult(repository, resolvedRevision, extracted);
     })()
       .then((result) => {
@@ -343,15 +377,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       throw new ApiProblemError(404, `File "${parsed.data}" was not found.`);
     }
 
-    const classification = classifyFile(entry.path);
     const name = entry.path.split('/').pop() ?? entry.path;
     const file: RepositoryFile = {
       path: entry.path,
       name,
       size: entry.size,
-      fileClass: classification.fileClass,
-      isManifest: classification.isManifest,
-      language: classification.language,
+      fileClass: entry.fileClass,
+      isManifest: entry.isManifest,
+      language: entry.language,
       isBinary: entry.isBinary,
       content: entry.content,
       contentTruncated: entry.contentTruncated,

@@ -491,13 +491,19 @@ describe('RFC 9457 parameter validation', () => {
 
 describe('sanitized upstream failures', () => {
   it('maps a rejected token to 401 without echoing the token', async () => {
+    const rejectedToken = 'ghp_rejected_secret_token';
     const fake = createFakeGitHub({ 'octo/hello': { metadataStatus: 401 } });
-    const { app } = createTestApp({ githubFetch: fake.fetch });
+    const { app, logs } = createTestApp({ githubFetch: fake.fetch });
 
-    const response = await app.handle(request('/api/v1/repositories/octo/hello/files'));
+    const response = await app.handle(
+      request('/api/v1/repositories/octo/hello/files', { [GITHUB_TOKEN_HEADER]: rejectedToken }),
+    );
 
     expect(response.status).toBe(401);
     expect(response.headers.get('content-type')).toBe('application/problem+json');
+    const raw = await response.text();
+    expect(raw).not.toContain(rejectedToken);
+    expect(JSON.stringify(logs.entries())).not.toContain(rejectedToken);
   });
 
   it('maps a permission denial to 403', async () => {
@@ -628,6 +634,8 @@ describe('private-repository isolation', () => {
       request('/api/v1/repositories/octo/secret/files', { [GITHUB_TOKEN_HEADER]: 'token-a' }),
     );
     expect(first.status).toBe(200);
+    expect(first.headers.get('cache-control')).toBe('private, no-store');
+    expect(first.headers.get('vary')).toBe(GITHUB_TOKEN_HEADER);
     expect(tarballCallsFor(fake, 'secret')).toBe(1);
 
     const cached = await app.handle(

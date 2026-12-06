@@ -438,4 +438,15 @@ describe('Octokit retry policy', () => {
     expect(metadata.owner).toBe('octo');
     expect(calls).toBe(2);
   });
+
+  it('drops malformed non-numeric retry-after headers from upstream rate limits', async () => {
+    const client = createClient(() =>
+      errorResponse(429, 'rate limited', { 'retry-after': 'not-a-valid-header-value' }),
+    );
+
+    const problem = await captureProblem(client.getRepository('octo', 'hello'));
+
+    expect(problem.status).toBe(429);
+    expect(problem.headers?.['retry-after']).toBeUndefined();
+  });
 });

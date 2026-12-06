@@ -186,12 +186,19 @@ export function repositoryRoutes<const App extends AnyElysia>(
 ) {
   return app.get(
     '/repositories/:owner/:repo/files',
-    async ({ params, query, request, requestId }) => {
+    async ({ params, query, request, requestId, set }) => {
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const base = { owner: params.owner, repo: params.repo, ref: query.ref, token };
+      const applyIsolationHeaders = (isPrivate: boolean): void => {
+        set.headers.vary = GITHUB_TOKEN_HEADER;
+        if (isPrivate || (token !== undefined && token.trim().length > 0)) {
+          set.headers['cache-control'] = 'private, no-store';
+        }
+      };
 
       if (query.path === undefined) {
         const snapshot = await options.repositoryService.getSnapshot(base);
+        applyIsolationHeaders(snapshot.repository.private);
 
         return success(
           {
@@ -209,6 +216,7 @@ export function repositoryRoutes<const App extends AnyElysia>(
       }
 
       const result = await options.repositoryService.getFile({ ...base, path: query.path });
+      applyIsolationHeaders(result.repository.private);
 
       return success(
         {
