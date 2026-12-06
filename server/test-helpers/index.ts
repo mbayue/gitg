@@ -1,16 +1,14 @@
 import type { DestinationStream } from 'pino';
 
 /**
- * Single source of truth for the integration-test database URL. Every suite
- * resolves the same default so CI and local runs cannot drift between host
- * ports (historically `5432` in one suite and `5433` in another).
+ * Single source of truth for the integration-test database URL. Tests never
+ * fall back to `DATABASE_URL` (which may be the application database `gitg`):
+ * they read `TEST_DATABASE_URL` and otherwise use the dedicated `gitg_test`
+ * default so a missing variable can never run migrations or scratch-database
+ * `DROP`s against application data.
  */
 export function resolveTestDatabaseUrl(): string {
-  return (
-    process.env.TEST_DATABASE_URL ??
-    process.env.DATABASE_URL ??
-    'postgresql://gitg:gitg@localhost:5432/gitg_test'
-  );
+  return process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5432/gitg_test';
 }
 
 export interface LogCapture {

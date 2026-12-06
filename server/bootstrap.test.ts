@@ -154,6 +154,34 @@ describe('signal handling', () => {
     });
   }
 
+  it('removes both signal listeners when shutdown() is called directly', async () => {
+    const signals = new EventEmitter();
+    const env = parseEnv(BASE_ENV);
+    const staticDir = join(tmpdir(), `gitg-direct-shutdown-${Date.now()}`);
+    const lifecycle = startServer({
+      env,
+      logger,
+      staticDir,
+      port: 0,
+      registerSignalHandlers: true,
+      signalTarget: signals,
+      exit: () => undefined,
+    });
+
+    try {
+      expect(signals.listenerCount('SIGINT')).toBe(1);
+      expect(signals.listenerCount('SIGTERM')).toBe(1);
+
+      await lifecycle.shutdown();
+
+      expect(signals.listenerCount('SIGINT')).toBe(0);
+      expect(signals.listenerCount('SIGTERM')).toBe(0);
+    } finally {
+      signals.removeAllListeners();
+      await lifecycle.shutdown().catch(() => undefined);
+    }
+  });
+
   it('logs structured diagnostics and exits 1 without unhandled rejections when shutdown fails', async () => {
     const signals = new EventEmitter();
     const logs = captureLogs();

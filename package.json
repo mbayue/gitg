@@ -10,6 +10,7 @@
     "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
+    "check": "bun run lint && bun run typecheck && bun test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun server/db/migrate-cli.ts"
   },

@@ -74,7 +74,7 @@ export interface ServerLifecycle {
  */
 export function startServer(options: StartServerOptions): ServerLifecycle {
   const logger = options.logger ?? createLogger({ level: options.env.LOG_LEVEL });
-  const database = createDatabase(options.env.DATABASE_URL);
+  const database = createDatabase(options.env.DATABASE_URL, { logger });
   const app = createApp({
     env: options.env,
     logger,
@@ -85,13 +85,15 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
   const port = options.port ?? options.env.PORT;
   app.listen(port);
 
-  const shutdown = createGracefulShutdown({
+  const baseShutdown = createGracefulShutdown({
     stopServer: async () => {
       await app.stop();
     },
     closeDatabase: () => database.close(),
     ...options.shutdownTargets,
   });
+
+  let shutdown = baseShutdown;
 
   if (options.registerSignalHandlers !== false) {
     const signalTarget = options.signalTarget ?? process;
@@ -110,9 +112,6 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
     };
 
     const handleSignal = (signal: NodeJS.Signals): void => {
-      // Remove first so a repeated signal cannot re-enter and nothing leaks.
-      removeSignalHandlers();
-
       shutdown().then(
         () => exit(0),
         (error: unknown) => {
@@ -124,6 +123,14 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
 
     signalTarget.once('SIGINT', onSigint);
     signalTarget.once('SIGTERM', onSigterm);
+
+    // Unregister on every shutdown path, whether reached through a signal or a
+    // direct `lifecycle.shutdown()` call, so a leftover handler cannot intercept
+    // a later signal and keep the process alive.
+    shutdown = () => {
+      removeSignalHandlers();
+      return baseShutdown();
+    };
   }
 
   logger.info({ port, nodeEnv: options.env.NODE_ENV }, 'gitg HTTP server listening');

@@ -78,7 +78,10 @@ export class ApiProblemError extends Error {
     this.name = 'ApiProblemError';
     this.status = status;
     this.type = options.type ?? 'about:blank';
-    this.title = options.title ?? statusTitle(status);
+    // RFC 9457: `about:blank` problem types MUST use the standard HTTP status
+    // phrase as their title; a custom title requires a custom `type` URI.
+    this.title =
+      this.type === 'about:blank' ? statusTitle(status) : (options.title ?? statusTitle(status));
     this.detail = detail;
     this.errors = options.errors;
     this.headers = options.headers;

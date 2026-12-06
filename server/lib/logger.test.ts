@@ -141,6 +141,111 @@ describe('createLogger', () => {
     });
   });
 
+  it('redacts secret keys at arbitrary nesting depth', () => {
+    const capture = captureLogs();
+    const logger = createLogger({ destination: capture.destination });
+
+    logger.info(
+      {
+        l1: {
+          l2: {
+            l3: {
+              l4: {
+                l5: {
+                  l6: {
+                    GITHUB_TOKEN: 'deep-six-token',
+                    x_github_token: 'deep-header-secret',
+                    fine: 'keep-me',
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      'deep payload',
+    );
+
+    const serialized = JSON.stringify(capture.entries());
+    expect(serialized).not.toContain('deep-six-token');
+    expect(serialized).not.toContain('deep-header-secret');
+
+    expect(capture.entries()[0]).toMatchObject({
+      l1: {
+        l2: {
+          l3: {
+            l4: {
+              l5: {
+                l6: {
+                  GITHUB_TOKEN: '[REDACTED]',
+                  x_github_token: '[REDACTED]',
+                  fine: 'keep-me',
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it('redacts BYOK credential headers and proxy authorization', () => {
+    const capture = captureLogs();
+    const logger = createLogger({ destination: capture.destination });
+
+    logger.info(
+      {
+        headers: {
+          'x-github-token': 'byok-github-secret',
+          'X-Api-Key': 'byok-api-secret',
+          'x-openai-api-key': 'byok-openai-secret',
+          'x-anthropic-api-key': 'byok-anthropic-secret',
+          'x-goog-api-key': 'byok-google-secret',
+          'proxy-authorization': 'byok-proxy-secret',
+          'X-Request-Id': 'req_9',
+        },
+      },
+      'request headers',
+    );
+
+    const serialized = JSON.stringify(capture.entries());
+    for (const secret of [
+      'byok-github-secret',
+      'byok-api-secret',
+      'byok-openai-secret',
+      'byok-anthropic-secret',
+      'byok-google-secret',
+      'byok-proxy-secret',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+
+    expect(capture.entries()[0]).toMatchObject({
+      headers: {
+        'x-github-token': '[REDACTED]',
+        'X-Api-Key': '[REDACTED]',
+        'x-openai-api-key': '[REDACTED]',
+        'x-anthropic-api-key': '[REDACTED]',
+        'x-goog-api-key': '[REDACTED]',
+        'proxy-authorization': '[REDACTED]',
+        'X-Request-Id': 'req_9',
+      },
+    });
+  });
+
+  it('handles circular references without throwing or leaking secrets', () => {
+    const capture = captureLogs();
+    const logger = createLogger({ destination: capture.destination });
+    const circular: Record<string, unknown> = { token: 'circular-secret' };
+    circular.self = circular;
+
+    logger.info({ payload: circular }, 'circular payload');
+
+    const serialized = JSON.stringify(capture.entries());
+    expect(serialized).not.toContain('circular-secret');
+    expect(serialized).toContain('[Circular]');
+  });
+
   it('only emits entries at or above the configured level', () => {
     const capture = captureLogs();
     const logger = createLogger({ level: 'warn', destination: capture.destination });
@@ -177,6 +282,29 @@ describe('redactSecrets', () => {
     expect(redacted).toContain('Bearer [REDACTED]');
     expect(redacted).toContain('access_token=[REDACTED]');
   });
+
+  it('scrubs compound snake_case and camelCase secret keys', () => {
+    const raw = [
+      'GITHUB_TOKEN=gh_secret_value',
+      'client_secret=client-secret-value',
+      'access_token=access-secret-value',
+      'api_key=api-key-value',
+      'DATABASE_URL=postgres://gitg:db-pass@localhost:5432/gitg',
+    ].join(' ');
+
+    const redacted = redactSecrets(raw);
+
+    expect(redacted).not.toContain('gh_secret_value');
+    expect(redacted).not.toContain('client-secret-value');
+    expect(redacted).not.toContain('access-secret-value');
+    expect(redacted).not.toContain('api-key-value');
+    expect(redacted).not.toContain('db-pass');
+
+    expect(redacted).toContain('GITHUB_TOKEN=[REDACTED]');
+    expect(redacted).toContain('client_secret=[REDACTED]');
+    expect(redacted).toContain('access_token=[REDACTED]');
+    expect(redacted).toContain('api_key=[REDACTED]');
+  });
 });
 
 describe('serializeErrorForLog', () => {
@@ -202,6 +330,13 @@ describe('serializeErrorForLog', () => {
     expect(serializeErrorForLog('token=plain-secret')).toEqual({
       type: 'UnknownError',
       message: 'token=[REDACTED]',
+    });
+  });
+
+  it('falls back safely when the thrown value cannot be stringified', () => {
+    expect(serializeErrorForLog(Object.create(null))).toEqual({
+      type: 'UnknownError',
+      message: '[unserializable error]',
     });
   });
 });

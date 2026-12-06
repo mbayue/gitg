@@ -163,11 +163,15 @@ describe('OpenAPI documentation', () => {
     expect(problemResponse).toBeDefined();
     expect(problemResponse?.description).toContain('problem+json');
 
-    const problemSchema = problemResponse?.content['application/json']?.schema;
+    const problemSchema = problemResponse?.content['application/problem+json']?.schema;
     expect(problemSchema).toBeDefined();
     const serializedProblem = JSON.stringify(problemSchema);
     expect(serializedProblem).toContain('requestId');
     expect(serializedProblem).toContain('instance');
+
+    // The wire response is application/problem+json, so the spec must not
+    // document the 503 under the default application/json content type.
+    expect(problemResponse?.content['application/json']).toBeUndefined();
   });
 
   it('serves the interactive Scalar documentation at /openapi', async () => {

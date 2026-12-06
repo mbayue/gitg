@@ -3,6 +3,11 @@ import { ApiProblemError } from '@server/lib/http/problem';
 export interface RateLimitBucket {
   readonly count: number;
   readonly resetAt: number;
+  /**
+   * Marks a bucket handed out by the bounded overflow policy. The store never
+   * counts these against a real client key, and the limiter always denies them.
+   */
+  readonly overflow?: boolean;
 }
 
 export interface RateLimitStore {
@@ -10,45 +15,77 @@ export interface RateLimitStore {
   reset(): void;
 }
 
-const MAX_BUCKETS = 10_000;
+const DEFAULT_MAX_BUCKETS = 10_000;
+
+export interface MemoryRateLimitStoreOptions {
+  /** Maximum number of tracked client keys before the overflow policy kicks in. */
+  readonly maxBuckets?: number;
+}
 
 /**
  * Fixed-window counter store. One instance is created per application factory,
  * so tests and independent `createApp` calls never share quota.
+ *
+ * When the map is full it first evicts expired buckets. If every bucket is
+ * still live, an unseen key is routed to a shared overflow bucket and denied;
+ * active buckets are never deleted, because deleting them would reset a live
+ * client's quota back to one.
  */
 export class MemoryRateLimitStore implements RateLimitStore {
   private readonly buckets = new Map<string, RateLimitBucket>();
+  private readonly maxBuckets: number;
+  private overflow: RateLimitBucket | undefined;
+
+  constructor(options: MemoryRateLimitStoreOptions = {}) {
+    this.maxBuckets = options.maxBuckets ?? DEFAULT_MAX_BUCKETS;
+  }
 
   consume(key: string, now: number, windowMs: number): RateLimitBucket {
     const existing = this.buckets.get(key);
 
-    if (!existing || now >= existing.resetAt) {
-      if (this.buckets.size >= MAX_BUCKETS) this.sweep(now);
-
-      const bucket: RateLimitBucket = { count: 1, resetAt: now + windowMs };
+    if (existing && now < existing.resetAt) {
+      const bucket: RateLimitBucket = { count: existing.count + 1, resetAt: existing.resetAt };
       this.buckets.set(key, bucket);
       return bucket;
     }
 
-    const bucket: RateLimitBucket = { count: existing.count + 1, resetAt: existing.resetAt };
+    // A new or expired window for this key. Only the arrival of an unseen key
+    // can grow the map, so that is the only case that needs bounding.
+    if (!existing && this.buckets.size >= this.maxBuckets) {
+      this.sweepExpired(now);
+
+      if (this.buckets.size >= this.maxBuckets) {
+        return this.consumeOverflow(now, windowMs);
+      }
+    }
+
+    const bucket: RateLimitBucket = { count: 1, resetAt: now + windowMs };
     this.buckets.set(key, bucket);
     return bucket;
   }
 
   reset(): void {
     this.buckets.clear();
+    this.overflow = undefined;
   }
 
-  private sweep(now: number): void {
-    for (const [key, bucket] of this.buckets) {
-      if (now >= bucket.resetAt) this.buckets.delete(key);
+  private consumeOverflow(now: number, windowMs: number): RateLimitBucket {
+    if (!this.overflow || now >= this.overflow.resetAt) {
+      this.overflow = { count: 1, resetAt: now + windowMs, overflow: true };
+    } else {
+      this.overflow = {
+        count: this.overflow.count + 1,
+        resetAt: this.overflow.resetAt,
+        overflow: true,
+      };
     }
 
-    // Bound hostile key growth even when every bucket is still live.
-    const target = Math.floor(MAX_BUCKETS / 2);
-    for (const key of this.buckets.keys()) {
-      if (this.buckets.size <= target) break;
-      this.buckets.delete(key);
+    return this.overflow;
+  }
+
+  private sweepExpired(now: number): void {
+    for (const [key, bucket] of this.buckets) {
+      if (now >= bucket.resetAt) this.buckets.delete(key);
     }
   }
 }
@@ -67,9 +104,15 @@ export interface RateLimiterOptions {
   readonly windowMs: number;
   readonly now?: () => number;
   readonly store?: RateLimitStore;
+  /**
+   * Trust `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip`. Defaults to
+   * `false`: only enable behind a reverse proxy that overwrites those headers.
+   */
+  readonly trustProxy?: boolean;
 }
 
 export interface RateLimiter {
+  readonly trustProxy: boolean;
   check(key: string): RateLimitResult;
   reset(): void;
 }
@@ -79,41 +122,57 @@ export interface RateLimitServer {
 }
 
 /**
- * Prefer the real socket address. Forwarded headers are only consulted for
- * offline `app.handle` tests and deployments where a trusted reverse proxy
- * overwrites them.
+ * Resolve the client identity used for quota. By default the real socket
+ * address wins and forwarded headers are ignored, so a spoofed
+ * `x-forwarded-for` cannot rotate a client's quota when the server is directly
+ * reachable. Forwarded headers are consulted only when `trustProxy` is true,
+ * which is why `server.requestIP` still falls back to a stable `'unknown'` key
+ * for offline `app.handle` tests with no socket.
  */
-export function rateLimitKey(request: Request, server?: RateLimitServer | null): string {
+export function rateLimitKey(
+  request: Request,
+  server?: RateLimitServer | null,
+  trustProxy = false,
+): string {
+  if (trustProxy) {
+    const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+    if (forwarded) return forwarded;
+
+    const realIp = request.headers.get('x-real-ip')?.trim();
+    if (realIp) return realIp;
+
+    const cfConnectingIp = request.headers.get('cf-connecting-ip')?.trim();
+    if (cfConnectingIp) return cfConnectingIp;
+  }
+
   const socketAddress = server?.requestIP(request)?.address;
   if (socketAddress) return socketAddress;
 
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  if (forwarded) return forwarded;
-
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-
-  return request.headers.get('cf-connecting-ip')?.trim() || 'unknown';
+  return 'unknown';
 }
 
 export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
   const store = options.store ?? new MemoryRateLimitStore();
   const now = options.now ?? Date.now;
+  const trustProxy = options.trustProxy ?? false;
 
   return {
+    trustProxy,
     check(key: string): RateLimitResult {
       const at = now();
       const bucket = store.consume(key, at, options.windowMs);
-      const remaining = Math.max(0, options.max - bucket.count);
+      const overflow = bucket.overflow === true;
+      const overQuota = overflow || bucket.count > options.max;
+      const remaining = overflow ? 0 : Math.max(0, options.max - bucket.count);
       const secondsToReset = Math.max(0, Math.ceil((bucket.resetAt - at) / 1000));
 
       return {
-        allowed: bucket.count <= options.max,
+        allowed: !overQuota,
         limit: options.max,
         remaining,
         resetAt: bucket.resetAt,
         secondsToReset,
-        retryAfterSeconds: bucket.count > options.max ? Math.max(1, secondsToReset) : 0,
+        retryAfterSeconds: overQuota ? Math.max(1, secondsToReset) : 0,
       };
     },
     reset(): void {
@@ -139,7 +198,7 @@ export function rateLimitHook(limiter: RateLimiter) {
   return ({ request, server, set }: RateLimitHookContext): void => {
     if (request.method === 'OPTIONS') return;
 
-    const result = limiter.check(rateLimitKey(request, server));
+    const result = limiter.check(rateLimitKey(request, server, limiter.trustProxy));
 
     set.headers['ratelimit-limit'] = result.limit;
     set.headers['ratelimit-remaining'] = result.remaining;
