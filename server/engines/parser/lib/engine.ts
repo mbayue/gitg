@@ -12,6 +12,7 @@ import {
 import { finalizeManifests, MANIFEST_PARSERS } from './manifests';
 import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
+import { createJavaResolutionContext } from './resolve-java';
 import { createPythonResolutionContext } from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
 import { createSourceResolvers, type SourceResolver } from './source-resolvers';
@@ -70,6 +71,12 @@ function validateOptions(options: ParseSnapshotOptions | undefined): void {
   }
 }
 
+interface PendingReference {
+  readonly fromPath: string;
+  readonly raw: RawImport;
+  readonly resolver: SourceResolver;
+}
+
 function parseFiles(
   files: readonly ParseFileInput[],
   options: ParseSnapshotOptions | undefined,
@@ -94,12 +101,12 @@ function parseFiles(
   const fileMetrics: FileMetrics[] = [];
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
+  const paths = textFiles.map((entry) => entry.path);
   const tsconfigs = createTsConfigIndex(textFiles, run);
-  const python = createPythonResolutionContext(
-    textFiles.map((entry) => entry.path),
-    run,
-  );
-  const resolvers = createSourceResolvers(run, python, tsconfigs);
+  const python = createPythonResolutionContext(paths, run);
+  const java = createJavaResolutionContext(paths);
+  const resolvers = createSourceResolvers(run, python, java, tsconfigs);
+  const pending: PendingReference[] = [];
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -142,12 +149,30 @@ function parseFiles(
     );
     if (extraction === undefined) continue;
 
-    const references = extraction.imports.map((raw) => toReference(entry.path, raw, run, resolver));
-    const kept = run.addImports(entry.path, references);
+    for (const raw of extraction.imports) pending.push({ fromPath: entry.path, raw, resolver });
+    if (extraction.packageName !== undefined) {
+      java.addPackageDeclaration(entry.path, extraction.packageName);
+    }
     exportCounts.set(entry.path, extraction.exportCount);
-    const specifiers = specifierSets.get(entry.path) ?? new Set<string>();
+  }
+
+  const referencesByPath = new Map<string, ImportReference[]>();
+  for (const pendingReference of pending) {
+    const reference = toReference(
+      pendingReference.fromPath,
+      pendingReference.raw,
+      run,
+      pendingReference.resolver,
+    );
+    const references = referencesByPath.get(pendingReference.fromPath) ?? [];
+    references.push(reference);
+    referencesByPath.set(pendingReference.fromPath, references);
+  }
+  for (const [path, references] of referencesByPath) {
+    const kept = run.addImports(path, references);
+    const specifiers = new Set<string>();
     for (const reference of kept) specifiers.add(reference.specifier);
-    specifierSets.set(entry.path, specifiers);
+    specifierSets.set(path, specifiers);
   }
 
   for (const entry of textFiles) {

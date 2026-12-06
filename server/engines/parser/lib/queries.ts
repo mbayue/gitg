@@ -30,6 +30,15 @@ export const GO_QUERY = `
          (raw_string_literal (raw_string_literal_content) @path)]) @import
 `;
 
+/**
+ * Java declarations. Static and wildcard markers are read from the matched
+ * `import_declaration` node in `extract-java.ts`, so one match per statement.
+ */
+export const JAVA_QUERY = `
+(package_declaration [(scoped_identifier) (identifier)] @package)
+(import_declaration [(scoped_identifier) (identifier)] @name) @import
+`;
+
 export const RUST_QUERY = `
 (mod_item !body name: (identifier) @mod) @mod_decl
 (use_declaration argument: (_) @use_tree) @use
