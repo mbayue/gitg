@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'bun:test';
+import type { ImportReference } from '../index';
+import { file, loadTestEngine } from './fixtures';
+
+async function importsOf(path: string, content: string): Promise<ImportReference[]> {
+  const engine = await loadTestEngine();
+  const result = await engine.parseSnapshot([file(path, content)]);
+  return [...result.importReferences];
+}
+
+describe('TS/JS ImportReference extraction', () => {
+  it('records import type and inline type specifiers as typeOnly', async () => {
+    const refs = await importsOf(
+      'src/a.ts',
+      "import type { A } from './types';\nimport { b, type C } from './b';\nimport { d } from './d';\n",
+    );
+
+    expect(refs.map((ref) => [ref.specifier, ref.line, ref.typeOnly])).toEqual([
+      ['./types', 1, true],
+      ['./b', 2, false],
+      ['./d', 3, false],
+    ]);
+  });
+
+  it('records require and export-star and named re-exports with line numbers', async () => {
+    const refs = await importsOf(
+      'src/index.js',
+      "const x = require('./x');\nexport * from './star';\nexport { y } from './y';\n",
+    );
+
+    expect(refs.map((ref) => [ref.specifier, ref.line])).toEqual([
+      ['./x', 1],
+      ['./star', 2],
+      ['./y', 3],
+    ]);
+  });
+
+  it('records a string-literal dynamic import and marks import(variable) unresolved', async () => {
+    const refs = await importsOf(
+      'src/lazy.ts',
+      "const a = await import('./lazy-a');\nconst name = './b';\nconst c = import(name);\n",
+    );
+
+    const literal = refs.find((ref) => ref.specifier === './lazy-a');
+    expect(literal?.resolution.kind).toBe('unresolved');
+    const variable = refs.find((ref) => ref.line === 3);
+    expect(variable?.resolution).toEqual({ kind: 'unresolved' });
+  });
+
+  it('counts unique specifiers in importCount and keeps duplicate references', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/dup.ts', "import './same';\nimport './same';\nexport * from './other';\n"),
+    ]);
+
+    expect(result.importReferences).toHaveLength(3);
+    const [metric] = result.fileMetrics;
+    expect(metric?.importCount).toBe(2);
+    expect(metric?.exportCount).toBe(1);
+  });
+});
+
+describe('relative resolution', () => {
+  it('resolves extensionless and index specifiers through the candidate order', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/app.ts', "import './lib';\nimport './dir';\nimport '../shared/util';\n"),
+      file('src/lib.tsx', ''),
+      file('src/dir/index.ts', ''),
+      file('shared/util.js', ''),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'file', targetPath: 'src/lib.tsx' },
+      { kind: 'file', targetPath: 'src/dir/index.ts' },
+      { kind: 'file', targetPath: 'shared/util.js' },
+    ]);
+  });
+
+  it('maps .js specifiers back to TypeScript sources', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/main.ts', "import './feature.js';\nimport './cfg.mjs';\n"),
+      file('src/feature.ts', ''),
+      file('src/cfg.mts', ''),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'file', targetPath: 'src/feature.ts' },
+      { kind: 'file', targetPath: 'src/cfg.mts' },
+    ]);
+  });
+
+  it('marks a relative specifier that climbs above the repo root unresolved', async () => {
+    const refs = await importsOf('src/a.ts', "import '../../../escape';\n");
+
+    expect(refs[0]?.resolution).toEqual({ kind: 'unresolved' });
+  });
+
+  it('marks bare specifiers external with the package name', async () => {
+    const refs = await importsOf(
+      'src/a.ts',
+      "import 'react';\nimport 'react-dom/client';\nimport '@scope/pkg/sub';\n",
+    );
+
+    expect(refs.map((ref) => ref.resolution)).toEqual([
+      { kind: 'external', packageName: 'react' },
+      { kind: 'external', packageName: 'react-dom' },
+      { kind: 'external', packageName: '@scope/pkg' },
+    ]);
+  });
+
+  it('records an overlong specifier as unresolved, cut to 1,024 characters', async () => {
+    const long = `./${'a'.repeat(1100)}`;
+    const refs = await importsOf('src/a.ts', `import '${long}';\n`);
+
+    expect(refs[0]?.specifier.length).toBe(1024);
+    expect(refs[0]?.resolution).toEqual({ kind: 'unresolved' });
+  });
+});
+
+describe('FileMetrics', () => {
+  it('scores with v3 weights, capping each term at 1', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('a.ts', 'export const x = 1;\n')]);
+
+    const [metric] = result.fileMetrics;
+    expect(metric?.loc).toBe(1);
+    expect(metric?.complexityScore).toBeCloseTo((1 / 2000) * 0.5 + (1 / 50) * 0.2, 10);
+  });
+
+  it('gives non-source text files line counts and zero imports', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('notes.md', 'one\ntwo\nthree')]);
+
+    expect(result.fileMetrics).toEqual([
+      {
+        path: 'notes.md',
+        loc: 3,
+        importCount: 0,
+        exportCount: 0,
+        complexityScore: 0.5 * (3 / 2000),
+      },
+    ]);
+  });
+});
+
+describe('Dockerfile manifest', () => {
+  it('records FROM images as build dependencies and excludes build-stage aliases', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'Dockerfile',
+        'FROM node:22-alpine AS build\nRUN bun install\nFROM build AS test\nFROM oven/bun:1.4 AS run\n',
+      ),
+    ]);
+
+    expect(result.dependencies.map((dep) => [dep.name, dep.versionSpec ?? null])).toEqual([
+      ['node', '22-alpine'],
+      ['oven/bun', '1.4'],
+    ]);
+    expect(result.dependencies.every((dep) => dep.ecosystem === 'docker')).toBe(true);
+  });
+});

@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'bun:test';
+import { file, loadTestEngine } from './fixtures';
+
+describe('root Package detection', () => {
+  it('reports the root Package when a root Dockerfile exists', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('Dockerfile', 'FROM alpine:3.20\n')]);
+
+    expect(result.packages).toEqual([
+      { ecosystem: 'docker', manager: 'docker', rootPath: '', manifestPath: 'Dockerfile' },
+    ]);
+  });
+
+  it('reports no Package when no root manifest exists', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('src/a.ts', "import 'x';")]);
+
+    expect(result.packages).toEqual([]);
+  });
+});
+
+describe('robustness', () => {
+  it('turns an unparseable source file into source_parse_failed and continues', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('bad.ts', 'export const = = ;;; ((('),
+      file('good.ts', "import './ok';"),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'bad.ts',
+      'source_parse_failed',
+    ]);
+    expect(result.importReferences.some((ref) => ref.fromPath === 'good.ts')).toBe(true);
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['bad.ts', 'good.ts']);
+  });
+
+  it('keeps diagnostics free of file content', async () => {
+    const engine = await loadTestEngine();
+    const secret = 'SECRET_TOKEN_123';
+    const result = await engine.parseSnapshot([file('bad.ts', `const ${secret} = = ;;;`)]);
+
+    expect(JSON.stringify(result.diagnostics)).not.toContain(secret);
+  });
+
+  it('round-trips prototype-like names as ordinary names', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('__proto__.ts', "import '__proto__';\nimport 'constructor';\n"),
+      file('constructor.ts', ''),
+    ]);
+
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual([
+      '__proto__.ts',
+      'constructor.ts',
+    ]);
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'external', packageName: '__proto__' },
+      { kind: 'external', packageName: 'constructor' },
+    ]);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('does not grow memory when the same bad file is parsed many times', async () => {
+    const engine = await loadTestEngine();
+    const bad = file('bad.ts', 'export const = = ;;; (((');
+    for (let index = 0; index < 50; index += 1) {
+      await engine.parseSnapshot([bad]);
+    }
+
+    const before = process.memoryUsage().heapUsed;
+    for (let index = 0; index < 500; index += 1) {
+      await engine.parseSnapshot([bad]);
+    }
+    const growth = process.memoryUsage().heapUsed - before;
+
+    expect(growth).toBeLessThan(64 * 1024 * 1024);
+  });
+});
+
+describe('budgets, deadlines, and abort', () => {
+  it('stops at the parsed-bytes budget, keeps line counts, and sets truncated', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [file('a.ts', "import './a';\n"), file('b.ts', "import './b';\n")],
+      { parsedBytesBudget: 20 },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('parse_budget_exhausted');
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts', 'b.ts']);
+    expect(result.importReferences.map((ref) => ref.fromPath)).toEqual(['a.ts']);
+  });
+
+  it('keeps partial results when the signal is aborted', async () => {
+    const engine = await loadTestEngine();
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await engine.parseSnapshot([file('a.ts', "import './a';\n")], {
+      signal: controller.signal,
+    });
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('aborted');
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
+  });
+
+  it('marks the run truncated when the deadline has passed', async () => {
+    const engine = await loadTestEngine();
+
+    const result = await engine.parseSnapshot([file('a.ts', "import './a';\n")], {
+      deadline: Date.now() - 1,
+    });
+
+    expect(result.truncated).toBe(true);
+  });
+});
+
+describe('determinism', () => {
+  it('returns byte-identical output for the same input across runs', async () => {
+    const engine = await loadTestEngine();
+    const files = [
+      file('src/b.ts', "import './a';\nexport * from './c';\n"),
+      file('src/a.ts', "import type { X } from './c';\n"),
+      file('src/c.ts', 'export const c = 1;\n'),
+      file('Dockerfile', 'FROM node:22\n'),
+    ];
+
+    const first = JSON.stringify(await engine.parseSnapshot(files));
+    const second = JSON.stringify(await engine.parseSnapshot([...files].reverse()));
+
+    expect(second).toBe(first);
+  });
+});
