@@ -1,4 +1,5 @@
 import { Language, Parser, Query, type Tree } from 'web-tree-sitter';
+import type { RawImport } from './extract-js';
 import {
   GRAMMAR_IDS,
   GRAMMAR_QUERIES,
@@ -193,12 +194,7 @@ function parseSource(
 
 function toReference(
   fromPath: string,
-  raw: {
-    readonly specifier: string;
-    readonly line: number;
-    readonly typeOnly: boolean;
-    readonly dynamicExpression: boolean;
-  },
+  raw: RawImport,
   run: ParseRun,
   resolver: SourceResolver,
 ): ImportReference {
@@ -207,7 +203,7 @@ function toReference(
   const resolution =
     capped.tooLong || raw.dynamicExpression
       ? ({ kind: 'unresolved' } as const)
-      : resolver(fromPath, capped.specifier);
+      : resolver(fromPath, capped.specifier, raw);
   return {
     fromPath,
     specifier: capped.specifier,

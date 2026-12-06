@@ -14,6 +14,8 @@ export const MAX_DIAGNOSTICS = 10_000;
 export const MAX_IMPORTS_PER_FILE = 5_000;
 export const MAX_DEPENDENCIES_PER_MANIFEST = 2_000;
 export const MAX_SPECIFIER_LENGTH = 1_024;
+export const MAX_WORKSPACE_GLOBS = 200;
+export const MAX_WORKSPACE_GLOB_LENGTH = 256;
 
 const MESSAGES: Record<DiagnosticCode, string> = {
   manifest_malformed: 'Manifest could not be parsed and was skipped.',
@@ -30,6 +32,8 @@ const MESSAGES: Record<DiagnosticCode, string> = {
     'Config extends chain is deeper than 10 levels; the deeper links were skipped.',
   tsconfig_extends_unresolved: 'Config extends a file that is not in the snapshot; it was skipped.',
   paths_capped: 'Config paths exceeded the key or target limit; extra entries were dropped.',
+  workspace_globs_capped:
+    'Workspace manifest exceeded the glob limits; extra patterns were dropped.',
   source_roots_capped: 'Python source roots exceeded the limit; extra roots were ignored.',
   aborted: 'Parsing was aborted; partial results are returned.',
   diagnostics_capped: 'Too many diagnostics; further diagnostics were dropped.',
@@ -52,6 +56,17 @@ export interface GoModuleInfo {
 export interface GoWorkspaceMember {
   readonly directory: string;
   readonly workPath: string;
+}
+
+/** A parsed `Cargo.toml`, kept so `[workspace]` membership can be finalized after all manifests. */
+export interface CargoManifestInfo {
+  readonly directory: string;
+  readonly manifestPath: string;
+  readonly packageName?: string;
+  /** `[workspace]` `members` globs, already sanitized and capped. */
+  readonly members: readonly string[];
+  /** `[workspace]` `exclude` globs, already sanitized and capped. */
+  readonly exclude: readonly string[];
 }
 
 /** A Python manifest at the repository root; the root `Package` is finalized after all manifests. */
@@ -87,10 +102,15 @@ export class ParseRun {
   readonly diagnostics: ParseDiagnostic[] = [];
   readonly goModules: GoModuleInfo[] = [];
   readonly goWorkspaceMembers: GoWorkspaceMember[] = [];
+  readonly cargoManifests: CargoManifestInfo[] = [];
+  /** Cargo crate name to package root path, filled by `finalizeManifests`. */
+  readonly cargoWorkspaceCrates = new Map<string, string>();
   /** Root Python manifests; nested manifests never become `Package`s. */
   readonly pythonRootManifests: PythonRootManifest[] = [];
   /** Directories that hold at least one `.go` file, so Go imports only link to real packages. */
   readonly goPackageDirectories: ReadonlySet<string>;
+  /** Directories that hold a `Cargo.toml`, so workspace globs only match real manifests. */
+  readonly cargoManifestDirectories: ReadonlySet<string>;
   truncated = false;
   bytesUsed = 0;
 
@@ -105,10 +125,15 @@ export class ParseRun {
     this.#paths = paths;
 
     const goPackageDirectories = new Set<string>();
+    const cargoManifestDirectories = new Set<string>();
     for (const path of paths) {
       if (path.endsWith('.go')) goPackageDirectories.add(directorySegments(path).join('/'));
+      if (path === 'Cargo.toml' || path.endsWith('/Cargo.toml')) {
+        cargoManifestDirectories.add(directorySegments(path).join('/'));
+      }
     }
     this.goPackageDirectories = goPackageDirectories;
+    this.cargoManifestDirectories = cargoManifestDirectories;
   }
 
   get bytesBudget(): number {
@@ -180,6 +205,17 @@ export class ParseRun {
       return;
     }
     this.goWorkspaceMembers.push(member);
+  }
+
+  addCargoManifest(info: CargoManifestInfo): void {
+    if (this.cargoManifests.some((existing) => existing.manifestPath === info.manifestPath)) return;
+    this.cargoManifests.push(info);
+  }
+
+  /** Marks a manifest-level workspace glob cap hit: truncated plus a diagnostic. */
+  capWorkspaceGlobs(manifestPath: string): void {
+    this.truncated = true;
+    this.diagnose(manifestPath, 'workspace_globs_capped');
   }
 
   addPythonRootManifest(manifest: PythonRootManifest): void {
