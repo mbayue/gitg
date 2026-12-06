@@ -57,17 +57,26 @@ describe('safety limits', () => {
   it('cuts overlong names to 1,024 characters with one name_too_long per manifest', async () => {
     const engine = await loadTestEngine();
     const long = 'a'.repeat(2_000);
+    const workspaceName = 'b'.repeat(2_000);
 
     const result = await engine.parseSnapshot([
-      file('package.json', JSON.stringify({ name: long, dependencies: { [long]: '1.0.0' } })),
+      file(
+        'package.json',
+        JSON.stringify({
+          name: long,
+          workspaces: ['packages/*'],
+          dependencies: { [long]: '1.0.0' },
+        }),
+      ),
+      file('packages/a/package.json', JSON.stringify({ name: workspaceName })),
       file('Cargo.toml', `[package]\nname = "${long}"\n`),
     ]);
 
-    expect(result.packages.map((pkg) => pkg.name?.length)).toEqual([1_024, 1_024]);
+    expect(result.packages.map((pkg) => pkg.name?.length)).toEqual([1_024, 1_024, 1_024]);
     expect(result.dependencies.map((dep) => dep.name.length)).toEqual([1_024]);
     expect(
       result.diagnostics.filter((diag) => diag.code === 'name_too_long').map((diag) => diag.path),
-    ).toEqual(['Cargo.toml', 'package.json']);
+    ).toEqual(['Cargo.toml', 'package.json', 'packages/a/package.json']);
     expect(result.truncated).toBe(true);
   });
 
