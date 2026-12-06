@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'bun:test';
+import { file, loadTestEngine } from './fixtures';
+
+const LONG_SPECIFIER = `./${'a'.repeat(1_100)}`;
+
+describe('safety limits', () => {
+  it('parses manifests before the budget stops source parsing', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [
+        file('Dockerfile', 'FROM node:22\n'),
+        file('go.work', 'go 1.22\n\nuse ./svc\n'),
+        file('svc/go.mod', 'module example.com/svc\n\nrequire example.com/dep v1.0.0\n'),
+        file('a.ts', "import './a';\n"),
+        file('b.ts', "import './b';\n"),
+      ],
+      { parsedBytesBudget: 0 },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('parse_budget_exhausted');
+    expect(result.importReferences).toEqual([]);
+    expect(result.packages.map((pkg) => [pkg.manager, pkg.manifestPath])).toEqual([
+      ['docker', 'Dockerfile'],
+      ['go', 'svc/go.mod'],
+    ]);
+    expect(result.dependencies.map((dep) => [dep.manifestPath, dep.name])).toEqual([
+      ['Dockerfile', 'node'],
+      ['svc/go.mod', 'example.com/dep'],
+    ]);
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual([
+      'Dockerfile',
+      'a.ts',
+      'b.ts',
+      'go.work',
+      'svc/go.mod',
+    ]);
+  });
+
+  it('ends an already-passed-deadline run without rejecting', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('a.ts', "import './a';\n")], {
+      deadline: Date.now() - 1,
+    });
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('parse_budget_exhausted');
+    expect(result.importReferences).toEqual([]);
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
+  });
+
+  it('ends an already-aborted run without rejecting', async () => {
+    const engine = await loadTestEngine();
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await engine.parseSnapshot([file('a.ts', "import './a';\n")], {
+      signal: controller.signal,
+    });
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('aborted');
+    expect(result.importReferences).toEqual([]);
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
+  });
+
+  it('caps ImportReferences per file at 5,000 with imports_capped', async () => {
+    const engine = await loadTestEngine();
+    const content = Array.from(
+      { length: 5_001 },
+      (_unused, index) => `import './m${index}';\n`,
+    ).join('');
+
+    const result = await engine.parseSnapshot([file('many.ts', content)]);
+
+    expect(result.importReferences).toHaveLength(5_000);
+    expect(result.importReferences[0]?.specifier).toBe('./m0');
+    expect(result.importReferences.at(-1)?.specifier).toBe('./m4999');
+    expect(result.fileMetrics[0]?.importCount).toBe(5_000);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('imports_capped');
+    expect(result.truncated).toBe(true);
+  });
+
+  it('cuts overlong specifiers to 1,024 characters and marks the run truncated', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('a.ts', `import '${LONG_SPECIFIER}';\n`)]);
+
+    expect(result.importReferences[0]?.specifier).toHaveLength(1_024);
+    expect(result.importReferences[0]?.resolution).toEqual({ kind: 'unresolved' });
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('specifier_too_long');
+    expect(result.truncated).toBe(true);
+  });
+
+  it('caps Dependencies per manifest at 2,000 with dependencies_capped', async () => {
+    const engine = await loadTestEngine();
+    const content = Array.from({ length: 2_001 }, (_unused, index) => `pkg${index}\n`).join('');
+
+    const result = await engine.parseSnapshot([file('requirements.txt', content)]);
+
+    expect(result.dependencies).toHaveLength(2_000);
+    expect(result.dependencies[0]?.name).toBe('pkg0');
+    expect(result.dependencies.some((dep) => dep.name === 'pkg1999')).toBe(true);
+    expect(result.dependencies.some((dep) => dep.name === 'pkg2000')).toBe(false);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('dependencies_capped');
+    expect(result.truncated).toBe(true);
+  });
+
+  it('caps diagnostics at 10,000 then appends one diagnostics_capped entry', async () => {
+    const engine = await loadTestEngine();
+    const files = Array.from({ length: 10_001 }, (_unused, index) =>
+      file(`m${index}/requirements.txt`, '!bad\n'),
+    );
+
+    const result = await engine.parseSnapshot(files);
+
+    expect(result.diagnostics).toHaveLength(10_001);
+    expect(
+      result.diagnostics.slice(0, 10_000).every((diag) => diag.code === 'manifest_malformed'),
+    ).toBe(true);
+    expect(result.diagnostics.at(-1)).toMatchObject({
+      path: null,
+      code: 'diagnostics_capped',
+    });
+    expect(result.truncated).toBe(true);
+  });
+
+  it('returns an empty, well-formed result for an all-binary snapshot', async () => {
+    const engine = await loadTestEngine();
+
+    const result = await engine.parseSnapshot([
+      file('image.png', null),
+      file('archive.tar.gz', null),
+      file('lib.wasm', null),
+    ]);
+
+    expect(result).toEqual({
+      importReferences: [],
+      packages: [],
+      dependencies: [],
+      fileMetrics: [],
+      diagnostics: [],
+      truncated: false,
+    });
+  });
+
+  it('produces byte-identical output for a mixed-language fixture', async () => {
+    const engine = await loadTestEngine();
+    const files = [
+      file('src/b.ts', "import './a';\nexport * from './c';\n"),
+      file('src/a.ts', "import type { X } from './c';\nexport const a = 1;\n"),
+      file('src/c.ts', 'export const c = 1;\n'),
+      file('pkg/mod.py', 'from .helper import value\n'),
+      file('pkg/helper.py', 'value = 1\n'),
+      file('cmd/main.go', 'package main\n\nimport (\n\t"example.com/m/internal/util"\n)\n'),
+      file('internal/util/util.go', 'package util\n'),
+      file('go.mod', 'module example.com/m\n\nrequire example.com/dep v1.0.0\n'),
+      file('requirements.txt', 'requests==2.0\n'),
+      file('Dockerfile', 'FROM node:22\n'),
+    ];
+
+    const first = JSON.stringify(await engine.parseSnapshot(files));
+    const second = JSON.stringify(await engine.parseSnapshot([...files].reverse()));
+
+    expect(second).toBe(first);
+  });
+});
