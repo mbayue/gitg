@@ -1,0 +1,25 @@
+name: gitg
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: gitg-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gitg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gitg}
+      POSTGRES_DB: ${POSTGRES_DB:-gitg}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - gitg-postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  gitg-postgres-data:
