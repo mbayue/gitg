@@ -14,7 +14,12 @@ const TYPE_CONTEXT_NODES: ReadonlySet<string> = new Set([
   'type_annotation',
   'type_arguments',
   'type_query',
+]);
+
+/** `x as T` and `x satisfies T` hold a value and a type; only the type side is type context. */
+const TYPE_SIDE_EXPRESSIONS: ReadonlySet<string> = new Set([
   'as_expression',
+  'satisfies_expression',
 ]);
 
 export function extractJsLike(tree: Tree, query: Query): SourceExtraction {
@@ -86,8 +91,21 @@ function onlyTypeSpecifiers(statement: Node): boolean {
 }
 
 function inTypeContext(node: Node): boolean {
+  let child = node;
   for (let ancestor = node.parent; ancestor !== null; ancestor = ancestor.parent) {
-    if (TYPE_CONTEXT_NODES.has(ancestor.type)) return true;
+    if (TYPE_SIDE_EXPRESSIONS.has(ancestor.type)) {
+      const typeNode = ancestor.namedChildren[1];
+      if (
+        typeNode !== undefined &&
+        child.startIndex === typeNode.startIndex &&
+        child.endIndex === typeNode.endIndex
+      ) {
+        return true;
+      }
+    } else if (TYPE_CONTEXT_NODES.has(ancestor.type)) {
+      return true;
+    }
+    child = ancestor;
   }
   return false;
 }

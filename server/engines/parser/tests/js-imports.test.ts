@@ -40,6 +40,12 @@ describe('TS/JS ImportReference extraction', () => {
     expect(refs.map((ref) => [ref.specifier, ref.typeOnly])).toEqual([['./types', true]]);
   });
 
+  it('keeps a runtime dynamic import on the value side of a cast', async () => {
+    const refs = await importsOf('src/a.ts', "const p = import('./lazy') as Promise<unknown>;\n");
+
+    expect(refs.map((ref) => [ref.specifier, ref.typeOnly])).toEqual([['./lazy', false]]);
+  });
+
   it('records require and export-star and named re-exports with line numbers', async () => {
     const refs = await importsOf(
       'src/index.js',
