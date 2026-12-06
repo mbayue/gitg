@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { createLogger } from '@server/lib/logger';
+import { createLogger, redactSecrets, serializeErrorForLog } from '@server/lib/logger';
 import type { DestinationStream } from 'pino';
 
 interface LogCapture {
@@ -177,6 +177,55 @@ describe('createLogger', () => {
     expect(entries[0]).toMatchObject({
       level: 'warn',
       msg: 'emitted entry',
+    });
+  });
+});
+
+describe('redactSecrets', () => {
+  it('scrubs credentials embedded in URLs, bearer headers, query strings, and GitHub tokens', () => {
+    const githubToken = `ghp_${'a'.repeat(36)}`;
+    const raw = [
+      'connect postgres://gitg:url-password@localhost:5432/gitg',
+      'authorization: Bearer header-secret',
+      'callback?access_token=query-secret&ok=1',
+      `env GITHUB_TOKEN=${githubToken}`,
+    ].join(' ');
+
+    const redacted = redactSecrets(raw);
+
+    expect(redacted).not.toContain('url-password');
+    expect(redacted).not.toContain('header-secret');
+    expect(redacted).not.toContain('query-secret');
+    expect(redacted).not.toContain(githubToken);
+    expect(redacted).toContain('postgres://gitg:[REDACTED]@localhost:5432/gitg');
+    expect(redacted).toContain('Bearer [REDACTED]');
+    expect(redacted).toContain('access_token=[REDACTED]');
+  });
+});
+
+describe('serializeErrorForLog', () => {
+  it('keeps type, message, stack, and cause while scrubbing credentials', () => {
+    const error = new Error('db postgres://gitg:db-password@localhost:5432/gitg', {
+      cause: new Error('request failed with Bearer nested-secret'),
+    });
+
+    const serialized = serializeErrorForLog(error);
+
+    expect(serialized.type).toBe('Error');
+    expect(serialized.message).toContain('postgres://gitg:[REDACTED]@localhost:5432/gitg');
+    expect(serialized.stack).toContain('Error: db postgres://gitg:[REDACTED]');
+    expect(serialized.cause).toMatchObject({
+      type: 'Error',
+      message: 'request failed with Bearer [REDACTED]',
+    });
+    expect(JSON.stringify(serialized)).not.toContain('db-password');
+    expect(JSON.stringify(serialized)).not.toContain('nested-secret');
+  });
+
+  it('serializes non-Error throwables without crashing', () => {
+    expect(serializeErrorForLog('token=plain-secret')).toEqual({
+      type: 'UnknownError',
+      message: 'token=[REDACTED]',
     });
   });
 });

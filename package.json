@@ -14,7 +14,9 @@
     "db:migrate": "bun server/db/migrate-cli.ts"
   },
   "dependencies": {
+    "@elysiajs/cors": "^1.4.3",
     "drizzle-orm": "^0.45.4",
+    "elysia": "^1.4.32",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
