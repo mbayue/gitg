@@ -6,6 +6,7 @@ import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
 import { resolveJsImport } from './resolve-js';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
+import { createTsConfigIndex, type ProjectConfig } from './tsconfig';
 import type {
   Dependency,
   FileMetrics,
@@ -84,6 +85,7 @@ function parseFiles(
   const fileMetrics: FileMetrics[] = [];
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
+  const tsconfigs = createTsConfigIndex(textFiles, run);
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -114,7 +116,10 @@ function parseFiles(
     const extraction = parseSource(parser, grammar, query, entry.content, run, entry.path);
     if (extraction === undefined) continue;
 
-    const references = extraction.imports.map((raw) => toReference(entry.path, raw, run));
+    const project = tsconfigs.forFile(entry.path);
+    const references = extraction.imports.map((raw) =>
+      toReference(entry.path, raw, run, project),
+    );
     run.addImports(entry.path, references);
     exportCounts.set(entry.path, extraction.exportCount);
     const specifiers = specifierSets.get(entry.path) ?? new Set<string>();
@@ -172,12 +177,13 @@ function toReference(
     readonly dynamicExpression: boolean;
   },
   run: ParseRun,
+  project: ProjectConfig | undefined,
 ): ImportReference {
   const capped = capSpecifier(raw.specifier);
   if (capped.tooLong) run.diagnose(fromPath, 'specifier_too_long');
   const resolution = raw.dynamicExpression
     ? ({ kind: 'unresolved' } as const)
-    : resolveJsImport(fromPath, capped.specifier, (path) => run.hasFile(path));
+    : resolveJsImport(fromPath, capped.specifier, (path) => run.hasFile(path), project);
   return {
     fromPath,
     specifier: capped.specifier,

@@ -84,6 +84,11 @@ export type DiagnosticCode =
   | 'dependencies_capped'
   | 'parse_budget_exhausted'
   | 'specifier_too_long'
+  | 'tsconfig_extends_unsupported'
+  | 'tsconfig_extends_cycle'
+  | 'tsconfig_extends_too_deep'
+  | 'tsconfig_extends_unresolved'
+  | 'paths_capped'
   | 'aborted'
   | 'diagnostics_capped';
 
