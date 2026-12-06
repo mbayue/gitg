@@ -22,6 +22,7 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
   parse_budget_exhausted: 'Parsing stopped early; remaining source files only have line counts.',
   specifier_too_long: 'Import specifier exceeded the length limit and was cut off.',
+  source_roots_capped: 'Python source roots exceeded the limit; extra roots were ignored.',
   aborted: 'Parsing was aborted; partial results are returned.',
   diagnostics_capped: 'Too many diagnostics; further diagnostics were dropped.',
 };
@@ -43,6 +44,13 @@ export interface GoModuleInfo {
 export interface GoWorkspaceMember {
   readonly directory: string;
   readonly workPath: string;
+}
+
+/** A Python manifest at the repository root; the root `Package` is finalized after all manifests. */
+export interface PythonRootManifest {
+  readonly path: string;
+  readonly kind: 'pyproject' | 'requirements';
+  readonly name?: string;
 }
 
 export interface DependencyInput {
@@ -71,6 +79,8 @@ export class ParseRun {
   readonly diagnostics: ParseDiagnostic[] = [];
   readonly goModules: GoModuleInfo[] = [];
   readonly goWorkspaceMembers: GoWorkspaceMember[] = [];
+  /** Root Python manifests; nested manifests never become `Package`s. */
+  readonly pythonRootManifests: PythonRootManifest[] = [];
   /** Directories that hold at least one `.go` file, so Go imports only link to real packages. */
   readonly goPackageDirectories: ReadonlySet<string>;
   truncated = false;
@@ -162,6 +172,10 @@ export class ParseRun {
       return;
     }
     this.goWorkspaceMembers.push(member);
+  }
+
+  addPythonRootManifest(manifest: PythonRootManifest): void {
+    this.pythonRootManifests.push(manifest);
   }
 
   addImports(path: string, references: readonly ImportReference[]): void {
