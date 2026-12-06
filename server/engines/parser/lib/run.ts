@@ -24,11 +24,11 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   specifier_too_long: 'Import specifier exceeded the length limit and was cut off.',
   tsconfig_extends_unsupported:
     'Config extends a package or absolute path, which is not followed; its settings were skipped.',
-  tsconfig_extends_cycle: 'Config extends chain loops back on itself; the repeated link was skipped.',
+  tsconfig_extends_cycle:
+    'Config extends chain loops back on itself; the repeated link was skipped.',
   tsconfig_extends_too_deep:
     'Config extends chain is deeper than 10 levels; the deeper links were skipped.',
-  tsconfig_extends_unresolved:
-    'Config extends a file that is not in the snapshot; it was skipped.',
+  tsconfig_extends_unresolved: 'Config extends a file that is not in the snapshot; it was skipped.',
   paths_capped: 'Config paths exceeded the key or target limit; extra entries were dropped.',
   aborted: 'Parsing was aborted; partial results are returned.',
   diagnostics_capped: 'Too many diagnostics; further diagnostics were dropped.',

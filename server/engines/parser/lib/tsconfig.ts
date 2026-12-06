@@ -251,7 +251,10 @@ class ConfigResolver implements TsConfigIndex {
     return null;
   }
 
-  private readPaths(path: string, raw: unknown): ReadonlyMap<string, readonly string[]> | undefined {
+  private readPaths(
+    path: string,
+    raw: unknown,
+  ): ReadonlyMap<string, readonly string[]> | undefined {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
 
     const pairs = Object.entries(raw);
