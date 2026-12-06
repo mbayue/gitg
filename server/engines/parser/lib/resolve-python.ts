@@ -83,7 +83,11 @@ function resolveRelative(
     base.pop();
   }
 
-  return moduleFile(base, segments, context) ?? { kind: 'unresolved' };
+  // `from . import name`: the name may be a submodule (pkg/name.py) or a
+  // name the package's own `__init__.py` exports, so fall back to it.
+  return (
+    moduleFile(base, segments, context) ?? moduleFile(base, [], context) ?? { kind: 'unresolved' }
+  );
 }
 
 function moduleFile(

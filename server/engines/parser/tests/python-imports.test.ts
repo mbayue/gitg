@@ -70,12 +70,23 @@ describe('Python ImportReference extraction', () => {
     ]);
   });
 
-  it('keeps a missing relative module unresolved', async () => {
+  it('falls back to the package __init__.py when a from . import name is not a module', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
-      file('pkg/mod.py', 'from . import missing\n'),
+      file('pkg/mod.py', 'from . import helper\nfrom . import name_from_init\n'),
+      file('pkg/helper.py', ''),
       file('pkg/__init__.py', ''),
     ]);
+
+    expect(resolutions(result.importReferences)).toEqual([
+      ['.helper', 1, 'pkg/helper.py', 'file'],
+      ['.name_from_init', 2, 'pkg/__init__.py', 'file'],
+    ]);
+  });
+
+  it('keeps a relative import with no module and no package __init__.py unresolved', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('pkg/mod.py', 'from . import missing\n')]);
 
     expect(resolutions(result.importReferences)).toEqual([
       ['.missing', 1, 'unresolved', 'unresolved'],

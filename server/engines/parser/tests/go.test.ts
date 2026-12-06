@@ -86,6 +86,29 @@ describe('go.mod manifest', () => {
       },
     ]);
   });
+
+  it('does not create a Package for a go.work use directory with no go.mod', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.work', 'go 1.22\n\nuse (\n\t./app\n\t./missing\n)\n'),
+      file('app/go.mod', 'module example.com/app\n'),
+      file('app/main.go', 'package main\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'go',
+        manager: 'go',
+        name: 'example.com/app',
+        rootPath: 'app',
+        manifestPath: 'app/go.mod',
+      },
+    ]);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'go.work',
+      'manifest_malformed',
+    ]);
+  });
 });
 
 describe('Go ImportReferences', () => {

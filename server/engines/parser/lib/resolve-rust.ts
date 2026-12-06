@@ -1,33 +1,52 @@
 import type { RawImport } from './extract-js';
-import { directorySegments, normalizeRepoPath } from './paths';
+import { baseName, directorySegments, normalizeRepoPath } from './paths';
 import type { ParseRun } from './run';
 import type { ImportResolution } from './types';
 
-const CRATE_RELATIVE_PREFIXES: ReadonlySet<string> = new Set(['crate', 'super', 'self']);
+const CRATE_ROOT_FILES: ReadonlySet<string> = new Set(['mod.rs', 'lib.rs', 'main.rs']);
 
 /**
  * Rust resolution (#21): `mod foo;` names a file relative to the declaring
- * module (2018 path rules: `foo.rs` then `foo/mod.rs`). A `use` path starting
- * with `crate`, `super`, or `self` walks the longest existing module file from
- * the crate root (the folder holding `lib.rs` or `main.rs`). A first segment
- * naming a workspace member crate is `workspace`; anything else is `external`.
+ * module (2018 path rules: `foo.rs` then `foo/mod.rs`). In `mod.rs`, `lib.rs`,
+ * and `main.rs` the module directory is the file's folder; elsewhere it is the
+ * folder plus the file's stem. A `use` path starting with `crate` walks from the
+ * crate root, `self` from the current module, and `super` from each parent
+ * module. A first segment naming a workspace member crate is `workspace`;
+ * anything else is `external`.
  */
 export function createRustResolver(
   run: ParseRun,
 ): (fromPath: string, specifier: string, raw?: RawImport) => ImportResolution {
   const crateRoots = new Map<string, string>();
+  const moduleDirectories = new Map<string, string>();
+
   const crateRootFor = (fromPath: string): string => {
-    const cached = crateRoots.get(fromPath);
-    if (cached !== undefined) return cached;
-    const root = crateRootOf(fromPath, run);
-    crateRoots.set(fromPath, root);
+    let root = crateRoots.get(fromPath);
+    if (root === undefined) {
+      root = crateRootOf(fromPath, run);
+      crateRoots.set(fromPath, root);
+    }
     return root;
+  };
+
+  const moduleDirectoryFor = (fromPath: string): string => {
+    let directory = moduleDirectories.get(fromPath);
+    if (directory === undefined) {
+      directory = moduleDirectoryOf(fromPath);
+      moduleDirectories.set(fromPath, directory);
+    }
+    return directory;
   };
 
   return (fromPath, specifier, raw) =>
     raw?.moduleRelative === true
-      ? resolveModuleDeclaration(fromPath, specifier, run)
-      : resolveUsePath(specifier, crateRootFor(fromPath), run);
+      ? resolveModuleDeclaration(moduleDirectoryFor(fromPath), specifier, run)
+      : resolveUsePath(
+          specifier,
+          crateRootFor(fromPath),
+          moduleDirectoryFor(fromPath),
+          run,
+        );
 }
 
 function crateRootOf(fromPath: string, run: ParseRun): string {
@@ -40,26 +59,46 @@ function crateRootOf(fromPath: string, run: ParseRun): string {
 }
 
 function isCrateRoot(directory: string, run: ParseRun): boolean {
-  return run.hasFile(joinPath(directory, 'lib.rs')) || run.hasFile(joinPath(directory, 'main.rs'));
+  return run.hasFile(joinRoot(directory, 'lib.rs')) || run.hasFile(joinRoot(directory, 'main.rs'));
 }
 
-function resolveModuleDeclaration(fromPath: string, name: string, run: ParseRun): ImportResolution {
-  const directory = directorySegments(fromPath).join('/');
-  const asFile = normalizeRepoPath([directory, `${name}.rs`]);
+/** The directory whose children are this file's child modules. */
+function moduleDirectoryOf(fromPath: string): string {
+  const segments = directorySegments(fromPath);
+  const name = baseName(fromPath);
+  if (CRATE_ROOT_FILES.has(name)) return segments.join('/');
+  const stem = name.endsWith('.rs') ? name.slice(0, -'.rs'.length) : name;
+  return [...segments, stem].join('/');
+}
+
+function resolveModuleDeclaration(
+  moduleDirectory: string,
+  name: string,
+  run: ParseRun,
+): ImportResolution {
+  const base = moduleDirectory === '' ? [] : moduleDirectory.split('/');
+  const asFile = normalizeRepoPath([...base, `${name}.rs`]);
   if (asFile !== null && run.hasFile(asFile)) return { kind: 'file', targetPath: asFile };
 
-  const asModule = normalizeRepoPath([directory, name, 'mod.rs']);
+  const asModule = normalizeRepoPath([...base, name, 'mod.rs']);
   if (asModule !== null && run.hasFile(asModule)) return { kind: 'file', targetPath: asModule };
 
   return { kind: 'unresolved' };
 }
 
-function resolveUsePath(specifier: string, crateRoot: string, run: ParseRun): ImportResolution {
+function resolveUsePath(
+  specifier: string,
+  crateRoot: string,
+  moduleDirectory: string,
+  run: ParseRun,
+): ImportResolution {
   const segments = specifier.split('::').filter((segment) => segment !== '');
   const [first, ...rest] = segments;
   if (first === undefined) return { kind: 'unresolved' };
 
-  if (CRATE_RELATIVE_PREFIXES.has(first)) return resolveModulePath(rest, crateRoot, run);
+  if (first === 'crate') return resolveModulePath(rest, crateRoot, run);
+  if (first === 'self') return resolveModulePath(rest, moduleDirectory, run);
+  if (first === 'super') return resolveSuperPath(rest, moduleDirectory, crateRoot, run);
 
   // Cargo packages with dashes in their names are referenced with underscores.
   const packageRootPath = run.cargoWorkspaceCrates.get(first.replaceAll('-', '_'));
@@ -72,15 +111,39 @@ function resolveUsePath(specifier: string, crateRoot: string, run: ParseRun): Im
   return { kind: 'external', packageName: first };
 }
 
-/** Longest existing module file for a crate-relative path, per ticket #21. */
+/** `super::…` walks to each parent module, never above the crate root. */
+function resolveSuperPath(
+  rest: readonly string[],
+  moduleDirectory: string,
+  crateRoot: string,
+  run: ParseRun,
+): ImportResolution {
+  const base = moduleDirectory === '' ? [] : moduleDirectory.split('/');
+  const floor = crateRoot === '' ? 0 : crateRoot.split('/').length;
+
+  let remaining = rest;
+  let levels = 1;
+  while (remaining[0] === 'super') {
+    remaining = remaining.slice(1);
+    levels += 1;
+  }
+  while (levels > 0 && base.length > floor) {
+    base.pop();
+    levels -= 1;
+  }
+
+  return resolveModulePath(remaining, base.join('/'), run);
+}
+
+/** Longest existing module file for a crate/module-relative path, per ticket #21. */
 function resolveModulePath(
   segments: readonly string[],
-  crateRoot: string,
+  root: string,
   run: ParseRun,
 ): ImportResolution {
   const moduleSegments = segments.filter((segment) => segment !== 'self' && segment !== '*');
   for (let end = moduleSegments.length; end >= 1; end -= 1) {
-    const target = moduleFileOf(crateRoot, moduleSegments.slice(0, end), run);
+    const target = moduleFileOf(root, moduleSegments.slice(0, end), run);
     if (target !== undefined) return { kind: 'file', targetPath: target };
   }
   return { kind: 'unresolved' };
@@ -91,13 +154,14 @@ function moduleFileOf(
   segments: readonly string[],
   run: ParseRun,
 ): string | undefined {
-  const base = normalizeRepoPath([root, ...segments]);
+  const baseSegments = root === '' ? [] : root.split('/');
+  const base = normalizeRepoPath([...baseSegments, ...segments]);
   if (base === null) return undefined;
 
   const asFile = `${base}.rs`;
   if (run.hasFile(asFile)) return asFile;
 
-  const asModule = normalizeRepoPath([base, 'mod.rs']);
+  const asModule = normalizeRepoPath([...baseSegments, ...segments, 'mod.rs']);
   if (asModule !== null && run.hasFile(asModule)) return asModule;
   return undefined;
 }
@@ -111,6 +175,6 @@ function entryFileOf(packageRootPath: string, run: ParseRun): string | undefined
   return undefined;
 }
 
-function joinPath(directory: string, name: string): string {
+function joinRoot(directory: string, name: string): string {
   return directory === '' ? name : `${directory}/${name}`;
 }

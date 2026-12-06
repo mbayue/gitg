@@ -251,17 +251,32 @@ function sanitizeGlob(pattern: string): string {
   return result;
 }
 
+/**
+ * Members are manifest directories whose path relative to the workspace
+ * manifest's own directory matches a `members` glob and no `exclude` glob.
+ */
 function matchMemberDirectories(
   info: CargoManifestInfo,
   manifestDirectories: ReadonlySet<string>,
   run: ParseRun,
 ): readonly string[] {
+  const base = info.directory === '' ? [] : info.directory.split('/');
+  const relativeToBase = (directory: string): string | undefined => {
+    const segments = directory === '' ? [] : directory.split('/');
+    if (segments.length < base.length) return undefined;
+    for (let index = 0; index < base.length; index += 1) {
+      if (segments[index] !== base[index]) return undefined;
+    }
+    return segments.slice(base.length).join('/');
+  };
+
   const excluded = new Set<string>();
   for (const pattern of info.exclude) {
     const glob = compileGlob(pattern, info.manifestPath, run);
     if (glob === undefined) continue;
     for (const directory of manifestDirectories) {
-      if (glob.match(directory)) excluded.add(directory);
+      const relative = relativeToBase(directory);
+      if (relative !== undefined && glob.match(relative)) excluded.add(directory);
     }
   }
 
@@ -270,7 +285,9 @@ function matchMemberDirectories(
     const glob = compileGlob(pattern, info.manifestPath, run);
     if (glob === undefined) continue;
     for (const directory of manifestDirectories) {
-      if (!excluded.has(directory) && glob.match(directory)) members.add(directory);
+      const relative = relativeToBase(directory);
+      if (relative === undefined || relative === '' || excluded.has(directory)) continue;
+      if (glob.match(relative)) members.add(directory);
     }
   }
   return [...members].sort();

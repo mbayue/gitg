@@ -122,6 +122,29 @@ describe('Cargo workspace packages', () => {
       },
     ]);
   });
+
+  it('matches a nested workspace members and exclude globs relative to its own directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'rust/Cargo.toml',
+        '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/legacy"]\n',
+      ),
+      file('rust/crates/a/Cargo.toml', '[package]\nname = "a-crate"\n'),
+      file('rust/crates/legacy/Cargo.toml', '[package]\nname = "legacy"\n'),
+      file('rust/crates/a/src/lib.rs', 'pub fn a() {}\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'cargo',
+        manager: 'cargo',
+        name: 'a-crate',
+        rootPath: 'rust/crates/a',
+        manifestPath: 'rust/crates/a/Cargo.toml',
+      },
+    ]);
+  });
 });
 
 describe('Rust ImportReferences', () => {
@@ -269,6 +292,64 @@ describe('Rust ImportReferences', () => {
       ['serde::Serialize', { kind: 'external', packageName: 'serde' }],
       ['std::io', { kind: 'external', packageName: 'std' }],
     ]);
+  });
+});
+
+describe('Rust module path rules (2018)', () => {
+  it('resolves mod declarations beside a plain file to the file-named directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/a.rs', 'mod b;\n'),
+      file('src/a/b.rs', 'pub fn b() {}\n'),
+      file('src/c.rs', 'mod d;\n'),
+      file('src/c/d/mod.rs', 'pub fn d() {}\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => [ref.specifier, ref.resolution])).toEqual([
+      ['b', { kind: 'file', targetPath: 'src/a/b.rs' }],
+      ['d', { kind: 'file', targetPath: 'src/c/d/mod.rs' }],
+    ]);
+  });
+
+  it('resolves mod declarations in mod.rs, lib.rs, and main.rs to the same folder', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/lib.rs', 'mod root;\n'),
+      file('src/root/mod.rs', 'mod nested;\n'),
+      file('src/root/nested.rs', ''),
+    ]);
+
+    expect(result.importReferences.map((ref) => [ref.specifier, ref.resolution])).toEqual([
+      ['root', { kind: 'file', targetPath: 'src/root/mod.rs' }],
+      ['nested', { kind: 'file', targetPath: 'src/root/nested.rs' }],
+    ]);
+  });
+
+  it('resolves self from the current module and repeatable super from its parents', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'src/a/mod.rs',
+        'use self::c::X;\nuse crate::d::Y;\n',
+      ),
+      file(
+        'src/a/deep/mod.rs',
+        'use super::c::W;\nuse super::super::d::Z;\nuse self::e::V;\n',
+      ),
+      file('src/a/c.rs', ''),
+      file('src/a/deep/e.rs', ''),
+      file('src/d.rs', ''),
+      file('src/lib.rs', 'mod a;\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences.map((ref) => [ref.specifier, ref.resolution] as const),
+    );
+    expect(resolutions.get('self::c::X')).toEqual({ kind: 'file', targetPath: 'src/a/c.rs' });
+    expect(resolutions.get('crate::d::Y')).toEqual({ kind: 'file', targetPath: 'src/d.rs' });
+    expect(resolutions.get('super::c::W')).toEqual({ kind: 'file', targetPath: 'src/a/c.rs' });
+    expect(resolutions.get('super::super::d::Z')).toEqual({ kind: 'file', targetPath: 'src/d.rs' });
+    expect(resolutions.get('self::e::V')).toEqual({ kind: 'file', targetPath: 'src/a/deep/e.rs' });
   });
 });
 
