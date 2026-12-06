@@ -16,6 +16,7 @@ import { createJavaResolutionContext } from './resolve-java';
 import { createPythonResolutionContext } from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
 import { createSourceResolvers, type SourceResolver } from './source-resolvers';
+import { createTsConfigIndex } from './tsconfig';
 import type {
   Dependency,
   FileMetrics,
@@ -101,9 +102,10 @@ function parseFiles(
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
   const paths = textFiles.map((entry) => entry.path);
+  const tsconfigs = createTsConfigIndex(textFiles, run);
   const python = createPythonResolutionContext(paths, run);
   const java = createJavaResolutionContext(paths);
-  const resolvers = createSourceResolvers(run, python, java);
+  const resolvers = createSourceResolvers(run, python, java, tsconfigs);
   const pending: PendingReference[] = [];
 
   for (const entry of textFiles) {

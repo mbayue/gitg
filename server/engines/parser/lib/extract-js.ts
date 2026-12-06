@@ -11,6 +11,8 @@ export interface RawImport {
   readonly dynamicExpression: boolean;
   /** Java: the declaration kind; unset for every other language. */
   readonly javaKind?: RawImportKind;
+  /** Rust `mod foo;`: the specifier names a module relative to the declaring file. */
+  readonly moduleRelative?: boolean;
 }
 
 export interface JsExtraction {

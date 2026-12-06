@@ -3,7 +3,8 @@ import { extractGoImports } from './extract-go';
 import { extractJava } from './extract-java';
 import { extractJsLike, type RawImport } from './extract-js';
 import { extractPython } from './extract-python';
-import { GO_QUERY, JAVA_QUERY, JS_QUERY, PYTHON_QUERY, TS_QUERY } from './queries';
+import { extractRustImports } from './extract-rust';
+import { GO_QUERY, JAVA_QUERY, JS_QUERY, PYTHON_QUERY, RUST_QUERY, TS_QUERY } from './queries';
 import type { GrammarBytes } from './types';
 
 export type GrammarId = keyof GrammarBytes;
@@ -28,6 +29,7 @@ export const GRAMMAR_QUERIES: ReadonlyMap<GrammarId, string> = new Map<GrammarId
   ['javascript', JS_QUERY],
   ['python', PYTHON_QUERY],
   ['go', GO_QUERY],
+  ['rust', RUST_QUERY],
   ['java', JAVA_QUERY],
 ]);
 
@@ -50,6 +52,7 @@ export const SOURCE_EXTRACTORS: ReadonlyMap<GrammarId, SourceExtractor> = new Ma
   ['javascript', extractJsLike],
   ['python', extractPython],
   ['go', extractGoImports],
+  ['rust', extractRustImports],
   ['java', extractJava],
 ]);
 
@@ -62,6 +65,7 @@ const TSX: SourceLanguage = { grammar: 'tsx' };
 const JS: SourceLanguage = { grammar: 'javascript' };
 const PYTHON: SourceLanguage = { grammar: 'python' };
 const GO: SourceLanguage = { grammar: 'go' };
+const RUST: SourceLanguage = { grammar: 'rust' };
 const JAVA: SourceLanguage = { grammar: 'java' };
 
 const EXTENSION_LANGUAGES: ReadonlyMap<string, SourceLanguage> = new Map([
@@ -75,6 +79,7 @@ const EXTENSION_LANGUAGES: ReadonlyMap<string, SourceLanguage> = new Map([
   ['.cjs', JS],
   ['.py', PYTHON],
   ['.go', GO],
+  ['.rs', RUST],
   ['.java', JAVA],
 ]);
 

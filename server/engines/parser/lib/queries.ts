@@ -39,6 +39,12 @@ export const JAVA_QUERY = `
 (import_declaration [(scoped_identifier) (identifier)] @name) @import
 `;
 
+export const RUST_QUERY = `
+(mod_item !body name: (identifier) @mod) @mod_decl
+(use_declaration argument: (_) @use_tree) @use
+(extern_crate_declaration name: (identifier) @crate) @extern
+`;
+
 export const TS_QUERY = `
 (import_statement source: (string) @source) @import
 (import_statement (import_require_clause source: (string) @source)) @import_equals

@@ -1,4 +1,5 @@
 import { directorySegments, extensionOf, normalizeRepoPath } from './paths';
+import type { ProjectConfig } from './tsconfig';
 import type { ImportResolution } from './types';
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'];
@@ -14,15 +15,45 @@ export function resolveJsImport(
   fromPath: string,
   specifier: string,
   hasFile: (path: string) => boolean,
+  project?: ProjectConfig,
 ): ImportResolution {
   if (specifier === '' || specifier.startsWith('/')) return { kind: 'unresolved' };
-  if (!isRelative(specifier)) return { kind: 'external', packageName: packageNameOf(specifier) };
+  if (!isRelative(specifier)) return resolveBare(specifier, hasFile, project);
 
   const base = normalizeRepoPath([...directorySegments(fromPath), ...specifier.split('/')]);
   if (base === null) return { kind: 'unresolved' };
 
   const target = firstExisting(candidatesFor(base), hasFile);
   return target === undefined ? { kind: 'unresolved' } : { kind: 'file', targetPath: target };
+}
+
+function resolveBare(
+  specifier: string,
+  hasFile: (path: string) => boolean,
+  project: ProjectConfig | undefined,
+): ImportResolution {
+  const targets = project?.bareTargets(specifier);
+  if (targets !== undefined && targets.paths !== undefined) {
+    const target = firstExistingBase(targets.paths, hasFile);
+    if (target !== undefined) return { kind: 'file', targetPath: target };
+    return { kind: 'unresolved' };
+  }
+  if (targets?.baseUrl !== undefined) {
+    const target = firstExistingBase([targets.baseUrl], hasFile);
+    if (target !== undefined) return { kind: 'file', targetPath: target };
+  }
+  return { kind: 'external', packageName: packageNameOf(specifier) };
+}
+
+function firstExistingBase(
+  bases: readonly string[],
+  hasFile: (path: string) => boolean,
+): string | undefined {
+  for (const base of bases) {
+    const target = firstExisting(candidatesFor(base), hasFile);
+    if (target !== undefined) return target;
+  }
+  return undefined;
 }
 
 function isRelative(specifier: string): boolean {
