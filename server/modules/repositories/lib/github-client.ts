@@ -1,0 +1,81 @@
+/**
+ * The single external `GitHubClient` `Seam` for the repositories `Module`.
+ *
+ * Exactly two real `Adapter`s implement it: the production/test
+ * `OctokitGitHubClient` (`lib/octokit-client.ts`) and the deterministic
+ * `MockGitHubClient` (`lib/mock-client.ts`). Downstream code depends only on
+ * these normalized types, never on Octokit response shapes.
+ */
+
+/** Normalized repository metadata independent of the upstream API shape. */
+export interface RepositoryMetadata {
+  readonly owner: string;
+  readonly repo: string;
+  readonly fullName: string;
+  readonly url: string;
+  readonly description: string | null;
+  readonly defaultBranch: string;
+  readonly private: boolean;
+  readonly stars: number;
+  readonly forks: number;
+  readonly language: string | null;
+  readonly topics: readonly string[];
+  readonly license: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/**
+ * A `Revision` resolved to an immutable commit SHA. `empty` is `true` for an
+ * empty `Repository` (GitHub responds `409` on `getCommit`), in which case
+ * `sha` is `null`.
+ */
+export interface ResolvedRevision {
+  readonly ref: string;
+  readonly sha: string | null;
+  readonly empty: boolean;
+}
+
+/** A streaming `.tar.gz` download plus the optional declared content length. */
+export interface TarballDownload {
+  readonly stream: ReadableStream<Uint8Array>;
+  readonly contentLength: number | null;
+}
+
+/** The narrow external seam: metadata, revision resolution, and streaming archives. */
+export interface GitHubClient {
+  getRepository(owner: string, repo: string): Promise<RepositoryMetadata>;
+  resolveRevision(owner: string, repo: string, ref?: string): Promise<ResolvedRevision>;
+  downloadTarball(owner: string, repo: string, ref: string): Promise<TarballDownload>;
+}
+
+/** Injectable `fetch`, matching the platform signature (Octokit `request.fetch`). */
+export type GitHubClientFetch = typeof fetch;
+
+/**
+ * Minimal structured logger the adapters use for diagnostics. A `pino.Logger`
+ * satisfies it structurally, so the app logger can be injected directly.
+ */
+export interface GitHubClientLogger {
+  debug(fields: Record<string, unknown>, message?: string): void;
+  warn(fields: Record<string, unknown>, message?: string): void;
+}
+
+/** Default overall ingestion timeout (ms) applied to every upstream call. */
+export const DEFAULT_GITHUB_TIMEOUT_MS = 120_000;
+
+/** Hard cap on the compressed archive response (100 MiB), enforced before buffering. */
+export const MAX_TARBALL_BYTES = 100 * 1024 * 1024;
+
+/** Only auto-retry a rate limit when the suggested wait is at most this many seconds. */
+export const MAX_RATE_LIMIT_RETRY_AFTER_SECONDS = 5;
+
+/** Maximum retry attempts for throttling and the retry plugin. */
+export const MAX_RATE_LIMIT_RETRIES = 2;
+
+/**
+ * Statuses `@octokit/plugin-retry` must never retry. `409` (empty repository)
+ * and `429` (rate limit) are the important additions over the plugin default;
+ * `403`/`404`/`422` cover permission, missing ref, and unprocessable ref.
+ */
+export const DO_NOT_RETRY_STATUSES: readonly number[] = [400, 401, 403, 404, 409, 422, 429, 451];
