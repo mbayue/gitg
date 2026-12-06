@@ -6,6 +6,8 @@ export interface RawImport {
   readonly typeOnly: boolean;
   /** `import(expression)` with a non-literal argument; never resolved. */
   readonly dynamicExpression: boolean;
+  /** Rust `mod foo;`: the specifier names a module relative to the declaring file. */
+  readonly moduleRelative?: boolean;
 }
 
 export interface JsExtraction {

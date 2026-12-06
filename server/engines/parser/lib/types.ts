@@ -93,6 +93,7 @@ export type DiagnosticCode =
   | 'tsconfig_extends_too_deep'
   | 'tsconfig_extends_unresolved'
   | 'paths_capped'
+  | 'workspace_globs_capped'
   | 'source_roots_capped'
   | 'aborted'
   | 'diagnostics_capped';
