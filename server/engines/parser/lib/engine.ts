@@ -1,15 +1,24 @@
 import { Language, Parser, Query, type Tree } from 'web-tree-sitter';
-import { extractJsLike, type JsExtraction } from './extract-js';
-import { GRAMMAR_IDS, GRAMMAR_QUERIES, type GrammarId, sourceLanguageFor } from './languages';
-import { MANIFEST_PARSERS } from './manifests';
+import {
+  GRAMMAR_IDS,
+  GRAMMAR_QUERIES,
+  type GrammarId,
+  SOURCE_EXTRACTORS,
+  type SourceExtraction,
+  type SourceExtractor,
+  sourceLanguageFor,
+} from './languages';
+import { finalizeManifests, MANIFEST_PARSERS } from './manifests';
 import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
+import { resolveGoImport } from './resolve-go';
 import { resolveJsImport } from './resolve-js';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
 import type {
   Dependency,
   FileMetrics,
   ImportReference,
+  ImportResolution,
   Package,
   ParsedSnapshot,
   ParseFileInput,
@@ -93,6 +102,7 @@ function parseFiles(
     if (manifest === undefined) continue;
     manifest.parse(entry.path, entry.content, run);
   }
+  finalizeManifests(run);
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -102,7 +112,8 @@ function parseFiles(
     if (language === undefined) continue;
     const query = queries.get(language.grammar);
     const grammar = languages.get(language.grammar);
-    if (query === undefined || grammar === undefined) continue;
+    const extractor = SOURCE_EXTRACTORS.get(language.grammar);
+    if (query === undefined || grammar === undefined || extractor === undefined) continue;
 
     const size = Buffer.byteLength(entry.content, 'utf8');
     if (run.bytesUsed + size > run.bytesBudget) {
@@ -111,10 +122,22 @@ function parseFiles(
     }
     run.bytesUsed += size;
 
-    const extraction = parseSource(parser, grammar, query, entry.content, run, entry.path);
+    const extraction = parseSource(
+      parser,
+      grammar,
+      query,
+      extractor,
+      entry.content,
+      run,
+      entry.path,
+    );
     if (extraction === undefined) continue;
 
-    const references = extraction.imports.map((raw) => toReference(entry.path, raw, run));
+    const resolver: (specifier: string) => ImportResolution =
+      language.grammar === 'go'
+        ? (specifier) => resolveGoImport(specifier, run.goModules, run.goPackageDirectories)
+        : (specifier) => resolveJsImport(entry.path, specifier, (path) => run.hasFile(path));
+    const references = extraction.imports.map((raw) => toReference(entry.path, raw, run, resolver));
     run.addImports(entry.path, references);
     exportCounts.set(entry.path, extraction.exportCount);
     const specifiers = specifierSets.get(entry.path) ?? new Set<string>();
@@ -142,10 +165,11 @@ function parseSource(
   parser: Parser,
   grammar: Language,
   query: Query,
+  extractor: SourceExtractor,
   content: string,
   run: ParseRun,
   path: string,
-): JsExtraction | undefined {
+): SourceExtraction | undefined {
   parser.setLanguage(grammar);
   let tree: Tree | null = null;
   try {
@@ -157,7 +181,7 @@ function parseSource(
       return undefined;
     }
     if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_failed');
-    return extractJsLike(tree, query);
+    return extractor(tree, query);
   } finally {
     tree?.delete();
   }
@@ -172,12 +196,13 @@ function toReference(
     readonly dynamicExpression: boolean;
   },
   run: ParseRun,
+  resolver: (specifier: string) => ImportResolution,
 ): ImportReference {
   const capped = capSpecifier(raw.specifier);
   if (capped.tooLong) run.diagnose(fromPath, 'specifier_too_long');
   const resolution = raw.dynamicExpression
     ? ({ kind: 'unresolved' } as const)
-    : resolveJsImport(fromPath, capped.specifier, (path) => run.hasFile(path));
+    : resolver(capped.specifier);
   return {
     fromPath,
     specifier: capped.specifier,
