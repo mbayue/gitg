@@ -11,6 +11,48 @@ describe('root Package detection', () => {
     ]);
   });
 
+  it('reports one root Package per ecosystem for a polyglot root', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'js-app' })),
+      file('Cargo.toml', '[package]\nname = "rs-app"\n'),
+      file('pyproject.toml', '[project]\nname = "py-app"\n'),
+      file('go.mod', 'module example.com/go-app\n'),
+      file('pom.xml', '<project><artifactId>java-app</artifactId></project>'),
+      file('Dockerfile', 'FROM alpine:3.20\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => [pkg.ecosystem, pkg.name ?? null, pkg.manifestPath])).toEqual(
+      [
+        ['cargo', 'rs-app', 'Cargo.toml'],
+        ['docker', null, 'Dockerfile'],
+        ['go', 'example.com/go-app', 'go.mod'],
+        ['npm', 'js-app', 'package.json'],
+        ['maven', 'java-app', 'pom.xml'],
+        ['pip', 'py-app', 'pyproject.toml'],
+      ],
+    );
+  });
+
+  it('reports one Package per ecosystem for a nested directory with several manifests', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('pom.xml', '<project><artifactId>root-maven</artifactId><modules><module>packages/a</module></modules></project>'),
+      file('packages/a/package.json', JSON.stringify({ name: 'a-npm' })),
+      file('packages/a/pom.xml', '<project><artifactId>a-maven</artifactId></project>'),
+    ]);
+
+    expect(
+      result.packages
+        .filter((pkg) => pkg.rootPath === 'packages/a')
+        .map((pkg) => [pkg.ecosystem, pkg.manifestPath]),
+    ).toEqual([
+      ['npm', 'packages/a/package.json'],
+      ['maven', 'packages/a/pom.xml'],
+    ]);
+  });
+
   it('reports no Package when no root manifest exists', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([file('src/a.ts', "import 'x';")]);

@@ -221,16 +221,12 @@ export class ParseRun {
     });
   }
 
-  /** One Package per directory; a manifest-backed Package replaces a Dockerfile placeholder. */
+  /** One Package per directory and ecosystem. */
   addPackage(pkg: Package): void {
-    const index = this.packages.findIndex((existing) => existing.rootPath === pkg.rootPath);
-    if (index < 0) {
-      this.packages.push(pkg);
-      return;
-    }
-    if (this.packages[index]?.ecosystem === 'docker' && pkg.ecosystem !== 'docker') {
-      this.packages[index] = pkg;
-    }
+    const exists = this.packages.some(
+      (existing) => existing.rootPath === pkg.rootPath && existing.ecosystem === pkg.ecosystem,
+    );
+    if (!exists) this.packages.push(pkg);
   }
 
   addDependency(dependency: DependencyInput): void {

@@ -30,9 +30,10 @@ export function resolveJsImport(
 }
 
 /**
- * Order: tsconfig `paths` (an alias that matched owns the specifier, even when
- * its targets are missing), then legacy `baseUrl`, then a workspace Package,
- * then an external package.
+ * Order: tsconfig `paths` targets, then legacy `baseUrl`, then a workspace
+ * Package, then an external package. A `paths` match whose targets are all
+ * missing does not own the specifier: TypeScript falls back to module
+ * resolution, and so does the engine.
  */
 function resolveBare(
   specifier: string,
@@ -41,10 +42,9 @@ function resolveBare(
   workspaces: ReadonlyMap<string, WorkspaceEntry> | undefined,
 ): ImportResolution {
   const targets = project?.bareTargets(specifier);
-  if (targets !== undefined && targets.paths !== undefined) {
+  if (targets?.paths !== undefined) {
     const target = firstExistingBase(targets.paths, hasFile);
     if (target !== undefined) return { kind: 'file', targetPath: target };
-    return { kind: 'unresolved' };
   }
   if (targets?.baseUrl !== undefined) {
     const target = firstExistingBase([targets.baseUrl], hasFile);

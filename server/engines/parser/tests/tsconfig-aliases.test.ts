@@ -332,13 +332,36 @@ describe('paths matching and targets', () => {
     });
   });
 
-  it('treats an alias whose targets do not exist as unresolved', async () => {
+  it('falls back to external resolution when an alias target does not exist', async () => {
     const result = await parse([
       file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '@/*': ['./src/*'] } } })),
       file('main.ts', "import '@/nope';\n"),
     ]);
 
-    expect(resolutionOf(result, 'main.ts', '@/nope')).toEqual({ kind: 'unresolved' });
+    expect(resolutionOf(result, 'main.ts', '@/nope')).toEqual({
+      kind: 'external',
+      packageName: '@/nope',
+    });
+  });
+
+  it('falls back to workspace and external resolution when a wildcard paths pattern has no target', async () => {
+    const result = await parse([
+      file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '*': ['./types/*'] } } })),
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/ui/package.json', JSON.stringify({ name: '@acme/ui' })),
+      file('packages/ui/src/index.ts', ''),
+      file('main.ts', "import 'react';\nimport '@acme/ui';\n"),
+    ]);
+
+    expect(resolutionOf(result, 'main.ts', 'react')).toEqual({
+      kind: 'external',
+      packageName: 'react',
+    });
+    expect(resolutionOf(result, 'main.ts', '@acme/ui')).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'packages/ui',
+      targetPath: 'packages/ui/src/index.ts',
+    });
   });
 
   it('treats a __proto__ or constructor paths key like any other key', async () => {

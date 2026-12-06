@@ -98,11 +98,12 @@ export function parsePnpmWorkspace(path: string, content: string, run: ParseRun)
 
 /**
  * The root `package.json` is always a `Package`. A nested `package.json` is one
- * only when a workspace declaration matches its directory; either way its
- * `Dependency`s are scoped to that directory once membership is known.
+ * only when a declaration from the root, or from a directory that is itself
+ * declared, matches it. Every manifest's `Dependency`s are recorded under its
+ * own directory, whether or not it becomes a `Package`.
  */
 export function finalizeNpmManifests(run: ParseRun): void {
-  const declarations = workspaceDeclarations(run);
+  const declarations = activeDeclarations(run);
   const members = run.npmManifests.filter(
     (manifest) => manifest.directory === '' || isDeclared(manifest, declarations),
   );
@@ -124,7 +125,7 @@ export function finalizeNpmManifests(run: ParseRun): void {
     }
   }
 
-  for (const manifest of members) {
+  for (const manifest of run.npmManifests) {
     for (const dependency of manifest.dependencies) {
       run.addDependency({
         ecosystem: 'npm',
@@ -231,17 +232,47 @@ function workspaceManager(run: ParseRun): string {
   return 'npm';
 }
 
-function workspaceDeclarations(run: ParseRun): readonly WorkspaceGlobs[] {
-  const declarations: WorkspaceGlobs[] = [];
-  for (const manifest of run.npmManifests) {
-    if (manifest.workspacePatterns !== undefined) {
-      declarations.push(compilePatterns(manifest.directory, manifest.workspacePatterns));
+/**
+ * Workspace declarations whose base directory is the repo root or a directory
+ * that is itself declared. A nested manifest that no declaration reaches cannot
+ * pull more directories into the workspace. The closure runs to a fixed point,
+ * so a declared member may declare its own members.
+ */
+function activeDeclarations(run: ParseRun): readonly WorkspaceGlobs[] {
+  const declaredDirectories = new Set<string>(['']);
+  const declarations = new Map<string, WorkspaceGlobs>();
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+
+    for (const manifest of run.npmManifests) {
+      if (manifest.workspacePatterns === undefined) continue;
+      if (declarations.has(manifest.path)) continue;
+      if (!declaredDirectories.has(manifest.directory)) continue;
+      declarations.set(
+        manifest.path,
+        compilePatterns(manifest.directory, manifest.workspacePatterns),
+      );
+      changed = true;
+    }
+    for (const workspace of run.pnpmWorkspaces) {
+      if (declarations.has(workspace.path)) continue;
+      if (!declaredDirectories.has(workspace.directory)) continue;
+      declarations.set(workspace.path, compilePatterns(workspace.directory, workspace.patterns));
+      changed = true;
+    }
+
+    const active = [...declarations.values()];
+    for (const manifest of run.npmManifests) {
+      if (manifest.directory === '' || declaredDirectories.has(manifest.directory)) continue;
+      if (!isDeclared(manifest, active)) continue;
+      declaredDirectories.add(manifest.directory);
+      changed = true;
     }
   }
-  for (const workspace of run.pnpmWorkspaces) {
-    declarations.push(compilePatterns(workspace.directory, workspace.patterns));
-  }
-  return declarations;
+
+  return [...declarations.values()];
 }
 
 function isDeclared(manifest: NpmManifest, declarations: readonly WorkspaceGlobs[]): boolean {

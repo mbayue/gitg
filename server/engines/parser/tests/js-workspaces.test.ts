@@ -118,6 +118,52 @@ describe('workspace Package detection', () => {
     expect(packageRows(result)).toEqual([['npm', 'pnpm', 'a', 'libs/a', 'libs/a/package.json']]);
   });
 
+  it('ignores workspace declarations from an undeclared nested package.json', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file(
+        'tools/fixtures/package.json',
+        JSON.stringify({ name: 'fixture', workspaces: ['fixtures/*'] }),
+      ),
+      file('tools/fixtures/fixtures/f/package.json', memberManifest('fixture-f')),
+      file('packages/a/package.json', memberManifest('a')),
+    ]);
+
+    expect(packageRows(result).map((row) => (row as unknown[])[2])).toEqual(['root', 'a']);
+  });
+
+  it('applies workspace declarations from a declared nested package.json', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/a/package.json', JSON.stringify({ name: 'a', workspaces: ['fixtures/*'] })),
+      file('packages/a/fixtures/f/package.json', memberManifest('fixture-f')),
+      file('packages/a/fixtures/f/index.ts', ''),
+    ]);
+
+    expect(packageRows(result).map((row) => (row as unknown[])[3])).toEqual([
+      '',
+      'packages/a',
+      'packages/a/fixtures/f',
+    ]);
+  });
+
+  it('ignores an undeclared nested pnpm-workspace.yaml', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file(
+        'tools/fixtures/pnpm-workspace.yaml',
+        'packages:\n  - fixtures/*\n',
+      ),
+      file('tools/fixtures/fixtures/x/package.json', memberManifest('x')),
+      file('packages/a/package.json', memberManifest('a')),
+    ]);
+
+    expect(packageRows(result).map((row) => (row as unknown[])[3])).toEqual(['', 'packages/a']);
+  });
+
   it('caps workspace globs at 200 patterns and sets truncated with a diagnostic', async () => {
     const engine = await loadTestEngine();
     const patterns = Array.from({ length: 201 }, (_, index) => `dir${index}/*`);
@@ -203,6 +249,37 @@ describe('workspace bare-import resolution', () => {
     file('packages/ui/src/theme/dark.ts', ''),
     file('apps/web/package.json', memberManifest('web')),
   ];
+
+  it('falls back past an exports target that is not in the snapshot', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file(
+        'libs/ui/package.json',
+        JSON.stringify({
+          name: 'ui',
+          exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } },
+          main: './lib/main.js',
+        }),
+      ),
+      file('libs/ui/lib/main.ts', ''),
+      file(
+        'libs/only-src/package.json',
+        JSON.stringify({ name: 'only-src', exports: { '.': './dist/index.js' } }),
+      ),
+      file('libs/only-src/src/index.ts', ''),
+      file('apps/x.ts', "import 'ui';\nimport 'only-src';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'libs/ui', targetPath: 'libs/ui/lib/main.ts' },
+      {
+        kind: 'workspace',
+        packageRootPath: 'libs/only-src',
+        targetPath: 'libs/only-src/src/index.ts',
+      },
+    ]);
+  });
 
   it('resolves a bare workspace import to the exports entry, honouring condition object order', async () => {
     const engine = await loadTestEngine();

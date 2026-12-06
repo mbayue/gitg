@@ -16,16 +16,20 @@ export type FileFinder = (base: string) => string | undefined;
 const CONDITIONS: ReadonlySet<string> = new Set(['types', 'import', 'default']);
 const MAX_NESTING = 16;
 
-/** `subpath` is `.` for the bare package name, or `./sub/path` for a subpath. */
+/**
+ * `subpath` is `.` for the bare package name, or `./sub/path` for a subpath.
+ * When `exports` names an entry that is not in the snapshot (typically a build
+ * output such as `./dist/index.js`), fall back to the package fields and, for
+ * `.`, `src/index.*` and `index.*`, so the source still links.
+ */
 export function resolveWorkspaceImport(
   entry: WorkspaceEntry,
   subpath: string,
   findFile: FileFinder,
 ): ImportResolution {
-  const targetPath =
-    entry.exports === undefined
-      ? resolveUnexported(entry, subpath, findFile)
-      : resolveExported(entry, subpath, findFile);
+  const exported =
+    entry.exports === undefined ? undefined : resolveExported(entry, subpath, findFile);
+  const targetPath = exported ?? resolveUnexported(entry, subpath, findFile);
   return targetPath === undefined
     ? { kind: 'workspace', packageRootPath: entry.packageRootPath }
     : { kind: 'workspace', packageRootPath: entry.packageRootPath, targetPath };
