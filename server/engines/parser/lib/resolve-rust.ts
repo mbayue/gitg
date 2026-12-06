@@ -1,5 +1,5 @@
-import type { RawImport } from './extract-js';
-import { baseName, directorySegments, normalizeRepoPath } from './paths';
+import type { RawImport } from './imports';
+import { baseName, directorySegments, joinPath, normalizeRepoPath } from './paths';
 import type { ParseRun } from './run';
 import type { ImportResolution } from './types';
 
@@ -41,12 +41,7 @@ export function createRustResolver(
   return (fromPath, specifier, raw) =>
     raw?.moduleRelative === true
       ? resolveModuleDeclaration(moduleDirectoryFor(fromPath), specifier, run)
-      : resolveUsePath(
-          specifier,
-          crateRootFor(fromPath),
-          moduleDirectoryFor(fromPath),
-          run,
-        );
+      : resolveUsePath(specifier, crateRootFor(fromPath), moduleDirectoryFor(fromPath), run);
 }
 
 function crateRootOf(fromPath: string, run: ParseRun): string {
@@ -59,7 +54,7 @@ function crateRootOf(fromPath: string, run: ParseRun): string {
 }
 
 function isCrateRoot(directory: string, run: ParseRun): boolean {
-  return run.hasFile(joinRoot(directory, 'lib.rs')) || run.hasFile(joinRoot(directory, 'main.rs'));
+  return run.hasFile(joinPath(directory, 'lib.rs')) || run.hasFile(joinPath(directory, 'main.rs'));
 }
 
 /** The directory whose children are this file's child modules. */
@@ -169,12 +164,8 @@ function moduleFileOf(
 /** The entry file of a workspace member crate, when the snapshot holds one. */
 function entryFileOf(packageRootPath: string, run: ParseRun): string | undefined {
   for (const name of ['src/lib.rs', 'src/main.rs', 'lib.rs', 'main.rs']) {
-    const candidate = normalizeRepoPath([packageRootPath, ...name.split('/')]);
+    const candidate: string | null = normalizeRepoPath([packageRootPath, ...name.split('/')]);
     if (candidate !== null && run.hasFile(candidate)) return candidate;
   }
   return undefined;
-}
-
-function joinRoot(directory: string, name: string): string {
-  return directory === '' ? name : `${directory}/${name}`;
 }

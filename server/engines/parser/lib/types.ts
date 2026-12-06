@@ -90,6 +90,7 @@ export interface FileMetrics {
 
 export type DiagnosticCode =
   | 'manifest_malformed'
+  | 'config_malformed'
   | 'source_parse_failed'
   | 'source_parse_partial'
   | 'imports_capped'

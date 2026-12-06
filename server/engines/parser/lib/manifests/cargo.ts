@@ -1,3 +1,4 @@
+import { compileWorkspaceGlobs } from '../globs';
 import { baseName, directorySegments } from '../paths';
 import {
   type CargoManifestInfo,
@@ -6,6 +7,7 @@ import {
   type ParseRun,
 } from '../run';
 import type { DependencyKind } from '../types';
+import { isRecord } from '../values';
 
 /** Cargo dependency tables and the `DependencyKind` each one declares. */
 const DEPENDENCY_TABLE_KINDS: ReadonlyMap<string, DependencyKind> = new Map<string, DependencyKind>(
@@ -41,7 +43,7 @@ export function parseCargoToml(path: string, content: string, run: ParseRun): vo
     run.diagnose(path, 'manifest_malformed');
     return;
   }
-  if (!isTable(doc)) {
+  if (!isRecord(doc)) {
     run.diagnose(path, 'manifest_malformed');
     return;
   }
@@ -55,7 +57,7 @@ export function parseCargoToml(path: string, content: string, run: ParseRun): vo
   let packageName: string | undefined;
   if (Object.hasOwn(doc, 'package')) {
     const pkg = doc.package;
-    if (isTable(pkg) && typeof pkg.name === 'string') packageName = pkg.name;
+    if (isRecord(pkg) && typeof pkg.name === 'string') packageName = pkg.name;
     else malformed = true;
   }
 
@@ -121,7 +123,7 @@ function recordDependencyTable(
 ): boolean {
   if (!Object.hasOwn(container, table)) return true;
   const entries = container[table];
-  if (!isTable(entries)) return false;
+  if (!isRecord(entries)) return false;
 
   let wellFormed = true;
   for (const [name, value] of Object.entries(entries)) {
@@ -149,7 +151,7 @@ function recordDependencyTable(
  */
 function dependencyVersion(value: unknown): string | undefined | null {
   if (typeof value === 'string') return value;
-  if (!isTable(value)) return null;
+  if (!isRecord(value)) return null;
   if (!Object.hasOwn(value, 'version')) return undefined;
   return typeof value.version === 'string' ? value.version : null;
 }
@@ -162,11 +164,11 @@ function recordTargetDependencies(
 ): boolean {
   if (!Object.hasOwn(doc, 'target')) return true;
   const targets = doc.target;
-  if (!isTable(targets)) return false;
+  if (!isRecord(targets)) return false;
 
   let wellFormed = true;
   for (const value of Object.values(targets)) {
-    if (!isTable(value)) {
+    if (!isRecord(value)) {
       wellFormed = false;
       continue;
     }
@@ -186,7 +188,7 @@ function readWorkspaceGlobs(
 ): WorkspaceGlobs {
   if (!Object.hasOwn(doc, 'workspace')) return { members: [], exclude: [], malformed: false };
   const workspace = doc.workspace;
-  if (!isTable(workspace)) return { members: [], exclude: [], malformed: true };
+  if (!isRecord(workspace)) return { members: [], exclude: [], malformed: true };
 
   const members = collectPatterns(workspace.members, manifestPath, run);
   const exclude = collectPatterns(
@@ -240,20 +242,21 @@ function collectPatterns(
 }
 
 /**
- * `Bun.Glob` treats a leading `!` as negation and a leading `./` never matches,
- * so both are stripped to keep attacker-chosen patterns literal.
+ * `Bun.Glob` treats a leading `./` as never matching, so it is stripped to keep
+ * attacker-chosen patterns literal. A leading `!` is kept for the shared
+ * include/exclude compiler.
  */
 function sanitizeGlob(pattern: string): string {
-  let result = pattern;
-  while (result.startsWith('./') || result.startsWith('!')) {
-    result = result.startsWith('./') ? result.slice(2) : result.slice(1);
-  }
+  let result = pattern.replace(/\\/g, '/').trim();
+  while (result.startsWith('./')) result = result.slice(2);
   return result;
 }
 
 /**
  * Members are manifest directories whose path relative to the workspace
  * manifest's own directory matches a `members` glob and no `exclude` glob.
+ * Both lists compile through the same helper npm uses, so `!` and bad globs
+ * behave identically.
  */
 function matchMemberDirectories(
   info: CargoManifestInfo,
@@ -270,10 +273,14 @@ function matchMemberDirectories(
     return segments.slice(base.length).join('/');
   };
 
+  const globs = compileWorkspaceGlobs(
+    [...info.members, ...info.exclude.map((pattern) => `!${pattern.replace(/^!+/, '')}`)],
+    info.manifestPath,
+    run,
+  );
+
   const excluded = new Set<string>();
-  for (const pattern of info.exclude) {
-    const glob = compileGlob(pattern, info.manifestPath, run);
-    if (glob === undefined) continue;
+  for (const glob of globs.exclude) {
     for (const directory of manifestDirectories) {
       const relative = relativeToBase(directory);
       if (relative !== undefined && glob.match(relative)) excluded.add(directory);
@@ -281,9 +288,7 @@ function matchMemberDirectories(
   }
 
   const members = new Set<string>();
-  for (const pattern of info.members) {
-    const glob = compileGlob(pattern, info.manifestPath, run);
-    if (glob === undefined) continue;
+  for (const glob of globs.include) {
     for (const directory of manifestDirectories) {
       const relative = relativeToBase(directory);
       if (relative === undefined || relative === '' || excluded.has(directory)) continue;
@@ -291,18 +296,4 @@ function matchMemberDirectories(
     }
   }
   return [...members].sort();
-}
-
-/** Compiles a hostile glob without throwing; a rejected pattern is malformed content. */
-function compileGlob(pattern: string, manifestPath: string, run: ParseRun): Bun.Glob | undefined {
-  try {
-    return new Bun.Glob(pattern);
-  } catch {
-    run.diagnose(manifestPath, 'manifest_malformed');
-    return undefined;
-  }
-}
-
-function isTable(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

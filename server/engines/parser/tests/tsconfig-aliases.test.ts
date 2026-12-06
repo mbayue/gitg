@@ -249,7 +249,7 @@ describe('tsconfig extends', () => {
 
     expect(result.diagnostics).toContainEqual({
       path: 'base.json',
-      code: 'manifest_malformed',
+      code: 'config_malformed',
       message: expect.any(String),
     });
     expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({
@@ -419,7 +419,7 @@ describe('paths caps and malformed configs', () => {
     expect(codesOf(result)).toContain('paths_capped');
   });
 
-  it('reports a malformed tsconfig.json as manifest_malformed without throwing', async () => {
+  it('reports a malformed tsconfig.json as config_malformed without throwing', async () => {
     const result = await parse([
       file('tsconfig.json', '{"compilerOptions": {'),
       file('main.ts', "import '@/x';\nimport './y';\n"),
@@ -428,7 +428,7 @@ describe('paths caps and malformed configs', () => {
 
     expect(result.diagnostics).toContainEqual({
       path: 'tsconfig.json',
-      code: 'manifest_malformed',
+      code: 'config_malformed',
       message: expect.any(String),
     });
     expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({

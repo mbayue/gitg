@@ -123,13 +123,22 @@ describe('Cargo workspace packages', () => {
     ]);
   });
 
+  it('honours a leading ! in members as an exclusion, like npm workspaces', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[workspace]\nmembers = ["crates/*", "!crates/legacy"]\n'),
+      file('crates/a/Cargo.toml', '[package]\nname = "a"\n'),
+      file('crates/legacy/Cargo.toml', '[package]\nname = "legacy"\n'),
+      file('crates/a/src/lib.rs', ''),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['', 'crates/a']);
+  });
+
   it('matches a nested workspace members and exclude globs relative to its own directory', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
-      file(
-        'rust/Cargo.toml',
-        '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/legacy"]\n',
-      ),
+      file('rust/Cargo.toml', '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/legacy"]\n'),
       file('rust/crates/a/Cargo.toml', '[package]\nname = "a-crate"\n'),
       file('rust/crates/legacy/Cargo.toml', '[package]\nname = "legacy"\n'),
       file('rust/crates/a/src/lib.rs', 'pub fn a() {}\n'),
@@ -328,14 +337,8 @@ describe('Rust module path rules (2018)', () => {
   it('resolves self from the current module and repeatable super from its parents', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
-      file(
-        'src/a/mod.rs',
-        'use self::c::X;\nuse crate::d::Y;\n',
-      ),
-      file(
-        'src/a/deep/mod.rs',
-        'use super::c::W;\nuse super::super::d::Z;\nuse self::e::V;\n',
-      ),
+      file('src/a/mod.rs', 'use self::c::X;\nuse crate::d::Y;\n'),
+      file('src/a/deep/mod.rs', 'use super::c::W;\nuse super::super::d::Z;\nuse self::e::V;\n'),
       file('src/a/c.rs', ''),
       file('src/a/deep/e.rs', ''),
       file('src/d.rs', ''),

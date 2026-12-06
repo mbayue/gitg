@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { baseName, compareStrings, directorySegments } from '../paths';
+import { compileWorkspaceGlobs } from '../globs';
+import { baseName, compareStrings, directorySegments, joinPath } from '../paths';
 import {
   MAX_WORKSPACE_GLOB_LENGTH,
   MAX_WORKSPACE_GLOBS,
@@ -255,14 +256,17 @@ function activeDeclarations(run: ParseRun): readonly WorkspaceGlobs[] {
       if (!declaredDirectories.has(manifest.directory)) continue;
       declarations.set(
         manifest.path,
-        compilePatterns(manifest.directory, manifest.workspacePatterns),
+        compilePatterns(manifest.directory, manifest.workspacePatterns, manifest.path, run),
       );
       changed = true;
     }
     for (const workspace of run.pnpmWorkspaces) {
       if (declarations.has(workspace.path)) continue;
       if (!declaredDirectories.has(workspace.directory)) continue;
-      declarations.set(workspace.path, compilePatterns(workspace.directory, workspace.patterns));
+      declarations.set(
+        workspace.path,
+        compilePatterns(workspace.directory, workspace.patterns, workspace.path, run),
+      );
       changed = true;
     }
 
@@ -282,7 +286,7 @@ function isDeclared(manifest: NpmManifest, declarations: readonly WorkspaceGlobs
   for (const declaration of declarations) {
     const directory = relativeTo(manifest.directory, declaration.base);
     if (directory === undefined) continue;
-    const packageJson = directory === '' ? 'package.json' : `${directory}/package.json`;
+    const packageJson = joinPath(directory, 'package.json');
     if (matchesAny(declaration.exclude, directory, packageJson)) continue;
     if (matchesAny(declaration.include, directory, packageJson)) return true;
   }
@@ -300,32 +304,12 @@ function matchesAny(globs: readonly Bun.Glob[], directory: string, packageJson: 
   return globs.some((glob) => glob.match(directory) || glob.match(packageJson));
 }
 
-function compilePatterns(base: string, patterns: readonly string[]): WorkspaceGlobs {
-  const include: Bun.Glob[] = [];
-  const exclude: Bun.Glob[] = [];
-
-  for (const raw of patterns) {
-    const negated = raw.startsWith('!');
-    const pattern = normalizePattern(negated ? raw.slice(1) : raw);
-    if (pattern === '') continue;
-    const glob = compileGlob(pattern);
-    if (glob === undefined) continue;
-    (negated ? exclude : include).push(glob);
-  }
+function compilePatterns(
+  base: string,
+  patterns: readonly string[],
+  manifestPath: string,
+  run: ParseRun,
+): WorkspaceGlobs {
+  const { include, exclude } = compileWorkspaceGlobs(patterns, manifestPath, run);
   return { base, include, exclude };
-}
-
-function normalizePattern(pattern: string): string {
-  let normalized = pattern.replace(/\\/g, '/').trim();
-  while (normalized.startsWith('./')) normalized = normalized.slice(2);
-  while (normalized.length > 1 && normalized.endsWith('/')) normalized = normalized.slice(0, -1);
-  return normalized;
-}
-
-function compileGlob(pattern: string): Bun.Glob | undefined {
-  try {
-    return new Bun.Glob(pattern);
-  } catch {
-    return undefined;
-  }
 }

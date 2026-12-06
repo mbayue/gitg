@@ -2,8 +2,8 @@ import { directorySegments } from './paths';
 import type { WorkspaceEntry } from './resolve-workspace';
 import type {
   Dependency,
-  DependencyReference,
   DependencyKind,
+  DependencyReference,
   DiagnosticCode,
   Ecosystem,
   ImportReference,
@@ -22,6 +22,7 @@ export const MAX_WORKSPACE_GLOB_LENGTH = 256;
 
 const MESSAGES: Record<DiagnosticCode, string> = {
   manifest_malformed: 'Manifest could not be parsed and was skipped.',
+  config_malformed: 'TypeScript config could not be parsed; its settings were skipped.',
   source_parse_failed: 'Source file contains syntax the grammar could not read.',
   source_parse_partial:
     'Source file was only partially parsed; the imports that were found are recorded.',

@@ -1,24 +1,5 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
-
-/** What a Java specifier names, so its resolver can pick a class file or a package directory. */
-export type RawImportKind = 'single-type' | 'static' | 'wildcard' | 'static-wildcard';
-
-export interface RawImport {
-  readonly specifier: string;
-  readonly line: number;
-  readonly typeOnly: boolean;
-  /** `import(expression)` with a non-literal argument; never resolved. */
-  readonly dynamicExpression: boolean;
-  /** Java: the declaration kind; unset for every other language. */
-  readonly javaKind?: RawImportKind;
-  /** Rust `mod foo;`: the specifier names a module relative to the declaring file. */
-  readonly moduleRelative?: boolean;
-}
-
-export interface JsExtraction {
-  readonly imports: readonly RawImport[];
-  readonly exportCount: number;
-}
+import type { RawImport, SourceExtraction } from './imports';
 
 const STATEMENT_CAPTURES: ReadonlySet<string> = new Set([
   'import',
@@ -36,7 +17,7 @@ const TYPE_CONTEXT_NODES: ReadonlySet<string> = new Set([
   'as_expression',
 ]);
 
-export function extractJsLike(tree: Tree, query: Query): JsExtraction {
+export function extractJsLike(tree: Tree, query: Query): SourceExtraction {
   const seen = new Set<string>();
   const imports: RawImport[] = [];
 

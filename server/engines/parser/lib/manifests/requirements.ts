@@ -56,7 +56,12 @@ function recordOptionLine(
   const option = match[1] ?? '';
   const value = (match[2] ?? '').trim();
 
-  if (option === '-r' || option === '--requirement' || option === '-c' || option === '--constraint') {
+  if (
+    option === '-r' ||
+    option === '--requirement' ||
+    option === '-c' ||
+    option === '--constraint'
+  ) {
     if (value !== '') {
       addUniqueDependency(run, seen, path, packageRoot, { name: value }, 'prod', 'requirements');
     }

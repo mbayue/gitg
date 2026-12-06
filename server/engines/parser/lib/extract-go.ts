@@ -1,16 +1,11 @@
 import type { Query, Tree } from 'web-tree-sitter';
-import type { RawImport } from './extract-js';
-
-export interface GoExtraction {
-  readonly imports: readonly RawImport[];
-  readonly exportCount: number;
-}
+import type { RawImport, SourceExtraction } from './imports';
 
 /**
  * One `ImportReference` per import spec, single or grouped. Aliases (including
  * blank `_` and dot `.`) do not change the path, so only the path is captured.
  */
-export function extractGoImports(tree: Tree, query: Query): GoExtraction {
+export function extractGoImports(tree: Tree, query: Query): SourceExtraction {
   const imports: RawImport[] = [];
   const seen = new Set<string>();
 

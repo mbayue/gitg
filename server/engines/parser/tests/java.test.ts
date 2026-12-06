@@ -228,13 +228,13 @@ describe('Maven modules', () => {
       file('services/api/pom.xml', '<project><artifactId>api</artifactId></project>'),
     ]);
 
-    expect(result.packages.map((pkg) => [pkg.name ?? null, pkg.rootPath, pkg.manifestPath])).toEqual(
-      [
-        ['parent', '', 'pom.xml'],
-        ['core', 'core', 'core/pom.xml'],
-        ['api', 'services/api', 'services/api/pom.xml'],
-      ],
-    );
+    expect(
+      result.packages.map((pkg) => [pkg.name ?? null, pkg.rootPath, pkg.manifestPath]),
+    ).toEqual([
+      ['parent', '', 'pom.xml'],
+      ['core', 'core', 'core/pom.xml'],
+      ['api', 'services/api', 'services/api/pom.xml'],
+    ]);
   });
 
   it('does not create a Package for a module whose pom.xml is not in the snapshot', async () => {
@@ -322,7 +322,12 @@ describe('Java source roots', () => {
     ];
     for (let index = 0; index < 150; index += 1) {
       const module = `m${String(index).padStart(3, '0')}`;
-      files.push(file(`${module}/src/main/java/com/example/app/App${index}.java`, 'package com.example.app;\n'));
+      files.push(
+        file(
+          `${module}/src/main/java/com/example/app/App${index}.java`,
+          'package com.example.app;\n',
+        ),
+      );
     }
 
     const result = await engine.parseSnapshot(files);
@@ -346,10 +351,7 @@ describe('Java source roots', () => {
     const files = [];
     for (let index = 0; index < 150; index += 1) {
       files.push(
-        file(
-          `shared/src/main/java/com/example/app/App${index}.java`,
-          'package com.example.app;\n',
-        ),
+        file(`shared/src/main/java/com/example/app/App${index}.java`, 'package com.example.app;\n'),
       );
     }
 

@@ -1,5 +1,5 @@
-import type { RawImportKind } from './extract-js';
-import { compareStrings, directorySegments } from './paths';
+import type { RawImportKind } from './imports';
+import { compareStrings, directorySegments, joinPath } from './paths';
 import type { ParseRun } from './run';
 import type { ImportResolution } from './types';
 
@@ -58,7 +58,7 @@ export function createJavaResolutionContext(
     exists: (candidate: string) => boolean,
   ): string | undefined => {
     const tryRoot = (root: string): string | undefined => {
-      const candidate = root === '' ? relative : `${root}/${relative}`;
+      const candidate = joinPath(root, relative);
       return exists(candidate) ? candidate : undefined;
     };
 

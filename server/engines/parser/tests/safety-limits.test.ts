@@ -39,7 +39,9 @@ describe('safety limits', () => {
 
   it('emits one dependencies_capped diagnostic per manifest', async () => {
     const engine = await loadTestEngine();
-    const requirements = Array.from({ length: 2_001 }, (_unused, index) => `pkg${index}\n`).join('');
+    const requirements = Array.from({ length: 2_001 }, (_unused, index) => `pkg${index}\n`).join(
+      '',
+    );
     const dependencies: Record<string, string> = {};
     for (let index = 0; index < 2_001; index += 1) dependencies[`dep-${index}`] = '1.0.0';
 
@@ -183,9 +185,9 @@ describe('safety limits', () => {
       path: null,
       code: 'diagnostics_capped',
     });
-    expect(
-      result.diagnostics.slice(1).every((diag) => diag.code === 'manifest_malformed'),
-    ).toBe(true);
+    expect(result.diagnostics.slice(1).every((diag) => diag.code === 'manifest_malformed')).toBe(
+      true,
+    );
     expect(result.truncated).toBe(true);
   });
 

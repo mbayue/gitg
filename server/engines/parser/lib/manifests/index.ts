@@ -10,7 +10,7 @@ import {
   parsePackageJson,
   parsePnpmWorkspace,
 } from './npm';
-import { isPomPath, parsePom, finalizeMavenManifests } from './pom';
+import { finalizeMavenManifests, isPomPath, parsePom } from './pom';
 import { isPyprojectPath, parsePyproject } from './pyproject';
 import { finalizePythonManifests } from './python';
 import { isRequirementsPath, parseRequirements } from './requirements';
@@ -22,7 +22,7 @@ export interface ManifestParser {
   readonly parse: (path: string, content: string, run: ParseRun) => void;
 }
 
-/** Manifests run before source files. Later ecosystems register their parsers here. */
+/** The registered manifest parsers, in the order they are applied. */
 export const MANIFEST_PARSERS: readonly ManifestParser[] = [
   { ecosystem: 'docker', manager: 'docker', matches: isDockerfilePath, parse: parseDockerfile },
   { ecosystem: 'go', manager: 'go', matches: isGoModPath, parse: parseGoMod },

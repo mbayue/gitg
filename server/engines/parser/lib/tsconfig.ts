@@ -171,8 +171,7 @@ class ConfigResolver implements TsConfigIndex {
       for (const ref of this.refsOf(path)) {
         if (ref.kind !== 'target' || ref.cyclic) continue;
         if (depth >= MAX_EXTENDS_DEPTH) {
-          this.#run.truncated = true;
-          this.report(path, 'tsconfig_extends_too_deep');
+          this.#run.cap(path, 'tsconfig_extends_too_deep');
           continue;
         }
         settings = overlay(settings, this.settingsOf(ref.path, depth + 1));
@@ -256,7 +255,7 @@ class ConfigResolver implements TsConfigIndex {
   }
 
   private malformed(path: string): null {
-    this.report(path, 'manifest_malformed');
+    this.report(path, 'config_malformed');
     return null;
   }
 
@@ -281,10 +280,7 @@ class ConfigResolver implements TsConfigIndex {
       entries.set(key, kept.slice(0, MAX_PATHS_TARGETS));
     }
 
-    if (capped) {
-      this.#run.truncated = true;
-      this.report(path, 'paths_capped');
-    }
+    if (capped) this.#run.cap(path, 'paths_capped');
     return entries;
   }
 

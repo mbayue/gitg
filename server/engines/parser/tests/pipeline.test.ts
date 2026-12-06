@@ -22,23 +22,26 @@ describe('root Package detection', () => {
       file('Dockerfile', 'FROM alpine:3.20\n'),
     ]);
 
-    expect(result.packages.map((pkg) => [pkg.ecosystem, pkg.name ?? null, pkg.manifestPath])).toEqual(
-      [
-        ['cargo', 'rs-app', 'Cargo.toml'],
-        ['docker', null, 'Dockerfile'],
-        ['go', 'example.com/go-app', 'go.mod'],
-        ['npm', 'js-app', 'package.json'],
-        ['maven', 'java-app', 'pom.xml'],
-        ['pip', 'py-app', 'pyproject.toml'],
-      ],
-    );
+    expect(
+      result.packages.map((pkg) => [pkg.ecosystem, pkg.name ?? null, pkg.manifestPath]),
+    ).toEqual([
+      ['cargo', 'rs-app', 'Cargo.toml'],
+      ['docker', null, 'Dockerfile'],
+      ['go', 'example.com/go-app', 'go.mod'],
+      ['npm', 'js-app', 'package.json'],
+      ['maven', 'java-app', 'pom.xml'],
+      ['pip', 'py-app', 'pyproject.toml'],
+    ]);
   });
 
   it('reports one Package per ecosystem for a nested directory with several manifests', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
-      file('pom.xml', '<project><artifactId>root-maven</artifactId><modules><module>packages/a</module></modules></project>'),
+      file(
+        'pom.xml',
+        '<project><artifactId>root-maven</artifactId><modules><module>packages/a</module></modules></project>',
+      ),
       file('packages/a/package.json', JSON.stringify({ name: 'a-npm' })),
       file('packages/a/pom.xml', '<project><artifactId>a-maven</artifactId></project>'),
     ]);
@@ -103,11 +106,17 @@ describe('robustness', () => {
     const engine = await loadTestEngine();
     const files = [
       file('a.ts', 'export const = = ;;; ((('),
-      file('z.ts', `export const = = ;;;\n${Array.from({ length: 5_001 }, (_, index) => `import './m${index}';`).join('\n')}`),
+      file(
+        'z.ts',
+        `export const = = ;;;\n${Array.from({ length: 5_001 }, (_, index) => `import './m${index}';`).join('\n')}`,
+      ),
     ];
     for (let index = 0; index < 101; index += 1) {
       files.push(
-        file(`projects/p${String(index).padStart(3, '0')}/pyproject.toml`, '[project]\nname = "x"\n'),
+        file(
+          `projects/p${String(index).padStart(3, '0')}/pyproject.toml`,
+          '[project]\nname = "x"\n',
+        ),
       );
     }
 

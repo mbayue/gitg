@@ -1,17 +1,12 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
-import type { RawImport } from './extract-js';
-
-export interface RustExtraction {
-  readonly imports: readonly RawImport[];
-  readonly exportCount: number;
-}
+import type { RawImport, SourceExtraction } from './imports';
 
 /**
  * One `ImportReference` per `mod foo;` declaration, per flattened leaf of a
  * `use` tree (nested braces, `self`, globs), and per `extern crate`. Inline
  * `mod x { … }` bodies are not module references.
  */
-export function extractRustImports(tree: Tree, query: Query): RustExtraction {
+export function extractRustImports(tree: Tree, query: Query): SourceExtraction {
   const imports: RawImport[] = [];
   const seen = new Set<string>();
 

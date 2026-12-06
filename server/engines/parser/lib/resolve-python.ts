@@ -1,4 +1,4 @@
-import { baseName, compareStrings, directorySegments } from './paths';
+import { baseName, compareStrings, directorySegments, joinPath } from './paths';
 import type { ParseRun } from './run';
 import type { ImportResolution } from './types';
 
@@ -33,8 +33,7 @@ export function createPythonResolutionContext(
   for (const root of [...projectRoots].sort(compareStrings)) {
     if (seen.has(root)) continue;
     if (roots.length >= MAX_SOURCE_ROOTS) {
-      run.truncated = true;
-      run.diagnose(null, 'source_roots_capped');
+      run.cap(null, 'source_roots_capped');
       break;
     }
     seen.add(root);
@@ -104,7 +103,7 @@ function moduleFile(
     if (context.hasFile(source)) return { kind: 'file', targetPath: source };
   }
 
-  const init = modulePath === '' ? INIT_MODULE : `${modulePath}/${INIT_MODULE}`;
+  const init = joinPath(modulePath, INIT_MODULE);
   if (context.hasFile(init)) return { kind: 'file', targetPath: init };
 
   return undefined;

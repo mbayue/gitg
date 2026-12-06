@@ -153,10 +153,7 @@ describe('workspace Package detection', () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
-      file(
-        'tools/fixtures/pnpm-workspace.yaml',
-        'packages:\n  - fixtures/*\n',
-      ),
+      file('tools/fixtures/pnpm-workspace.yaml', 'packages:\n  - fixtures/*\n'),
       file('tools/fixtures/fixtures/x/package.json', memberManifest('x')),
       file('packages/a/package.json', memberManifest('a')),
     ]);
@@ -288,10 +285,7 @@ describe('workspace bare-import resolution', () => {
 
     const result = await engine.parseSnapshot([
       file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
-      file(
-        'libs/ui/package.json',
-        JSON.stringify({ name: 'ui', exports: { '.': targets } }),
-      ),
+      file('libs/ui/package.json', JSON.stringify({ name: 'ui', exports: { '.': targets } })),
       file('libs/ui/special/entry.ts', ''),
       file('apps/x.ts', "import 'ui';\nimport 'ui';\n"),
     ]);

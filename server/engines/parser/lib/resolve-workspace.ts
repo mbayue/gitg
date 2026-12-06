@@ -1,4 +1,4 @@
-import { normalizeRepoPath } from './paths';
+import { joinPath, normalizeRepoPath } from './paths';
 import type { ImportResolution } from './types';
 import { isRecord } from './values';
 
@@ -64,7 +64,7 @@ function resolveUnexported(
     if (found !== undefined) return found;
   }
   for (const folder of ['src/index', 'index']) {
-    const found = findFile(joinRoot(entry.packageRootPath, folder));
+    const found = findFile(joinPath(entry.packageRootPath, folder));
     if (found !== undefined) return found;
   }
   return undefined;
@@ -155,8 +155,4 @@ function resolveRelative(
   const root = packageRootPath === '' ? [] : packageRootPath.split('/');
   const base = normalizeRepoPath([...root, ...segments]);
   return base === null ? undefined : findFile(base);
-}
-
-function joinRoot(packageRootPath: string, relative: string): string {
-  return packageRootPath === '' ? relative : `${packageRootPath}/${relative}`;
 }

@@ -1,4 +1,4 @@
-import { directorySegments, extensionOf, normalizeRepoPath } from './paths';
+import { directorySegments, extensionOf, joinPath, normalizeRepoPath } from './paths';
 import { resolveWorkspaceImport, type WorkspaceEntry } from './resolve-workspace';
 import type { ProjectConfig } from './tsconfig';
 import type { ImportResolution } from './types';
@@ -116,8 +116,4 @@ function firstExisting(
   hasFile: (path: string) => boolean,
 ): string | undefined {
   return candidates.find((candidate) => candidate !== '' && hasFile(candidate));
-}
-
-function joinPath(directory: string, name: string): string {
-  return directory === '' ? name : `${directory}/${name}`;
 }

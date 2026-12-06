@@ -1,11 +1,5 @@
 import type { Query, Tree } from 'web-tree-sitter';
-import type { RawImport, RawImportKind } from './extract-js';
-
-export interface JavaExtraction {
-  readonly imports: readonly RawImport[];
-  readonly exportCount: number;
-  readonly packageName?: string;
-}
+import type { RawImport, RawImportKind, SourceExtraction } from './imports';
 
 /**
  * Java has one import per declaration: a single type (`import a.b.C;`), a
@@ -13,7 +7,7 @@ export interface JavaExtraction {
  * The file's `package` declaration is returned separately: it locates the
  * source root but is not an import statement and is not an `ImportReference`.
  */
-export function extractJava(tree: Tree, query: Query): JavaExtraction {
+export function extractJava(tree: Tree, query: Query): SourceExtraction {
   const imports: RawImport[] = [];
   const seen = new Set<number>();
   let packageName: string | undefined;

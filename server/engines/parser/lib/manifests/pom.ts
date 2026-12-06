@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { baseName, directorySegments, normalizeRepoPath } from '../paths';
+import { baseName, directorySegments, joinPath, normalizeRepoPath } from '../paths';
 import type { ParseRun } from '../run';
 import type { DependencyKind } from '../types';
+import { isRecord } from '../values';
 
 const DEPENDENCY_SCHEMA = z.object({
   groupId: z.string().min(1),
@@ -30,12 +31,11 @@ export function parsePom(path: string, content: string, run: ParseRun): void {
     return;
   }
 
-  const documentTable = asTable(document);
-  const project = documentTable === undefined ? undefined : asTable(documentTable.project);
-  if (project === undefined) {
+  if (!isRecord(document) || !isRecord(document.project)) {
     run.diagnose(path, 'manifest_malformed');
     return;
   }
+  const project = document.project;
 
   const packageRoot = directorySegments(path).join('/');
   run.addMavenManifest({
@@ -88,8 +88,8 @@ export function finalizeMavenManifests(run: ParseRun): void {
 
 function recordModules(value: unknown, path: string, run: ParseRun): boolean {
   if (value === undefined) return false;
-  const table = asTable(value);
-  if (table === undefined) return true;
+  if (!isRecord(value)) return true;
+  const table = value;
 
   let malformed = false;
   for (const entry of toArray(table.module)) {
@@ -106,7 +106,7 @@ function recordModules(value: unknown, path: string, run: ParseRun): boolean {
 
     run.addMavenModule({
       rootPath,
-      manifestPath: rootPath === '' ? 'pom.xml' : `${rootPath}/pom.xml`,
+      manifestPath: joinPath(rootPath, 'pom.xml'),
       declaredBy: path,
     });
   }
@@ -120,8 +120,8 @@ function recordDependencies(
   run: ParseRun,
 ): boolean {
   if (value === undefined) return false;
-  const table = asTable(value);
-  if (table === undefined) return true;
+  if (!isRecord(value)) return true;
+  const table = value;
 
   let malformed = false;
   for (const entry of toArray(table.dependency)) {
@@ -161,9 +161,4 @@ function projectName(project: Record<string, unknown>): string | undefined {
 function toArray(value: unknown): readonly unknown[] {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value];
-}
-
-function asTable(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }

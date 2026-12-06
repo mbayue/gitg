@@ -1,88 +1,121 @@
-import type { Query, Tree } from 'web-tree-sitter';
 import { extractGoImports } from './extract-go';
 import { extractJava } from './extract-java';
-import { extractJsLike, type RawImport } from './extract-js';
+import { extractJsLike } from './extract-js';
 import { extractPython } from './extract-python';
 import { extractRustImports } from './extract-rust';
+import type { RawImport, SourceExtractor } from './imports';
 import { GO_QUERY, JAVA_QUERY, JS_QUERY, PYTHON_QUERY, RUST_QUERY, TS_QUERY } from './queries';
-import type { GrammarBytes } from './types';
+import { resolveGoImport } from './resolve-go';
+import type { JavaResolutionContext } from './resolve-java';
+import { resolveJsImport } from './resolve-js';
+import { type PythonResolutionContext, resolvePythonImport } from './resolve-python';
+import { createRustResolver } from './resolve-rust';
+import type { ParseRun } from './run';
+import type { TsConfigIndex } from './tsconfig';
+import type { GrammarBytes, ImportResolution } from './types';
 
 export type GrammarId = keyof GrammarBytes;
 
-export const GRAMMAR_IDS: readonly GrammarId[] = [
-  'typescript',
-  'tsx',
-  'javascript',
-  'python',
-  'go',
-  'rust',
-  'java',
-];
+export type SourceResolver = (
+  fromPath: string,
+  specifier: string,
+  raw?: RawImport,
+) => ImportResolution;
 
-/**
- * Import-extraction queries per grammar. Languages without a query here still
- * get line counts; their extraction is added by later language tickets.
- */
-export const GRAMMAR_QUERIES: ReadonlyMap<GrammarId, string> = new Map<GrammarId, string>([
-  ['typescript', TS_QUERY],
-  ['tsx', TS_QUERY],
-  ['javascript', JS_QUERY],
-  ['python', PYTHON_QUERY],
-  ['go', GO_QUERY],
-  ['rust', RUST_QUERY],
-  ['java', JAVA_QUERY],
-]);
-
-export interface SourceExtraction {
-  readonly imports: readonly RawImport[];
-  readonly exportCount: number;
-  /** Java: the file's package declaration, used to find its implied source root. */
-  readonly packageName?: string;
+/** Everything a per-language resolver factory may need, built once per run. */
+export interface LanguageResolverContext {
+  readonly run: ParseRun;
+  readonly python: PythonResolutionContext;
+  readonly java: JavaResolutionContext;
+  readonly tsconfigs: TsConfigIndex;
 }
 
-export type SourceExtractor = (tree: Tree, query: Query) => SourceExtraction;
-
-/** Turns a grammar's query matches into imports; languages without one keep line counts only. */
-export const SOURCE_EXTRACTORS: ReadonlyMap<GrammarId, SourceExtractor> = new Map<
-  GrammarId,
-  SourceExtractor
->([
-  ['typescript', extractJsLike],
-  ['tsx', extractJsLike],
-  ['javascript', extractJsLike],
-  ['python', extractPython],
-  ['go', extractGoImports],
-  ['rust', extractRustImports],
-  ['java', extractJava],
-]);
-
-export interface SourceLanguage {
+/** One entry per grammar: everything needed to load, extract, and resolve it. */
+export interface LanguageDefinition {
   readonly grammar: GrammarId;
+  readonly extensions: readonly string[];
+  readonly query: string;
+  readonly extractor: SourceExtractor;
+  readonly createResolver: (context: LanguageResolverContext) => SourceResolver;
 }
 
-const TS: SourceLanguage = { grammar: 'typescript' };
-const TSX: SourceLanguage = { grammar: 'tsx' };
-const JS: SourceLanguage = { grammar: 'javascript' };
-const PYTHON: SourceLanguage = { grammar: 'python' };
-const GO: SourceLanguage = { grammar: 'go' };
-const RUST: SourceLanguage = { grammar: 'rust' };
-const JAVA: SourceLanguage = { grammar: 'java' };
+const jsResolver = (context: LanguageResolverContext): SourceResolver => {
+  return (fromPath, specifier) =>
+    resolveJsImport(
+      fromPath,
+      specifier,
+      (path) => context.run.hasFile(path),
+      context.tsconfigs.forFile(fromPath),
+      context.run.workspaces,
+    );
+};
 
-const EXTENSION_LANGUAGES: ReadonlyMap<string, SourceLanguage> = new Map([
-  ['.ts', TS],
-  ['.mts', TS],
-  ['.cts', TS],
-  ['.tsx', TSX],
-  ['.js', JS],
-  ['.jsx', JS],
-  ['.mjs', JS],
-  ['.cjs', JS],
-  ['.py', PYTHON],
-  ['.go', GO],
-  ['.rs', RUST],
-  ['.java', JAVA],
-]);
+const pythonResolver =
+  (context: LanguageResolverContext): SourceResolver =>
+  (fromPath, specifier) =>
+    resolvePythonImport(fromPath, specifier, context.python);
 
-export function sourceLanguageFor(extension: string): SourceLanguage | undefined {
-  return EXTENSION_LANGUAGES.get(extension);
-}
+const goResolver =
+  (context: LanguageResolverContext): SourceResolver =>
+  (_fromPath, specifier) =>
+    resolveGoImport(specifier, context.run.goModules, context.run.goPackageDirectories);
+
+const rustResolver = (context: LanguageResolverContext): SourceResolver =>
+  createRustResolver(context.run);
+
+const javaResolver =
+  (context: LanguageResolverContext): SourceResolver =>
+  (fromPath, specifier, raw) =>
+    context.java.resolve(fromPath, specifier, raw?.javaKind ?? 'single-type');
+
+export const LANGUAGES: readonly LanguageDefinition[] = [
+  {
+    grammar: 'typescript',
+    extensions: ['.ts', '.mts', '.cts'],
+    query: TS_QUERY,
+    extractor: extractJsLike,
+    createResolver: jsResolver,
+  },
+  {
+    grammar: 'tsx',
+    extensions: ['.tsx'],
+    query: TS_QUERY,
+    extractor: extractJsLike,
+    createResolver: jsResolver,
+  },
+  {
+    grammar: 'javascript',
+    extensions: ['.js', '.jsx', '.mjs', '.cjs'],
+    query: JS_QUERY,
+    extractor: extractJsLike,
+    createResolver: jsResolver,
+  },
+  {
+    grammar: 'python',
+    extensions: ['.py'],
+    query: PYTHON_QUERY,
+    extractor: extractPython,
+    createResolver: pythonResolver,
+  },
+  {
+    grammar: 'go',
+    extensions: ['.go'],
+    query: GO_QUERY,
+    extractor: extractGoImports,
+    createResolver: goResolver,
+  },
+  {
+    grammar: 'rust',
+    extensions: ['.rs'],
+    query: RUST_QUERY,
+    extractor: extractRustImports,
+    createResolver: rustResolver,
+  },
+  {
+    grammar: 'java',
+    extensions: ['.java'],
+    query: JAVA_QUERY,
+    extractor: extractJava,
+    createResolver: javaResolver,
+  },
+];
