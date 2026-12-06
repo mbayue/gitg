@@ -90,7 +90,7 @@ export function finalizeCargoManifests(run: ParseRun): void {
 
   for (const info of run.cargoManifests) {
     if (info.members.length === 0) continue;
-    for (const memberDirectory of matchMemberDirectories(info, run.cargoManifestDirectories)) {
+    for (const memberDirectory of matchMemberDirectories(info, run.cargoManifestDirectories, run)) {
       if (memberDirectory === info.directory) continue;
       const member = byDirectory.get(memberDirectory);
       run.addPackage({
@@ -229,6 +229,7 @@ function collectPatterns(
       continue;
     }
     const pattern = sanitizeGlob(entry);
+    if (pattern === '') continue;
     if (pattern.length > MAX_WORKSPACE_GLOB_LENGTH) {
       run.capWorkspaceGlobs(manifestPath);
       continue;
@@ -251,12 +252,14 @@ function sanitizeGlob(pattern: string): string {
 }
 
 function matchMemberDirectories(
-  info: { readonly members: readonly string[]; readonly exclude: readonly string[] },
+  info: CargoManifestInfo,
   manifestDirectories: ReadonlySet<string>,
+  run: ParseRun,
 ): readonly string[] {
   const excluded = new Set<string>();
   for (const pattern of info.exclude) {
-    const glob = new Bun.Glob(pattern);
+    const glob = compileGlob(pattern, info.manifestPath, run);
+    if (glob === undefined) continue;
     for (const directory of manifestDirectories) {
       if (glob.match(directory)) excluded.add(directory);
     }
@@ -264,12 +267,23 @@ function matchMemberDirectories(
 
   const members = new Set<string>();
   for (const pattern of info.members) {
-    const glob = new Bun.Glob(pattern);
+    const glob = compileGlob(pattern, info.manifestPath, run);
+    if (glob === undefined) continue;
     for (const directory of manifestDirectories) {
       if (!excluded.has(directory) && glob.match(directory)) members.add(directory);
     }
   }
   return [...members].sort();
+}
+
+/** Compiles a hostile glob without throwing; a rejected pattern is malformed content. */
+function compileGlob(pattern: string, manifestPath: string, run: ParseRun): Bun.Glob | undefined {
+  try {
+    return new Bun.Glob(pattern);
+  } catch {
+    run.diagnose(manifestPath, 'manifest_malformed');
+    return undefined;
+  }
 }
 
 function isTable(value: unknown): value is Record<string, unknown> {
