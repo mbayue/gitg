@@ -1,5 +1,5 @@
 import { parseEnv } from '@server/config/env';
-import { createLogger } from '@server/lib/logger';
+import { createLogger, serializeErrorForLog } from '@server/lib/logger';
 import { runMigrations } from './migrate';
 
 function safeErrorCode(error: unknown): string {
@@ -22,7 +22,10 @@ async function main(): Promise<void> {
     await runMigrations(env.DATABASE_URL);
     logger.info('Database migrations are up to date');
   } catch (error) {
-    logger.error({ code: safeErrorCode(error) }, 'Database migration failed');
+    logger.error(
+      { code: safeErrorCode(error), err: serializeErrorForLog(error) },
+      'Database migration failed',
+    );
     process.exitCode = 1;
   }
 }

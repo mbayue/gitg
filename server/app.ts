@@ -24,6 +24,8 @@ export interface AppDependencies {
   readonly logger: Logger;
   readonly now?: () => number;
   readonly rateLimitStore?: RateLimitStore;
+  /** Trust `x-forwarded-for` et al. for quota identity; enable only behind a trusted proxy. */
+  readonly trustProxy?: boolean;
   /** Readiness probe for `GET /api/v1/health`; the single readiness seam. */
   readonly checkHealth: () => Promise<DatabaseHealth>;
   /** Built frontend bundle directory to serve conditionally. Defaults to `dist`. */
@@ -67,6 +69,7 @@ export function createApp(deps: AppDependencies) {
     windowMs: deps.env.RATE_LIMIT_WINDOW_MS,
     now: deps.now,
     store: deps.rateLimitStore,
+    trustProxy: deps.trustProxy,
   });
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
@@ -81,50 +84,54 @@ export function createApp(deps: AppDependencies) {
       })
     : Promise.resolve(new Elysia({ name: 'static-disabled' }));
 
-  return new Elysia({ name: 'gitg' })
-    .use(requestTracing({ logger: deps.logger }))
-    .use(securityHeaders())
-    .onRequest(rateLimitHook(limiter))
-    .use(
-      cors({
-        origin: deps.env.CORS_ORIGINS,
-        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-        allowedHeaders: ['content-type', 'authorization', REQUEST_ID_HEADER],
-        exposeHeaders: [REQUEST_ID_HEADER],
-        maxAge: 600,
-      }),
-    )
-    .use(errorHandler())
-    .group('/api/v1', (api) =>
-      api
-        .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
-          response: { 200: apiRootResponseSchema },
-          detail: {
-            summary: 'API root metadata',
-            tags: ['meta'],
+  return (
+    new Elysia({ name: 'gitg' })
+      .use(requestTracing({ logger: deps.logger }))
+      .use(securityHeaders())
+      .use(
+        cors({
+          origin: deps.env.CORS_ORIGINS,
+          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+          allowedHeaders: ['content-type', 'authorization', REQUEST_ID_HEADER],
+          exposeHeaders: [REQUEST_ID_HEADER],
+          maxAge: 600,
+        }),
+      )
+      // CORS runs before the limiter so an allowlisted cross-origin client still
+      // receives `access-control-allow-origin` on a 429 and can read `Retry-After`.
+      .onRequest(rateLimitHook(limiter))
+      .use(errorHandler())
+      .group('/api/v1', (api) =>
+        api
+          .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
+            response: { 200: apiRootResponseSchema },
+            detail: {
+              summary: 'API root metadata',
+              tags: ['meta'],
+            },
+          })
+          .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now })),
+      )
+      .use(
+        openapi({
+          path: '/openapi',
+          specPath: '/openapi/json',
+          documentation: {
+            info: {
+              title: 'gitg API',
+              version: '0.1.0',
+              description: 'Graph-first repository intelligence platform HTTP API.',
+            },
           },
-        })
-        .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now })),
-    )
-    .use(
-      openapi({
-        path: '/openapi',
-        specPath: '/openapi/json',
-        documentation: {
-          info: {
-            title: 'gitg API',
-            version: '0.1.0',
-            description: 'Graph-first repository intelligence platform HTTP API.',
+          mapJsonSchema: { zod: z.toJSONSchema },
+          exclude: {
+            staticFile: true,
+            paths: ['/openapi', '/openapi/json'],
           },
-        },
-        mapJsonSchema: { zod: z.toJSONSchema },
-        exclude: {
-          staticFile: true,
-          paths: ['/openapi', '/openapi/json'],
-        },
-      }),
-    )
-    .use(staticRoutes);
+        }),
+      )
+      .use(staticRoutes)
+  );
 }
 
 export type App = ReturnType<typeof createApp>;

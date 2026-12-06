@@ -20,7 +20,8 @@
       "preset": "recommended",
       "suspicious": {
         "noExplicitAny": "error",
-        "noTsIgnore": "error"
+        "noTsIgnore": "error",
+        "noConsole": "error"
       }
     }
   },
@@ -62,6 +63,7 @@
                   "drizzle-orm": "server/engines must stay database-free (ADR-0001).",
                   "pg": "server/engines must stay database-free (ADR-0001).",
                   "react": "server/engines must stay UI-free (ADR-0001).",
+                  "react-dom": "server/engines must stay UI-free (ADR-0001).",
                   "ai": "server/engines must stay AI-SDK-free (ADR-0001)."
                 },
                 "patterns": [
@@ -72,6 +74,10 @@
                   {
                     "group": ["drizzle-orm/**", "pg/**"],
                     "message": "server/engines must stay database-free (ADR-0001)."
+                  },
+                  {
+                    "group": ["react/**", "react-dom/**"],
+                    "message": "server/engines must stay UI-free (ADR-0001)."
                   },
                   {
                     "group": ["@ai-sdk/**"],

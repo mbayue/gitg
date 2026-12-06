@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
-import { resolveTestDatabaseUrl } from '@server/test-helpers';
+import { createLogger } from '@server/lib/logger';
+import { captureLogs, resolveTestDatabaseUrl } from '@server/test-helpers';
+import type { Pool } from 'pg';
 import { checkDatabaseHealth, createDatabase, runMigrations } from './index';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
@@ -36,6 +38,72 @@ describe('createDatabase', () => {
     await database.close();
 
     await expect(database.pool.query('SELECT 1')).rejects.toThrow();
+  });
+});
+
+describe('createDatabase pool error handling', () => {
+  test('routes unexpected pool errors to the injected sink without crashing', async () => {
+    const errors: Error[] = [];
+    const database = createDatabase(TEST_DATABASE_URL, {
+      onError: (error) => errors.push(error),
+    });
+
+    try {
+      const boom = new Error('terminating connection due to administrator command');
+      // Without a registered listener, EventEmitter rethrows `error` and crashes.
+      expect(() => database.pool.emit('error', boom)).not.toThrow();
+      expect(errors).toEqual([boom]);
+    } finally {
+      await database.close();
+    }
+  });
+
+  test('logs a sanitized diagnostic when no error sink is provided', async () => {
+    const logs = captureLogs();
+    const database = createDatabase(TEST_DATABASE_URL, {
+      logger: createLogger({ level: 'error', destination: logs.destination }),
+    });
+
+    try {
+      database.pool.emit(
+        'error',
+        new Error('idle client terminated for postgres://gitg:pool-secret@localhost:5432/gitg'),
+      );
+    } finally {
+      await database.close();
+    }
+
+    const entry = logs
+      .entries()
+      .find((candidate) => candidate.msg === 'Unexpected PostgreSQL pool error');
+    expect(entry).toMatchObject({
+      level: 'error',
+      err: {
+        message: expect.stringContaining('idle client terminated'),
+        stack: expect.any(String),
+      },
+    });
+    expect(JSON.stringify(logs.entries())).not.toContain('pool-secret');
+  });
+});
+
+describe('checkDatabaseHealth client handling', () => {
+  test('destroys a stalled client on timeout instead of leaving it checked out', async () => {
+    let releasedWith: boolean | undefined;
+    const stalledClient = {
+      query: () => new Promise<never>(() => {}),
+      release: (destroy?: boolean) => {
+        releasedWith = destroy;
+      },
+    };
+    const fakePool = { connect: async () => stalledClient } as unknown as Pool;
+
+    const health = await checkDatabaseHealth(fakePool, { timeoutMs: 10 });
+
+    expect(health.ok).toBe(false);
+    if (health.ok) throw new Error('Expected the health check to time out');
+    expect(health.reason).toContain('timed out');
+    expect(releasedWith).toBe(true);
   });
 });
 

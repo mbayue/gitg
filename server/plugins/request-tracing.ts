@@ -4,11 +4,38 @@ import {
   setRequestContext,
 } from '@server/lib/http/request-context';
 import { REQUEST_ID_HEADER, resolveRequestId } from '@server/lib/http/request-id';
-import { Elysia } from 'elysia';
+import { Elysia, StatusMap } from 'elysia';
 import type { Logger } from 'pino';
 
 export interface RequestTracingOptions {
   readonly logger: Logger;
+}
+
+const NAMED_STATUS: Record<string, number> = StatusMap;
+
+/**
+ * Elysia accepts named statuses (`set.status = 'Accepted'`) alongside numeric
+ * ones. Resolve both to the numeric code so completion logs and their severity
+ * match the real response instead of defaulting every string to `200`.
+ */
+function resolveResponseStatus(responseValue: unknown, setStatus: unknown): number {
+  if (responseValue instanceof Response) {
+    return responseValue.status;
+  }
+
+  if (typeof setStatus === 'number' && Number.isInteger(setStatus)) {
+    return setStatus;
+  }
+
+  if (typeof setStatus === 'string') {
+    const named = NAMED_STATUS[setStatus];
+    if (typeof named === 'number') return named;
+
+    const numeric = Number(setStatus);
+    if (Number.isInteger(numeric) && numeric >= 100 && numeric <= 599) return numeric;
+  }
+
+  return 200;
 }
 
 /**
@@ -40,12 +67,7 @@ export function requestTracing(options: RequestTracingOptions) {
       if (!context || context.logged) return;
 
       context.logged = true;
-      const status =
-        responseValue instanceof Response
-          ? responseValue.status
-          : typeof set.status === 'number'
-            ? set.status
-            : 200;
+      const status = resolveResponseStatus(responseValue, set.status);
       const completion = {
         method: request.method,
         path: new URL(request.url).pathname,

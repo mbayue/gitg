@@ -23,13 +23,20 @@ This is a from-scratch Bun-native rewrite designed to surpass `gitSdm` v3 (kept 
 ## Local Database
 
 ```sh
-docker compose up -d --wait   # pgvector/pgvector:pg17 on localhost:5432
+cp .env.example .env          # then edit DATABASE_URL / TEST_DATABASE_URL if needed
+docker compose up -d --wait   # pgvector/pgvector:pg17 on 127.0.0.1:5432
 bun run db:migrate            # apply versioned Drizzle migrations
 ```
 
-Compose creates both `gitg` (development) and `gitg_test` (integration tests) databases.
+`db:migrate` reads `DATABASE_URL` from `.env`, so create `.env` from `.env.example`
+before the first migration. Compose creates both `gitg` (development) and `gitg_test`
+(integration tests) databases.
+
 If host port `5432` is taken, run `POSTGRES_PORT=5433 docker compose up -d --wait` and
-point `DATABASE_URL` / `TEST_DATABASE_URL` at port `5433`.
+update the port in **both** `DATABASE_URL` and `TEST_DATABASE_URL` in `.env` to match
+(for example `postgres://gitg:gitg@localhost:5433/gitg` and
+`postgres://gitg:gitg@localhost:5433/gitg_test`). Compose binds the host port to
+`127.0.0.1` only.
 
 ## Next Step
 

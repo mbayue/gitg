@@ -11,6 +11,7 @@ interface TestAppOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly logger?: Logger;
   readonly now?: () => number;
+  readonly trustProxy?: boolean;
 }
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -30,7 +31,13 @@ function createTestApp(options: TestAppOptions = {}) {
   const logs = captureLogs();
   const logger =
     options.logger ?? createLogger({ level: env.LOG_LEVEL, destination: logs.destination });
-  const app = createApp({ env, logger, now: options.now, checkHealth: healthy });
+  const app = createApp({
+    env,
+    logger,
+    now: options.now,
+    trustProxy: options.trustProxy,
+    checkHealth: healthy,
+  });
 
   return { app, env, logs };
 }
@@ -223,6 +230,56 @@ describe('rate limiting', () => {
     expect((await firstApp.handle(new Request('http://localhost/api/v1'))).status).toBe(429);
     expect((await secondApp.handle(new Request('http://localhost/api/v1'))).status).toBe(200);
   });
+
+  it('keeps the CORS allowlist header on 429 responses for allowed origins', async () => {
+    const { app } = createTestApp({
+      env: { RATE_LIMIT_MAX: '1', RATE_LIMIT_WINDOW_MS: '60000' },
+      now: () => 2_000_000,
+    });
+
+    const allowed = await app.handle(
+      new Request('http://localhost/api/v1', { headers: { origin: 'http://allowed.test' } }),
+    );
+    expect(allowed.status).toBe(200);
+
+    const limited = await app.handle(
+      new Request('http://localhost/api/v1', { headers: { origin: 'http://allowed.test' } }),
+    );
+
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get('content-type')).toBe('application/problem+json');
+    expect(limited.headers.get('access-control-allow-origin')).toBe('http://allowed.test');
+    expect(limited.headers.get('retry-after')).toBe('60');
+  });
+
+  it('threads trustProxy into quota identity', async () => {
+    const options = {
+      env: { RATE_LIMIT_MAX: '1', RATE_LIMIT_WINDOW_MS: '60000' },
+      now: () => 9_000,
+    } as const;
+
+    // With trustProxy, each forwarded client IP gets its own quota.
+    const trusting = createTestApp({ ...options, trustProxy: true }).app;
+    const one = await trusting.handle(
+      new Request('http://localhost/api/v1', { headers: { 'x-forwarded-for': '1.1.1.1' } }),
+    );
+    const two = await trusting.handle(
+      new Request('http://localhost/api/v1', { headers: { 'x-forwarded-for': '2.2.2.2' } }),
+    );
+    expect(one.status).toBe(200);
+    expect(two.status).toBe(200);
+
+    // Without trustProxy, spoofed header values are ignored and share one quota.
+    const ignoring = createTestApp(options).app;
+    const three = await ignoring.handle(
+      new Request('http://localhost/api/v1', { headers: { 'x-forwarded-for': '3.3.3.3' } }),
+    );
+    const four = await ignoring.handle(
+      new Request('http://localhost/api/v1', { headers: { 'x-forwarded-for': '4.4.4.4' } }),
+    );
+    expect(three.status).toBe(200);
+    expect(four.status).toBe(429);
+  });
 });
 
 describe('request logging', () => {
@@ -242,6 +299,35 @@ describe('request logging', () => {
       requestId: 'log-1',
     });
     expect(typeof entry?.durationMs).toBe('number');
+  });
+
+  it('logs the numeric code for a named set.status string', async () => {
+    const { app, logs } = createTestApp();
+    const appWithRoute = app.get('/api/v1/__test__/accepted', ({ set }) => {
+      set.status = 'Accepted';
+      return { ok: true };
+    });
+
+    const response = await appWithRoute.handle(
+      new Request('http://localhost/api/v1/__test__/accepted', {
+        headers: { 'x-request-id': 'accepted-1' },
+      }),
+    );
+    expect(response.status).toBe(202);
+
+    const entry = logs
+      .entries()
+      .find(
+        (candidate) =>
+          candidate.msg === 'request completed' && candidate.requestId === 'accepted-1',
+      );
+    expect(entry).toMatchObject({
+      level: 'info',
+      method: 'GET',
+      path: '/api/v1/__test__/accepted',
+      status: 202,
+      requestId: 'accepted-1',
+    });
   });
 });
 
@@ -298,10 +384,11 @@ describe('unexpected errors', () => {
     expect(serializedLogs).not.toContain('super-secret-password');
   });
 
-  it('honors ApiProblemError status and safe detail', async () => {
+  it('honors ApiProblemError status, custom type URI, and safe detail', async () => {
     const { app } = createTestApp();
     const appWithRoute = app.get('/api/v1/__test__/unavailable', () => {
       throw new ApiProblemError(503, 'The database is unavailable.', {
+        type: 'https://gitg.xyz/problems/database-unavailable',
         title: 'Database Unavailable',
       });
     });
@@ -316,12 +403,35 @@ describe('unexpected errors', () => {
     expect(response.headers.get('content-type')).toBe('application/problem+json');
     const body = (await response.json()) as Record<string, unknown>;
     expect(body).toMatchObject({
-      type: 'about:blank',
+      type: 'https://gitg.xyz/problems/database-unavailable',
       title: 'Database Unavailable',
       status: 503,
       detail: 'The database is unavailable.',
       instance: '/api/v1/__test__/unavailable',
       requestId: 'unavailable-1',
+    });
+  });
+
+  it('forces the standard status phrase as title for about:blank problems', async () => {
+    const { app } = createTestApp();
+    const appWithRoute = app.get('/api/v1/__test__/about-blank', () => {
+      throw new ApiProblemError(503, 'The database is unavailable.', {
+        title: 'Database Unavailable',
+      });
+    });
+
+    const response = await appWithRoute.handle(
+      new Request('http://localhost/api/v1/__test__/about-blank', {
+        headers: { 'x-request-id': 'about-blank-1' },
+      }),
+    );
+
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      type: 'about:blank',
+      title: 'Service Unavailable',
+      status: 503,
+      detail: 'The database is unavailable.',
     });
   });
 });
