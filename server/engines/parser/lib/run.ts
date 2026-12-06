@@ -1,4 +1,5 @@
 import { directorySegments } from './paths';
+import type { WorkspaceEntry } from './resolve-workspace';
 import type {
   Dependency,
   DependencyKind,
@@ -23,6 +24,8 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   parse_budget_exhausted: 'Parsing stopped early; remaining source files only have line counts.',
   specifier_too_long: 'Import specifier exceeded the length limit and was cut off.',
   source_roots_capped: 'Python source roots exceeded the limit; extra roots were ignored.',
+  workspace_globs_capped:
+    'Workspace declaration exceeded the glob limits; extra or overlong patterns were dropped.',
   aborted: 'Parsing was aborted; partial results are returned.',
   diagnostics_capped: 'Too many diagnostics; further diagnostics were dropped.',
 };
@@ -53,6 +56,40 @@ export interface PythonRootManifest {
   readonly name?: string;
 }
 
+/** The entry fields a workspace package exposes to bare imports. */
+export interface NpmPackageEntry {
+  readonly exports?: unknown;
+  readonly module?: unknown;
+  readonly main?: unknown;
+  readonly types?: unknown;
+}
+
+export interface NpmDependencyInput {
+  readonly name: string;
+  readonly versionSpec?: string;
+  readonly kind: DependencyKind;
+}
+
+/** A parsed `package.json`; membership and ownership are decided once every manifest is known. */
+export interface NpmManifest {
+  readonly path: string;
+  readonly directory: string;
+  readonly name?: string;
+  /** The `packageManager` name when it is one gitg understands. */
+  readonly manager?: string;
+  readonly entry: NpmPackageEntry;
+  readonly dependencies: readonly NpmDependencyInput[];
+  /** Present when the manifest declares `workspaces`; patterns are capped at parse time. */
+  readonly workspacePatterns?: readonly string[];
+}
+
+/** A parsed `pnpm-workspace.yaml`, relative to its own directory. */
+export interface PnpmWorkspaceManifest {
+  readonly path: string;
+  readonly directory: string;
+  readonly patterns: readonly string[];
+}
+
 export interface DependencyInput {
   readonly ecosystem: Ecosystem;
   readonly name: string;
@@ -81,8 +118,13 @@ export class ParseRun {
   readonly goWorkspaceMembers: GoWorkspaceMember[] = [];
   /** Root Python manifests; nested manifests never become `Package`s. */
   readonly pythonRootManifests: PythonRootManifest[] = [];
+  /** Every valid `package.json`, including nested ones that no workspace declares. */
+  readonly npmManifests: NpmManifest[] = [];
+  readonly pnpmWorkspaces: PnpmWorkspaceManifest[] = [];
   /** Directories that hold at least one `.go` file, so Go imports only link to real packages. */
   readonly goPackageDirectories: ReadonlySet<string>;
+  /** npm workspace `Package`s by package name, for bare-import resolution. */
+  readonly workspaces = new Map<string, WorkspaceEntry>();
   truncated = false;
   bytesUsed = 0;
 
@@ -146,9 +188,16 @@ export class ParseRun {
     });
   }
 
+  /** One Package per directory; a manifest-backed Package replaces a Dockerfile placeholder. */
   addPackage(pkg: Package): void {
-    if (this.packages.some((existing) => existing.rootPath === pkg.rootPath)) return;
-    this.packages.push(pkg);
+    const index = this.packages.findIndex((existing) => existing.rootPath === pkg.rootPath);
+    if (index < 0) {
+      this.packages.push(pkg);
+      return;
+    }
+    if (this.packages[index]?.ecosystem === 'docker' && pkg.ecosystem !== 'docker') {
+      this.packages[index] = pkg;
+    }
   }
 
   addDependency(dependency: DependencyInput): void {
@@ -176,6 +225,18 @@ export class ParseRun {
 
   addPythonRootManifest(manifest: PythonRootManifest): void {
     this.pythonRootManifests.push(manifest);
+  }
+
+  addNpmManifest(manifest: NpmManifest): void {
+    this.npmManifests.push(manifest);
+  }
+
+  addPnpmWorkspace(workspace: PnpmWorkspaceManifest): void {
+    this.pnpmWorkspaces.push(workspace);
+  }
+
+  addWorkspace(name: string, entry: WorkspaceEntry): void {
+    if (!this.workspaces.has(name)) this.workspaces.set(name, entry);
   }
 
   addImports(path: string, references: readonly ImportReference[]): void {

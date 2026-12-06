@@ -17,7 +17,7 @@ export function createSourceResolvers(
   python: PythonResolutionContext,
 ): ReadonlyMap<GrammarId, SourceResolver> {
   const js: SourceResolver = (fromPath, specifier) =>
-    resolveJsImport(fromPath, specifier, (path) => run.hasFile(path));
+    resolveJsImport(fromPath, specifier, (path) => run.hasFile(path), run.workspaces);
 
   return new Map<GrammarId, SourceResolver>([
     ['typescript', js],

@@ -1,4 +1,5 @@
 import { directorySegments, extensionOf, normalizeRepoPath } from './paths';
+import { resolveWorkspaceImport, type WorkspaceEntry } from './resolve-workspace';
 import type { ImportResolution } from './types';
 
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'];
@@ -14,9 +15,10 @@ export function resolveJsImport(
   fromPath: string,
   specifier: string,
   hasFile: (path: string) => boolean,
+  workspaces?: ReadonlyMap<string, WorkspaceEntry>,
 ): ImportResolution {
   if (specifier === '' || specifier.startsWith('/')) return { kind: 'unresolved' };
-  if (!isRelative(specifier)) return { kind: 'external', packageName: packageNameOf(specifier) };
+  if (!isRelative(specifier)) return resolveBareImport(specifier, hasFile, workspaces);
 
   const base = normalizeRepoPath([...directorySegments(fromPath), ...specifier.split('/')]);
   if (base === null) return { kind: 'unresolved' };
@@ -34,9 +36,31 @@ function isRelative(specifier: string): boolean {
   );
 }
 
+/** A bare specifier naming a workspace Package links to it; anything else is external. */
+function resolveBareImport(
+  specifier: string,
+  hasFile: (path: string) => boolean,
+  workspaces: ReadonlyMap<string, WorkspaceEntry> | undefined,
+): ImportResolution {
+  const packageName = packageNameOf(specifier);
+  const workspace = workspaces?.get(packageName);
+  if (workspace === undefined) return { kind: 'external', packageName };
+
+  const subpath = specifier === packageName ? '.' : `.${specifier.slice(packageName.length)}`;
+  return resolveWorkspaceImport(workspace, subpath, (base) => resolveModuleFile(base, hasFile));
+}
+
 function packageNameOf(specifier: string): string {
   const parts = specifier.split('/');
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : (parts[0] ?? '');
+}
+
+/** Resolves a file-or-directory base path, without the `/index` fallback, to a file. */
+export function resolveModuleFile(
+  base: string,
+  hasFile: (path: string) => boolean,
+): string | undefined {
+  return firstExisting(candidatesFor(base), hasFile);
 }
 
 function candidatesFor(base: string): string[] {
