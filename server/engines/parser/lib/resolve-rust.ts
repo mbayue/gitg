@@ -13,14 +13,21 @@ const CRATE_RELATIVE_PREFIXES: ReadonlySet<string> = new Set(['crate', 'super', 
  * naming a workspace member crate is `workspace`; anything else is `external`.
  */
 export function createRustResolver(
-  fromPath: string,
   run: ParseRun,
-): (specifier: string, raw: RawImport) => ImportResolution {
-  const crateRoot = crateRootOf(fromPath, run);
-  return (specifier, raw) =>
-    raw.moduleRelative === true
+): (fromPath: string, specifier: string, raw?: RawImport) => ImportResolution {
+  const crateRoots = new Map<string, string>();
+  const crateRootFor = (fromPath: string): string => {
+    const cached = crateRoots.get(fromPath);
+    if (cached !== undefined) return cached;
+    const root = crateRootOf(fromPath, run);
+    crateRoots.set(fromPath, root);
+    return root;
+  };
+
+  return (fromPath, specifier, raw) =>
+    raw?.moduleRelative === true
       ? resolveModuleDeclaration(fromPath, specifier, run)
-      : resolveUsePath(specifier, crateRoot, run);
+      : resolveUsePath(specifier, crateRootFor(fromPath), run);
 }
 
 function crateRootOf(fromPath: string, run: ParseRun): string {

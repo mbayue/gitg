@@ -13,6 +13,16 @@ export const JS_QUERY = `
   arguments: (arguments . (_) @dynamic_arg)) @dynamic_import
 `;
 
+/**
+ * Python statements only. `extract-python.ts` walks each matched statement to
+ * read the module name and (for bare relative imports) the imported names.
+ */
+export const PYTHON_QUERY = `
+(import_statement) @import
+(import_from_statement) @from
+(future_import_statement) @future
+`;
+
 export const GO_QUERY = `
 (import_spec
   name: (_)? @alias

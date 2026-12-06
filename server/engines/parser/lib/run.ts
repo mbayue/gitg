@@ -26,6 +26,7 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   specifier_too_long: 'Import specifier exceeded the length limit and was cut off.',
   workspace_globs_capped:
     'Workspace manifest exceeded the glob limits; extra patterns were dropped.',
+  source_roots_capped: 'Python source roots exceeded the limit; extra roots were ignored.',
   aborted: 'Parsing was aborted; partial results are returned.',
   diagnostics_capped: 'Too many diagnostics; further diagnostics were dropped.',
 };
@@ -60,6 +61,13 @@ export interface CargoManifestInfo {
   readonly exclude: readonly string[];
 }
 
+/** A Python manifest at the repository root; the root `Package` is finalized after all manifests. */
+export interface PythonRootManifest {
+  readonly path: string;
+  readonly kind: 'pyproject' | 'requirements';
+  readonly name?: string;
+}
+
 export interface DependencyInput {
   readonly ecosystem: Ecosystem;
   readonly name: string;
@@ -89,6 +97,8 @@ export class ParseRun {
   readonly cargoManifests: CargoManifestInfo[] = [];
   /** Cargo crate name to package root path, filled by `finalizeManifests`. */
   readonly cargoWorkspaceCrates = new Map<string, string>();
+  /** Root Python manifests; nested manifests never become `Package`s. */
+  readonly pythonRootManifests: PythonRootManifest[] = [];
   /** Directories that hold at least one `.go` file, so Go imports only link to real packages. */
   readonly goPackageDirectories: ReadonlySet<string>;
   /** Directories that hold a `Cargo.toml`, so workspace globs only match real manifests. */
@@ -198,6 +208,10 @@ export class ParseRun {
   capWorkspaceGlobs(manifestPath: string): void {
     this.truncated = true;
     this.diagnose(manifestPath, 'workspace_globs_capped');
+  }
+
+  addPythonRootManifest(manifest: PythonRootManifest): void {
+    this.pythonRootManifests.push(manifest);
   }
 
   addImports(path: string, references: readonly ImportReference[]): void {

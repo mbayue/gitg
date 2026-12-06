@@ -1,0 +1,69 @@
+import type { Node, Query, Tree } from 'web-tree-sitter';
+import type { JsExtraction, RawImport } from './extract-js';
+
+const STATEMENT_CAPTURES: ReadonlySet<string> = new Set(['import', 'from']);
+
+/**
+ * Python has no type-only imports, so every statement is a plain import. For a
+ * bare relative module (`from . import x`) the imported names may themselves be
+ * submodules, so each becomes its own specifier (`.x`); an explicit module part
+ * (`from .pkg import x`) stays one specifier for that module.
+ */
+export function extractPython(tree: Tree, query: Query): JsExtraction {
+  const imports: RawImport[] = [];
+  const seen = new Set<number>();
+
+  for (const match of query.matches(tree.rootNode)) {
+    const capture = match.captures[0];
+    if (capture === undefined || !STATEMENT_CAPTURES.has(capture.name)) continue;
+
+    const statement = capture.node;
+    if (seen.has(statement.startIndex)) continue;
+    seen.add(statement.startIndex);
+
+    const line = statement.startPosition.row + 1;
+    if (capture.name === 'import') {
+      for (const name of importedNames(statement)) {
+        imports.push({ specifier: name.text, line, typeOnly: false, dynamicExpression: false });
+      }
+      continue;
+    }
+
+    for (const specifier of fromSpecifiers(statement)) {
+      imports.push({ specifier, line, typeOnly: false, dynamicExpression: false });
+    }
+  }
+
+  return { imports, exportCount: 0 };
+}
+
+function fromSpecifiers(statement: Node): string[] {
+  const module = statement.childForFieldName('module_name');
+  if (module === null) return [];
+
+  if (module.type !== 'relative_import') return [module.text];
+
+  const prefix = module.namedChildren.find((child) => child.type === 'import_prefix');
+  const dots = prefix?.text ?? '.';
+  const rest = module.text.slice(dots.length);
+  if (rest !== '') return [`${dots}${rest}`];
+
+  const wildcard = statement.namedChildren.some((child) => child.type === 'wildcard_import');
+  if (wildcard) return [dots];
+
+  const names = importedNames(statement);
+  return names.length === 0 ? [dots] : names.map((name) => `${dots}${name.text}`);
+}
+
+function importedNames(statement: Node): Node[] {
+  const names: Node[] = [];
+  for (const child of statement.childrenForFieldName('name')) {
+    if (child.type === 'aliased_import') {
+      const target = child.childForFieldName('name');
+      if (target !== null) names.push(target);
+      continue;
+    }
+    names.push(child);
+  }
+  return names;
+}
