@@ -1,0 +1,26 @@
+/**
+ * One query per grammar (ADR-0007). Only string-literal sources are captured
+ * here; type-only markers are read from the matched node in `extract-js.ts`.
+ */
+export const JS_QUERY = `
+(import_statement source: (string) @source) @import
+(export_statement source: (string) @source) @reexport
+(call_expression
+  function: (identifier) @_fn (#eq? @_fn "require")
+  arguments: (arguments . (string) @source .)) @require
+(call_expression
+  function: (import)
+  arguments: (arguments . (_) @dynamic_arg)) @dynamic_import
+`;
+
+export const TS_QUERY = `
+(import_statement source: (string) @source) @import
+(import_statement (import_require_clause source: (string) @source)) @import_equals
+(export_statement source: (string) @source) @reexport
+(call_expression
+  function: (identifier) @_fn (#eq? @_fn "require")
+  arguments: (arguments . (string) @source .)) @require
+(call_expression
+  function: (import)
+  arguments: (arguments . (_) @dynamic_arg)) @dynamic_import
+`;

@@ -1,0 +1,143 @@
+import type {
+  Dependency,
+  DependencyKind,
+  DiagnosticCode,
+  Ecosystem,
+  ImportReference,
+  Package,
+  ParseDiagnostic,
+} from './types';
+
+export const DEFAULT_PARSED_BYTES_BUDGET = 150 * 1024 * 1024;
+export const MAX_DIAGNOSTICS = 10_000;
+export const MAX_IMPORTS_PER_FILE = 5_000;
+export const MAX_DEPENDENCIES_PER_MANIFEST = 2_000;
+export const MAX_SPECIFIER_LENGTH = 1_024;
+
+const MESSAGES: Record<DiagnosticCode, string> = {
+  manifest_malformed: 'Manifest could not be parsed and was skipped.',
+  source_parse_failed: 'Source file contains syntax the grammar could not read.',
+  imports_capped: 'File exceeded the import reference limit; extra imports were dropped.',
+  dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
+  parse_budget_exhausted: 'Parsing stopped early; remaining source files only have line counts.',
+  specifier_too_long: 'Import specifier exceeded the length limit and was cut off.',
+  aborted: 'Parsing was aborted; partial results are returned.',
+  diagnostics_capped: 'Too many diagnostics; further diagnostics were dropped.',
+};
+
+export interface RunOptions {
+  readonly parsedBytesBudget: number;
+  readonly deadline: number | undefined;
+  readonly signal: AbortSignal | undefined;
+}
+
+export interface DependencyInput {
+  readonly ecosystem: Ecosystem;
+  readonly name: string;
+  readonly versionSpec?: string;
+  readonly kind: DependencyKind;
+  readonly manifestPath: string;
+  readonly packageRootPath: string;
+}
+
+export function capSpecifier(specifier: string): {
+  readonly specifier: string;
+  readonly tooLong: boolean;
+} {
+  if (specifier.length <= MAX_SPECIFIER_LENGTH) return { specifier, tooLong: false };
+  return { specifier: specifier.slice(0, MAX_SPECIFIER_LENGTH), tooLong: true };
+}
+
+export class ParseRun {
+  readonly importReferences: ImportReference[] = [];
+  readonly packages: Package[] = [];
+  readonly dependencies: Dependency[] = [];
+  readonly diagnostics: ParseDiagnostic[] = [];
+  truncated = false;
+  bytesUsed = 0;
+
+  readonly #options: RunOptions;
+  readonly #paths: ReadonlySet<string>;
+  readonly #dependencyCounts = new Map<string, number>();
+  #stopped = false;
+  #diagnosticsCapped = false;
+
+  constructor(options: RunOptions, paths: ReadonlySet<string>) {
+    this.#options = options;
+    this.#paths = paths;
+  }
+
+  get bytesBudget(): number {
+    return this.#options.parsedBytesBudget;
+  }
+
+  get isStopped(): boolean {
+    return this.#stopped;
+  }
+
+  hasFile(path: string): boolean {
+    return this.#paths.has(path);
+  }
+
+  isCancelled(): boolean {
+    return this.cancellationCode() !== undefined;
+  }
+
+  stopIfCancelled(): void {
+    const code = this.cancellationCode();
+    if (code !== undefined) this.stop(code);
+  }
+
+  stop(code: 'aborted' | 'parse_budget_exhausted'): void {
+    if (this.#stopped) return;
+    this.#stopped = true;
+    this.truncated = true;
+    this.diagnose(null, code);
+  }
+
+  diagnose(path: string | null, code: DiagnosticCode): void {
+    if (this.diagnostics.length < MAX_DIAGNOSTICS) {
+      this.diagnostics.push({ path, code, message: MESSAGES[code] });
+      return;
+    }
+    if (this.#diagnosticsCapped) return;
+    this.#diagnosticsCapped = true;
+    this.truncated = true;
+    this.diagnostics.push({
+      path: null,
+      code: 'diagnostics_capped',
+      message: MESSAGES.diagnostics_capped,
+    });
+  }
+
+  addPackage(pkg: Package): void {
+    if (this.packages.some((existing) => existing.rootPath === pkg.rootPath)) return;
+    this.packages.push(pkg);
+  }
+
+  addDependency(dependency: DependencyInput): void {
+    const count = this.#dependencyCounts.get(dependency.manifestPath) ?? 0;
+    if (count >= MAX_DEPENDENCIES_PER_MANIFEST) {
+      this.truncated = true;
+      this.diagnose(dependency.manifestPath, 'dependencies_capped');
+      return;
+    }
+    this.#dependencyCounts.set(dependency.manifestPath, count + 1);
+    this.dependencies.push(dependency);
+  }
+
+  addImports(path: string, references: readonly ImportReference[]): void {
+    if (references.length > MAX_IMPORTS_PER_FILE) {
+      this.truncated = true;
+      this.diagnose(path, 'imports_capped');
+    }
+    this.importReferences.push(...references.slice(0, MAX_IMPORTS_PER_FILE));
+  }
+
+  private cancellationCode(): 'aborted' | 'parse_budget_exhausted' | undefined {
+    if (this.#options.signal?.aborted) return 'aborted';
+    const deadline = this.#options.deadline;
+    if (deadline !== undefined && Date.now() > deadline) return 'parse_budget_exhausted';
+    return undefined;
+  }
+}

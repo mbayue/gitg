@@ -1,0 +1,72 @@
+import { baseName, directorySegments } from '../paths';
+import type { ParseRun } from '../run';
+
+export function isDockerfilePath(path: string): boolean {
+  const name = baseName(path).toLowerCase();
+  return name === 'dockerfile' || name.startsWith('dockerfile.') || name.endsWith('.dockerfile');
+}
+
+export function parseDockerfile(path: string, content: string, run: ParseRun): void {
+  const directory = directorySegments(path).join('/');
+  if (directory === '') {
+    run.addPackage({ ecosystem: 'docker', manager: 'docker', rootPath: '', manifestPath: path });
+  }
+  const stages = new Set<string>();
+
+  for (const instruction of logicalLines(content)) {
+    const tokens = instruction.split(/\s+/).filter((token) => token !== '');
+    if (tokens[0]?.toUpperCase() !== 'FROM') continue;
+
+    const args = tokens.slice(1).filter((token) => !token.startsWith('--'));
+    const image = args[0];
+    if (image === undefined) continue;
+
+    if (args.length >= 3 && args[1]?.toUpperCase() === 'AS' && args[2] !== undefined) {
+      stages.add(args[2].toLowerCase());
+    }
+    if (stages.has(image.toLowerCase()) || image.toLowerCase() === 'scratch') continue;
+    if (image.includes('$')) continue;
+
+    const reference = splitImageReference(image);
+    if (reference === undefined) continue;
+    run.addDependency({
+      ecosystem: 'docker',
+      name: reference.name,
+      ...(reference.versionSpec === undefined ? {} : { versionSpec: reference.versionSpec }),
+      kind: 'build',
+      manifestPath: path,
+      packageRootPath: directory,
+    });
+  }
+}
+
+function logicalLines(content: string): string[] {
+  const lines: string[] = [];
+  let pending = '';
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    if (line.endsWith('\\')) {
+      pending += `${line.slice(0, -1)} `;
+      continue;
+    }
+    lines.push(pending + line);
+    pending = '';
+  }
+  if (pending !== '') lines.push(pending);
+  return lines;
+}
+
+function splitImageReference(
+  image: string,
+): { readonly name: string; readonly versionSpec?: string } | undefined {
+  const slash = image.lastIndexOf('/');
+  const separator = image.slice(slash + 1).search(/[:@]/);
+  if (separator < 0) return image === '' ? undefined : { name: image };
+
+  const nameEnd = slash + 1 + separator;
+  const name = image.slice(0, nameEnd);
+  if (name === '') return undefined;
+  const versionSpec = image.slice(nameEnd + 1);
+  return versionSpec === '' ? { name } : { name, versionSpec };
+}
