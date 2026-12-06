@@ -3,7 +3,7 @@ import { cors } from '@elysiajs/cors';
 import { openapi } from '@elysiajs/openapi';
 import { staticPlugin } from '@elysiajs/static';
 import type { Env } from '@server/config/env';
-import { checkDatabaseHealth, type Database, type DatabaseHealth } from '@server/db';
+import type { DatabaseHealth } from '@server/db';
 import { success } from '@server/lib/http/envelope';
 import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
 import {
@@ -24,15 +24,23 @@ export interface AppDependencies {
   readonly logger: Logger;
   readonly now?: () => number;
   readonly rateLimitStore?: RateLimitStore;
-  /** Readiness probe for `GET /api/v1/health`. Takes precedence over `db`. */
-  readonly checkHealth?: () => Promise<DatabaseHealth>;
-  /** Database handle used to derive the readiness probe when `checkHealth` is absent. */
-  readonly db?: Database;
+  /** Readiness probe for `GET /api/v1/health`; the single readiness seam. */
+  readonly checkHealth: () => Promise<DatabaseHealth>;
   /** Built frontend bundle directory to serve conditionally. Defaults to `dist`. */
   readonly staticDir?: string;
 }
 
 const DEFAULT_STATIC_DIR = 'dist';
+
+const apiRootResponseSchema = z.object({
+  data: z.object({
+    name: z.literal('gitg'),
+    apiVersion: z.literal('v1'),
+  }),
+  meta: z.object({
+    requestId: z.string().min(1),
+  }),
+});
 
 function isDirectory(path: string): boolean {
   try {
@@ -40,23 +48,6 @@ function isDirectory(path: string): boolean {
   } catch {
     return false;
   }
-}
-
-function resolveHealthCheck(deps: AppDependencies): () => Promise<DatabaseHealth> {
-  if (deps.checkHealth) return deps.checkHealth;
-
-  const database = deps.db;
-  if (database) {
-    return () => checkDatabaseHealth(database.pool);
-  }
-
-  return () =>
-    Promise.resolve({
-      ok: false,
-      database: 'error',
-      pgvector: false,
-      reason: 'Database readiness probe is not configured',
-    });
 }
 
 /**
@@ -106,10 +97,14 @@ export function createApp(deps: AppDependencies) {
     .use(errorHandler())
     .group('/api/v1', (api) =>
       api
-        .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId))
-        .use((scoped) =>
-          healthRoutes(scoped, { checkHealth: resolveHealthCheck(deps), now: deps.now }),
-        ),
+        .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
+          response: { 200: apiRootResponseSchema },
+          detail: {
+            summary: 'API root metadata',
+            tags: ['meta'],
+          },
+        })
+        .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now })),
     )
     .use(
       openapi({

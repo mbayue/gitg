@@ -1,10 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
+import { resolveTestDatabaseUrl } from '@server/test-helpers';
 import { checkDatabaseHealth, createDatabase, runMigrations } from './index';
 
-const TEST_DATABASE_URL =
-  Bun.env.TEST_DATABASE_URL ??
-  Bun.env.DATABASE_URL ??
-  'postgresql://gitg:gitg@localhost:5432/gitg_test';
+const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 
 let scratchCounter = 0;
 

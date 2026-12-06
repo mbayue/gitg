@@ -1,31 +1,40 @@
 import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
+import { z } from 'zod';
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 
-export interface ProblemError {
-  readonly path: string;
-  readonly message: string;
-  readonly code?: string;
-}
+export const problemErrorSchema = z.object({
+  path: z.string(),
+  message: z.string(),
+  code: z.string().optional(),
+});
+
+export type ProblemError = z.infer<typeof problemErrorSchema>;
 
 /**
  * RFC 9457 Problem Details body. `type` defaults to `about:blank` because the
- * API does not yet publish a problem-type registry.
+ * API does not yet publish a problem-type registry. This Zod v4 schema is the
+ * single source of truth for both the runtime contract and the OpenAPI
+ * `application/problem+json` documentation (ADR-0002).
  */
-export interface ProblemDetails {
-  readonly type: string;
-  readonly title: string;
-  readonly status: number;
-  readonly detail: string;
-  readonly instance: string;
-  readonly requestId: string;
-  readonly errors?: readonly ProblemError[];
-}
+export const problemDetailsSchema = z
+  .object({
+    type: z.string(),
+    title: z.string(),
+    status: z.number().int(),
+    detail: z.string(),
+    instance: z.string(),
+    requestId: z.string(),
+    errors: z.array(problemErrorSchema).optional(),
+  })
+  .meta({ description: 'RFC 9457 problem details (application/problem+json).' });
+
+export type ProblemDetails = z.infer<typeof problemDetailsSchema>;
 
 export interface ApiProblemErrorOptions {
   readonly type?: string;
   readonly title?: string;
-  readonly errors?: readonly ProblemError[];
+  readonly errors?: ProblemError[];
   readonly headers?: Readonly<Record<string, string>>;
   readonly cause?: unknown;
 }
@@ -61,7 +70,7 @@ export class ApiProblemError extends Error {
   readonly type: string;
   readonly title: string;
   readonly detail: string;
-  readonly errors?: readonly ProblemError[];
+  readonly errors?: ProblemError[];
   readonly headers?: Readonly<Record<string, string>>;
 
   constructor(status: number, detail: string, options: ApiProblemErrorOptions = {}) {

@@ -6,8 +6,7 @@ import {
   problemResponse,
   statusTitle,
 } from '@server/lib/http/problem';
-import { getRequestContext } from '@server/lib/http/request-context';
-import { resolveRequestId } from '@server/lib/http/request-id';
+import { getRequestContext, resolveRequestIdFromSet } from '@server/lib/http/request-context';
 import { serializeErrorForLog } from '@server/lib/logger';
 import { Elysia } from 'elysia';
 
@@ -16,7 +15,7 @@ interface ErrorShape {
   readonly detail: string;
   readonly title?: string;
   readonly type?: string;
-  readonly errors?: readonly ProblemError[];
+  readonly errors?: ProblemError[];
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -60,11 +59,7 @@ export function errorHandler() {
     { as: 'global' },
     ({ code, error, request, set }) => {
       const context = getRequestContext(set);
-      const requestId =
-        context?.requestId ??
-        resolveRequestId(
-          typeof set.headers['x-request-id'] === 'string' ? set.headers['x-request-id'] : undefined,
-        );
+      const requestId = context?.requestId ?? resolveRequestIdFromSet(set);
       const shape = mapError(code, error);
       const path = new URL(request.url).pathname;
 

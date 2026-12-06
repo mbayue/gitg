@@ -1,6 +1,6 @@
 import type { DatabaseHealth } from '@server/db';
 import { success } from '@server/lib/http/envelope';
-import { ApiProblemError } from '@server/lib/http/problem';
+import { ApiProblemError, problemDetailsSchema } from '@server/lib/http/problem';
 import type { AnyElysia } from 'elysia';
 import { z } from 'zod';
 
@@ -59,9 +59,11 @@ export function healthRoutes<const App extends AnyElysia>(app: App, options: Hea
       );
     },
     {
-      response: { 200: healthResponseSchema },
+      response: { 200: healthResponseSchema, 503: problemDetailsSchema },
       detail: {
         summary: 'Service liveness and PostgreSQL plus pgvector readiness',
+        description:
+          'Returns the success envelope when PostgreSQL and pgvector are ready, or RFC 9457 application/problem+json when they are not.',
         tags: ['health'],
       },
     },
