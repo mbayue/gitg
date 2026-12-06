@@ -30,6 +30,12 @@ export const MAX_FILE_BYTES = 500 * 1024;
 /** Maximum number of eligible files retained in a snapshot before truncation. */
 export const MAX_FILES = 10_000;
 
+/**
+ * Hard cap on total tar entries scanned (skipped entries included), stopping a
+ * compressed bomb of millions of tiny/empty headers from exhausting CPU or RAM.
+ */
+export const MAX_ARCHIVE_ENTRIES = 100_000;
+
 /** Bytes sampled from the head of a file to decide binary versus text. */
 export const BINARY_SNIFF_BYTES = 8 * 1024;
 
@@ -62,6 +68,7 @@ export interface ExtractTarballOptions {
   readonly maxDecompressedBytes?: number;
   readonly maxFileBytes?: number;
   readonly maxFiles?: number;
+  readonly maxArchiveEntries?: number;
   /** Optional abort signal bounding stream extraction to the ingestion budget. */
   readonly signal?: AbortSignal;
 }
@@ -97,23 +104,47 @@ interface EntryPayload {
   readonly contentTruncated: boolean;
 }
 
-interface Selection {
-  readonly files: SnapshotFileEntry[];
-  readonly totalFiles: number;
-  readonly indexedFiles: number;
-  readonly truncated: boolean;
+interface CandidateRank {
+  readonly path: string;
+  readonly tier: number;
+  readonly depth: number;
 }
 
-interface PrioritizedFile {
+interface RetainedEntry {
   readonly file: SnapshotFileEntry;
   readonly tier: number;
   readonly depth: number;
 }
 
+function compareCandidateRanks(a: CandidateRank, b: CandidateRank): number {
+  if (a.tier !== b.tier) return a.tier - b.tier;
+  if (a.depth !== b.depth) return a.depth - b.depth;
+  if (a.path < b.path) return -1;
+  if (a.path > b.path) return 1;
+  return 0;
+}
+
+function findWorstRetained(retained: ReadonlyMap<string, RetainedEntry>): RetainedEntry | null {
+  let worst: RetainedEntry | null = null;
+  for (const entry of retained.values()) {
+    if (
+      worst === null ||
+      compareCandidateRanks(
+        { path: entry.file.path, tier: entry.tier, depth: entry.depth },
+        { path: worst.file.path, tier: worst.tier, depth: worst.depth },
+      ) > 0
+    ) {
+      worst = entry;
+    }
+  }
+  return worst;
+}
+
 /**
  * Extract a `.tar.gz` stream into a {@link Snapshot}. The source is never
  * buffered whole: compressed and decompressed bytes are counted as they flow,
- * and the stream is cancelled the moment either cap is exceeded.
+ * at most `maxFiles` prioritized entries are retained in memory during parsing,
+ * and the stream is cancelled the moment any cap is exceeded.
  */
 export async function extractTarballSnapshot(
   archive: ReadableStream<Uint8Array>,
@@ -123,6 +154,7 @@ export async function extractTarballSnapshot(
   const maxDecompressedBytes = options.maxDecompressedBytes ?? MAX_DECOMPRESSED_BYTES;
   const maxFileBytes = options.maxFileBytes ?? MAX_FILE_BYTES;
   const maxFiles = options.maxFiles ?? MAX_FILES;
+  const maxArchiveEntries = options.maxArchiveEntries ?? MAX_ARCHIVE_ENTRIES;
 
   const decompressed = archive
     .pipeThrough(
@@ -139,11 +171,22 @@ export async function extractTarballSnapshot(
       ),
     );
 
-  const filesByPath = new Map<string, SnapshotFileEntry>();
+  let archiveEntries = 0;
+  let worstRetained: RetainedEntry | null = null;
+  const seenPaths = new Set<string>();
+  const retainedByPath = new Map<string, RetainedEntry>();
   const root: { name: string | null } = { name: null };
 
   const tarExtract = createTarExtract();
   tarExtract.on('entry', (header, stream, next) => {
+    archiveEntries += 1;
+    if (archiveEntries > maxArchiveEntries) {
+      tarExtract.destroy(
+        new ApiProblemError(413, `archive exceeds the ${maxArchiveEntries} entry limit`),
+      );
+      return;
+    }
+
     // Inspect the entry type before any path handling. `tar-stream` already
     // consumes gnu-long-path and pax metadata entries internally, so anything
     // that is not a regular file — directory, symlink, link, fifo, device, or
@@ -166,19 +209,57 @@ export async function extractTarballSnapshot(
       return;
     }
 
+    seenPaths.add(path);
+
+    if (maxFiles <= 0) {
+      drainEntry(stream, next);
+      return;
+    }
+
     const classification = classifyFile(path);
+    const rank: CandidateRank = {
+      path,
+      tier: priorityTier(classification),
+      depth: path.split('/').length - 1,
+    };
+
+    const alreadyRetained = retainedByPath.has(path);
+    if (!alreadyRetained && retainedByPath.size >= maxFiles) {
+      worstRetained ??= findWorstRetained(retainedByPath);
+      if (
+        worstRetained !== null &&
+        compareCandidateRanks(rank, {
+          path: worstRetained.file.path,
+          tier: worstRetained.tier,
+          depth: worstRetained.depth,
+        }) >= 0
+      ) {
+        // Strictly worse than every currently retained file; drain without retaining bytes.
+        drainEntry(stream, next);
+        return;
+      }
+    }
+
     void readEntryPayload(stream, header.size, maxFileBytes).then(
       (payload) => {
-        filesByPath.set(path, {
-          path,
-          size: header.size,
-          fileClass: classification.fileClass,
-          isManifest: classification.isManifest,
-          language: classification.language,
-          isBinary: payload.isBinary,
-          contentTruncated: payload.contentTruncated,
-          content: payload.content,
+        if (!alreadyRetained && retainedByPath.size >= maxFiles && worstRetained !== null) {
+          retainedByPath.delete(worstRetained.file.path);
+        }
+        retainedByPath.set(path, {
+          file: {
+            path,
+            size: header.size,
+            fileClass: classification.fileClass,
+            isManifest: classification.isManifest,
+            language: classification.language,
+            isBinary: payload.isBinary,
+            contentTruncated: payload.contentTruncated,
+            content: payload.content,
+          },
+          tier: rank.tier,
+          depth: rank.depth,
         });
+        worstRetained = retainedByPath.size >= maxFiles ? findWorstRetained(retainedByPath) : null;
         next();
       },
       (error) => {
@@ -210,14 +291,17 @@ export async function extractTarballSnapshot(
     });
   }
 
-  const selection = selectFiles(Array.from(filesByPath.values()), maxFiles);
+  const retainedFiles = Array.from(retainedByPath.values(), (entry) => entry.file).sort(
+    comparePaths,
+  );
+  const totalFiles = seenPaths.size;
   return {
-    totalFiles: selection.totalFiles,
-    indexedFiles: selection.indexedFiles,
-    truncated: selection.truncated,
-    files: selection.files,
-    tree: buildFileTree(selection.files),
-    importantFiles: findImportantFiles(selection.files),
+    totalFiles,
+    indexedFiles: retainedFiles.length,
+    truncated: totalFiles > maxFiles,
+    files: retainedFiles,
+    tree: buildFileTree(retainedFiles),
+    importantFiles: findImportantFiles(retainedFiles),
   };
 }
 
@@ -404,32 +488,6 @@ function looksBinary(sample: Uint8Array): boolean {
   return nonPrintable / sample.byteLength > BINARY_NON_PRINTABLE_RATIO;
 }
 
-/**
- * Retain at most `maxFiles` files, preferring manifests over entry/source over
- * test/doc/config over assets/other; ties break on shallower depth, then
- * lexicographic path. The retained list is finally returned in path order.
- */
-function selectFiles(files: readonly SnapshotFileEntry[], maxFiles: number): Selection {
-  const totalFiles = files.length;
-  const prioritized: PrioritizedFile[] = files.map((file) => ({
-    file,
-    tier: priorityTier(file),
-    depth: file.path.split('/').length - 1,
-  }));
-
-  prioritized.sort(comparePriority);
-
-  const retained = prioritized.slice(0, maxFiles).map((entry) => entry.file);
-  retained.sort(comparePaths);
-
-  return {
-    files: retained,
-    totalFiles,
-    indexedFiles: retained.length,
-    truncated: totalFiles > maxFiles,
-  };
-}
-
 function priorityTier(file: Pick<SnapshotFileEntry, 'fileClass' | 'isManifest'>): number {
   if (file.isManifest) return 1;
   if (file.fileClass === 'entry' || file.fileClass === 'source') return 2;
@@ -437,12 +495,6 @@ function priorityTier(file: Pick<SnapshotFileEntry, 'fileClass' | 'isManifest'>)
     return 3;
   }
   return 4;
-}
-
-function comparePriority(a: PrioritizedFile, b: PrioritizedFile): number {
-  if (a.tier !== b.tier) return a.tier - b.tier;
-  if (a.depth !== b.depth) return a.depth - b.depth;
-  return comparePaths(a.file, b.file);
 }
 
 function comparePaths(a: { readonly path: string }, b: { readonly path: string }): number {

@@ -18,6 +18,10 @@ describe('parseGitHubUrl', () => {
     ['https://github.com/octocat/Hello-World/tree/main', 'main'],
     ['https://github.com/octocat/Hello-World/tree/main/', 'main'],
     ['https://github.com/octocat/Hello-World/tree/feature/add-file-tree', 'feature/add-file-tree'],
+    [
+      'https://github.com/octocat/Hello-World/tree/feature%2Fadd-file-tree',
+      'feature/add-file-tree',
+    ],
     ['https://github.com/octocat/Hello-World/tree/v1.2.3', 'v1.2.3'],
     ['https://github.com/octocat/Hello-World/tree/main#readme', 'main'],
     ['https://github.com/octocat/Hello-World/tree/main?tab=readme', 'main'],
@@ -46,6 +50,8 @@ describe('parseGitHubUrl', () => {
     'https://github.com/octocat/..',
     'not a url',
     'ftp://github.com/octocat/Hello-World',
+    'https://github.com/octocat/Hello-World/tree/%E0%A4%A',
+    'https://github.com/octocat/Hello-World/tree/a..b',
   ])('returns null for the unsupported input %p', (input) => {
     expect(parseGitHubUrl(input)).toBeNull();
   });

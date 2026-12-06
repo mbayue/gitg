@@ -33,8 +33,26 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
-function hasForbiddenRefCharacter(value: string): boolean {
-  return /\s/.test(value) || hasControlCharacter(value);
+const FORBIDDEN_REF_CHARS = new Set(['~', '^', ':', '?', '*', '[', '\\']);
+
+function hasForbiddenRefSyntax(value: string): boolean {
+  if (/\s/.test(value) || hasControlCharacter(value)) return true;
+  if (value === '@') return true;
+  if (value.startsWith('/') || value.endsWith('/') || value.includes('//')) return true;
+  if (value.startsWith('.') || value.endsWith('.') || value.includes('..')) return true;
+  if (value.includes('@{')) return true;
+
+  for (const ch of value) {
+    if (FORBIDDEN_REF_CHARS.has(ch)) return true;
+  }
+
+  for (const segment of value.split('/')) {
+    if (segment.length === 0 || segment.startsWith('.') || segment.endsWith('.lock')) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export const ownerSchema = z
@@ -50,15 +68,16 @@ export const repoNameSchema = z
 
 /**
  * Optional `Revision` ref (branch, tag, or commit SHA). Bounded to 255
- * characters and rejects empty strings, whitespace, and control characters.
+ * characters and rejects empty strings, whitespace, control characters, and
+ * Git-forbidden ref syntax (`git check-ref-format`).
  */
 export const revisionRefSchema = z
   .string()
   .min(1, 'ref must not be empty')
   .max(REF_MAX_LENGTH, `ref must be at most ${REF_MAX_LENGTH} characters`)
   .refine(
-    (value) => !hasForbiddenRefCharacter(value),
-    'ref must not contain whitespace or control characters',
+    (value) => !hasForbiddenRefSyntax(value),
+    'ref must be a valid Git branch, tag, or commit SHA',
   )
   .optional();
 

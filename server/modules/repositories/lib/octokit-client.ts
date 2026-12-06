@@ -154,7 +154,7 @@ async function discardStream(stream: ReadableStream<Uint8Array> | null): Promise
 export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = {}): GitHubClient {
   const timeoutMs = options.timeoutMs ?? DEFAULT_GITHUB_TIMEOUT_MS;
   const retryAfterBaseValue = options.retryAfterBaseValue ?? DEFAULT_RETRY_AFTER_BASE_VALUE_MS;
-  const hasCallerToken = options.hasCallerToken ?? true;
+  const hasCallerToken = options.hasCallerToken ?? Boolean(options.token);
   const errorMapOptions = { hasCallerToken };
   const { logger } = options;
 

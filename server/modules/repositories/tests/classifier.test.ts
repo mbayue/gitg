@@ -78,6 +78,14 @@ describe('classifyFile fileClass', () => {
   it('classifies a test file that looks like an entry point as test', () => {
     expect(classifyFile('src/index.test.ts').fileClass).toBe('test');
   });
+
+  it('does not classify config files or stylesheets matching entry prefixes as entry points', () => {
+    expect(classifyFile('app.config.ts').fileClass).toBe('config');
+    expect(classifyFile('config/server.ts').fileClass).toBe('config');
+    expect(classifyFile('config/main.ts').fileClass).toBe('config');
+    expect(classifyFile('main.css').fileClass).toBe('source');
+    expect(classifyFile('app.css').fileClass).toBe('source');
+  });
 });
 
 describe('classifyFile isManifest', () => {
@@ -113,6 +121,11 @@ describe('classifyFile isManifest', () => {
   it('classifies manifests as config files', () => {
     expect(classifyFile('package.json').fileClass).toBe('config');
     expect(classifyFile('Dockerfile').fileClass).toBe('config');
+    expect(classifyFile('dockerfile')).toEqual({
+      fileClass: 'config',
+      isManifest: true,
+      language: 'Dockerfile',
+    });
   });
 });
 
@@ -138,10 +151,14 @@ describe('classifyFile language', () => {
     expect(classifyFile(path).language).toBe(language);
   });
 
-  it.each(['public/logo.png', 'LICENSE', 'data/records.dat', '.gitignore'])(
-    'returns a null language for %p',
-    (path) => {
-      expect(classifyFile(path).language).toBeNull();
-    },
-  );
+  it.each([
+    'public/logo.png',
+    'LICENSE',
+    'data/records.dat',
+    '.gitignore',
+    'constructor',
+    'file.toString',
+  ])('returns a null language for %p', (path) => {
+    expect(classifyFile(path).language).toBeNull();
+  });
 });

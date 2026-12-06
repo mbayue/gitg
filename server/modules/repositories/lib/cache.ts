@@ -17,7 +17,7 @@ export interface SnapshotCacheLimits {
 
 export interface SnapshotCache<T> {
   get(key: string, now: number): T | undefined;
-  set(key: string, value: T, expiresAt: number, ttlMs: number): void;
+  set(key: string, value: T, expiresAt: number): void;
 }
 
 interface CacheEntry<T> {
@@ -29,7 +29,7 @@ interface CacheEntry<T> {
  * Build a cache keyed by an opaque string. `sizeOf` must return a positive
  * integer because `lru-cache` rejects a `sizeCalculation` of `0`; values over
  * `maxEntryBytes` are silently skipped by `lru-cache` while remaining readable
- * by the caller.
+ * by the caller. Expiry is checked strictly against the injected `now` clock.
  */
 export function createSnapshotCache<T>(
   limits: SnapshotCacheLimits,
@@ -52,8 +52,8 @@ export function createSnapshotCache<T>(
       }
       return entry.value;
     },
-    set(key, value, expiresAt, ttlMs) {
-      cache.set(key, { value, expiresAt }, { ttl: ttlMs });
+    set(key, value, expiresAt) {
+      cache.set(key, { value, expiresAt });
     },
   };
 }

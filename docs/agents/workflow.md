@@ -6,7 +6,7 @@ Standard end-to-end flow for every roadmap milestone (`M1–M10`). Follow this s
 
 Do not `/compact` or `/clear` until after `/to-tickets` so grilling, research, spec, and ticket slicing share the same primary context.
 
-1. **Check `gitSdm` parity (read-only):** When a milestone replaces a `gitSdm` v3 capability, inspect `C:\Users\bayue\Documents\projects\gitSdm` strictly read-only to identify parity requirements, quirks, and architectural upgrades.
+1. **Check `gitSdm` parity (read-only):** When a milestone replaces a `gitSdm` v3 capability, inspect the sibling `gitSdm` v3 checkout strictly read-only to identify parity requirements, quirks, and architectural upgrades.
 2. **Grill with docs (`/grill-with-docs`):** Run `grilling` + `domain-modeling` in rounds until the design frontier is empty. Update `GLOSSARY.md` inline as terms crystallize; create an ADR in `docs/adr/` only when a decision is hard to reverse, surprising without context, and a real trade-off.
    - Apply **`codebase-design`** vocabulary (`Module`, `Interface`, `Depth`, `Seam`, `Adapter`) to keep feature modules deep behind small root entry points.
    - Apply **`security-audit`** *(guidance mode)* whenever a slice touches untrusted input, tokens, isolation boundaries, or external calls.
@@ -19,7 +19,7 @@ Do not `/compact` or `/clear` until after `/to-tickets` so grilling, research, s
 ## 2. Implementation (`/implement-spec` via Orca)
 
 1. Create integration branch `feat/m<N>-<slug>` from `main` (commit any prep docs/configs onto it first).
-2. Work the ready ticket frontier in parallel child worktrees using Orca (`--worktree new-child --base-branch feat/m<N>-<slug> --agent opencode`; **omit `--model`** so OpenCode uses its configured default).
+2. Work the ready ticket frontier in parallel child worktrees using Orca with `--agent opencode` (or `--agent opencode2`) in terminal mode and Token Harbor models: use `--model tokenharbor/deepseek-v4.1-flash-1017` by default for standard tickets, or `--model tokenharbor/claude-haiku-5.5` for complex or higher-attention tasks (create the child worktree first with `orca worktree create ...`, then launch `orca orchestration worker-start --worktree <selector> --agent opencode --model <id>`; omit `--effort`, which is unsupported on OpenCode). If OpenCode Token Harbor quota is exhausted, switch immediately from then on to **OpenCode Chat** (`--agent opencode --surface chat --model nexus-fireworks/auto`, or switch OpenCode's Chat | CLI setting to Chat), with `--agent codex --model nexus/auto` as secondary fallback.
 3. Brief workers via sparse context pointers (Spec issue, ticket issue, `docs/research/...`, `server/modules/README.md`). Every worker drives **`/tdd`** (red → green through public entry points) and passes `bun run check` (`lint`, `lint:boundaries`, `typecheck`, `test`).
 4. Merge each settled worker branch into the integration branch, release the worker (`orca orchestration worker-release`), remove merged child worktrees (`orca worktree rm ... --delete-branch`), and dispatch the newly unblocked frontier.
 5. Run any milestone-specific manual smoke checks (e.g., live public repo ingestion, visual verification) before opening the PR for final review.
@@ -42,6 +42,6 @@ Do not `/compact` or `/clear` until after `/to-tickets` so grilling, research, s
 
 ## Local Environment Gotchas
 
-- **Test Postgres port:** Local Docker runs `gitg-postgres` on host port `5433` (`TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5433/gitg_test"`). Leave the unrelated `nemovault-pgvector-1` container on `5432` untouched; code defaults stay `5432` for CI.
-- **Orca workers:** Always use `--agent opencode` without `--model` (never `opencode2`).
+- **Test Postgres port:** Set `POSTGRES_PORT=5433` and update both `DATABASE_URL` and `TEST_DATABASE_URL` to use host port `5433` (`TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5433/gitg_test"`). Leave the unrelated `nemovault-pgvector-1` container on `5432` untouched; code defaults stay `5432` for CI.
+- **Orca workers:** Keep child sessions in terminal mode with `--agent opencode` (or `--agent opencode2`, omitting `--effort`): use `--model tokenharbor/deepseek-v4.1-flash-1017` by default and `--model tokenharbor/claude-haiku-5.5` when a task needs more attention (create the child worktree before passing `--model` to `orca orchestration worker-start`). If Token Harbor quota is exhausted, switch immediately from then on to **OpenCode Chat** (`--agent opencode --surface chat --model nexus-fireworks/auto`), with `--agent codex --model nexus/auto` as secondary fallback.
 - **Windows PowerShell:** Write multi-line `gh` bodies to a file and pass `--body-file` instead of bash heredocs.

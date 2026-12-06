@@ -646,6 +646,7 @@ describe('private-repository isolation', () => {
 
     const anonymous = await app.handle(request('/api/v1/repositories/octo/secret/files'));
     expect(anonymous.status).toBe(404);
+    expect(anonymous.headers.get('vary')).toBe(GITHUB_TOKEN_HEADER);
     expect(tarballCallsFor(fake, 'secret')).toBe(1);
 
     const other = await app.handle(
@@ -653,6 +654,15 @@ describe('private-repository isolation', () => {
     );
     expect(other.status).toBe(200);
     expect(tarballCallsFor(fake, 'secret')).toBe(2);
+
+    const badToken = await app.handle(
+      request('/api/v1/repositories/octo/secret/files?path=missing.txt', {
+        [GITHUB_TOKEN_HEADER]: 'token-a',
+      }),
+    );
+    expect(badToken.status).toBe(404);
+    expect(badToken.headers.get('vary')).toBe(GITHUB_TOKEN_HEADER);
+    expect(badToken.headers.get('cache-control')).toBe('private, no-store');
   });
 
   it('hides a private repository from callers without a token even when a server token is set', async () => {

@@ -50,6 +50,12 @@ describe('findImportantFiles', () => {
   it('returns an empty list for no files', () => {
     expect(findImportantFiles([])).toEqual([]);
   });
+
+  it('breaks depth ties even past depth 20', () => {
+    const deep25 = `${'d/'.repeat(25)}aaa.ts`;
+    const depth21 = `${'d/'.repeat(21)}zzz.ts`;
+    expect(findImportantFiles([file(deep25), file(depth21)])).toEqual([depth21, deep25]);
+  });
 });
 
 describe('buildFileTree', () => {

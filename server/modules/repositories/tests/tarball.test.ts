@@ -460,13 +460,38 @@ describe('extractTarballSnapshot', () => {
 
   it('maps an aborted extraction signal mid-stream to 504 instead of 422', async () => {
     const controller = new AbortController();
+    let resolvePull!: () => void;
+    const pulled = new Promise<void>((resolve) => {
+      resolvePull = resolve;
+    });
     const stalled = new ReadableStream<Uint8Array>({
-      start() {
-        controller.abort(new DOMException('The operation timed out', 'TimeoutError'));
+      pull() {
+        resolvePull();
+        return new Promise<void>((resolve) => {
+          controller.signal.addEventListener('abort', () => resolve(), { once: true });
+        });
       },
     });
 
-    await expectProblem(extractTarballSnapshot(stalled, { signal: controller.signal }), 504);
+    const extraction = extractTarballSnapshot(stalled, { signal: controller.signal });
+    await pulled;
+    controller.abort(new DOMException('The operation timed out', 'TimeoutError'));
+
+    await expectProblem(extraction, 504);
+  });
+
+  it('rejects archives exceeding maxArchiveEntries with 413', async () => {
+    await expectProblem(
+      extractEntries(
+        [
+          { name: 'owner-repo-sha/a.txt', body: '1' },
+          { name: 'owner-repo-sha/b.txt', body: '2' },
+          { name: 'owner-repo-sha/c.txt', body: '3' },
+        ],
+        { maxArchiveEntries: 2 },
+      ),
+      413,
+    );
   });
 
   it('discards binary payloads larger than 8 KB as soon as binary bytes are sniffed', async () => {

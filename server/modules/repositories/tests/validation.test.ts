@@ -52,12 +52,26 @@ describe('revisionRefSchema', () => {
     },
   );
 
-  it.each(['', 'has space', 'has\ttab', 'has\u0000nul', 'has\u0007bell', 'a'.repeat(256)])(
-    'rejects the invalid revision ref %p',
-    (ref) => {
-      expect(revisionRefSchema.safeParse(ref).success).toBe(false);
-    },
-  );
+  it.each([
+    '',
+    'has space',
+    'has\ttab',
+    'has\u0000nul',
+    'has\u0007bell',
+    'a'.repeat(256),
+    'a..b',
+    'bad~ref',
+    'head^1',
+    'foo@{0}',
+    'branch.lock',
+    '/leading',
+    'trailing/',
+    'main//feat',
+    '@',
+    'bad:ref',
+  ])('rejects the invalid revision ref %p', (ref) => {
+    expect(revisionRefSchema.safeParse(ref).success).toBe(false);
+  });
 });
 
 describe('safeRelativePathSchema', () => {

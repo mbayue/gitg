@@ -25,6 +25,10 @@ export const MANIFEST_FILENAMES: ReadonlySet<string> = new Set([
   'Dockerfile',
 ]);
 
+const MANIFEST_FILENAMES_LOWER: ReadonlySet<string> = new Set(
+  [...MANIFEST_FILENAMES].map((name) => name.toLowerCase()),
+);
+
 const TEST_PATTERNS: readonly RegExp[] = [
   /\.test\./,
   /\.spec\./,
@@ -35,14 +39,9 @@ const TEST_PATTERNS: readonly RegExp[] = [
 ];
 
 const ENTRY_PATTERNS: readonly RegExp[] = [
-  /^src\/main\./,
-  /^src\/index\./,
-  /^index\./,
-  /^main\./,
-  /^app\./,
-  /^server\./,
-  /\/index\.(tsx?|jsx?|py|go|rs)$/,
-  /^src\/App\./,
+  /^(?:src\/)?(?:main|index|app|server)\.(?:tsx?|jsx?|mjs|cjs|mts|cts|py|go|rs|java)$/,
+  /\/(?:main|index|app|server)\.(?:tsx?|jsx?|mjs|cjs|mts|cts|py|go|rs|java)$/,
+  /^src\/App\.(?:tsx?|jsx?)$/,
 ];
 
 const CONFIG_PATTERNS: readonly RegExp[] = [
@@ -253,24 +252,24 @@ function extension(path: string): string {
 }
 
 export function isManifestPath(path: string): boolean {
-  return MANIFEST_FILENAMES.has(basename(path));
+  return MANIFEST_FILENAMES_LOWER.has(basename(path).toLowerCase());
 }
 
 /** Deterministic language for a path, or `null` when it cannot be inferred. */
 export function languageForPath(path: string): string | null {
   const base = basename(path).toLowerCase();
-  const byName = LANGUAGE_BY_FILENAME[base];
+  const byName = Object.hasOwn(LANGUAGE_BY_FILENAME, base) ? LANGUAGE_BY_FILENAME[base] : undefined;
   if (byName !== undefined) return byName;
 
   const ext = extension(path);
   if (ext.length === 0) return null;
-  return LANGUAGE_BY_EXTENSION[ext] ?? null;
+  return Object.hasOwn(LANGUAGE_BY_EXTENSION, ext) ? (LANGUAGE_BY_EXTENSION[ext] ?? null) : null;
 }
 
 /**
  * Classify a repository-relative path into one of the 7 `FileClass` values plus
  * its manifest flag and inferred language. Manifests are always `config`.
- * Deterministic order: manifest, test, entry, config, doc, asset, source, other.
+ * Deterministic order: manifest, test, config, entry, doc, asset, source, other.
  */
 export function classifyFile(path: string): FileClassification {
   const fileClass = classifyPath(path);
@@ -289,10 +288,10 @@ function classifyPath(path: string): FileClass {
   const inTestTree = TEST_PATTERNS.some((pattern) => pattern.test(path) || pattern.test(base));
   if (inTestTree) return 'test';
 
-  const isEntry = ENTRY_PATTERNS.some((pattern) => pattern.test(path) || pattern.test(base));
-  if (isEntry) return 'entry';
-
   if (CONFIG_PATTERNS.some((pattern) => pattern.test(path) || pattern.test(base))) return 'config';
+
+  if (ENTRY_PATTERNS.some((pattern) => pattern.test(path))) return 'entry';
+
   if (DOC_PATTERNS.some((pattern) => pattern.test(path) || pattern.test(base))) return 'doc';
   if (ASSET_PATTERN.test(path)) return 'asset';
 

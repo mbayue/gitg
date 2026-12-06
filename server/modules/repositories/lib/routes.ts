@@ -10,7 +10,7 @@
  */
 
 import { success } from '@server/lib/http/envelope';
-import { problemDetailsSchema } from '@server/lib/http/problem';
+import { ApiProblemError, problemDetailsSchema } from '@server/lib/http/problem';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
 import { FILE_CLASSES } from './classifier';
@@ -174,6 +174,23 @@ const repositoryFilesQuerySchema = z.object({
   path: safeRelativePathSchema.optional(),
 });
 
+function withIsolationHeaders(error: unknown, hasToken: boolean): never {
+  if (error instanceof ApiProblemError) {
+    throw new ApiProblemError(error.status, error.detail, {
+      type: error.type,
+      title: error.title,
+      errors: error.errors,
+      cause: error.cause,
+      headers: {
+        ...error.headers,
+        vary: GITHUB_TOKEN_HEADER,
+        ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
+      },
+    });
+  }
+  throw error;
+}
+
 /**
  * Registers `GET /repositories/:owner/:repo/files` onto an existing `/api/v1`
  * group so the route inherits the global `requestId` derive. Tree mode returns
@@ -188,16 +205,25 @@ export function repositoryRoutes<const App extends AnyElysia>(
     '/repositories/:owner/:repo/files',
     async ({ params, query, request, requestId, set }) => {
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
+      const hasToken = token !== undefined && token.trim().length > 0;
       const base = { owner: params.owner, repo: params.repo, ref: query.ref, token };
+
       const applyIsolationHeaders = (isPrivate: boolean): void => {
         set.headers.vary = GITHUB_TOKEN_HEADER;
-        if (isPrivate || (token !== undefined && token.trim().length > 0)) {
+        if (isPrivate || hasToken) {
           set.headers['cache-control'] = 'private, no-store';
         }
       };
 
+      applyIsolationHeaders(false);
+
       if (query.path === undefined) {
-        const snapshot = await options.repositoryService.getSnapshot(base);
+        let snapshot: Awaited<ReturnType<RepositoryService['getSnapshot']>>;
+        try {
+          snapshot = await options.repositoryService.getSnapshot(base);
+        } catch (error) {
+          withIsolationHeaders(error, hasToken);
+        }
         applyIsolationHeaders(snapshot.repository.private);
 
         return success(
@@ -215,7 +241,12 @@ export function repositoryRoutes<const App extends AnyElysia>(
         );
       }
 
-      const result = await options.repositoryService.getFile({ ...base, path: query.path });
+      let result: Awaited<ReturnType<RepositoryService['getFile']>>;
+      try {
+        result = await options.repositoryService.getFile({ ...base, path: query.path });
+      } catch (error) {
+        withIsolationHeaders(error, hasToken);
+      }
       applyIsolationHeaders(result.repository.private);
 
       return success(

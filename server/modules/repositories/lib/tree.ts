@@ -62,7 +62,7 @@ function importanceScore(file: SnapshotFile): number {
   const { fileClass, isManifest } = classifyFile(file.path);
   const base = isManifest ? 1000 : CLASS_BASE_SCORE[fileClass];
   const depth = file.path.split('/').length - 1;
-  return base + Math.max(0, 20 - depth);
+  return base + 20 / (depth + 1);
 }
 
 /** The deterministic top-20 important file paths for a snapshot. */

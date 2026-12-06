@@ -4,7 +4,7 @@ import {
   DEFAULT_GITHUB_TIMEOUT_MS,
   MAX_TARBALL_BYTES,
   type OctokitGitHubClientOptions,
-} from '../index';
+} from '../github-client';
 
 type FetchHandler = (url: string, init: RequestInit) => Response | Promise<Response>;
 
@@ -296,10 +296,18 @@ describe('downloadTarball', () => {
 });
 
 describe('Octokit error mapping', () => {
-  it('maps 401 to Unauthorized', async () => {
-    const client = createClient(() => errorResponse(401, 'Bad credentials'));
+  it('maps 401 to Unauthorized when a caller token is configured', async () => {
+    const client = createClient(() => errorResponse(401, 'Bad credentials'), {
+      token: 'caller-token',
+    });
     const problem = await captureProblem(client.getRepository('octo', 'hello'));
     expect(problem.status).toBe(401);
+  });
+
+  it('maps upstream 401 to 502 Bad Gateway when no caller token is configured', async () => {
+    const client = createClient(() => errorResponse(401, 'Bad credentials'));
+    const problem = await captureProblem(client.getRepository('octo', 'hello'));
+    expect(problem.status).toBe(502);
   });
 
   it('maps a true permission 403 to Forbidden', async () => {

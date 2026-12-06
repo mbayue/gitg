@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { createMockGitHubClient, isMockRepository } from '../index';
+import { createMockGitHubClient, isMockRepository } from '../github-client';
 
 interface CapturedProblem {
   readonly status: number;

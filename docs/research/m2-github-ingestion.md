@@ -37,7 +37,7 @@ Primary-source verification against our M2 plan ([Issue #8](https://github.com/m
 - **`422 Unprocessable Entity` vs `404 Not Found` on `getCommit`:** GitHub returns `422` ("No commit found for SHA: ...") for certain nonexistent or unresolvable refs on an otherwise existing repo, and `404` for others.
   - **Plan refinement:** When `repos.get` succeeds and `repos.getCommit` fails with **`404` or `422`**, map both to RFC 9457 **`404 Not Found`** (`Revision not found`) instead of letting `422` leak as an archive/validation error.
 - **GitHub `git archive` `pax_global_header` entry:** GitHub tarballs begin with a top-level `pax_global_header` PAX metadata entry (containing the commit SHA comment) with no `<owner>-<repo>-<sha>/` prefix.
-  - **Plan refinement:** In `tar-stream`, check `header.type` **before** validating `<root>/` path prefixes — skip `'pax-global-header'`, `'pax-header'`, `'directory'`, `'symlink'`, `'link'`, `'fifo'`, `'block-device'`, and `'character-device'` cleanly, and only strip/validate paths for `'file'` entries (and ensure traversal checks still catch malicious regular file paths).
+  - **Plan refinement:** In `tar-stream` v3, PAX metadata entries (`pax_global_header`, extended pax headers) are consumed internally and surfaced as `header.pax` on the following entry — the shipped `Header.type` union is `'file' | 'link' | 'symlink' | 'directory' | 'block-device' | 'character-device' | 'fifo' | 'contiguous-file'`, with no `'pax-header'`/`'pax-global-header'` values. Still check `header.type !== 'file'` before validating `<root>/` path prefixes (drain and skip non-`'file'` entries cleanly) and make traversal checks reject unsafe regular file paths regardless.
 
 ## 4. `tar-stream` + Bun `1.4.5` `DecompressionStream('gzip')`
 

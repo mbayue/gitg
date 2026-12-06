@@ -1,6 +1,6 @@
 # Deep Modules (`server/modules/` and `server/engines/`)
 
-Each immediate child folder under `server/modules/<name>/` and `server/engines/<name>/` is a **deep module**: a lot of behaviour behind a small public interface.
+Each immediate child folder under `server/modules/` and `server/engines/` is a **deep module**: a lot of behaviour behind a small public interface.
 
 ```text
 server/modules/<name>/

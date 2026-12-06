@@ -354,7 +354,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       return toSnapshotResult(repository, resolvedRevision, extracted);
     })()
       .then((result) => {
-        cache.set(key, result, clock() + ttlMs, ttlMs);
+        cache.set(key, result, clock() + ttlMs);
         return result;
       })
       .finally(() => {

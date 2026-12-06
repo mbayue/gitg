@@ -75,9 +75,18 @@ export function parseGitHubUrl(input: string): ParsedGitHubRepository | null {
   }
 
   if (segments[2] === 'tree') {
-    const ref = segments.slice(3).join('/');
-    if (ref.length === 0) return null;
-    return toResult(owner, repo, ref);
+    const rawSegments = segments.slice(3);
+    if (rawSegments.length === 0) return null;
+
+    let decodedRef: string;
+    try {
+      decodedRef = rawSegments.map((segment) => decodeURIComponent(segment)).join('/');
+    } catch {
+      return null;
+    }
+
+    if (decodedRef.length === 0) return null;
+    return toResult(owner, repo, decodedRef);
   }
 
   return null;
