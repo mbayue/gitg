@@ -188,7 +188,10 @@ describe('rate limiting', () => {
     );
 
     expect(first.status).toBe(200);
+    expect(first.headers.get('ratelimit-limit')).toBe('2');
+    expect(first.headers.get('ratelimit-remaining')).toBe('1');
     expect(second.status).toBe(200);
+    expect(second.headers.get('ratelimit-remaining')).toBe('0');
     expect(third.status).toBe(429);
     expect(third.headers.get('content-type')).toBe('application/problem+json');
     expect(third.headers.get('retry-after')).toBe('60');
