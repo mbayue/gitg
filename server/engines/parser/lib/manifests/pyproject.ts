@@ -27,6 +27,15 @@ export function parsePyproject(path: string, content: string, run: ParseRun): vo
     return;
   }
 
+  if (packageRoot === '') {
+    const name = projectName(root);
+    run.addPythonRootManifest({
+      path,
+      kind: 'pyproject',
+      ...(name === undefined ? {} : { name }),
+    });
+  }
+
   let malformed = false;
   malformed = collectPep621(root.project, path, packageRoot, run, seen) || malformed;
   malformed =
@@ -238,6 +247,16 @@ function addRequirement(
 function asTable(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   return value as Record<string, unknown>;
+}
+
+function projectName(root: Record<string, unknown>): string | undefined {
+  const project = asTable(root.project);
+  if (typeof project?.name === 'string') return project.name;
+
+  const poetry = asTable(asTable(root.tool)?.poetry);
+  if (typeof poetry?.name === 'string') return poetry.name;
+
+  return undefined;
 }
 
 function parseToml(content: string): object {

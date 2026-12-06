@@ -67,6 +67,10 @@ export interface Dependency {
   readonly kind: DependencyKind;
   readonly manifestPath: string;
   readonly packageRootPath: string;
+  /** Go: a `// indirect` require. */
+  readonly indirect?: boolean;
+  /** Go: the replacement expression from a `replace` directive, as `path[ version]`. */
+  readonly replacedBy?: string;
 }
 
 export interface FileMetrics {

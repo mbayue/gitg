@@ -13,6 +13,8 @@ export function parseRequirements(path: string, content: string, run: ParseRun):
   const seen = new Set<string>();
   let malformed = false;
 
+  if (packageRoot === '') run.addPythonRootManifest({ path, kind: 'requirements' });
+
   for (const logical of logicalLines(content)) {
     const line = stripComment(logical)
       .replace(/\s--?hash=\S+/g, '')

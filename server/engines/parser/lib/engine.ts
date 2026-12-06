@@ -1,17 +1,19 @@
 import { Language, Parser, Query, type Tree } from 'web-tree-sitter';
-import { extractJsLike, type JsExtraction } from './extract-js';
-import { extractPython } from './extract-python';
-import { GRAMMAR_IDS, GRAMMAR_QUERIES, type GrammarId, sourceLanguageFor } from './languages';
-import { MANIFEST_PARSERS } from './manifests';
+import {
+  GRAMMAR_IDS,
+  GRAMMAR_QUERIES,
+  type GrammarId,
+  SOURCE_EXTRACTORS,
+  type SourceExtraction,
+  type SourceExtractor,
+  sourceLanguageFor,
+} from './languages';
+import { finalizeManifests, MANIFEST_PARSERS } from './manifests';
 import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
-import { resolveJsImport } from './resolve-js';
-import {
-  createPythonResolutionContext,
-  type PythonResolutionContext,
-  resolvePythonImport,
-} from './resolve-python';
+import { createPythonResolutionContext } from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
+import { createSourceResolvers, type SourceResolver } from './source-resolvers';
 import type {
   Dependency,
   FileMetrics,
@@ -94,6 +96,7 @@ function parseFiles(
     textFiles.map((entry) => entry.path),
     run,
   );
+  const resolvers = createSourceResolvers(run, python);
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -103,6 +106,7 @@ function parseFiles(
     if (manifest === undefined) continue;
     manifest.parse(entry.path, entry.content, run);
   }
+  finalizeManifests(run);
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -112,7 +116,10 @@ function parseFiles(
     if (language === undefined) continue;
     const query = queries.get(language.grammar);
     const grammar = languages.get(language.grammar);
-    if (query === undefined || grammar === undefined) continue;
+    const extractor = SOURCE_EXTRACTORS.get(language.grammar);
+    const resolver = resolvers.get(language.grammar);
+    if (query === undefined || grammar === undefined || extractor === undefined) continue;
+    if (resolver === undefined) continue;
 
     const size = Buffer.byteLength(entry.content, 'utf8');
     if (run.bytesUsed + size > run.bytesBudget) {
@@ -125,16 +132,14 @@ function parseFiles(
       parser,
       grammar,
       query,
+      extractor,
       entry.content,
       run,
       entry.path,
-      language.grammar === 'python' ? extractPython : extractJsLike,
     );
     if (extraction === undefined) continue;
 
-    const references = extraction.imports.map((raw) =>
-      toReference(entry.path, raw, run, language.grammar, python),
-    );
+    const references = extraction.imports.map((raw) => toReference(entry.path, raw, run, resolver));
     run.addImports(entry.path, references);
     exportCounts.set(entry.path, extraction.exportCount);
     const specifiers = specifierSets.get(entry.path) ?? new Set<string>();
@@ -162,11 +167,11 @@ function parseSource(
   parser: Parser,
   grammar: Language,
   query: Query,
+  extractor: SourceExtractor,
   content: string,
   run: ParseRun,
   path: string,
-  extract: (tree: Tree, query: Query) => JsExtraction,
-): JsExtraction | undefined {
+): SourceExtraction | undefined {
   parser.setLanguage(grammar);
   let tree: Tree | null = null;
   try {
@@ -178,7 +183,7 @@ function parseSource(
       return undefined;
     }
     if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_failed');
-    return extract(tree, query);
+    return extractor(tree, query);
   } finally {
     tree?.delete();
   }
@@ -193,17 +198,14 @@ function toReference(
     readonly dynamicExpression: boolean;
   },
   run: ParseRun,
-  grammar: GrammarId,
-  python: PythonResolutionContext,
+  resolver: SourceResolver,
 ): ImportReference {
   const capped = capSpecifier(raw.specifier);
   if (capped.tooLong) run.diagnose(fromPath, 'specifier_too_long');
   const resolution =
     capped.tooLong || raw.dynamicExpression
       ? ({ kind: 'unresolved' } as const)
-      : grammar === 'python'
-        ? resolvePythonImport(fromPath, capped.specifier, python)
-        : resolveJsImport(fromPath, capped.specifier, (path) => run.hasFile(path));
+      : resolver(fromPath, capped.specifier);
   return {
     fromPath,
     specifier: capped.specifier,

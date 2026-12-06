@@ -1,3 +1,4 @@
+import { directorySegments } from './paths';
 import type {
   Dependency,
   DependencyKind,
@@ -32,6 +33,26 @@ export interface RunOptions {
   readonly signal: AbortSignal | undefined;
 }
 
+/** A Go module declared by a `go.mod`, used to resolve module-path imports. */
+export interface GoModuleInfo {
+  readonly modulePath: string;
+  readonly directory: string;
+  readonly manifestPath: string;
+}
+
+/** A directory declared by a `go.work` `use` directive. */
+export interface GoWorkspaceMember {
+  readonly directory: string;
+  readonly workPath: string;
+}
+
+/** A Python manifest at the repository root; the root `Package` is finalized after all manifests. */
+export interface PythonRootManifest {
+  readonly path: string;
+  readonly kind: 'pyproject' | 'requirements';
+  readonly name?: string;
+}
+
 export interface DependencyInput {
   readonly ecosystem: Ecosystem;
   readonly name: string;
@@ -39,6 +60,8 @@ export interface DependencyInput {
   readonly kind: DependencyKind;
   readonly manifestPath: string;
   readonly packageRootPath: string;
+  readonly indirect?: boolean;
+  readonly replacedBy?: string;
 }
 
 export function capSpecifier(specifier: string): {
@@ -54,6 +77,12 @@ export class ParseRun {
   readonly packages: Package[] = [];
   readonly dependencies: Dependency[] = [];
   readonly diagnostics: ParseDiagnostic[] = [];
+  readonly goModules: GoModuleInfo[] = [];
+  readonly goWorkspaceMembers: GoWorkspaceMember[] = [];
+  /** Root Python manifests; nested manifests never become `Package`s. */
+  readonly pythonRootManifests: PythonRootManifest[] = [];
+  /** Directories that hold at least one `.go` file, so Go imports only link to real packages. */
+  readonly goPackageDirectories: ReadonlySet<string>;
   truncated = false;
   bytesUsed = 0;
 
@@ -66,6 +95,12 @@ export class ParseRun {
   constructor(options: RunOptions, paths: ReadonlySet<string>) {
     this.#options = options;
     this.#paths = paths;
+
+    const goPackageDirectories = new Set<string>();
+    for (const path of paths) {
+      if (path.endsWith('.go')) goPackageDirectories.add(directorySegments(path).join('/'));
+    }
+    this.goPackageDirectories = goPackageDirectories;
   }
 
   get bytesBudget(): number {
@@ -125,6 +160,22 @@ export class ParseRun {
     }
     this.#dependencyCounts.set(dependency.manifestPath, count + 1);
     this.dependencies.push(dependency);
+  }
+
+  addGoModule(info: GoModuleInfo): void {
+    if (this.goModules.some((existing) => existing.directory === info.directory)) return;
+    this.goModules.push(info);
+  }
+
+  addGoWorkspaceMember(member: GoWorkspaceMember): void {
+    if (this.goWorkspaceMembers.some((existing) => existing.directory === member.directory)) {
+      return;
+    }
+    this.goWorkspaceMembers.push(member);
+  }
+
+  addPythonRootManifest(manifest: PythonRootManifest): void {
+    this.pythonRootManifests.push(manifest);
   }
 
   addImports(path: string, references: readonly ImportReference[]): void {

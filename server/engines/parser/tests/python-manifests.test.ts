@@ -144,6 +144,62 @@ describe('pyproject.toml dependencies', () => {
   });
 });
 
+describe('root Python Package', () => {
+  it('creates the root Package from a root pyproject.toml and uses its project name', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('pyproject.toml', '[project]\nname = "demo"\ndependencies = ["requests"]\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'pip',
+        manager: 'pip',
+        name: 'demo',
+        rootPath: '',
+        manifestPath: 'pyproject.toml',
+      },
+    ]);
+  });
+
+  it('falls back to a root requirements.txt when there is no pyproject.toml', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('requirements.txt', 'requests==2.31.0\n')]);
+
+    expect(result.packages).toEqual([
+      { ecosystem: 'pip', manager: 'pip', rootPath: '', manifestPath: 'requirements.txt' },
+    ]);
+  });
+
+  it('prefers the root pyproject.toml Package over requirements.txt', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('requirements.txt', 'requests==2.31.0\n'),
+      file('pyproject.toml', '[tool.poetry]\nname = "poetry-demo"\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'pip',
+        manager: 'pip',
+        name: 'poetry-demo',
+        rootPath: '',
+        manifestPath: 'pyproject.toml',
+      },
+    ]);
+  });
+
+  it('does not create a Package for a nested Python manifest', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('packages/api/pyproject.toml', '[project]\nname = "api"\n'),
+      file('packages/api/requirements.txt', 'fastapi\n'),
+    ]);
+
+    expect(result.packages).toEqual([]);
+  });
+});
+
 describe('requirements.txt dependencies', () => {
   it('parses PEP 508 lines and skips -r, -e paths, and option lines', async () => {
     const engine = await loadTestEngine();

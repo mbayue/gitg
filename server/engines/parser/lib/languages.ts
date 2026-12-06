@@ -1,4 +1,8 @@
-import { JS_QUERY, PYTHON_QUERY, TS_QUERY } from './queries';
+import type { Query, Tree } from 'web-tree-sitter';
+import { extractGoImports } from './extract-go';
+import { extractJsLike, type RawImport } from './extract-js';
+import { extractPython } from './extract-python';
+import { GO_QUERY, JS_QUERY, PYTHON_QUERY, TS_QUERY } from './queries';
 import type { GrammarBytes } from './types';
 
 export type GrammarId = keyof GrammarBytes;
@@ -22,6 +26,26 @@ export const GRAMMAR_QUERIES: ReadonlyMap<GrammarId, string> = new Map<GrammarId
   ['tsx', TS_QUERY],
   ['javascript', JS_QUERY],
   ['python', PYTHON_QUERY],
+  ['go', GO_QUERY],
+]);
+
+export interface SourceExtraction {
+  readonly imports: readonly RawImport[];
+  readonly exportCount: number;
+}
+
+export type SourceExtractor = (tree: Tree, query: Query) => SourceExtraction;
+
+/** Turns a grammar's query matches into imports; languages without one keep line counts only. */
+export const SOURCE_EXTRACTORS: ReadonlyMap<GrammarId, SourceExtractor> = new Map<
+  GrammarId,
+  SourceExtractor
+>([
+  ['typescript', extractJsLike],
+  ['tsx', extractJsLike],
+  ['javascript', extractJsLike],
+  ['python', extractPython],
+  ['go', extractGoImports],
 ]);
 
 export interface SourceLanguage {
@@ -32,6 +56,7 @@ const TS: SourceLanguage = { grammar: 'typescript' };
 const TSX: SourceLanguage = { grammar: 'tsx' };
 const JS: SourceLanguage = { grammar: 'javascript' };
 const PYTHON: SourceLanguage = { grammar: 'python' };
+const GO: SourceLanguage = { grammar: 'go' };
 
 const EXTENSION_LANGUAGES: ReadonlyMap<string, SourceLanguage> = new Map([
   ['.ts', TS],
@@ -43,6 +68,7 @@ const EXTENSION_LANGUAGES: ReadonlyMap<string, SourceLanguage> = new Map([
   ['.mjs', JS],
   ['.cjs', JS],
   ['.py', PYTHON],
+  ['.go', GO],
 ]);
 
 export function sourceLanguageFor(extension: string): SourceLanguage | undefined {

@@ -23,6 +23,13 @@ export const PYTHON_QUERY = `
 (future_import_statement) @future
 `;
 
+export const GO_QUERY = `
+(import_spec
+  name: (_)? @alias
+  path: [(interpreted_string_literal (interpreted_string_literal_content) @path)
+         (raw_string_literal (raw_string_literal_content) @path)]) @import
+`;
+
 export const TS_QUERY = `
 (import_statement source: (string) @source) @import
 (import_statement (import_require_clause source: (string) @source)) @import_equals
