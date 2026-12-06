@@ -33,6 +33,20 @@ export {
   type OctokitGitHubClientOptions,
 } from './lib/octokit-client';
 export {
+  GITHUB_TOKEN_HEADER,
+  type RepositoryRoutesOptions,
+  repositoryFileResponseSchema,
+  repositoryFileSchema,
+  repositoryFilesResponseSchema,
+  repositoryMetadataSchema,
+  repositoryRevisionSchema,
+  repositoryRoutes,
+  repositoryTreeDirectoryNodeSchema,
+  repositoryTreeFileNodeSchema,
+  repositoryTreeNodeSchema,
+  repositoryTreeResponseSchema,
+} from './lib/routes';
+export {
   OWNER_MAX_LENGTH,
   ownerSchema,
   REF_MAX_LENGTH,
