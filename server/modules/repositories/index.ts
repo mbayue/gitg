@@ -43,6 +43,23 @@ export {
   safeRelativePathSchema,
 } from './lib/schemas';
 export {
+  createRepositoryService,
+  PRIVATE_SNAPSHOT_TTL_MS,
+  PUBLIC_SNAPSHOT_TTL_MS,
+  type RepositoryFile,
+  type RepositoryFileQuery,
+  type RepositoryFileResult,
+  type RepositoryRevision,
+  type RepositoryService,
+  type RepositoryServiceCacheOptions,
+  type RepositoryServiceOptions,
+  type RepositorySnapshotQuery,
+  type RepositorySnapshotResult,
+  SNAPSHOT_CACHE_MAX_ENTRIES,
+  SNAPSHOT_CACHE_MAX_ENTRY_BYTES,
+  SNAPSHOT_CACHE_MAX_TOTAL_BYTES,
+} from './lib/service';
+export {
   BINARY_SNIFF_BYTES,
   type ExtractTarballOptions,
   extractTarballSnapshot,

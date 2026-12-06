@@ -1,0 +1,369 @@
+/**
+ * The repositories `Module` orchestration layer.
+ *
+ * `createRepositoryService` composes the two `GitHubClient` `Adapter`s and the
+ * streaming tarball extractor into a deep `Interface` (`getSnapshot`,
+ * `getFile`) that enforces every BYOK, private-repository, caching, and
+ * single-flight invariant in one place. Callers never see GitHub or caching
+ * details, and the mock adapter is selected once at this seam.
+ */
+
+import { ApiProblemError } from '@server/lib/http/problem';
+import { createSnapshotCache } from './cache';
+import { classifyFile, type FileClass } from './classifier';
+import {
+  DEFAULT_GITHUB_TIMEOUT_MS,
+  type GitHubClient,
+  type GitHubClientFetch,
+  type GitHubClientLogger,
+  type RepositoryMetadata,
+} from './github-client';
+import { createMockGitHubClient, isMockRepository } from './mock-client';
+import { createOctokitGitHubClient } from './octokit-client';
+import { safeRelativePathSchema } from './schemas';
+import { extractTarballSnapshot, type Snapshot, type SnapshotFileEntry } from './tarball';
+import type { TreeNode } from './tree';
+
+/** Maximum number of `Snapshot`s retained in memory. */
+export const SNAPSHOT_CACHE_MAX_ENTRIES = 20;
+
+/** Maximum total retained snapshot bytes across all cached entries (128 MiB). */
+export const SNAPSHOT_CACHE_MAX_TOTAL_BYTES = 128 * 1024 * 1024;
+
+/** Snapshots larger than this are served without being cached (64 MiB). */
+export const SNAPSHOT_CACHE_MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+
+/** Lifetime of a public `Snapshot` cache entry (15 minutes). */
+export const PUBLIC_SNAPSHOT_TTL_MS = 15 * 60 * 1000;
+
+/** Lifetime of a private `HMAC(token)` `Snapshot` cache entry (5 minutes). */
+export const PRIVATE_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
+
+const PUBLIC_SCOPE = 'public';
+
+/** A `Revision` resolved to an immutable commit SHA (or `null` when empty). */
+export interface RepositoryRevision {
+  readonly ref: string;
+  readonly sha: string | null;
+}
+
+/** Input for {@link RepositoryService.getSnapshot}. */
+export interface RepositorySnapshotQuery {
+  readonly owner: string;
+  readonly repo: string;
+  /** Optional branch, tag, or commit SHA; defaults to the repository default branch. */
+  readonly ref?: string;
+  /** Optional per-request GitHub token (`x-github-token`); trimmed before use. */
+  readonly token?: string;
+}
+
+/** Input for {@link RepositoryService.getFile}. */
+export interface RepositoryFileQuery extends RepositorySnapshotQuery {
+  /** Repository-relative file path validated by the strict path schema. */
+  readonly path: string;
+}
+
+/** The resolved, bounded `Snapshot` returned to callers and cached internally. */
+export interface RepositorySnapshotResult {
+  readonly repository: RepositoryMetadata;
+  readonly revision: RepositoryRevision;
+  readonly totalFiles: number;
+  readonly indexedFiles: number;
+  readonly truncated: boolean;
+  readonly importantFiles: readonly string[];
+  readonly tree: readonly TreeNode[];
+  readonly files: ReadonlyMap<string, SnapshotFileEntry>;
+}
+
+/** One file from a resolved `Snapshot`, with its retained content or omission reason. */
+export interface RepositoryFile {
+  readonly path: string;
+  readonly name: string;
+  readonly size: number;
+  readonly fileClass: FileClass;
+  readonly isManifest: boolean;
+  readonly language: string | null;
+  readonly isBinary: boolean;
+  readonly content: string | null;
+  readonly contentTruncated: boolean;
+  readonly omittedReason?: 'binary' | 'too_large';
+}
+
+/** Result of {@link RepositoryService.getFile}. */
+export interface RepositoryFileResult {
+  readonly repository: RepositoryMetadata;
+  readonly revision: RepositoryRevision;
+  readonly file: RepositoryFile;
+}
+
+/** Optional overrides for the byte-bounded snapshot cache (mainly for fast tests). */
+export interface RepositoryServiceCacheOptions {
+  readonly maxEntries?: number;
+  readonly maxTotalBytes?: number;
+  readonly maxEntryBytes?: number;
+  readonly publicTtlMs?: number;
+  readonly privateTtlMs?: number;
+}
+
+/** Injected dependencies for {@link createRepositoryService}. */
+export interface RepositoryServiceOptions {
+  /** Secret used to derive the private-repository cache scope; never logged. */
+  readonly hmacSecret: string;
+  /** Optional server GitHub token; never used to expose private repositories. */
+  readonly serverToken?: string;
+  /** Injectable `fetch` threaded into the Octokit adapter for offline tests. */
+  readonly fetch?: GitHubClientFetch;
+  /** Optional structured logger; never receives tokens or the HMAC secret. */
+  readonly logger?: GitHubClientLogger;
+  /** Injectable clock (epoch milliseconds) used for cache TTL decisions. */
+  readonly now?: () => number;
+  /** Overall GitHub request timeout in ms. Defaults to {@link DEFAULT_GITHUB_TIMEOUT_MS}. */
+  readonly timeoutMs?: number;
+  /** Cache bounds and TTLs. */
+  readonly cache?: RepositoryServiceCacheOptions;
+}
+
+/** The deep repositories `Interface` exposed to HTTP routes and other modules. */
+export interface RepositoryService {
+  getSnapshot(query: RepositorySnapshotQuery): Promise<RepositorySnapshotResult>;
+  getFile(query: RepositoryFileQuery): Promise<RepositoryFileResult>;
+}
+
+function normalizeToken(token: string | undefined): string | null {
+  if (typeof token !== 'string') return null;
+  const trimmed = token.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+function normalizeRef(ref: string | undefined): string | null {
+  if (typeof ref !== 'string') return null;
+  const trimmed = ref.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+/** `HMAC-SHA256(secret, token)` as lowercase hex. The raw token is never retained. */
+function hmacToken(secret: string, token: string): string {
+  const hasher = new Bun.CryptoHasher('sha256', secret);
+  hasher.update(token);
+  return hasher.digest('hex');
+}
+
+function cacheScope(
+  repository: RepositoryMetadata,
+  callerToken: string | null,
+  secret: string,
+): string {
+  if (!repository.private) return PUBLIC_SCOPE;
+  return hmacToken(secret, callerToken ?? '');
+}
+
+/** `<owner>/<repo>@<sha>:<scope>`, all case-normalized so casing never splits an entry. */
+function cacheKey(owner: string, repo: string, sha: string | null, scope: string): string {
+  return `${owner.toLowerCase()}/${repo.toLowerCase()}@${sha ?? 'null'}:${scope}`;
+}
+
+/**
+ * Retained snapshot size used by `lru-cache`: the sum of retained file metadata
+ * plus content bytes. Always at least `1` so `sizeCalculation` stays valid.
+ */
+function snapshotSize(result: RepositorySnapshotResult): number {
+  let bytes = 0;
+  for (const file of result.files.values()) {
+    bytes += file.size;
+    bytes += file.path.length;
+    if (file.content !== null) bytes += file.content.length;
+  }
+  return Math.max(1, bytes);
+}
+
+function emptySnapshot(
+  repository: RepositoryMetadata,
+  revision: RepositoryRevision,
+): RepositorySnapshotResult {
+  return {
+    repository,
+    revision,
+    totalFiles: 0,
+    indexedFiles: 0,
+    truncated: false,
+    importantFiles: [],
+    tree: [],
+    files: new Map(),
+  };
+}
+
+function toSnapshotResult(
+  repository: RepositoryMetadata,
+  revision: RepositoryRevision,
+  snapshot: Snapshot,
+): RepositorySnapshotResult {
+  const files = new Map<string, SnapshotFileEntry>();
+  for (const file of snapshot.files) files.set(file.path, file);
+
+  return {
+    repository,
+    revision,
+    totalFiles: snapshot.totalFiles,
+    indexedFiles: snapshot.indexedFiles,
+    truncated: snapshot.truncated,
+    importantFiles: snapshot.importantFiles,
+    tree: snapshot.tree,
+    files,
+  };
+}
+
+function omittedReasonFor(entry: SnapshotFileEntry): 'binary' | 'too_large' {
+  return entry.isBinary ? 'binary' : 'too_large';
+}
+
+/**
+ * Build the repositories service. The mock `Adapter` is chosen once, in
+ * `selectClient`; every other code path is adapter-agnostic.
+ */
+export function createRepositoryService(options: RepositoryServiceOptions): RepositoryService {
+  const clock = options.now ?? (() => Date.now());
+  const logger = options.logger;
+  const fetchImpl = options.fetch;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_GITHUB_TIMEOUT_MS;
+  const serverToken = normalizeToken(options.serverToken);
+  const mockClient = createMockGitHubClient();
+
+  const cacheOptions = options.cache ?? {};
+  const publicTtlMs = cacheOptions.publicTtlMs ?? PUBLIC_SNAPSHOT_TTL_MS;
+  const privateTtlMs = cacheOptions.privateTtlMs ?? PRIVATE_SNAPSHOT_TTL_MS;
+  const cache = createSnapshotCache<RepositorySnapshotResult>(
+    {
+      maxEntries: cacheOptions.maxEntries ?? SNAPSHOT_CACHE_MAX_ENTRIES,
+      maxTotalBytes: cacheOptions.maxTotalBytes ?? SNAPSHOT_CACHE_MAX_TOTAL_BYTES,
+      maxEntryBytes: cacheOptions.maxEntryBytes ?? SNAPSHOT_CACHE_MAX_ENTRY_BYTES,
+    },
+    snapshotSize,
+  );
+  const inFlight = new Map<string, Promise<RepositorySnapshotResult>>();
+
+  /** The single mock/live dispatch point for the whole module. */
+  function selectClient(owner: string, repo: string, effectiveToken: string | null): GitHubClient {
+    if (isMockRepository(owner, repo)) return mockClient;
+    return createOctokitGitHubClient({
+      ...(effectiveToken !== null ? { token: effectiveToken } : {}),
+      ...(fetchImpl !== undefined ? { fetch: fetchImpl } : {}),
+      ...(logger !== undefined ? { logger } : {}),
+      timeoutMs,
+    });
+  }
+
+  async function resolveSnapshot(
+    query: RepositorySnapshotQuery,
+  ): Promise<RepositorySnapshotResult> {
+    const callerToken = normalizeToken(query.token);
+    const effectiveToken = callerToken ?? serverToken;
+    const client = selectClient(query.owner, query.repo, effectiveToken);
+
+    const repository = await client.getRepository(query.owner, query.repo);
+
+    // The server token may reach private repositories, but anonymous callers
+    // must never learn that. Stop before resolving a revision or caching.
+    if (callerToken === null && repository.private) {
+      throw new ApiProblemError(404, 'Repository not found.');
+    }
+
+    const requestedRef = normalizeRef(query.ref) ?? repository.defaultBranch;
+    const revision = await client.resolveRevision(query.owner, query.repo, requestedRef);
+    const resolvedRevision: RepositoryRevision = { ref: revision.ref, sha: revision.sha };
+
+    if (revision.empty) {
+      logger?.debug(
+        {
+          owner: query.owner,
+          repo: query.repo,
+          ref: resolvedRevision.ref,
+          private: repository.private,
+        },
+        'resolved empty repository revision',
+      );
+      return emptySnapshot(repository, resolvedRevision);
+    }
+
+    const scope = cacheScope(repository, callerToken, options.hmacSecret);
+    const key = cacheKey(query.owner, query.repo, revision.sha, scope);
+    const ttlMs = repository.private ? privateTtlMs : publicTtlMs;
+
+    const cached = cache.get(key, clock());
+    if (cached !== undefined) {
+      logger?.debug(
+        { owner: query.owner, repo: query.repo, sha: revision.sha, private: repository.private },
+        'served repository snapshot from cache',
+      );
+      return cached;
+    }
+
+    const pendingLoad = inFlight.get(key);
+    if (pendingLoad !== undefined) return pendingLoad;
+
+    const pending = (async () => {
+      logger?.debug(
+        {
+          owner: query.owner,
+          repo: query.repo,
+          ref: resolvedRevision.ref,
+          sha: revision.sha,
+          private: repository.private,
+        },
+        'downloading repository snapshot',
+      );
+      const download = await client.downloadTarball(
+        query.owner,
+        query.repo,
+        revision.sha ?? revision.ref,
+      );
+      const extracted = await extractTarballSnapshot(download.stream);
+      return toSnapshotResult(repository, resolvedRevision, extracted);
+    })()
+      .then((result) => {
+        cache.set(key, result, clock() + ttlMs, ttlMs);
+        return result;
+      })
+      .finally(() => {
+        inFlight.delete(key);
+      });
+
+    inFlight.set(key, pending);
+    return pending;
+  }
+
+  async function getFile(query: RepositoryFileQuery): Promise<RepositoryFileResult> {
+    const parsed = safeRelativePathSchema.safeParse(query.path);
+    if (!parsed.success) {
+      throw new ApiProblemError(400, 'path must be a safe repository-relative file path.');
+    }
+
+    const snapshot = await resolveSnapshot(query);
+    const entry = snapshot.files.get(parsed.data);
+    if (entry === undefined) {
+      throw new ApiProblemError(404, `File "${parsed.data}" was not found.`);
+    }
+
+    const classification = classifyFile(entry.path);
+    const name = entry.path.split('/').pop() ?? entry.path;
+    const file: RepositoryFile = {
+      path: entry.path,
+      name,
+      size: entry.size,
+      fileClass: classification.fileClass,
+      isManifest: classification.isManifest,
+      language: classification.language,
+      isBinary: entry.isBinary,
+      content: entry.content,
+      contentTruncated: entry.contentTruncated,
+      ...(entry.content === null ? { omittedReason: omittedReasonFor(entry) } : {}),
+    };
+
+    return {
+      repository: snapshot.repository,
+      revision: snapshot.revision,
+      file,
+    };
+  }
+
+  return { getSnapshot: resolveSnapshot, getFile };
+}
