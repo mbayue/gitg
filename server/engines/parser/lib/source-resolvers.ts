@@ -3,6 +3,7 @@ import { resolveGoImport } from './resolve-go';
 import { resolveJsImport } from './resolve-js';
 import { type PythonResolutionContext, resolvePythonImport } from './resolve-python';
 import type { ParseRun } from './run';
+import type { TsConfigIndex } from './tsconfig';
 import type { ImportResolution } from './types';
 
 /** Resolves one raw specifier from a source file. Built per run to close over its facts. */
@@ -10,14 +11,16 @@ export type SourceResolver = (fromPath: string, specifier: string) => ImportReso
 
 /**
  * The per-language resolution registry. Built once per run so Python can use
- * its source roots and Go its module sets; later languages add one entry.
+ * its source roots, Go its module sets, and JS/TS each file's tsconfig aliases;
+ * later languages add one entry.
  */
 export function createSourceResolvers(
   run: ParseRun,
   python: PythonResolutionContext,
+  tsconfigs: TsConfigIndex,
 ): ReadonlyMap<GrammarId, SourceResolver> {
   const js: SourceResolver = (fromPath, specifier) =>
-    resolveJsImport(fromPath, specifier, (path) => run.hasFile(path));
+    resolveJsImport(fromPath, specifier, (path) => run.hasFile(path), tsconfigs.forFile(fromPath));
 
   return new Map<GrammarId, SourceResolver>([
     ['typescript', js],

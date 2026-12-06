@@ -14,6 +14,7 @@ import { compareStrings, extensionOf } from './paths';
 import { createPythonResolutionContext } from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
 import { createSourceResolvers, type SourceResolver } from './source-resolvers';
+import { createTsConfigIndex } from './tsconfig';
 import type {
   Dependency,
   FileMetrics,
@@ -92,11 +93,12 @@ function parseFiles(
   const fileMetrics: FileMetrics[] = [];
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
+  const tsconfigs = createTsConfigIndex(textFiles, run);
   const python = createPythonResolutionContext(
     textFiles.map((entry) => entry.path),
     run,
   );
-  const resolvers = createSourceResolvers(run, python);
+  const resolvers = createSourceResolvers(run, python, tsconfigs);
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
