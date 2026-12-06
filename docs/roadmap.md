@@ -22,7 +22,7 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 
 ### M3 — Deterministic Parser Engine (`server/engines/parser`)
 - Pure, zero-I/O parser adapter layer (no Elysia, Drizzle, React, or AI SDK imports).
-- `Bun.Transpiler.scan()` + `tsconfig.json` path-alias resolution for JS/TS/JSX/TSX.
+- `web-tree-sitter` import/export extraction for JS/TS/JSX/TSX (ADR-0007) + `tsconfig.json` path-alias resolution.
 - Manifest & monorepo workspace parsers (`JSON.parse` for `package.json`, `Bun.TOML.parse` for `Cargo.toml`/`pyproject.toml`, plus `go.mod`, `requirements.txt`, `pom.xml`, `Dockerfile`).
 - `web-tree-sitter` adapters for Python, Go, Rust, and Java; file complexity scoring (LOC, imports, exports, score).
 - **Done when:** Pure `bun:test` suite verifies multi-language imports, path aliases, monorepo workspaces, malformed manifests, and empty repos.

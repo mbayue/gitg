@@ -43,8 +43,24 @@ An external library or workspace package declared in a package manifest.
 _Avoid_: Import, internal link
 
 **Import**:
-A file-to-file source reference resolved within the same `Repository`.
+A source reference resolved within the same `Repository`, from a file to a file, or to a package directory in languages that import whole directories (Go, Java wildcards).
 _Avoid_: Dependency, package link
+
+**ImportReference**:
+One import statement found in a source file, recorded with its specifier and what it resolved to: a file (an `Import`), a workspace package, an external package, or nothing.
+_Avoid_: Raw import, edge, specifier
+
+**Manifest**:
+A file that declares a package's `Dependency` list or a monorepo's workspace packages, such as `package.json`, `Cargo.toml`, or `go.mod`.
+_Avoid_: Lockfile, config file
+
+**Package**:
+A directory with a `Manifest` that is either the `Repository` root or a member declared by a workspace; a repository without workspaces has exactly one.
+_Avoid_: Module, project, workspace (that term is the UI view)
+
+**FileMetrics**:
+The deterministic size and coupling measures for one source file: lines, import count, export count, and the complexity score derived from them.
+_Avoid_: Stats, file score
 
 **Overlay**:
 A visual metric layer painted onto a `Graph`, such as code churn, complexity, revision diff status, or blast radius.
