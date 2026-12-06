@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'bun:test';
+import type { ParsedSnapshot } from '../index';
 import { file, loadTestEngine } from './fixtures';
+
+/**
+ * A run is synchronous, so a real timer cannot abort mid-run. This signal arms
+ * itself the first time the deferred resolution loop checks cancellation, which
+ * is the only check that is not inside `stopIfCancelled` or `parseSource`.
+ */
+function abortDuringResolution(): AbortSignal {
+  let armed = false;
+  return {
+    get aborted() {
+      if (armed) return true;
+      const stack = new Error().stack ?? '';
+      const inResolution =
+        stack.includes('isCancelled') &&
+        !stack.includes('stopIfCancelled') &&
+        !stack.includes('parseSource');
+      if (inResolution) armed = true;
+      return inResolution;
+    },
+  } as unknown as AbortSignal;
+}
 
 describe('root Package detection', () => {
   it('reports the root Package when a root Dockerfile exists', async () => {
@@ -102,6 +124,31 @@ describe('robustness', () => {
     ]);
   });
 
+  it('turns an extractor error into source_parse_failed and continues the run', async () => {
+    const engine = await loadTestEngine();
+    const originalSlice = String.prototype.slice;
+    String.prototype.slice = function (this: string, start?: number, end?: number): string {
+      if (String(this) === "'./explode'") throw new Error('injected extractor failure');
+      return originalSlice.call(this, start, end);
+    } as unknown as typeof String.prototype.slice;
+
+    let result: ParsedSnapshot;
+    try {
+      result = await engine.parseSnapshot([
+        file('bad.ts', "import './explode';\n"),
+        file('good.ts', "import './ok';\n"),
+        file('ok.ts', ''),
+      ]);
+    } finally {
+      String.prototype.slice = originalSlice;
+    }
+
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({ path: 'bad.ts', code: 'source_parse_failed' }),
+    );
+    expect(result.importReferences.some((ref) => ref.fromPath === 'good.ts')).toBe(true);
+  });
+
   it('sorts diagnostics by path with a null path first, then by code', async () => {
     const engine = await loadTestEngine();
     const files = [
@@ -198,6 +245,19 @@ describe('budgets, deadlines, and abort', () => {
 
     expect(result.truncated).toBe(true);
     expect(result.diagnostics.map((diag) => diag.code)).toContain('aborted');
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
+  });
+
+  it('aborts during the resolution phase and keeps the run result', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [file('a.ts', "import './x1';\nimport './x2';\nimport './x3';\n")],
+      { signal: abortDuringResolution() },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('aborted');
+    expect(result.importReferences).toEqual([]);
     expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
   });
 

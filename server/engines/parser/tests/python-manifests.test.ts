@@ -256,6 +256,20 @@ describe('requirements.txt dependencies', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('joins 170,000 continuation lines in linear time', async () => {
+    const engine = await loadTestEngine();
+    const lines = Array.from({ length: 170_000 }, (_unused, index) =>
+      index === 169_999 ? `dep${index}` : `dep${index}\\`,
+    );
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot([file('requirements.txt', lines.join('\n'))]);
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(1_000);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('manifest_malformed');
+  });
+
   it('joins backslash continuations before parsing', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
