@@ -1,4 +1,5 @@
 import { Language, Parser, Query, type Tree } from 'web-tree-sitter';
+import type { RawImport } from './extract-js';
 import {
   GRAMMAR_IDS,
   GRAMMAR_QUERIES,
@@ -11,6 +12,7 @@ import {
 import { finalizeManifests, MANIFEST_PARSERS } from './manifests';
 import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
+import { createJavaResolutionContext } from './resolve-java';
 import { createPythonResolutionContext } from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
 import { createSourceResolvers, type SourceResolver } from './source-resolvers';
@@ -68,6 +70,12 @@ function validateOptions(options: ParseSnapshotOptions | undefined): void {
   }
 }
 
+interface PendingReference {
+  readonly fromPath: string;
+  readonly raw: RawImport;
+  readonly resolver: SourceResolver;
+}
+
 function parseFiles(
   files: readonly ParseFileInput[],
   options: ParseSnapshotOptions | undefined,
@@ -92,11 +100,11 @@ function parseFiles(
   const fileMetrics: FileMetrics[] = [];
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
-  const python = createPythonResolutionContext(
-    textFiles.map((entry) => entry.path),
-    run,
-  );
-  const resolvers = createSourceResolvers(run, python);
+  const paths = textFiles.map((entry) => entry.path);
+  const python = createPythonResolutionContext(paths, run);
+  const java = createJavaResolutionContext(paths);
+  const resolvers = createSourceResolvers(run, python, java);
+  const pending: PendingReference[] = [];
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -139,12 +147,30 @@ function parseFiles(
     );
     if (extraction === undefined) continue;
 
-    const references = extraction.imports.map((raw) => toReference(entry.path, raw, run, resolver));
-    run.addImports(entry.path, references);
+    for (const raw of extraction.imports) pending.push({ fromPath: entry.path, raw, resolver });
+    if (extraction.packageName !== undefined) {
+      java.addPackageDeclaration(entry.path, extraction.packageName);
+    }
     exportCounts.set(entry.path, extraction.exportCount);
-    const specifiers = specifierSets.get(entry.path) ?? new Set<string>();
+  }
+
+  const referencesByPath = new Map<string, ImportReference[]>();
+  for (const pendingReference of pending) {
+    const reference = toReference(
+      pendingReference.fromPath,
+      pendingReference.raw,
+      run,
+      pendingReference.resolver,
+    );
+    const references = referencesByPath.get(pendingReference.fromPath) ?? [];
+    references.push(reference);
+    referencesByPath.set(pendingReference.fromPath, references);
+  }
+  for (const [path, references] of referencesByPath) {
+    run.addImports(path, references);
+    const specifiers = new Set<string>();
     for (const reference of references) specifiers.add(reference.specifier);
-    specifierSets.set(entry.path, specifiers);
+    specifierSets.set(path, specifiers);
   }
 
   for (const entry of textFiles) {
@@ -191,12 +217,7 @@ function parseSource(
 
 function toReference(
   fromPath: string,
-  raw: {
-    readonly specifier: string;
-    readonly line: number;
-    readonly typeOnly: boolean;
-    readonly dynamicExpression: boolean;
-  },
+  raw: RawImport,
   run: ParseRun,
   resolver: SourceResolver,
 ): ImportReference {
@@ -205,7 +226,7 @@ function toReference(
   const resolution =
     capped.tooLong || raw.dynamicExpression
       ? ({ kind: 'unresolved' } as const)
-      : resolver(fromPath, capped.specifier);
+      : resolver(fromPath, capped.specifier, raw);
   return {
     fromPath,
     specifier: capped.specifier,

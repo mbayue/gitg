@@ -1,11 +1,16 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
 
+/** What a Java specifier names, so its resolver can pick a class file or a package directory. */
+export type RawImportKind = 'single-type' | 'static' | 'wildcard' | 'static-wildcard' | 'package';
+
 export interface RawImport {
   readonly specifier: string;
   readonly line: number;
   readonly typeOnly: boolean;
   /** `import(expression)` with a non-literal argument; never resolved. */
   readonly dynamicExpression: boolean;
+  /** Java: the declaration kind; unset for every other language. */
+  readonly javaKind?: RawImportKind;
 }
 
 export interface JsExtraction {
