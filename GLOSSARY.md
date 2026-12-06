@@ -39,7 +39,7 @@ An AI-generated or edited Mermaid architecture visualization tied to a `Reposito
 _Avoid_: Chart, graph, flowchart
 
 **Dependency**:
-An external library or workspace package declared in a package manifest, or a `requirements.txt` line recorded as a reference (marked with `reference` and not followed).
+An external library or workspace package declared in a package manifest, or a recorded `requirements.txt` reference line.
 _Avoid_: Import, internal link
 
 **Import**:
@@ -55,7 +55,7 @@ A file that declares a package's `Dependency` list or a monorepo's workspace pac
 _Avoid_: Lockfile, config file
 
 **Package**:
-A directory with a `Manifest` that is either the `Repository` root or a member declared by a workspace; a root with several manifests has one `Package` per ecosystem.
+A directory with a `Manifest` that is either the `Repository` root or a member declared by a workspace; a directory with several manifests has one `Package` per ecosystem.
 _Avoid_: Module, project, workspace (that term is the UI view)
 
 **FileMetrics**:
