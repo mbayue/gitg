@@ -5,12 +5,17 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 ## Engineering rules
 
 - **Official SDKs & built-ins first:** Always use official SDKs, runtime built-ins, and official framework plugins over hand-rolled helpers (`@octokit/rest`, `@elysiajs/*`, `pg-boss`, `ai` SDK, `graphology`, `Bun.Transpiler.scan`, `Bun.TOML.parse`, Biome, RFC 9457).
-- **Strict module boundaries:** `server/engines/` (`parser/`, `graph/`) must never import Elysia, Drizzle, React, or AI SDKs. Feature modules in `server/modules/*` communicate only through their `index.ts` public API.
+- **Strict module boundaries:** `server/engines/` (`parser/`, `graph/`) must never import Elysia, Drizzle, React, or AI SDKs (enforced by `biome.json`). Feature modules in `server/modules/*` communicate only through their `index.ts` public API.
 - **Deterministic vs AI separation:** AI enrichment (`server/modules/intelligence/`) must never overwrite deterministic `Analysis` or `Graph` facts.
 - **Untrusted repository safety caps:** Max tarball 100 MB, max extracted/indexed files 10,000 (`truncated: true` if exceeded), max single parsed file 500 KB, job timeout 120s, strict zip-slip/path-traversal rejection, zero execution of repository scripts/hooks.
 - **Security & privacy:** Never log tokens or secrets; never echo raw 5xx errors or upstream GitHub bodies; isolate private repositories (`repo.private === true`) by `HMAC(token)` with short TTL.
-- **TypeScript & tooling:** Bun 1.4.x, TypeScript strict (no `any`, `@ts-ignore`, or `@ts-expect-error` in production code), Zod v4 everywhere via Standard Schema, Biome for linting/formatting, `pino` for server logs (no `console.*` in `src/`).
+- **TypeScript & tooling:** Bun 1.4.x, TypeScript strict, Zod v4 everywhere via Standard Schema, Biome for linting/formatting (see `biome.json`), `pino` for server logs.
 - **Frontend design from scratch:** Do not copy `gitSdm` v3 screens; design all `gitg` UI from scratch using the `gemini-frontend-design` skill and audit every UI slice against `web-design-guidelines` (visually verified on desktop and `390x844` mobile).
+
+## Coding standards & local setup
+
+- **Judgement-call review rules:** [CODING_STANDARDS.md](./CODING_STANDARDS.md)
+- **Local Docker / test DB setup:** [README.md](./README.md) and [.env.example](./.env.example)
 
 ## Stack at a glance
 

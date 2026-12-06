@@ -1,0 +1,94 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": false
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "suspicious": {
+        "noExplicitAny": "error",
+        "noTsIgnore": "error",
+        "noConsole": "error"
+      }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "all",
+      "arrowParentheses": "always"
+    }
+  },
+  "assist": {
+    "enabled": true,
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    },
+    "linter": {
+      "enabled": false
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["server/engines/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "elysia": "server/engines must stay framework-free (ADR-0001).",
+                  "drizzle-orm": "server/engines must stay database-free (ADR-0001).",
+                  "pg": "server/engines must stay database-free (ADR-0001).",
+                  "react": "server/engines must stay UI-free (ADR-0001).",
+                  "react-dom": "server/engines must stay UI-free (ADR-0001).",
+                  "ai": "server/engines must stay AI-SDK-free (ADR-0001)."
+                },
+                "patterns": [
+                  {
+                    "group": ["@elysiajs/**"],
+                    "message": "server/engines must stay framework-free (ADR-0001)."
+                  },
+                  {
+                    "group": ["drizzle-orm/**", "pg/**"],
+                    "message": "server/engines must stay database-free (ADR-0001)."
+                  },
+                  {
+                    "group": ["react/**", "react-dom/**"],
+                    "message": "server/engines must stay UI-free (ADR-0001)."
+                  },
+                  {
+                    "group": ["@ai-sdk/**"],
+                    "message": "server/engines must stay AI-SDK-free (ADR-0001)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

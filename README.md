@@ -20,6 +20,24 @@ This is a from-scratch Bun-native rewrite designed to surpass `gitSdm` v3 (kept 
 - **Backend:** Bun 1.4.x · Elysia · Zod v4 · `@elysiajs/openapi` · `@elysiajs/eden` · PostgreSQL + `pgvector` · Drizzle ORM · `pg-boss` · `@octokit/rest` · `web-tree-sitter` · Vercel `ai` SDK · Biome · `pino`
 - **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · `react-resizable-panels` · `@tanstack/react-virtual` · isolated Zustand stores · `graphology` · Sigma.js v3 · `d3-hierarchy` · CodeMirror 6
 
+## Local Database
+
+```sh
+cp .env.example .env          # then edit DATABASE_URL / TEST_DATABASE_URL if needed
+docker compose up -d --wait   # pgvector/pgvector:pg17 on 127.0.0.1:5432
+bun run db:migrate            # apply versioned Drizzle migrations
+```
+
+`db:migrate` reads `DATABASE_URL` from `.env`, so create `.env` from `.env.example`
+before the first migration. Compose creates both `gitg` (development) and `gitg_test`
+(integration tests) databases.
+
+If host port `5432` is taken, run `POSTGRES_PORT=5433 docker compose up -d --wait` and
+update the port in **both** `DATABASE_URL` and `TEST_DATABASE_URL` in `.env` to match
+(for example `postgres://gitg:gitg@localhost:5433/gitg` and
+`postgres://gitg:gitg@localhost:5433/gitg_test`). Compose binds the host port to
+`127.0.0.1` only.
+
 ## Next Step
 
-Run `/to-spec` for **M1** (Project Scaffold, Database & API Shell), then `/to-tickets` to slice M1 into vertical GitHub sub-issues.
+Implement **M1** (Project Scaffold, Database & API Shell) sub-issues in dependency order.
