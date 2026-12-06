@@ -1,5 +1,9 @@
+import { statSync } from 'node:fs';
 import { cors } from '@elysiajs/cors';
+import { openapi } from '@elysiajs/openapi';
+import { staticPlugin } from '@elysiajs/static';
 import type { Env } from '@server/config/env';
+import { checkDatabaseHealth, type Database, type DatabaseHealth } from '@server/db';
 import { success } from '@server/lib/http/envelope';
 import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
 import {
@@ -7,25 +11,64 @@ import {
   type RateLimitStore,
   rateLimitHook,
 } from '@server/middleware/rate-limit';
+import { healthRoutes } from '@server/modules/health';
 import { errorHandler } from '@server/plugins/error-handler';
 import { requestTracing } from '@server/plugins/request-tracing';
 import { securityHeaders } from '@server/plugins/security-headers';
 import { Elysia } from 'elysia';
 import type { Logger } from 'pino';
+import { z } from 'zod';
 
 export interface AppDependencies {
   readonly env: Env;
   readonly logger: Logger;
   readonly now?: () => number;
   readonly rateLimitStore?: RateLimitStore;
+  /** Readiness probe for `GET /api/v1/health`. Takes precedence over `db`. */
+  readonly checkHealth?: () => Promise<DatabaseHealth>;
+  /** Database handle used to derive the readiness probe when `checkHealth` is absent. */
+  readonly db?: Database;
+  /** Built frontend bundle directory to serve conditionally. Defaults to `dist`. */
+  readonly staticDir?: string;
+}
+
+const DEFAULT_STATIC_DIR = 'dist';
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function resolveHealthCheck(deps: AppDependencies): () => Promise<DatabaseHealth> {
+  if (deps.checkHealth) return deps.checkHealth;
+
+  const database = deps.db;
+  if (database) {
+    return () => checkDatabaseHealth(database.pool);
+  }
+
+  return () =>
+    Promise.resolve({
+      ok: false,
+      database: 'error',
+      pgvector: false,
+      reason: 'Database readiness probe is not configured',
+    });
 }
 
 /**
  * Composes the `/api/v1` HTTP shell without binding a port. The returned
  * Elysia instance is also the Eden Treaty contract (`export type App`).
  *
- * `server/index.ts` remains the process entrypoint; M1.4 mounts the health
- * route on this same factory.
+ * `server/bootstrap.ts` is the process entrypoint; it injects the live
+ * PostgreSQL readiness probe and binds the port.
+ *
+ * Because `@elysiajs/static` is an async plugin, offline consumers that serve
+ * a `staticDir` should `await app.modules` once before `app.handle(...)`; when
+ * the app is bound with `listen`, Elysia reloads the server when it settles.
  */
 export function createApp(deps: AppDependencies) {
   const limiter = createRateLimiter({
@@ -34,6 +77,18 @@ export function createApp(deps: AppDependencies) {
     now: deps.now,
     store: deps.rateLimitStore,
   });
+
+  const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
+  const staticRoutes: Promise<Elysia> = isDirectory(staticDir)
+    ? staticPlugin({
+        assets: staticDir,
+        prefix: '',
+        alwaysStatic: true,
+        indexHTML: true,
+        detail: { hide: true },
+        silent: true,
+      })
+    : Promise.resolve(new Elysia({ name: 'static-disabled' }));
 
   return new Elysia({ name: 'gitg' })
     .use(requestTracing({ logger: deps.logger }))
@@ -50,8 +105,31 @@ export function createApp(deps: AppDependencies) {
     )
     .use(errorHandler())
     .group('/api/v1', (api) =>
-      api.get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId)),
-    );
+      api
+        .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId))
+        .use((scoped) =>
+          healthRoutes(scoped, { checkHealth: resolveHealthCheck(deps), now: deps.now }),
+        ),
+    )
+    .use(
+      openapi({
+        path: '/openapi',
+        specPath: '/openapi/json',
+        documentation: {
+          info: {
+            title: 'gitg API',
+            version: '0.1.0',
+            description: 'Graph-first repository intelligence platform HTTP API.',
+          },
+        },
+        mapJsonSchema: { zod: z.toJSONSchema },
+        exclude: {
+          staticFile: true,
+          paths: ['/openapi', '/openapi/json'],
+        },
+      }),
+    )
+    .use(staticRoutes);
 }
 
 export type App = ReturnType<typeof createApp>;
