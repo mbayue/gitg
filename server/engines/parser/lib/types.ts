@@ -84,6 +84,7 @@ export interface FileMetrics {
 export type DiagnosticCode =
   | 'manifest_malformed'
   | 'source_parse_failed'
+  | 'source_parse_partial'
   | 'imports_capped'
   | 'dependencies_capped'
   | 'parse_budget_exhausted'

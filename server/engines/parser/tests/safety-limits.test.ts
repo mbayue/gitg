@@ -114,13 +114,13 @@ describe('safety limits', () => {
     const result = await engine.parseSnapshot(files);
 
     expect(result.diagnostics).toHaveLength(10_001);
-    expect(
-      result.diagnostics.slice(0, 10_000).every((diag) => diag.code === 'manifest_malformed'),
-    ).toBe(true);
-    expect(result.diagnostics.at(-1)).toMatchObject({
+    expect(result.diagnostics[0]).toMatchObject({
       path: null,
       code: 'diagnostics_capped',
     });
+    expect(
+      result.diagnostics.slice(1).every((diag) => diag.code === 'manifest_malformed'),
+    ).toBe(true);
     expect(result.truncated).toBe(true);
   });
 

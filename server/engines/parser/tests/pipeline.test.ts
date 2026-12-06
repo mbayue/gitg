@@ -20,7 +20,7 @@ describe('root Package detection', () => {
 });
 
 describe('robustness', () => {
-  it('turns an unparseable source file into source_parse_failed and continues', async () => {
+  it('turns a tree with syntax errors into source_parse_partial and keeps its imports', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('bad.ts', 'export const = = ;;; ((('),
@@ -29,10 +29,54 @@ describe('robustness', () => {
 
     expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
       'bad.ts',
-      'source_parse_failed',
+      'source_parse_partial',
     ]);
     expect(result.importReferences.some((ref) => ref.fromPath === 'good.ts')).toBe(true);
     expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['bad.ts', 'good.ts']);
+  });
+
+  it('keeps imports from valid TSX the grammar only partially reads', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/a.tsx', "import { x } from './x';\nconst el = <div>a & b</div>;\n"),
+      file('src/x.ts', ''),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'src/a.tsx',
+      'source_parse_partial',
+    ]);
+    expect(result.importReferences).toEqual([
+      {
+        fromPath: 'src/a.tsx',
+        specifier: './x',
+        line: 1,
+        typeOnly: false,
+        resolution: { kind: 'file', targetPath: 'src/x.ts' },
+      },
+    ]);
+  });
+
+  it('sorts diagnostics by path with a null path first, then by code', async () => {
+    const engine = await loadTestEngine();
+    const files = [
+      file('a.ts', 'export const = = ;;; ((('),
+      file('z.ts', `export const = = ;;;\n${Array.from({ length: 5_001 }, (_, index) => `import './m${index}';`).join('\n')}`),
+    ];
+    for (let index = 0; index < 101; index += 1) {
+      files.push(
+        file(`projects/p${String(index).padStart(3, '0')}/pyproject.toml`, '[project]\nname = "x"\n'),
+      );
+    }
+
+    const result = await engine.parseSnapshot(files);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
+      [null, 'source_roots_capped'],
+      ['a.ts', 'source_parse_partial'],
+      ['z.ts', 'imports_capped'],
+      ['z.ts', 'source_parse_partial'],
+    ]);
   });
 
   it('keeps diagnostics free of file content', async () => {

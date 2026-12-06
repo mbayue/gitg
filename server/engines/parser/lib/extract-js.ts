@@ -33,6 +33,7 @@ const TYPE_CONTEXT_NODES: ReadonlySet<string> = new Set([
   'type_annotation',
   'type_arguments',
   'type_query',
+  'as_expression',
 ]);
 
 export function extractJsLike(tree: Tree, query: Query): JsExtraction {
@@ -95,7 +96,12 @@ function hasTypeKeyword(node: Node): boolean {
 
 function onlyTypeSpecifiers(statement: Node): boolean {
   const specifiers = statement.descendantsOfType(['import_specifier', 'export_specifier']);
-  return specifiers.length > 0 && specifiers.every(hasTypeKeyword);
+  if (specifiers.length === 0 || !specifiers.every(hasTypeKeyword)) return false;
+
+  // A default or namespace binding imports a value, whatever the named specifiers say.
+  const clause = statement.namedChildren.find((child) => child.type === 'import_clause');
+  if (clause === undefined) return true;
+  return clause.namedChildren.every((child) => child.type === 'named_imports');
 }
 
 function inTypeContext(node: Node): boolean {

@@ -23,6 +23,7 @@ import type {
   ImportReference,
   Package,
   ParsedSnapshot,
+  ParseDiagnostic,
   ParseFileInput,
   ParserEngine,
   ParserEngineInput,
@@ -210,8 +211,13 @@ function parseSource(
       if (!run.isStopped) run.diagnose(path, 'source_parse_failed');
       return undefined;
     }
-    if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_failed');
-    return extractor(tree, query);
+    if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_partial');
+    try {
+      return extractor(tree, query);
+    } catch {
+      run.diagnose(path, 'source_parse_failed');
+      return undefined;
+    }
   } finally {
     tree?.delete();
   }
@@ -246,14 +252,24 @@ function finalize(run: ParseRun, fileMetrics: readonly FileMetrics[]): ParsedSna
   const packages = [...run.packages].sort(comparePackages);
   const dependencies = [...run.dependencies].sort(compareDependencies);
   const sortedMetrics = [...fileMetrics].sort((a, b) => compareStrings(a.path, b.path));
+  const diagnostics = [...run.diagnostics].sort(compareDiagnostics);
   return {
     importReferences,
     packages,
     dependencies,
     fileMetrics: sortedMetrics,
-    diagnostics: run.diagnostics,
+    diagnostics,
     truncated: run.truncated,
   };
+}
+
+/** Run-level diagnostics (null path) first, then by path, then by code. */
+function compareDiagnostics(a: ParseDiagnostic, b: ParseDiagnostic): number {
+  if (a.path === null || b.path === null) {
+    if (a.path === b.path) return compareStrings(a.code, b.code);
+    return a.path === null ? -1 : 1;
+  }
+  return compareStrings(a.path, b.path) || compareStrings(a.code, b.code);
 }
 
 function compareReferences(a: ImportReference, b: ImportReference): number {

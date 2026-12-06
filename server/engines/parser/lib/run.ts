@@ -21,6 +21,8 @@ export const MAX_WORKSPACE_GLOB_LENGTH = 256;
 const MESSAGES: Record<DiagnosticCode, string> = {
   manifest_malformed: 'Manifest could not be parsed and was skipped.',
   source_parse_failed: 'Source file contains syntax the grammar could not read.',
+  source_parse_partial:
+    'Source file was only partially parsed; the imports that were found are recorded.',
   imports_capped: 'File exceeded the import reference limit; extra imports were dropped.',
   dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
   parse_budget_exhausted: 'Parsing stopped early; remaining source files only have line counts.',
