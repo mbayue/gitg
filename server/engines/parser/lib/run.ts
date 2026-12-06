@@ -21,6 +21,7 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
   parse_budget_exhausted: 'Parsing stopped early; remaining source files only have line counts.',
   specifier_too_long: 'Import specifier exceeded the length limit and was cut off.',
+  source_roots_capped: 'Python source roots exceeded the limit; extra roots were ignored.',
   aborted: 'Parsing was aborted; partial results are returned.',
   diagnostics_capped: 'Too many diagnostics; further diagnostics were dropped.',
 };

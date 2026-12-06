@@ -1,10 +1,16 @@
 import { Language, Parser, Query, type Tree } from 'web-tree-sitter';
 import { extractJsLike, type JsExtraction } from './extract-js';
+import { extractPython } from './extract-python';
 import { GRAMMAR_IDS, GRAMMAR_QUERIES, type GrammarId, sourceLanguageFor } from './languages';
 import { MANIFEST_PARSERS } from './manifests';
 import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
 import { resolveJsImport } from './resolve-js';
+import {
+  createPythonResolutionContext,
+  type PythonResolutionContext,
+  resolvePythonImport,
+} from './resolve-python';
 import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
 import type {
   Dependency,
@@ -84,6 +90,10 @@ function parseFiles(
   const fileMetrics: FileMetrics[] = [];
   const specifierSets = new Map<string, Set<string>>();
   const exportCounts = new Map<string, number>();
+  const python = createPythonResolutionContext(
+    textFiles.map((entry) => entry.path),
+    run,
+  );
 
   for (const entry of textFiles) {
     if (run.isStopped) break;
@@ -111,10 +121,20 @@ function parseFiles(
     }
     run.bytesUsed += size;
 
-    const extraction = parseSource(parser, grammar, query, entry.content, run, entry.path);
+    const extraction = parseSource(
+      parser,
+      grammar,
+      query,
+      entry.content,
+      run,
+      entry.path,
+      language.grammar === 'python' ? extractPython : extractJsLike,
+    );
     if (extraction === undefined) continue;
 
-    const references = extraction.imports.map((raw) => toReference(entry.path, raw, run));
+    const references = extraction.imports.map((raw) =>
+      toReference(entry.path, raw, run, language.grammar, python),
+    );
     run.addImports(entry.path, references);
     exportCounts.set(entry.path, extraction.exportCount);
     const specifiers = specifierSets.get(entry.path) ?? new Set<string>();
@@ -145,6 +165,7 @@ function parseSource(
   content: string,
   run: ParseRun,
   path: string,
+  extract: (tree: Tree, query: Query) => JsExtraction,
 ): JsExtraction | undefined {
   parser.setLanguage(grammar);
   let tree: Tree | null = null;
@@ -157,7 +178,7 @@ function parseSource(
       return undefined;
     }
     if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_failed');
-    return extractJsLike(tree, query);
+    return extract(tree, query);
   } finally {
     tree?.delete();
   }
@@ -172,12 +193,17 @@ function toReference(
     readonly dynamicExpression: boolean;
   },
   run: ParseRun,
+  grammar: GrammarId,
+  python: PythonResolutionContext,
 ): ImportReference {
   const capped = capSpecifier(raw.specifier);
   if (capped.tooLong) run.diagnose(fromPath, 'specifier_too_long');
-  const resolution = raw.dynamicExpression
-    ? ({ kind: 'unresolved' } as const)
-    : resolveJsImport(fromPath, capped.specifier, (path) => run.hasFile(path));
+  const resolution =
+    capped.tooLong || raw.dynamicExpression
+      ? ({ kind: 'unresolved' } as const)
+      : grammar === 'python'
+        ? resolvePythonImport(fromPath, capped.specifier, python)
+        : resolveJsImport(fromPath, capped.specifier, (path) => run.hasFile(path));
   return {
     fromPath,
     specifier: capped.specifier,

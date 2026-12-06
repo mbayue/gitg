@@ -84,6 +84,7 @@ export type DiagnosticCode =
   | 'dependencies_capped'
   | 'parse_budget_exhausted'
   | 'specifier_too_long'
+  | 'source_roots_capped'
   | 'aborted'
   | 'diagnostics_capped';
 

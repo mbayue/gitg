@@ -1,4 +1,4 @@
-import { JS_QUERY, TS_QUERY } from './queries';
+import { JS_QUERY, PYTHON_QUERY, TS_QUERY } from './queries';
 import type { GrammarBytes } from './types';
 
 export type GrammarId = keyof GrammarBytes;
@@ -21,6 +21,7 @@ export const GRAMMAR_QUERIES: ReadonlyMap<GrammarId, string> = new Map<GrammarId
   ['typescript', TS_QUERY],
   ['tsx', TS_QUERY],
   ['javascript', JS_QUERY],
+  ['python', PYTHON_QUERY],
 ]);
 
 export interface SourceLanguage {
@@ -30,6 +31,7 @@ export interface SourceLanguage {
 const TS: SourceLanguage = { grammar: 'typescript' };
 const TSX: SourceLanguage = { grammar: 'tsx' };
 const JS: SourceLanguage = { grammar: 'javascript' };
+const PYTHON: SourceLanguage = { grammar: 'python' };
 
 const EXTENSION_LANGUAGES: ReadonlyMap<string, SourceLanguage> = new Map([
   ['.ts', TS],
@@ -40,6 +42,7 @@ const EXTENSION_LANGUAGES: ReadonlyMap<string, SourceLanguage> = new Map([
   ['.jsx', JS],
   ['.mjs', JS],
   ['.cjs', JS],
+  ['.py', PYTHON],
 ]);
 
 export function sourceLanguageFor(extension: string): SourceLanguage | undefined {
