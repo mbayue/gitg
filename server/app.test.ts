@@ -3,32 +3,9 @@ import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { createLogger } from '@server/lib/logger';
-import type { DestinationStream, Logger } from 'pino';
+import { captureLogs } from '@server/test-helpers';
+import type { Logger } from 'pino';
 import { z } from 'zod';
-
-interface LogCapture {
-  readonly destination: DestinationStream;
-  entries: () => Array<Record<string, unknown>>;
-}
-
-function captureLogs(): LogCapture {
-  const chunks: string[] = [];
-
-  return {
-    destination: {
-      write(chunk: string) {
-        chunks.push(chunk);
-      },
-    },
-    entries() {
-      return chunks
-        .join('')
-        .split('\n')
-        .filter((line) => line.length > 0)
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
-    },
-  };
-}
 
 interface TestAppOptions {
   readonly env?: Readonly<Record<string, string>>;
@@ -45,12 +22,15 @@ const BASE_ENV = {
   LOG_LEVEL: 'debug',
 } as const;
 
+const healthy = () =>
+  Promise.resolve({ ok: true as const, database: 'ok' as const, pgvector: true });
+
 function createTestApp(options: TestAppOptions = {}) {
   const env = parseEnv({ ...BASE_ENV, ...options.env });
   const logs = captureLogs();
   const logger =
     options.logger ?? createLogger({ level: env.LOG_LEVEL, destination: logs.destination });
-  const app = createApp({ env, logger, now: options.now });
+  const app = createApp({ env, logger, now: options.now, checkHealth: healthy });
 
   return { app, env, logs };
 }
@@ -85,6 +65,27 @@ describe('GET /api/v1', () => {
     expect(response.headers.get('x-request-id')).toBe('caller-supplied-id');
     const body = (await response.json()) as { meta: { requestId: string } };
     expect(body.meta.requestId).toBe('caller-supplied-id');
+  });
+
+  it('publishes a Zod v4 response schema for the route in /openapi/json', async () => {
+    const { app } = createTestApp();
+
+    const response = await app.handle(new Request('http://localhost/openapi/json'));
+    expect(response.status).toBe(200);
+
+    const spec = (await response.json()) as {
+      paths: Record<
+        string,
+        { get?: { responses: Record<string, { content: Record<string, { schema: unknown }> }> } }
+      >;
+    };
+    const schema =
+      spec.paths['/api/v1/']?.get?.responses['200']?.content['application/json']?.schema;
+
+    expect(schema).toBeDefined();
+    const serialized = JSON.stringify(schema);
+    expect(serialized).toContain('apiVersion');
+    expect(serialized).toContain('requestId');
   });
 });
 

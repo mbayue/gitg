@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import type { Database } from './client';
 
 export type DatabaseHealth =
   | {
@@ -64,4 +65,13 @@ export async function checkDatabaseHealth(
       clearTimeout(timer);
     }
   }
+}
+
+/**
+ * Adapts a {@link Database} into the readiness probe injected as
+ * `AppDependencies.checkHealth`, keeping the `() => checkDatabaseHealth(pool)`
+ * shape in exactly one place for `server/bootstrap.ts` and the tests.
+ */
+export function createDatabaseHealthCheck(database: Database): () => Promise<DatabaseHealth> {
+  return () => checkDatabaseHealth(database.pool);
 }

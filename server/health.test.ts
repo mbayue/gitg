@@ -4,13 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
-import { checkDatabaseHealth, createDatabase, runMigrations } from '@server/db';
-import type { DatabaseHealth } from '@server/db/health';
+import {
+  createDatabase,
+  createDatabaseHealthCheck,
+  type DatabaseHealth,
+  runMigrations,
+} from '@server/db';
 import { createLogger } from '@server/lib/logger';
+import { resolveTestDatabaseUrl } from '@server/test-helpers';
 import type { Logger } from 'pino';
 
-const TEST_DATABASE_URL =
-  Bun.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test';
+const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 
 const BASE_ENV = {
   NODE_ENV: 'test',
@@ -46,7 +50,7 @@ describe('GET /api/v1/health', () => {
       env,
       logger,
       now: () => now,
-      checkHealth: () => checkDatabaseHealth(database.pool),
+      checkHealth: createDatabaseHealthCheck(database),
     });
 
     try {
@@ -100,7 +104,7 @@ describe('GET /api/v1/health', () => {
     const app = createApp({
       env,
       logger,
-      checkHealth: () => checkDatabaseHealth(database.pool),
+      checkHealth: createDatabaseHealthCheck(database),
     });
 
     try {
@@ -139,14 +143,31 @@ describe('OpenAPI documentation', () => {
     const operation = spec.paths['/api/v1/health']?.get;
     expect(operation).toBeDefined();
 
-    const content = (
-      operation as { responses: Record<string, { content: Record<string, { schema: unknown }> }> }
-    ).responses['200']?.content['application/json']?.schema;
-    expect(content).toBeDefined();
+    const responses = (
+      operation as {
+        responses: Record<
+          string,
+          { description?: string; content: Record<string, { schema: unknown }> }
+        >;
+      }
+    ).responses;
+    expect(responses).toBeDefined();
 
-    const serialized = JSON.stringify(content);
-    expect(serialized).toContain('pgvector');
-    expect(serialized).toContain('timestamp');
+    const successSchema = responses['200']?.content['application/json']?.schema;
+    expect(successSchema).toBeDefined();
+    const serializedSuccess = JSON.stringify(successSchema);
+    expect(serializedSuccess).toContain('pgvector');
+    expect(serializedSuccess).toContain('timestamp');
+
+    const problemResponse = responses['503'];
+    expect(problemResponse).toBeDefined();
+    expect(problemResponse?.description).toContain('problem+json');
+
+    const problemSchema = problemResponse?.content['application/json']?.schema;
+    expect(problemSchema).toBeDefined();
+    const serializedProblem = JSON.stringify(problemSchema);
+    expect(serializedProblem).toContain('requestId');
+    expect(serializedProblem).toContain('instance');
   });
 
   it('serves the interactive Scalar documentation at /openapi', async () => {

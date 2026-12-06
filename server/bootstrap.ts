@@ -1,7 +1,8 @@
+import type { EventEmitter } from 'node:events';
 import { type App, createApp } from '@server/app';
 import type { Env } from '@server/config/env';
-import { checkDatabaseHealth, createDatabase, type Database } from '@server/db';
-import { createLogger } from '@server/lib/logger';
+import { createDatabase, createDatabaseHealthCheck, type Database } from '@server/db';
+import { createLogger, serializeErrorForLog } from '@server/lib/logger';
 import type { Logger } from 'pino';
 
 export interface GracefulShutdownTargets {
@@ -52,6 +53,12 @@ export interface StartServerOptions {
   readonly port?: number;
   /** Register `SIGINT`/`SIGTERM` handlers. Defaults to `true`. */
   readonly registerSignalHandlers?: boolean;
+  /** Signal source for lifecycle handlers. Defaults to `process`. */
+  readonly signalTarget?: EventEmitter;
+  /** Called with `0` after a clean shutdown or `1` after a failed one. Defaults to `process.exitCode`. */
+  readonly exit?: (code: number) => void;
+  /** Override the graceful shutdown steps (tests). */
+  readonly shutdownTargets?: Partial<GracefulShutdownTargets>;
 }
 
 export interface ServerLifecycle {
@@ -71,7 +78,7 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
   const app = createApp({
     env: options.env,
     logger,
-    checkHealth: () => checkDatabaseHealth(database.pool),
+    checkHealth: createDatabaseHealthCheck(database),
     staticDir: options.staticDir,
   });
 
@@ -83,15 +90,40 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
       await app.stop();
     },
     closeDatabase: () => database.close(),
+    ...options.shutdownTargets,
   });
 
   if (options.registerSignalHandlers !== false) {
-    process.once('SIGINT', () => {
-      void shutdown();
-    });
-    process.once('SIGTERM', () => {
-      void shutdown();
-    });
+    const signalTarget = options.signalTarget ?? process;
+    const exit =
+      options.exit ??
+      ((code: number) => {
+        process.exitCode = code;
+      });
+
+    const onSigint = (): void => handleSignal('SIGINT');
+    const onSigterm = (): void => handleSignal('SIGTERM');
+
+    const removeSignalHandlers = (): void => {
+      signalTarget.off('SIGINT', onSigint);
+      signalTarget.off('SIGTERM', onSigterm);
+    };
+
+    const handleSignal = (signal: NodeJS.Signals): void => {
+      // Remove first so a repeated signal cannot re-enter and nothing leaks.
+      removeSignalHandlers();
+
+      shutdown().then(
+        () => exit(0),
+        (error: unknown) => {
+          logger.error({ err: serializeErrorForLog(error), signal }, 'Graceful shutdown failed');
+          exit(1);
+        },
+      );
+    };
+
+    signalTarget.once('SIGINT', onSigint);
+    signalTarget.once('SIGTERM', onSigterm);
   }
 
   logger.info({ port, nodeEnv: options.env.NODE_ENV }, 'gitg HTTP server listening');

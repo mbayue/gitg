@@ -1,15 +1,16 @@
 import { beforeAll, describe, expect, it } from 'bun:test';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createGracefulShutdown, startServer } from '@server/bootstrap';
+import { createGracefulShutdown, type ServerLifecycle, startServer } from '@server/bootstrap';
 import { parseEnv } from '@server/config/env';
 import { runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
+import { captureLogs, resolveTestDatabaseUrl } from '@server/test-helpers';
 import type { Logger } from 'pino';
 
-const TEST_DATABASE_URL =
-  Bun.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test';
+const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 
 const BASE_ENV = {
   NODE_ENV: 'test',
@@ -112,6 +113,98 @@ describe('startServer', () => {
     } finally {
       await lifecycle.shutdown();
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('signal handling', () => {
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    it(`shuts down cleanly on ${signal}, exits 0, and removes both listeners`, async () => {
+      const signals = new EventEmitter();
+      const exitCodes: number[] = [];
+      const env = parseEnv(BASE_ENV);
+      const staticDir = join(tmpdir(), `gitg-signal-${signal}-${Date.now()}`);
+      const lifecycle = startServer({
+        env,
+        logger,
+        staticDir,
+        port: 0,
+        registerSignalHandlers: true,
+        signalTarget: signals,
+        exit: (code) => exitCodes.push(code),
+      });
+
+      try {
+        expect(signals.listenerCount('SIGINT')).toBe(1);
+        expect(signals.listenerCount('SIGTERM')).toBe(1);
+
+        signals.emit(signal);
+        await lifecycle.shutdown();
+
+        // The handlers were removed, so a repeated signal is a no-op.
+        signals.emit(signal);
+        await Promise.resolve();
+
+        expect(exitCodes).toEqual([0]);
+        expect(signals.listenerCount('SIGINT')).toBe(0);
+        expect(signals.listenerCount('SIGTERM')).toBe(0);
+      } finally {
+        signals.removeAllListeners();
+      }
+    });
+  }
+
+  it('logs structured diagnostics and exits 1 without unhandled rejections when shutdown fails', async () => {
+    const signals = new EventEmitter();
+    const logs = captureLogs();
+    const exitCodes: number[] = [];
+    const unhandled: unknown[] = [];
+    const failure = new Error('server stop failed');
+    const env = parseEnv(BASE_ENV);
+    const staticDir = join(tmpdir(), `gitg-signal-failure-${Date.now()}`);
+
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+
+    let lifecycle: ServerLifecycle | undefined;
+    lifecycle = startServer({
+      env,
+      logger: createLogger({ level: 'debug', destination: logs.destination }),
+      staticDir,
+      port: 0,
+      registerSignalHandlers: true,
+      signalTarget: signals,
+      exit: (code) => exitCodes.push(code),
+      shutdownTargets: {
+        stopServer: async () => {
+          await lifecycle?.app.stop();
+          throw failure;
+        },
+        closeDatabase: () => lifecycle?.database.close(),
+      },
+    });
+
+    try {
+      signals.emit('SIGTERM');
+      await expect(lifecycle.shutdown()).rejects.toThrow('server stop failed');
+
+      const diagnostic = logs.entries().find((entry) => entry.msg === 'Graceful shutdown failed');
+      expect(diagnostic).toMatchObject({
+        level: 'error',
+        signal: 'SIGTERM',
+        err: {
+          message: 'server stop failed',
+          stack: expect.any(String),
+        },
+      });
+      expect(exitCodes).toEqual([1]);
+      expect(signals.listenerCount('SIGINT')).toBe(0);
+      expect(signals.listenerCount('SIGTERM')).toBe(0);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      await lifecycle.shutdown().catch(() => undefined);
+      signals.removeAllListeners();
     }
   });
 });

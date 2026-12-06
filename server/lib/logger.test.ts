@@ -1,30 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { createLogger, redactSecrets, serializeErrorForLog } from '@server/lib/logger';
-import type { DestinationStream } from 'pino';
-
-interface LogCapture {
-  readonly destination: DestinationStream;
-  entries: () => Array<Record<string, unknown>>;
-}
-
-function captureLogs(): LogCapture {
-  const chunks: string[] = [];
-
-  return {
-    destination: {
-      write(chunk: string) {
-        chunks.push(chunk);
-      },
-    },
-    entries() {
-      return chunks
-        .join('')
-        .split('\n')
-        .filter((line) => line.length > 0)
-        .map((line) => JSON.parse(line) as Record<string, unknown>);
-    },
-  };
-}
+import { captureLogs } from '@server/test-helpers';
 
 describe('createLogger', () => {
   it('writes structured JSON log entries', () => {
