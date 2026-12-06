@@ -176,6 +176,23 @@ describe('Go ImportReferences', () => {
       packageName: 'example.com/ab/pkg',
     });
   });
+
+  it('marks an import of a module directory with no Go files unresolved', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/m\n'),
+      file(
+        'main.go',
+        'package main\n\nimport (\n\t"example.com/m/missing"\n\t"example.com/m/empty"\n)\n',
+      ),
+      file('empty/notes.md', 'no Go files here\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'unresolved' },
+      { kind: 'unresolved' },
+    ]);
+  });
 });
 
 describe('malformed Go manifests', () => {

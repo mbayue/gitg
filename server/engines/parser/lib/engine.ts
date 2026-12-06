@@ -135,7 +135,7 @@ function parseFiles(
 
     const resolver: (specifier: string) => ImportResolution =
       language.grammar === 'go'
-        ? (specifier) => resolveGoImport(specifier, run.goModules)
+        ? (specifier) => resolveGoImport(specifier, run.goModules, run.goPackageDirectories)
         : (specifier) => resolveJsImport(entry.path, specifier, (path) => run.hasFile(path));
     const references = extraction.imports.map((raw) => toReference(entry.path, raw, run, resolver));
     run.addImports(entry.path, references);

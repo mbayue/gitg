@@ -1,3 +1,4 @@
+import { directorySegments } from './paths';
 import type {
   Dependency,
   DependencyKind,
@@ -70,6 +71,8 @@ export class ParseRun {
   readonly diagnostics: ParseDiagnostic[] = [];
   readonly goModules: GoModuleInfo[] = [];
   readonly goWorkspaceMembers: GoWorkspaceMember[] = [];
+  /** Directories that hold at least one `.go` file, so Go imports only link to real packages. */
+  readonly goPackageDirectories: ReadonlySet<string>;
   truncated = false;
   bytesUsed = 0;
 
@@ -82,6 +85,12 @@ export class ParseRun {
   constructor(options: RunOptions, paths: ReadonlySet<string>) {
     this.#options = options;
     this.#paths = paths;
+
+    const goPackageDirectories = new Set<string>();
+    for (const path of paths) {
+      if (path.endsWith('.go')) goPackageDirectories.add(directorySegments(path).join('/'));
+    }
+    this.goPackageDirectories = goPackageDirectories;
   }
 
   get bytesBudget(): number {

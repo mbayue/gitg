@@ -3,12 +3,14 @@ import type { GoModuleInfo } from './run';
 import type { ImportResolution } from './types';
 
 /**
- * An import path under a module path names a package directory in that module;
- * anything else (standard library, third-party modules) is external.
+ * An import path under a module path names a package directory in that module,
+ * but only when the snapshot really holds Go files there; anything else
+ * (standard library, third-party modules, missing directories) is not an Import.
  */
 export function resolveGoImport(
   specifier: string,
   modules: readonly GoModuleInfo[],
+  packageDirectories: ReadonlySet<string>,
 ): ImportResolution {
   const owner = longestModuleOwner(specifier, modules);
   if (owner === undefined) return { kind: 'external', packageName: specifier };
@@ -16,7 +18,9 @@ export function resolveGoImport(
   const relative =
     specifier === owner.modulePath ? '' : specifier.slice(owner.modulePath.length + 1);
   const targetPath = normalizeRepoPath([owner.directory, ...relative.split('/')]);
-  if (targetPath === null) return { kind: 'unresolved' };
+  if (targetPath === null || !packageDirectories.has(targetPath)) {
+    return { kind: 'unresolved' };
+  }
   return { kind: 'directory', targetPath };
 }
 
