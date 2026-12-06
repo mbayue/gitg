@@ -1,8 +1,9 @@
 # Coding standards
 
-Judgement calls for `/code-review`. Biome and `tsc --strict` already enforce the
-mechanical rules (formatting, `any`/`@ts-ignore` bans, `noConsole`, import order),
-so they are intentionally not repeated here.
+Judgement calls for `/code-review`. Biome, `dependency-cruiser` (`lint:boundaries`),
+and `tsc --strict` already enforce the mechanical rules (formatting,
+`any`/`@ts-ignore` bans, `noConsole`, import order, module/engine/db import
+boundaries, and cycle checks), so they are intentionally not repeated here.
 
 ## API routes
 
@@ -33,6 +34,24 @@ so they are intentionally not repeated here.
 
 ## Module boundaries
 
-- Feature modules (`server/modules/*`) and `server/db` are imported only through
-  their `index.ts` public API. `server/engines/**` stays free of Elysia,
-  Drizzle, `pg`, React, and AI SDK imports (see `biome.json` and ADR-0001).
+- Keep root entrypoints small; split focused sibling entrypoints (like
+  `github-client.ts`) instead of turning `index.ts` into a giant barrel
+  re-exporting all of `lib/` (see `server/modules/README.md`).
+
+## Security, streaming, and caching
+
+- **Proxy cache isolation on errors too:** Endpoints varying on auth/BYOK
+  headers must emit `Vary` (and `Cache-Control: private, no-store` for private
+  or credentialed calls) on both success responses and thrown `ApiProblemError`
+  responses.
+- **Untrusted-key dictionary lookups:** Use `Map` or guard plain-object lookups
+  with `Object.hasOwn(...)` whenever indexing by untrusted strings (filenames,
+  extensions, headers) so prototype properties (`constructor`, `toString`)
+  never leak.
+- **Bounded streaming & error cleanup:** Enforce resource/count caps during
+  stream parsing rather than post-parse; attach `'error'`/`'close'` handlers to
+  entry streams and preserve timeout/abort errors (`504`) separately from
+  corrupt-input (`422`).
+- **Single clock for TTLs:** When injecting a `now` clock for deterministic
+  tests, enforce expiry against that clock alone — never pair it with a
+  library's internal wall-clock TTL.

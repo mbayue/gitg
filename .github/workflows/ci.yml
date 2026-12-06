@@ -35,6 +35,9 @@ jobs:
       - name: Lint and format check (Biome)
         run: bun run lint
 
+      - name: Module boundary check (dependency-cruiser)
+        run: bun run lint:boundaries
+
       - name: Typecheck (strict TypeScript)
         run: bun run typecheck
 

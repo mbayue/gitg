@@ -1,0 +1,381 @@
+/**
+ * Deterministic offline `GitHubClient` `Adapter` serving the `mock/gitg`
+ * fixture. It packs a realistic multi-language repository into a `.tar.gz`
+ * `ReadableStream` on demand (using `Bun.Archive` under a single
+ * `<owner>-<repo>-<sha>/` root folder, exactly like a GitHub archive) and
+ * returns honest RFC 9457 `404 Not Found` for unknown refs. It never
+ * fabricates placeholder content and never touches the network.
+ */
+
+import { ApiProblemError } from '@server/lib/http/problem';
+import type {
+  GitHubClient,
+  RepositoryMetadata,
+  ResolvedRevision,
+  TarballDownload,
+} from './github-client';
+
+export const MOCK_OWNER = 'mock';
+export const MOCK_REPO = 'gitg';
+
+/** Selects the mock `Adapter` for `mock/gitg` (case-insensitive). */
+export function isMockRepository(owner: string, repo: string): boolean {
+  return owner.toLowerCase() === MOCK_OWNER && repo.toLowerCase() === MOCK_REPO;
+}
+
+const MAIN_SHA = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
+const DEVELOP_SHA = 'f9e8d7c6b5a4938271605f4e3d2c1b0a99887766';
+
+const BRANCH_SHAS: Readonly<Record<string, string>> = {
+  main: MAIN_SHA,
+  develop: DEVELOP_SHA,
+};
+
+const TAGS: Readonly<Record<string, string>> = {
+  'v1.0.0': MAIN_SHA,
+  'v0.9.0': DEVELOP_SHA,
+};
+
+const MOCK_REPOSITORY: RepositoryMetadata = {
+  owner: MOCK_OWNER,
+  repo: MOCK_REPO,
+  fullName: `${MOCK_OWNER}/${MOCK_REPO}`,
+  url: `https://github.com/${MOCK_OWNER}/${MOCK_REPO}`,
+  description: 'Deterministic multi-language fixture for offline gitg demos and tests.',
+  defaultBranch: 'main',
+  private: false,
+  stars: 128,
+  forks: 12,
+  language: 'TypeScript',
+  topics: ['graph', 'repository-intelligence', 'fixture'],
+  license: 'MIT',
+  createdAt: '2023-01-01T00:00:00Z',
+  updatedAt: '2024-06-01T00:00:00Z',
+};
+
+const FIXTURE_FILES: Readonly<Record<string, string>> = {
+  'package.json': `{
+  "name": "gitg-mock",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "build": "tsc -b",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}
+`,
+  'tsconfig.json': `{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "baseUrl": ".",
+    "paths": {
+      "@app/*": ["src/*"],
+      "@components/*": ["src/components/*"],
+      "@lib/*": ["src/lib/*"]
+    }
+  },
+  "include": ["src"]
+}
+`,
+  'pnpm-workspace.yaml': `packages:
+  - "apps/*"
+  - "packages/*"
+`,
+  'Cargo.toml': `[package]
+name = "gitg-mock-engine"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+`,
+  'pyproject.toml': `[project]
+name = "gitg-mock-api"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["fastapi>=0.115", "pydantic>=2.9"]
+`,
+  'go.mod': `module github.com/mock/gitg
+
+go 1.23
+
+require github.com/go-chi/chi/v5 v5.1.0
+`,
+  'pom.xml': `<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>gitg-mock-java</artifactId>
+  <version>0.1.0</version>
+  <properties>
+    <maven.compiler.source>21</maven.compiler.source>
+  </properties>
+</project>
+`,
+  Dockerfile: `FROM oven/bun:1.4 AS base
+WORKDIR /app
+COPY package.json ./
+RUN bun install
+COPY . .
+EXPOSE 3000
+CMD ["bun", "run", "start"]
+`,
+  '.github/workflows/ci.yml': `name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bun install
+      - run: bun test
+`,
+  'README.md': `# mock/gitg
+
+A deterministic, multi-language fixture used for offline gitg demos and tests.
+It exercises TypeScript/React, Python, Go, Rust, and Java classification.
+`,
+  'src/main.tsx': `import { createRoot } from 'react-dom/client';
+import { App } from './App';
+
+const container = document.getElementById('root');
+if (container) {
+  createRoot(container).render(<App />);
+}
+`,
+  'src/App.tsx': `import { Button } from '@components/Button';
+import { fetchRepository } from '@lib/api';
+
+export function App() {
+  return <Button label="Load" onClick={() => void fetchRepository('mock/gitg')} />;
+}
+`,
+  'src/index.ts': `export { App } from './App';
+export { fetchRepository } from './lib/api';
+`,
+  'src/components/Button.tsx': `export interface ButtonProps {
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
+export function Button({ label, onClick }: ButtonProps) {
+  return <button onClick={onClick}>{label}</button>;
+}
+`,
+  'src/lib/api.ts': `export async function fetchRepository(fullName: string): Promise<unknown> {
+  const response = await fetch('/api/v1/repositories/' + fullName + '/files');
+  return response.json();
+}
+`,
+  'src/lib/api.test.ts': `import { describe, expect, it } from 'bun:test';
+import { fetchRepository } from './api';
+
+describe('fetchRepository', () => {
+  it('is a function', () => {
+    expect(typeof fetchRepository).toBe('function');
+  });
+});
+`,
+  'services/api/main.py': `from fastapi import FastAPI
+
+from .models import Repository
+
+app = FastAPI()
+
+
+@app.get("/repositories/{owner}/{repo}")
+def get_repository(owner: str, repo: str) -> Repository:
+    return Repository(owner=owner, repo=repo)
+`,
+  'services/api/models.py': `from pydantic import BaseModel
+
+
+class Repository(BaseModel):
+    owner: str
+    repo: str
+`,
+  'services/api/test_main.py': `from fastapi.testclient import TestClient
+
+from .main import app
+
+
+def test_get_repository() -> None:
+    client = TestClient(app)
+    response = client.get("/repositories/mock/gitg")
+    assert response.status_code == 200
+`,
+  'cmd/server/main.go': `package main
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func main() {
+	router := chi.NewRouter()
+	router.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "ok")
+	})
+	_ = http.ListenAndServe(":8080", router)
+}
+`,
+  'internal/handler/handler.go': `package handler
+
+import "net/http"
+
+func Root(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("ok"))
+}
+`,
+  'internal/handler/handler_test.go': `package handler
+
+import (
+	"net/http/httptest"
+	"testing"
+)
+
+func TestRoot(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	Root(recorder, httptest.NewRequest("GET", "/", nil))
+	if recorder.Code != 200 {
+		t.Fatalf("expected 200, got %d", recorder.Code)
+	}
+}
+`,
+  'src/lib.rs': `pub mod engine;
+
+pub fn version() -> &'static str {
+    "0.1.0"
+}
+`,
+  'src/main.rs': `fn main() {
+    println!("gitg mock engine {}", gitg_mock_engine::version());
+}
+`,
+  'src/engine.rs': `pub fn analyze(input: &str) -> usize {
+    input.lines().count()
+}
+`,
+  'src/main/java/com/example/App.java': `package com.example;
+
+public final class App {
+    public static void main(String[] args) {
+        System.out.println("gitg mock java app");
+    }
+}
+`,
+  'src/test/java/com/example/AppTest.java': `package com.example;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+class AppTest {
+    @Test
+    void version() {
+        assertEquals("0.1.0", "0.1.0");
+    }
+}
+`,
+  'assets/logo.svg': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>
+`,
+};
+
+const DEVELOP_FILES: Readonly<Record<string, string>> = {
+  'services/api/experimental.py': `FEATURE_FLAG = "develop-only"
+
+
+def is_enabled() -> bool:
+    return True
+`,
+  'docs/develop.md': `# develop
+
+Branch-specific documentation for the develop revision.
+`,
+};
+
+function fixtureFor(sha: string): Record<string, string> {
+  return sha === DEVELOP_SHA ? { ...FIXTURE_FILES, ...DEVELOP_FILES } : { ...FIXTURE_FILES };
+}
+
+function resolveSha(ref: string): string | null {
+  const normalized = ref.trim();
+  if (normalized.length === 0) return null;
+
+  if (normalized === MAIN_SHA || normalized === DEVELOP_SHA) return normalized;
+
+  const lower = normalized.toLowerCase();
+  for (const [branch, sha] of Object.entries(BRANCH_SHAS)) {
+    if (branch === lower) return sha;
+  }
+
+  for (const [tag, sha] of Object.entries(TAGS)) {
+    if (tag === normalized) return sha;
+  }
+
+  if (lower.length >= 7 && /^[0-9a-f]+$/.test(lower)) {
+    for (const sha of Object.values(BRANCH_SHAS)) {
+      if (sha.startsWith(lower)) return sha;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Builds the deterministic `mock/gitg` `Adapter`. Known refs (`main`,
+ * `develop`, `v1.0.0`, `v0.9.0`, and full commit SHAs) resolve; everything else
+ * throws RFC 9457 `404 Not Found`.
+ */
+export function createMockGitHubClient(): GitHubClient {
+  return {
+    getRepository(): Promise<RepositoryMetadata> {
+      return Promise.resolve({ ...MOCK_REPOSITORY });
+    },
+
+    resolveRevision(owner: string, repo: string, ref?: string): Promise<ResolvedRevision> {
+      const target = (ref ?? '').trim() || MOCK_REPOSITORY.defaultBranch;
+      const sha = resolveSha(target);
+      if (sha === null) {
+        return Promise.reject(
+          new ApiProblemError(404, `Revision "${target}" was not found in ${owner}/${repo}.`),
+        );
+      }
+      return Promise.resolve({ ref: target, sha, empty: false });
+    },
+
+    async downloadTarball(owner: string, repo: string, ref: string): Promise<TarballDownload> {
+      const sha = resolveSha(ref);
+      if (sha === null) {
+        throw new ApiProblemError(404, `Revision "${ref}" was not found in ${owner}/${repo}.`);
+      }
+
+      const root = `${MOCK_OWNER}-${MOCK_REPO}-${sha}`;
+      const files: Record<string, string> = {};
+      for (const [path, content] of Object.entries(fixtureFor(sha))) {
+        files[`${root}/${path}`] = content;
+      }
+
+      const blob = await new Bun.Archive(files, { compress: 'gzip' }).blob();
+      return { stream: blob.stream(), contentLength: blob.size };
+    },
+  };
+}

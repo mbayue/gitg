@@ -5,7 +5,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 ## Engineering rules
 
 - **Official SDKs & built-ins first:** Always use official SDKs, runtime built-ins, and official framework plugins over hand-rolled helpers (`@octokit/rest`, `@elysiajs/*`, `pg-boss`, `ai` SDK, `graphology`, `Bun.Transpiler.scan`, `Bun.TOML.parse`, Biome, RFC 9457).
-- **Strict module boundaries:** `server/engines/` (`parser/`, `graph/`) must never import Elysia, Drizzle, React, or AI SDKs (enforced by `biome.json`). Feature modules in `server/modules/*` communicate only through their `index.ts` public API.
+- **Strict module boundaries:** `server/engines/` (`parser/`, `graph/`) must never import Elysia, Drizzle, React, or AI SDKs (enforced by `biome.json`). Feature modules (`server/modules/*`) and engines (`server/engines/*`) are deep modules enforced by `bun run lint:boundaries` — see [server/modules/README.md](./server/modules/README.md) before adding or importing one.
 - **Deterministic vs AI separation:** AI enrichment (`server/modules/intelligence/`) must never overwrite deterministic `Analysis` or `Graph` facts.
 - **Untrusted repository safety caps:** Max tarball 100 MB, max extracted/indexed files 10,000 (`truncated: true` if exceeded), max single parsed file 500 KB, job timeout 120s, strict zip-slip/path-traversal rejection, zero execution of repository scripts/hooks.
 - **Security & privacy:** Never log tokens or secrets; never echo raw 5xx errors or upstream GitHub bodies; isolate private repositories (`repo.private === true`) by `HMAC(token)` with short TTL.
@@ -31,6 +31,10 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 4. **Graph & E2E:** Playwright offline against `mock/gitg` (Reset, Fit View, filters, layout switches, CodeMirror jump-to-line).
 
 ## Agent skills
+
+### Milestone workflow
+
+When starting a milestone, slicing tickets, running Orca workers, or reviewing and merging a PR, follow [docs/agents/workflow.md](./docs/agents/workflow.md).
 
 ### Issue tracker
 

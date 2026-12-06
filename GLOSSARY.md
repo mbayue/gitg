@@ -14,6 +14,10 @@ _Avoid_: Project, codebase, repo object
 A Git branch or tag on a `Repository` resolved to an immutable commit SHA.
 _Avoid_: Version, commit-ref
 
+**Snapshot**:
+The bounded, sanitized collection of files extracted from a `Repository` archive at one `Revision`.
+_Avoid_: Tarball, archive, repo-files
+
 ### Analysis & jobs
 
 **Analysis**:

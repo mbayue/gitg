@@ -12,6 +12,13 @@ import {
   rateLimitHook,
 } from '@server/middleware/rate-limit';
 import { healthRoutes } from '@server/modules/health';
+import {
+  createRepositoryService,
+  GITHUB_TOKEN_HEADER,
+  type GitHubClientFetch,
+  type RepositoryService,
+  repositoryRoutes,
+} from '@server/modules/repositories';
 import { errorHandler } from '@server/plugins/error-handler';
 import { requestTracing } from '@server/plugins/request-tracing';
 import { securityHeaders } from '@server/plugins/security-headers';
@@ -30,6 +37,16 @@ export interface AppDependencies {
   readonly checkHealth: () => Promise<DatabaseHealth>;
   /** Built frontend bundle directory to serve conditionally. Defaults to `dist`. */
   readonly staticDir?: string;
+  /**
+   * Injectable `fetch` threaded into the repositories service for offline
+   * integration tests. Never set by the process entrypoint.
+   */
+  readonly githubFetch?: GitHubClientFetch;
+  /**
+   * Override the repositories service entirely. Defaults to a live service
+   * built from `env.TOKEN_HMAC_SECRET` and `env.GITHUB_TOKEN`.
+   */
+  readonly repositoryService?: RepositoryService;
 }
 
 const DEFAULT_STATIC_DIR = 'dist';
@@ -84,6 +101,16 @@ export function createApp(deps: AppDependencies) {
       })
     : Promise.resolve(new Elysia({ name: 'static-disabled' }));
 
+  const repositoryService =
+    deps.repositoryService ??
+    createRepositoryService({
+      hmacSecret: deps.env.TOKEN_HMAC_SECRET,
+      serverToken: deps.env.GITHUB_TOKEN,
+      logger: deps.logger,
+      fetch: deps.githubFetch,
+      now: deps.now,
+    });
+
   return (
     new Elysia({ name: 'gitg' })
       .use(requestTracing({ logger: deps.logger }))
@@ -92,7 +119,7 @@ export function createApp(deps: AppDependencies) {
         cors({
           origin: deps.env.CORS_ORIGINS,
           methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-          allowedHeaders: ['content-type', 'authorization', REQUEST_ID_HEADER],
+          allowedHeaders: ['content-type', 'authorization', REQUEST_ID_HEADER, GITHUB_TOKEN_HEADER],
           exposeHeaders: [REQUEST_ID_HEADER],
           maxAge: 600,
         }),
@@ -110,7 +137,8 @@ export function createApp(deps: AppDependencies) {
               tags: ['meta'],
             },
           })
-          .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now })),
+          .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now }))
+          .use((scoped) => repositoryRoutes(scoped, { repositoryService })),
       )
       .use(
         openapi({

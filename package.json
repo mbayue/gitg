@@ -7,10 +7,11 @@
     "dev": "bun --watch server/index.ts",
     "start": "bun server/index.ts",
     "lint": "biome check .",
+    "lint:boundaries": "depcruise --config .dependency-cruiser.cjs server",
     "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "check": "bun run lint && bun run typecheck && bun test",
+    "check": "bun run lint && bun run lint:boundaries && bun run typecheck && bun test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun server/db/migrate-cli.ts"
   },
@@ -18,16 +19,23 @@
     "@elysiajs/cors": "^1.4.3",
     "@elysiajs/openapi": "^1.4.17",
     "@elysiajs/static": "^1.4.12",
+    "@octokit/plugin-retry": "^8.1.1",
+    "@octokit/plugin-throttling": "^11.0.5",
+    "@octokit/rest": "^22.0.1",
     "drizzle-orm": "^0.45.4",
     "elysia": "^1.4.32",
+    "lru-cache": "^11.5.4",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
+    "tar-stream": "^3.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
+    "@swc/core": "^1.16.30",
     "@types/bun": "^1.4.5",
     "@types/pg": "^8.23.1",
+    "dependency-cruiser": "^18.9.0",
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2"
   }

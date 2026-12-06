@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 export type RawEnv = Readonly<Record<string, string | undefined>>;
@@ -104,16 +105,57 @@ const githubTokenSchema = z
     return trimmed ? trimmed : undefined;
   });
 
-const envSchema = z.object({
-  NODE_ENV: nodeEnvSchema,
-  PORT: portSchema,
-  DATABASE_URL: databaseUrlSchema,
-  CORS_ORIGINS: corsOriginsSchema,
-  LOG_LEVEL: logLevelSchema,
-  RATE_LIMIT_MAX: rateLimitMaxSchema,
-  RATE_LIMIT_WINDOW_MS: rateLimitWindowMsSchema,
-  GITHUB_TOKEN: githubTokenSchema,
-});
+export const TOKEN_HMAC_SECRET_MIN_LENGTH = 32;
+
+/**
+ * Isolates private-repository snapshots by `HMAC-SHA256(secret, token)`. A blank
+ * value is treated as absent so `.env` placeholders never fail local startup;
+ * the object transform below requires it in production and generates a fresh
+ * per-boot secret otherwise. The value is never included in validation errors.
+ */
+const tokenHmacSecretSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
+  z
+    .string()
+    .min(
+      TOKEN_HMAC_SECRET_MIN_LENGTH,
+      `TOKEN_HMAC_SECRET must be at least ${TOKEN_HMAC_SECRET_MIN_LENGTH} characters`,
+    )
+    .optional(),
+);
+
+function generateTokenHmacSecret(): string {
+  return randomBytes(32).toString('hex');
+}
+
+const envSchema = z
+  .object({
+    NODE_ENV: nodeEnvSchema,
+    PORT: portSchema,
+    DATABASE_URL: databaseUrlSchema,
+    CORS_ORIGINS: corsOriginsSchema,
+    LOG_LEVEL: logLevelSchema,
+    RATE_LIMIT_MAX: rateLimitMaxSchema,
+    RATE_LIMIT_WINDOW_MS: rateLimitWindowMsSchema,
+    GITHUB_TOKEN: githubTokenSchema,
+    TOKEN_HMAC_SECRET: tokenHmacSecretSchema,
+  })
+  .transform((env, ctx) => {
+    if (env.TOKEN_HMAC_SECRET !== undefined) {
+      return { ...env, TOKEN_HMAC_SECRET: env.TOKEN_HMAC_SECRET };
+    }
+
+    if (env.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TOKEN_HMAC_SECRET'],
+        message: 'TOKEN_HMAC_SECRET is required in production',
+      });
+      return z.NEVER;
+    }
+
+    return { ...env, TOKEN_HMAC_SECRET: generateTokenHmacSecret() };
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

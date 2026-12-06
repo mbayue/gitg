@@ -29,6 +29,7 @@ describe('parseEnv', () => {
       RATE_LIMIT_MAX: '250',
       RATE_LIMIT_WINDOW_MS: '15000',
       GITHUB_TOKEN: 'ghp_example_token',
+      TOKEN_HMAC_SECRET: 'x'.repeat(40),
     });
 
     expect(env).toEqual({
@@ -40,6 +41,7 @@ describe('parseEnv', () => {
       RATE_LIMIT_MAX: 250,
       RATE_LIMIT_WINDOW_MS: 15_000,
       GITHUB_TOKEN: 'ghp_example_token',
+      TOKEN_HMAC_SECRET: 'x'.repeat(40),
     });
   });
 
@@ -138,6 +140,53 @@ describe('parseEnv', () => {
       throw new Error('expected parseEnv to throw');
     } catch (error) {
       expect(error).toBeInstanceOf(EnvValidationError);
+      expect(String(error)).not.toContain(secret);
+    }
+  });
+});
+
+describe('parseEnv TOKEN_HMAC_SECRET', () => {
+  it('generates a fresh ephemeral 32-byte hex secret when omitted in development', () => {
+    const first = parseEnv(BASE_ENV);
+    const second = parseEnv(BASE_ENV);
+
+    expect(first.TOKEN_HMAC_SECRET).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.TOKEN_HMAC_SECRET).toMatch(/^[0-9a-f]{64}$/);
+    expect(first.TOKEN_HMAC_SECRET).not.toBe(second.TOKEN_HMAC_SECRET);
+  });
+
+  it('generates an ephemeral secret when omitted in test', () => {
+    const env = parseEnv({ ...BASE_ENV, NODE_ENV: 'test' });
+
+    expect(env.TOKEN_HMAC_SECRET).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('treats a blank secret as absent and generates one', () => {
+    const env = parseEnv({ ...BASE_ENV, TOKEN_HMAC_SECRET: '   ' });
+
+    expect(env.TOKEN_HMAC_SECRET).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('keeps an explicit secret of at least 32 characters', () => {
+    const secret = 'a'.repeat(32);
+
+    expect(parseEnv({ ...BASE_ENV, TOKEN_HMAC_SECRET: secret }).TOKEN_HMAC_SECRET).toBe(secret);
+  });
+
+  it('requires a secret in production', () => {
+    expect(() => parseEnv({ ...BASE_ENV, NODE_ENV: 'production' })).toThrow(EnvValidationError);
+    expect(() => parseEnv({ ...BASE_ENV, NODE_ENV: 'production' })).toThrow(/TOKEN_HMAC_SECRET/);
+  });
+
+  it('rejects a production secret shorter than 32 characters without echoing it', () => {
+    const secret = 'short-secret-value';
+
+    try {
+      parseEnv({ ...BASE_ENV, NODE_ENV: 'production', TOKEN_HMAC_SECRET: secret });
+      throw new Error('expected parseEnv to throw');
+    } catch (error) {
+      expect(error).toBeInstanceOf(EnvValidationError);
+      expect(String(error)).toContain('TOKEN_HMAC_SECRET');
       expect(String(error)).not.toContain(secret);
     }
   });
