@@ -5,7 +5,7 @@ import { addUniqueDependency, parseRequirement, type Requirement } from './pep50
 const OPTION_PREFIX = /^-{1,2}/;
 const OPTION_LINE = /^(--?[A-Za-z][A-Za-z0-9-]*)(?:\s+|=)?(.*)$/;
 const EGG_NAME = /#egg=([A-Za-z0-9._-]+)/;
-const VCS_PREFIX = /^(?:git|hg|svn|bzr)\+/;
+const VCS_PREFIX = /^(?:git|hg|svn|bzr)\+/i;
 
 export function isRequirementsPath(path: string): boolean {
   return baseName(path).toLowerCase() === 'requirements.txt';
@@ -121,7 +121,7 @@ function isReference(line: string): boolean {
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?\s*@/.test(line)) return false;
   if (line.startsWith('.') || line.startsWith('/')) return true;
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(line)) return true;
-  if (line.startsWith('git+')) return true;
+  if (/^git\+/i.test(line)) return true;
   return /\.(?:whl|zip|tar\.gz|tgz)$/i.test(line);
 }
 
