@@ -19,12 +19,12 @@ export const MOCK_OWNER = 'mock';
 export const MOCK_REPO = 'gitg';
 
 /**
- * Deterministic lifecycle scenarios served by the mock adapter. They share the
+ * Deterministic lifecycle scenarios that are served *only* when the caller
+ * opts in with the test-only `enableMockScenarios` option. They share the
  * `mock/gitg` fixture content, so `mock/gitg-slow` resolves and behaves like
  * the normal repository except for the injected failure or delay.
  */
-const LIFECYCLE_REPOS: ReadonlySet<string> = new Set([
-  MOCK_REPO,
+const MOCK_SCENARIO_REPOS: ReadonlySet<string> = new Set([
   'gitg-flaky',
   'gitg-fail-3',
   'gitg-missing',
@@ -40,9 +40,14 @@ export const MOCK_SLOW_DOWNLOAD_MS = 2_500;
 /** Upstream detail text the tests assert never reaches a response or a log. */
 export const MOCK_UPSTREAM_MARKER = 'upstream-response-body';
 
-/** Selects the mock `Adapter` for `mock/gitg` and its lifecycle scenarios. */
+/** Selects the mock `Adapter` for `mock/gitg` only, exactly as production always has. */
 export function isMockRepository(owner: string, repo: string): boolean {
-  return owner.toLowerCase() === MOCK_OWNER && LIFECYCLE_REPOS.has(repo.toLowerCase());
+  return owner.toLowerCase() === MOCK_OWNER && repo.toLowerCase() === MOCK_REPO;
+}
+
+/** The test-only lifecycle repositories; never selected unless explicitly enabled. */
+export function isMockScenarioRepository(owner: string, repo: string): boolean {
+  return owner.toLowerCase() === MOCK_OWNER && MOCK_SCENARIO_REPOS.has(repo.toLowerCase());
 }
 
 function scenarioFor(repo: string): MockScenario {
@@ -62,17 +67,9 @@ function scenarioFor(repo: string): MockScenario {
   }
 }
 
-/**
- * Download attempts per repository name, scoped to the module instance. In a
- * compute worker thread this survives across `pg-boss` retries of the same
- * job, so `flaky` fails once and `fail-3` fails the first three attempts.
- */
-const downloadAttempts = new Map<string, number>();
-
-function nextDownloadAttempt(repo: string): number {
-  const attempt = (downloadAttempts.get(repo) ?? 0) + 1;
-  downloadAttempts.set(repo, attempt);
-  return attempt;
+export interface MockGitHubClientOptions {
+  /** Serve the lifecycle scenarios; only the test wiring sets this. */
+  readonly scenarios?: boolean;
 }
 
 const MAIN_SHA = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
@@ -403,13 +400,23 @@ function metadataFor(repo: string): RepositoryMetadata {
 }
 
 /**
- * Builds the deterministic `mock/gitg` `Adapter` plus its lifecycle scenarios.
- * Known refs (`main`, `develop`, `v1.0.0`, `v0.9.0`, and full commit SHAs)
- * resolve; everything else throws RFC 9457 `404 Not Found`. Metadata and ref
- * resolution always succeed so an enqueued job can reach the injected
- * download failure (or delay) inside the compute thread.
+ * Builds the deterministic `mock/gitg` `Adapter`. Known refs (`main`,
+ * `develop`, `v1.0.0`, `v0.9.0`, and full commit SHAs) resolve; everything
+ * else throws RFC 9457 `404 Not Found`. With `scenarios` enabled it also serves
+ * the test-only lifecycle repositories; each client instance owns its own
+ * download-attempt counter so state never leaks between services or processes.
  */
-export function createMockGitHubClient(): GitHubClient {
+export function createMockGitHubClient(options: MockGitHubClientOptions = {}): GitHubClient {
+  const serveScenarios = options.scenarios === true;
+  const downloadAttempts = new Map<string, number>();
+
+  function nextDownloadAttempt(repo: string): number {
+    const key = repo.toLowerCase();
+    const attempt = (downloadAttempts.get(key) ?? 0) + 1;
+    downloadAttempts.set(key, attempt);
+    return attempt;
+  }
+
   return {
     getRepository(_owner: string, repo: string): Promise<RepositoryMetadata> {
       return Promise.resolve(metadataFor(repo));
@@ -432,7 +439,7 @@ export function createMockGitHubClient(): GitHubClient {
         throw new ApiProblemError(404, `Revision "${ref}" was not found in ${owner}/${repo}.`);
       }
 
-      const scenario = scenarioFor(repo);
+      const scenario = serveScenarios ? scenarioFor(repo) : 'normal';
       if (scenario === 'missing') {
         throw new ApiProblemError(
           404,
@@ -443,7 +450,7 @@ export function createMockGitHubClient(): GitHubClient {
         return new Promise<TarballDownload>(() => undefined);
       }
 
-      const attempt = nextDownloadAttempt(repo.toLowerCase());
+      const attempt = nextDownloadAttempt(repo);
       if (scenario === 'flaky' && attempt === 1) {
         throw new ApiProblemError(503, `${MOCK_UPSTREAM_MARKER}: transient archive failure.`);
       }

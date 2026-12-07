@@ -131,13 +131,16 @@ function readyWorkerCount(): number {
   return logs.entries().filter((entry) => entry.msg === 'compute worker ready').length;
 }
 
-function buildApp(service: AnalysisService): ReturnType<typeof createApp> {
+function buildApp(
+  service: AnalysisService,
+  serviceRepository: RepositoryService = repositoryService,
+): ReturnType<typeof createApp> {
   const env = parseEnv(TEST_ENV);
   return createApp({
     env,
     logger,
     checkHealth: () => Promise.resolve({ ok: true, database: 'ok', pgvector: true }),
-    repositoryService,
+    repositoryService: serviceRepository,
     analysisService: service,
   });
 }
@@ -145,6 +148,8 @@ function buildApp(service: AnalysisService): ReturnType<typeof createApp> {
 /**
  * Boots a dedicated service on its own pg-boss queue so lifecycle scenarios
  * can inject short durations without disturbing the shared inline consumer.
+ * Both the app-side and compute-thread repository services opt into the mock
+ * scenarios; production wiring never sets either flag.
  */
 async function withLifecycleService(
   options: Partial<AnalysisServiceOptions>,
@@ -152,10 +157,15 @@ async function withLifecycleService(
 ): Promise<void> {
   lifecycleServiceSequence += 1;
   const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+  const scenarioRepositoryService = createRepositoryService({
+    hmacSecret: SECRET,
+    logger,
+    enableMockScenarios: true,
+  });
   const service = createAnalysisService({
     database,
     databaseUrl: TEST_DATABASE_URL,
-    repositoryService,
+    repositoryService: scenarioRepositoryService,
     logger,
     hmacSecret: SECRET,
     workerMode: 'inline',
@@ -163,9 +173,10 @@ async function withLifecycleService(
     parseDeadlineMs: 20_000,
     queueName: `analysis_lifecycle_${lifecycleServiceSequence}_${suffix}`,
     queue: { retryLimit: 2, retryDelaySeconds: 0, retryDelayMaxSeconds: 0 },
+    enableMockScenarios: true,
     ...options,
   });
-  const target = buildApp(service);
+  const target = buildApp(service, scenarioRepositoryService);
   await service.start();
   try {
     await run(target);
@@ -484,6 +495,50 @@ describe('token encryption', () => {
     const tampered = [parts[0], parts[1], parts[2], tamperedCiphertext].join('.');
     expect(() => decryptToken(key, tampered)).toThrow();
   });
+});
+
+describe('job lifecycle: mock scenario gate', () => {
+  it('does not route lifecycle scenarios to the mock adapter without the opt-in', async () => {
+    const calls: string[] = [];
+    const notFoundFetch = (async (input: Parameters<typeof fetch>[0]) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ message: 'Not Found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const gatedRepositoryService = createRepositoryService({
+      hmacSecret: SECRET,
+      logger,
+      fetch: notFoundFetch,
+    });
+    const service = createAnalysisService({
+      database,
+      databaseUrl: TEST_DATABASE_URL,
+      repositoryService: gatedRepositoryService,
+      logger,
+      hmacSecret: SECRET,
+      workerMode: 'off',
+      queueName: `analysis_gate_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`,
+    });
+    const target = buildApp(service, gatedRepositoryService);
+    await service.start();
+    try {
+      const response = await target.handle(analyzeRepoRequest('gitg-stuck'));
+      expect(response.status).toBe(404);
+      expect(response.headers.get('content-type')).toBe('application/problem+json');
+      // Reached the real GitHub client with the injected fetch, never the mock.
+      expect(calls.length).toBeGreaterThan(0);
+
+      const rows = await database.pool.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM analyses',
+      );
+      expect(rows.rows[0]?.count).toBe(0);
+    } finally {
+      await service.stop();
+    }
+  }, 30_000);
 });
 
 describe('job lifecycle: cancel', () => {

@@ -70,6 +70,12 @@ export interface AnalysisServiceOptions {
   readonly queueName?: string;
   /** Queue expiry, retry and heartbeat tunables (injectable for fast tests). */
   readonly queue?: AnalysisQueueSettings;
+  /**
+   * Enable the deterministic `mock/gitg-*` lifecycle scenarios inside the
+   * compute thread. Test-only: production never sets it, so anonymous callers
+   * cannot reach the injected slow/stuck/retry paths.
+   */
+  readonly enableMockScenarios?: boolean;
 }
 
 export interface AnalysisService {
@@ -198,6 +204,7 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #queueName: string;
   readonly #queueSettings: AnalysisQueueSettings;
   readonly #retryLimit: number;
+  readonly #enableMockScenarios: boolean;
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
@@ -219,6 +226,7 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#queueName = options.queueName ?? ANALYSIS_QUEUE;
     this.#queueSettings = options.queue ?? {};
     this.#retryLimit = this.#queueSettings.retryLimit ?? DEFAULT_QUEUE_SETTINGS.retryLimit;
+    this.#enableMockScenarios = options.enableMockScenarios === true;
   }
 
   async start(): Promise<void> {
@@ -685,6 +693,7 @@ class AnalysisServiceImpl implements AnalysisService {
           commitSha,
           jobStartedAt,
           parseDeadlineMs: this.#parseDeadlineMs,
+          ...(this.#enableMockScenarios ? { enableMockScenarios: true } : {}),
           ...(token !== undefined ? { token } : {}),
         },
         { onStage, signal: job.signal },

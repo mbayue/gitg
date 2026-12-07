@@ -18,7 +18,7 @@ import {
   type GitHubClientLogger,
   type RepositoryMetadata,
 } from './github-client';
-import { createMockGitHubClient, isMockRepository } from './mock-client';
+import { createMockGitHubClient, isMockRepository, isMockScenarioRepository } from './mock-client';
 import { createOctokitGitHubClient } from './octokit-client';
 import { safeRelativePathSchema } from './schemas';
 import { extractTarballSnapshot, type Snapshot, type SnapshotFileEntry } from './tarball';
@@ -128,6 +128,12 @@ export interface RepositoryServiceOptions {
   readonly timeoutMs?: number;
   /** Cache bounds and TTLs. */
   readonly cache?: RepositoryServiceCacheOptions;
+  /**
+   * Serve the deterministic `mock/gitg-*` lifecycle scenarios in addition to
+   * `mock/gitg`. Test-only: production wiring and the app entrypoint never set
+   * it, so an anonymous caller can never reach the injected slow/stuck paths.
+   */
+  readonly enableMockScenarios?: boolean;
 }
 
 /** The deep repositories `Interface` exposed to HTTP routes and other modules. */
@@ -253,7 +259,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   const fetchImpl = options.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_GITHUB_TIMEOUT_MS;
   const serverToken = normalizeToken(options.serverToken);
-  const mockClient = createMockGitHubClient();
+  const enableMockScenarios = options.enableMockScenarios === true;
+  const mockClient = createMockGitHubClient({ scenarios: enableMockScenarios });
 
   const cacheOptions = options.cache ?? {};
   const publicTtlMs = cacheOptions.publicTtlMs ?? PUBLIC_SNAPSHOT_TTL_MS;
@@ -276,6 +283,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     hasCallerToken: boolean,
   ): GitHubClient {
     if (isMockRepository(owner, repo)) return mockClient;
+    if (enableMockScenarios && isMockScenarioRepository(owner, repo)) return mockClient;
     return createOctokitGitHubClient({
       ...(effectiveToken !== null ? { token: effectiveToken } : {}),
       hasCallerToken,

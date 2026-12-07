@@ -12,6 +12,8 @@ export interface ComputeJobInput {
   readonly jobStartedAt: number;
   /** Parse deadline in milliseconds from the start of the job attempt. */
   readonly parseDeadlineMs: number;
+  /** Test-only: let the thread's repositories service serve mock lifecycle scenarios. */
+  readonly enableMockScenarios?: boolean;
 }
 
 /** The graph build stage reported from inside the worker. */
