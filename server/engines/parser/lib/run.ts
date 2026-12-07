@@ -77,6 +77,10 @@ export interface CargoManifestInfo {
   readonly directory: string;
   readonly manifestPath: string;
   readonly packageName?: string;
+  /** The `[workspace]` table is present and well-formed enough to declare members. */
+  readonly hasWorkspaceTable: boolean;
+  /** The `[package]` table is present: this manifest is itself a crate. */
+  readonly hasPackageTable: boolean;
   /** `[workspace]` `members` globs, already sanitized and capped. */
   readonly members: readonly string[];
   /** `[workspace]` `exclude` globs, already sanitized and capped. */

@@ -154,6 +154,41 @@ describe('Cargo workspace packages', () => {
       },
     ]);
   });
+
+  it('adds a Package for a nested manifest with both [workspace] and [package]', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'rust/Cargo.toml',
+        '[workspace]\nmembers = ["crates/*"]\n\n[package]\nname = "umbrella"\n',
+      ),
+      file('rust/crates/cli/Cargo.toml', '[package]\nname = "cli"\n'),
+      file('rust/src/lib.rs', 'pub fn root() {}\n'),
+      file('rust/crates/cli/src/main.rs', 'use umbrella::root;\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'cargo',
+        manager: 'cargo',
+        name: 'umbrella',
+        rootPath: 'rust',
+        manifestPath: 'rust/Cargo.toml',
+      },
+      {
+        ecosystem: 'cargo',
+        manager: 'cargo',
+        name: 'cli',
+        rootPath: 'rust/crates/cli',
+        manifestPath: 'rust/crates/cli/Cargo.toml',
+      },
+    ]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'rust',
+      targetPath: 'rust/src/lib.rs',
+    });
+  });
 });
 
 describe('Rust ImportReferences', () => {

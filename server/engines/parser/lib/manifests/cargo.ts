@@ -19,6 +19,8 @@ const DEPENDENCY_TABLE_KINDS: ReadonlyMap<string, DependencyKind> = new Map<stri
 );
 
 interface WorkspaceGlobs {
+  /** The `[workspace]` table was present and readable. */
+  readonly hasTable: boolean;
   readonly members: readonly string[];
   readonly exclude: readonly string[];
   readonly malformed: boolean;
@@ -55,10 +57,16 @@ export function parseCargoToml(path: string, content: string, run: ParseRun): vo
   if (!recordTargetDependencies(doc, path, directory, run)) malformed = true;
 
   let packageName: string | undefined;
+  let hasPackageTable = false;
   if (Object.hasOwn(doc, 'package')) {
     const pkg = doc.package;
-    if (isRecord(pkg) && typeof pkg.name === 'string') packageName = pkg.name;
-    else malformed = true;
+    if (isRecord(pkg)) {
+      hasPackageTable = true;
+      if (typeof pkg.name === 'string') packageName = pkg.name;
+      else malformed = true;
+    } else {
+      malformed = true;
+    }
   }
 
   const workspace = readWorkspaceGlobs(doc, path, run);
@@ -69,6 +77,8 @@ export function parseCargoToml(path: string, content: string, run: ParseRun): vo
     directory,
     manifestPath: path,
     ...(packageName === undefined ? {} : { packageName }),
+    hasWorkspaceTable: workspace.hasTable,
+    hasPackageTable,
     members: workspace.members,
     exclude: workspace.exclude,
   });
@@ -87,6 +97,19 @@ export function finalizeCargoManifests(run: ParseRun): void {
       ...(root.packageName === undefined ? {} : { name: root.packageName }),
       rootPath: '',
       manifestPath: root.manifestPath,
+    });
+  }
+
+  // A manifest that is both a workspace root and a crate (common for nested
+  // workspaces) is a Package for its own directory, not only for the repo root.
+  for (const info of run.cargoManifests) {
+    if (!info.hasWorkspaceTable || !info.hasPackageTable) continue;
+    run.addPackage({
+      ecosystem: 'cargo',
+      manager: 'cargo',
+      ...(info.packageName === undefined ? {} : { name: info.packageName }),
+      rootPath: info.directory,
+      manifestPath: info.manifestPath,
     });
   }
 
@@ -186,9 +209,11 @@ function readWorkspaceGlobs(
   manifestPath: string,
   run: ParseRun,
 ): WorkspaceGlobs {
-  if (!Object.hasOwn(doc, 'workspace')) return { members: [], exclude: [], malformed: false };
+  if (!Object.hasOwn(doc, 'workspace')) {
+    return { hasTable: false, members: [], exclude: [], malformed: false };
+  }
   const workspace = doc.workspace;
-  if (!isRecord(workspace)) return { members: [], exclude: [], malformed: true };
+  if (!isRecord(workspace)) return { hasTable: false, members: [], exclude: [], malformed: true };
 
   const members = collectPatterns(workspace.members, manifestPath, run);
   const exclude = collectPatterns(
@@ -202,6 +227,7 @@ function readWorkspaceGlobs(
     run.capWorkspaceGlobs(manifestPath);
     const kept = combined.slice(0, MAX_WORKSPACE_GLOBS);
     return {
+      hasTable: true,
       members: kept.slice(0, members.patterns.length),
       exclude: kept.slice(members.patterns.length),
       malformed: members.malformed || exclude.malformed,
@@ -209,6 +235,7 @@ function readWorkspaceGlobs(
   }
 
   return {
+    hasTable: true,
     members: members.patterns,
     exclude: exclude.patterns,
     malformed: members.malformed || exclude.malformed,
