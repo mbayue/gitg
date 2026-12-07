@@ -261,6 +261,72 @@ describe('budgets, deadlines, and abort', () => {
     expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
   });
 
+  it('reports one aborted diagnostic per file with pending references when resolution aborts', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [
+        file('a.ts', "import './x1';\nimport './x2';\n"),
+        file('b.ts', "import './x2';\n"),
+        file('c.ts', "import './x3';\n"),
+      ],
+      { signal: abortDuringResolution() },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.importReferences).toEqual([]);
+    expect(
+      result.diagnostics.map((diag) => [diag.path, diag.code] as const),
+    ).toContainEqual(['a.ts', 'aborted']);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code] as const)).toContainEqual([
+      'b.ts',
+      'aborted',
+    ]);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code] as const)).toContainEqual([
+      'c.ts',
+      'aborted',
+    ]);
+    expect(result.diagnostics.filter((diag) => diag.code === 'aborted').length).toBe(4);
+  });
+
+  it('reports one deadline_exceeded diagnostic per file with pending references', async () => {
+    const engine = await loadTestEngine();
+    const realNow = Date.now;
+    let armed = false;
+    Date.now = (): number => {
+      if (armed) return realNow() + 60_000;
+      const stack = new Error().stack ?? '';
+      const inResolution =
+        stack.includes('isCancelled') &&
+        !stack.includes('stopIfCancelled') &&
+        !stack.includes('parseSource');
+      if (inResolution) {
+        armed = true;
+        return realNow() + 60_000;
+      }
+      return realNow();
+    };
+
+    let result: ParsedSnapshot;
+    try {
+      result = await engine.parseSnapshot(
+        [
+          file('a.ts', "import './x1';\n"),
+          file('b.ts', "import './x2';\nimport './x3';\n"),
+        ],
+        { deadline: realNow() + 30_000 },
+      );
+    } finally {
+      Date.now = realNow;
+    }
+
+    expect(result.truncated).toBe(true);
+    expect(result.importReferences).toEqual([]);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code] as const)).toEqual([
+      ['a.ts', 'deadline_exceeded'],
+      ['b.ts', 'deadline_exceeded'],
+    ]);
+  });
+
   it('marks the run truncated when the deadline has passed', async () => {
     const engine = await loadTestEngine();
 

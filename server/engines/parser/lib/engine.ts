@@ -166,11 +166,15 @@ function parseFiles(
   reportLeftoverSourceFiles(run, textFiles, attempted, resolvers);
 
   const referencesByPath = new Map<string, ImportReference[]>();
-  for (const pendingReference of pending) {
+  let unresolvedFrom = -1;
+  for (let index = 0; index < pending.length; index += 1) {
     if (run.isCancelled()) {
+      unresolvedFrom = index;
       run.stopIfCancelled();
       break;
     }
+    const pendingReference = pending[index];
+    if (pendingReference === undefined) break;
     const reference = toReference(
       pendingReference.fromPath,
       pendingReference.raw,
@@ -181,6 +185,7 @@ function parseFiles(
     references.push(reference);
     referencesByPath.set(pendingReference.fromPath, references);
   }
+  if (unresolvedFrom >= 0) reportUnresolvedPending(run, pending, unresolvedFrom);
   for (const [path, references] of referencesByPath) {
     const kept = run.addImports(path, references);
     const specifiers = new Set<string>();
@@ -216,6 +221,26 @@ function reportLeftoverSourceFiles(
     if (attempted.has(entry.path)) continue;
     if (!languages.has(extensionOf(entry.path))) continue;
     run.diagnose(entry.path, code);
+  }
+}
+
+/**
+ * The deadline or abort stopped resolution: every file that still had pending
+ * references gets one diagnostic, so a stopped run never silently drops them.
+ */
+function reportUnresolvedPending(
+  run: ParseRun,
+  pending: readonly PendingReference[],
+  from: number,
+): void {
+  const code = run.stopCode;
+  if (code !== 'deadline_exceeded' && code !== 'aborted') return;
+  const diagnosed = new Set<string>();
+  for (let index = from; index < pending.length; index += 1) {
+    const reference = pending[index];
+    if (reference === undefined || diagnosed.has(reference.fromPath)) continue;
+    diagnosed.add(reference.fromPath);
+    run.diagnose(reference.fromPath, code);
   }
 }
 
