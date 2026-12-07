@@ -223,8 +223,16 @@ function nearestWorkspaceRoot(
 }
 
 function pathDependencyTarget(directory: string, path: string): string | null {
+  const normalized = path.replace(/\\/g, '/');
+  // A Cargo `path` may be absolute, including a Windows drive letter; an
+  // absolute path never names a repository directory.
+  if (isAbsolutePath(normalized)) return null;
   const base = directory === '' ? [] : directory.split('/');
-  return normalizeRepoPath([...base, ...path.replace(/\\/g, '/').split('/')]);
+  return normalizeRepoPath([...base, ...normalized.split('/')]);
+}
+
+function isAbsolutePath(path: string): boolean {
+  return path.startsWith('/') || /^[A-Za-z]:\//.test(path);
 }
 
 function isWithinWorkspace(target: string, workspaceRoot: string): boolean {

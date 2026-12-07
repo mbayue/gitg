@@ -675,6 +675,36 @@ describe('Cargo path dependencies as workspace members', () => {
       packageName: 'lib2',
     });
   });
+
+  it('does not map an absolute path dependency into the repository', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'Cargo.toml',
+        [
+          '[workspace]',
+          'members = []',
+          '',
+          '[package]',
+          'name = "app"',
+          '',
+          '[dependencies]',
+          'lib2 = { path = "/vendor/lib2" }',
+          'win = { path = "C:/vendor/win" }',
+          '',
+        ].join('\n'),
+      ),
+      file('src/lib.rs', 'use lib2::x;\nuse win::y;\n'),
+      file('vendor/lib2/Cargo.toml', '[package]\nname = "lib2"\n'),
+      file('C:/vendor/win/Cargo.toml', '[package]\nname = "win"\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['']);
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'external', packageName: 'lib2' },
+      { kind: 'external', packageName: 'win' },
+    ]);
+  });
 });
 
 describe('Cargo manifest safety', () => {
