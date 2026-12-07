@@ -6,6 +6,13 @@ function hmacToken(secret: string, token: string): string {
   return createHmac('sha256', secret).update(token).digest('hex');
 }
 
+/** Trims a caller token header to the value used for scope checks, or `null`. */
+export function normalizeToken(token: string | undefined): string | null {
+  if (typeof token !== 'string') return null;
+  const trimmed = token.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
 /**
  * The one scope-check helper. Public `Repository`s map to the shared `public`
  * scope; private ones map to `HMAC(secret, token)`. Later tickets call this for

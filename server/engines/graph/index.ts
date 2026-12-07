@@ -21,5 +21,6 @@ export type {
   GraphLimits,
   GraphNodeAttributes,
   GraphNodeKind,
+  GraphPackageDescriptor,
   GraphRepositoryIdentity,
 } from './lib/types';

@@ -2,6 +2,7 @@ import type { AnyElysia } from 'elysia';
 import type { AnalysisService } from '../service';
 import { registerAnalyzeRoute } from './analyze-route';
 import { registerCancelAnalysisRoute } from './cancel-route';
+import { registerAnalysisEventsRoute } from './events-route';
 import { registerGetAnalysisRoute } from './get-analysis-route';
 import { registerGraphRoute } from './graph-route';
 
@@ -19,6 +20,7 @@ export const ANALYSIS_ROUTE_REGISTRATIONS: readonly AnalysisRouteRegistrar[] = [
   registerAnalyzeRoute,
   registerGetAnalysisRoute,
   registerCancelAnalysisRoute,
+  registerAnalysisEventsRoute,
   registerGraphRoute,
 ];
 

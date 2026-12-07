@@ -1,6 +1,8 @@
 import { sql } from 'drizzle-orm';
 import type { AnalysisStage } from './model';
 
+export const ANALYSIS_EVENTS_CHANNEL = 'analysis_events';
+
 /** The minimal executor shape shared by the pool and a Drizzle transaction. */
 export interface StageExecutor {
   execute(query: ReturnType<typeof sql>): Promise<unknown>;
@@ -13,13 +15,29 @@ export interface ReportStageInput {
   readonly message?: string | null;
 }
 
+function readReturnedSeq(result: unknown): number {
+  if (typeof result === 'object' && result !== null && 'rows' in result) {
+    const rows = (result as { rows?: unknown }).rows;
+    if (Array.isArray(rows) && rows.length > 0) {
+      const seq = (rows[0] as { seq?: unknown }).seq;
+      if (typeof seq === 'number' && Number.isSafeInteger(seq)) return seq;
+      if (typeof seq === 'string') {
+        const parsed = Number(seq);
+        if (Number.isSafeInteger(parsed)) return parsed;
+      }
+    }
+  }
+  throw new Error('analysis_events insert did not return a seq');
+}
+
 /**
  * The single stage-reporting function: appends one `analysis_events` row with
- * the next per-analysis `seq`. A later SSE ticket adds the `pg_notify` here,
- * inside the same transaction, so every stage fans out live.
+ * the next per-analysis `seq` and sends the matching `pg_notify` in the same
+ * transaction. The notification payload carries only the analysis id and seq;
+ * subscribers always re-read the row from the table.
  */
 export async function reportStage(executor: StageExecutor, input: ReportStageInput): Promise<void> {
-  await executor.execute(sql`
+  const inserted = await executor.execute(sql`
     INSERT INTO analysis_events (analysis_id, seq, stage, progress, message)
     VALUES (
       ${input.analysisId},
@@ -27,6 +45,15 @@ export async function reportStage(executor: StageExecutor, input: ReportStageInp
       ${input.stage},
       ${input.progress},
       ${input.message ?? null}
+    )
+    RETURNING seq
+  `);
+
+  const seq = readReturnedSeq(inserted);
+  await executor.execute(sql`
+    SELECT pg_notify(
+      ${ANALYSIS_EVENTS_CHANNEL},
+      json_build_object('analysisId', ${input.analysisId}::text, 'seq', ${seq}::int)::text
     )
   `);
 }
