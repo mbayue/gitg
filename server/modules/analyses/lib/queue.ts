@@ -14,7 +14,10 @@ export interface AnalysisQueueSettings {
   /** Base retry delay in seconds (exponential when `retryBackoff` is on). */
   readonly retryDelaySeconds?: number;
   readonly retryDelayMaxSeconds?: number;
+  /** How long a finished job (and its payload) may remain stored. */
   readonly deleteAfterSeconds?: number;
+  /** How long a queued job may wait for a worker before it expires. */
+  readonly retentionSeconds?: number;
 }
 
 export interface CreateAnalysisQueueOptions extends AnalysisQueueSettings {
@@ -22,6 +25,10 @@ export interface CreateAnalysisQueueOptions extends AnalysisQueueSettings {
   readonly logger: Logger;
   /** Queue name override; tests use a unique name so shared databases never cross-consume. */
   readonly queueName?: string;
+  /** Cleanup queue name override; defaults to `<queueName>_cleanup`. */
+  readonly cleanupQueueName?: string;
+  /** How often pg-boss checks cron schedules. Lowered in tests for second precision. */
+  readonly cronMonitorIntervalSeconds?: number;
 }
 
 export const DEFAULT_QUEUE_SETTINGS = {
@@ -30,19 +37,39 @@ export const DEFAULT_QUEUE_SETTINGS = {
   retryLimit: 2,
   retryDelaySeconds: 2,
   retryDelayMaxSeconds: 60,
+  /** One hour: a crashed worker's job row cannot outlive the hourly cleanup sweep by much. */
   deleteAfterSeconds: 3600,
+  retentionSeconds: 3600,
 } as const;
+
+/** Keep maintenance sweeps well inside the hourly cleanup cadence. */
+const DEFAULT_MAINTENANCE_INTERVAL_SECONDS = 300;
+
+function cleanupQueueNameFor(queueName: string): string {
+  return `${queueName}_cleanup`;
+}
 
 /**
  * The shared `pg-boss` setup. It keeps its own `pgboss` schema, separate from
  * Drizzle's `public` migrations, and registers its error listener before
  * `start()` so a driver failure can never crash as an unhandled EventEmitter
- * `error`.
+ * `error`. It creates both the analysis queue and the cleanup queue, and lowers
+ * retention/maintenance so finished job data is short-lived.
  */
 export async function createAnalysisQueue(options: CreateAnalysisQueueOptions): Promise<PgBoss> {
+  const queueName = options.queueName ?? ANALYSIS_QUEUE;
+  const cleanupQueueName = options.cleanupQueueName ?? cleanupQueueNameFor(queueName);
+  const deleteAfterSeconds =
+    options.deleteAfterSeconds ?? DEFAULT_QUEUE_SETTINGS.deleteAfterSeconds;
+  const retentionSeconds = options.retentionSeconds ?? DEFAULT_QUEUE_SETTINGS.retentionSeconds;
+
   const boss = new PgBoss({
     connectionString: options.connectionString,
     schema: 'pgboss',
+    maintenanceIntervalSeconds: DEFAULT_MAINTENANCE_INTERVAL_SECONDS,
+    ...(options.cronMonitorIntervalSeconds !== undefined
+      ? { cronMonitorIntervalSeconds: options.cronMonitorIntervalSeconds }
+      : {}),
   });
 
   boss.on('error', (error: unknown) => {
@@ -53,7 +80,7 @@ export async function createAnalysisQueue(options: CreateAnalysisQueueOptions): 
   });
 
   await boss.start();
-  await boss.createQueue(options.queueName ?? ANALYSIS_QUEUE, {
+  await boss.createQueue(queueName, {
     policy: 'exclusive',
     expireInSeconds: options.expireInSeconds ?? DEFAULT_QUEUE_SETTINGS.expireInSeconds,
     heartbeatSeconds: options.heartbeatSeconds ?? DEFAULT_QUEUE_SETTINGS.heartbeatSeconds,
@@ -61,7 +88,14 @@ export async function createAnalysisQueue(options: CreateAnalysisQueueOptions): 
     retryDelay: options.retryDelaySeconds ?? DEFAULT_QUEUE_SETTINGS.retryDelaySeconds,
     retryBackoff: true,
     retryDelayMax: options.retryDelayMaxSeconds ?? DEFAULT_QUEUE_SETTINGS.retryDelayMaxSeconds,
-    deleteAfterSeconds: options.deleteAfterSeconds ?? DEFAULT_QUEUE_SETTINGS.deleteAfterSeconds,
+    deleteAfterSeconds,
+    retentionSeconds,
+  });
+  await boss.createQueue(cleanupQueueName, {
+    policy: 'standard',
+    retryLimit: 1,
+    deleteAfterSeconds,
+    retentionSeconds,
   });
 
   return boss;

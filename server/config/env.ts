@@ -7,6 +7,8 @@ const DEFAULT_CORS_ORIGIN = 'http://localhost:5173';
 
 const nodeEnvSchema = z.enum(['development', 'test', 'production']).default('development');
 
+type NodeEnv = z.infer<typeof nodeEnvSchema>;
+
 const portSchema = z.coerce
   .number()
   .int('PORT must be an integer between 1 and 65535')
@@ -133,10 +135,18 @@ export type WorkerMode = (typeof WORKER_MODES)[number];
 /** Where the `AnalysisJob` consumer runs: inside the API process (default) or nowhere. */
 const workerModeSchema = z.enum(WORKER_MODES).default('inline');
 
+/** `pg-boss` queue for analyses; overridable so parallel test runs never cross-consume. */
+const analysisQueueNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'ANALYSIS_QUEUE_NAME must not be blank')
+  .default('analysis');
+
 /**
- * AES-256-GCM key for private-repository tokens in `AnalysisJob` payloads.
- * Optional until private analyses land; a blank `.env` placeholder is treated
- * as absent. Values are never included in validation errors.
+ * AES-256-GCM key for private-repository tokens in `AnalysisJob` payloads. A
+ * blank `.env` placeholder is treated as absent; inline development and tests
+ * generate a fresh per-boot key, while every other mode requires it. Values are
+ * never included in validation errors.
  */
 const tokenEncryptionKeySchema = z.preprocess(
   (value) => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
@@ -164,43 +174,79 @@ function generateTokenHmacSecret(): string {
   return randomBytes(32).toString('hex');
 }
 
-const envSchema = z
-  .object({
-    NODE_ENV: nodeEnvSchema,
-    PORT: portSchema,
-    DATABASE_URL: databaseUrlSchema,
-    CORS_ORIGINS: corsOriginsSchema,
-    LOG_LEVEL: logLevelSchema,
-    RATE_LIMIT_MAX: rateLimitMaxSchema,
-    RATE_LIMIT_WINDOW_MS: rateLimitWindowMsSchema,
-    ANALYZE_RATE_LIMIT_MAX: analyzeRateLimitMaxSchema,
-    ANALYZE_RATE_LIMIT_WINDOW_MS: analyzeRateLimitWindowMsSchema,
-    ANALYSIS_QUEUE_MAX: analysisQueueMaxSchema,
-    MAX_EVENT_STREAMS_PER_IP: maxEventStreamsPerIpSchema,
-    MAX_EVENT_STREAMS_PER_PROCESS: maxEventStreamsPerProcessSchema,
-    GITHUB_TOKEN: githubTokenSchema,
-    TOKEN_HMAC_SECRET: tokenHmacSecretSchema,
-    WORKER_MODE: workerModeSchema,
-    TOKEN_ENCRYPTION_KEY: tokenEncryptionKeySchema,
-  })
-  .transform((env, ctx) => {
-    if (env.TOKEN_HMAC_SECRET !== undefined) {
-      return { ...env, TOKEN_HMAC_SECRET: env.TOKEN_HMAC_SECRET };
-    }
+function generateTokenEncryptionKey(): string {
+  return randomBytes(32).toString('hex');
+}
 
-    if (env.NODE_ENV === 'production') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['TOKEN_HMAC_SECRET'],
-        message: 'TOKEN_HMAC_SECRET is required in production',
-      });
-      return z.NEVER;
-    }
+export interface ParseEnvOptions {
+  /** `worker` is the standalone analysis worker entry; it always needs stable secrets. */
+  readonly role?: 'api' | 'worker';
+}
 
-    return { ...env, TOKEN_HMAC_SECRET: generateTokenHmacSecret() };
-  });
+function stableSecretsReason(
+  env: { readonly NODE_ENV: NodeEnv; readonly WORKER_MODE: WorkerMode },
+  role: 'api' | 'worker',
+): string | null {
+  if (role === 'worker') return 'the analysis worker';
+  if (env.NODE_ENV === 'production') return 'production';
+  if (env.WORKER_MODE === 'off') return 'WORKER_MODE=off';
+  return null;
+}
 
-export type Env = z.infer<typeof envSchema>;
+function buildEnvSchema(options: ParseEnvOptions) {
+  return z
+    .object({
+      NODE_ENV: nodeEnvSchema,
+      PORT: portSchema,
+      DATABASE_URL: databaseUrlSchema,
+      CORS_ORIGINS: corsOriginsSchema,
+      LOG_LEVEL: logLevelSchema,
+      RATE_LIMIT_MAX: rateLimitMaxSchema,
+      RATE_LIMIT_WINDOW_MS: rateLimitWindowMsSchema,
+      ANALYZE_RATE_LIMIT_MAX: analyzeRateLimitMaxSchema,
+      ANALYZE_RATE_LIMIT_WINDOW_MS: analyzeRateLimitWindowMsSchema,
+      ANALYSIS_QUEUE_MAX: analysisQueueMaxSchema,
+      ANALYSIS_QUEUE_NAME: analysisQueueNameSchema,
+      MAX_EVENT_STREAMS_PER_IP: maxEventStreamsPerIpSchema,
+      MAX_EVENT_STREAMS_PER_PROCESS: maxEventStreamsPerProcessSchema,
+      GITHUB_TOKEN: githubTokenSchema,
+      TOKEN_HMAC_SECRET: tokenHmacSecretSchema,
+      WORKER_MODE: workerModeSchema,
+      TOKEN_ENCRYPTION_KEY: tokenEncryptionKeySchema,
+    })
+    .transform((env, ctx) => {
+      const reason = stableSecretsReason(env, options.role ?? 'api');
+      let missing = false;
+
+      if (reason !== null && env.TOKEN_HMAC_SECRET === undefined) {
+        missing = true;
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TOKEN_HMAC_SECRET'],
+          message: `TOKEN_HMAC_SECRET is required for ${reason}`,
+        });
+      }
+
+      if (reason !== null && env.TOKEN_ENCRYPTION_KEY === undefined) {
+        missing = true;
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TOKEN_ENCRYPTION_KEY'],
+          message: `TOKEN_ENCRYPTION_KEY is required for ${reason}`,
+        });
+      }
+
+      if (missing) return z.NEVER;
+
+      return {
+        ...env,
+        TOKEN_HMAC_SECRET: env.TOKEN_HMAC_SECRET ?? generateTokenHmacSecret(),
+        TOKEN_ENCRYPTION_KEY: env.TOKEN_ENCRYPTION_KEY ?? generateTokenEncryptionKey(),
+      };
+    });
+}
+
+export type Env = z.infer<ReturnType<typeof buildEnvSchema>>;
 
 export interface EnvIssue {
   readonly path: string;
@@ -218,8 +264,8 @@ export class EnvValidationError extends Error {
   }
 }
 
-export function parseEnv(rawEnv: RawEnv): Env {
-  const result = envSchema.safeParse(rawEnv);
+export function parseEnv(rawEnv: RawEnv, options: ParseEnvOptions = {}): Env {
+  const result = buildEnvSchema(options).safeParse(rawEnv);
 
   if (!result.success) {
     throw new EnvValidationError(

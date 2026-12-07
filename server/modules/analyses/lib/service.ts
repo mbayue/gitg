@@ -88,6 +88,13 @@ export interface RepositoryDetailQuery {
   readonly token?: string;
 }
 
+/** Counts reported by one cleanup pass. */
+export interface CleanupResult {
+  readonly expiredPrivateAnalyses: number;
+  readonly prunedPublicAnalyses: number;
+  readonly sweptJobRows: number;
+}
+
 export interface AnalysisServiceOptions {
   readonly database: Database;
   readonly databaseUrl: string;
@@ -95,6 +102,8 @@ export interface AnalysisServiceOptions {
   readonly logger: Logger;
   readonly hmacSecret: string;
   readonly workerMode: 'inline' | 'off';
+  /** `worker` is the standalone worker entry: consumer + pool + cleanup, no SSE hub. */
+  readonly role?: 'api' | 'worker';
   readonly tokenEncryptionKey?: string;
   readonly now?: () => number;
   readonly jobTimeoutMs?: number;
@@ -106,6 +115,12 @@ export interface AnalysisServiceOptions {
   readonly queueName?: string;
   /** Queue expiry, retry and heartbeat tunables (injectable for fast tests). */
   readonly queue?: AnalysisQueueSettings;
+  /** Cleanup schedule cron; defaults to hourly. Injectable for fast tests. */
+  readonly cleanupCron?: string;
+  /** Register the cleanup schedule at boot. Defaults to `true`. */
+  readonly cleanupSchedule?: boolean;
+  /** How often pg-boss checks the cron schedule. Injectable for second precision. */
+  readonly cronMonitorIntervalSeconds?: number;
   /**
    * Enable the deterministic `mock/gitg-*` lifecycle scenarios inside the
    * compute thread. Test-only: production never sets it, so anonymous callers
@@ -129,6 +144,8 @@ export interface AnalysisService {
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
+  /** Deletes expired private analyses, prunes old public ones, and sweeps stored jobs. */
+  runCleanup(): Promise<CleanupResult>;
   /** Validates scope, then streams one analysis's stage events (SSE route). */
   subscribeEvents(
     id: string,
@@ -151,6 +168,9 @@ const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
 const MAX_REPOSITORY_PAGE_SIZE = 100;
 /** Private analyses are readable for one hour after they finish, then never again. */
 const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
+/** How many completed public analyses each repository keeps. */
+const KEEP_COMPLETED_PUBLIC_ANALYSES = 5;
+const DEFAULT_CLEANUP_CRON = '0 * * * *';
 
 type IdentityOutcome =
   | { readonly kind: 'completed'; readonly row: AnalysisRow }
@@ -246,6 +266,11 @@ interface RepositoryAnalysisRow extends Record<string, unknown> {
   readonly completed_at: string;
 }
 
+interface CleanupCountsRow extends Record<string, unknown> {
+  readonly expired: number;
+  readonly pruned: number;
+}
+
 const COMPLETED_AT_ISO_SQL = sql`to_char(a.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
 function toAnalysisSummary(row: {
@@ -298,6 +323,7 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #logger: Logger;
   readonly #hmacSecret: string;
   readonly #workerMode: 'inline' | 'off';
+  readonly #role: 'api' | 'worker';
   readonly #tokenEncryptionKey: string | undefined;
   readonly #now: () => number;
   readonly #jobTimeoutMs: number | undefined;
@@ -305,8 +331,12 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #queueSizeLimit: number;
   readonly #graphLimits: Partial<GraphLimits> | undefined;
   readonly #queueName: string;
+  readonly #cleanupQueueName: string;
   readonly #queueSettings: AnalysisQueueSettings;
   readonly #retryLimit: number;
+  readonly #cleanupCron: string;
+  readonly #cleanupSchedule: boolean;
+  readonly #cronMonitorIntervalSeconds: number | undefined;
   readonly #enableMockScenarios: boolean;
   readonly #eventHeartbeatMs: number;
   readonly #streamLimiter: StreamLimiter;
@@ -324,6 +354,7 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#logger = options.logger;
     this.#hmacSecret = options.hmacSecret;
     this.#workerMode = options.workerMode;
+    this.#role = options.role ?? 'api';
     this.#tokenEncryptionKey = options.tokenEncryptionKey;
     this.#now = options.now ?? (() => Date.now());
     this.#jobTimeoutMs = options.jobTimeoutMs;
@@ -331,8 +362,12 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
     this.#graphLimits = options.graphLimits;
     this.#queueName = options.queueName ?? ANALYSIS_QUEUE;
+    this.#cleanupQueueName = `${this.#queueName}_cleanup`;
     this.#queueSettings = options.queue ?? {};
     this.#retryLimit = this.#queueSettings.retryLimit ?? DEFAULT_QUEUE_SETTINGS.retryLimit;
+    this.#cleanupCron = options.cleanupCron ?? DEFAULT_CLEANUP_CRON;
+    this.#cleanupSchedule = options.cleanupSchedule !== false;
+    this.#cronMonitorIntervalSeconds = options.cronMonitorIntervalSeconds;
     this.#enableMockScenarios = options.enableMockScenarios === true;
     this.#eventHeartbeatMs = options.eventHeartbeatMs ?? DEFAULT_EVENT_HEARTBEAT_MS;
     this.#streamLimiter = new StreamLimiter({
@@ -351,19 +386,26 @@ class AnalysisServiceImpl implements AnalysisService {
         connectionString: this.#databaseUrl,
         logger: this.#logger,
         queueName: this.#queueName,
+        cleanupQueueName: this.#cleanupQueueName,
+        ...(this.#cronMonitorIntervalSeconds !== undefined
+          ? { cronMonitorIntervalSeconds: this.#cronMonitorIntervalSeconds }
+          : {}),
         ...this.#queueSettings,
       });
-      this.#eventHub = new AnalysisEventHub({
-        connectionString: this.#databaseUrl,
-        logger: this.#logger,
-      });
-      await this.#eventHub.start();
-      this.#pool = new ComputePool({
-        logger: this.#logger,
-        ...(this.#jobTimeoutMs !== undefined ? { jobTimeoutMs: this.#jobTimeoutMs } : {}),
-      });
 
-      if (this.#workerMode === 'inline') {
+      if (this.#role === 'api') {
+        this.#eventHub = new AnalysisEventHub({
+          connectionString: this.#databaseUrl,
+          logger: this.#logger,
+        });
+        await this.#eventHub.start();
+      }
+
+      if (this.#consumesJobs()) {
+        this.#pool = new ComputePool({
+          logger: this.#logger,
+          ...(this.#jobTimeoutMs !== undefined ? { jobTimeoutMs: this.#jobTimeoutMs } : {}),
+        });
         await this.#pool.start();
         await this.#boss.work<AnalysisJobData>(
           this.#queueName,
@@ -379,10 +421,20 @@ class AnalysisServiceImpl implements AnalysisService {
             return results;
           },
         );
+        await this.#boss.work(
+          this.#cleanupQueueName,
+          { batchSize: 1, pollingIntervalSeconds: 0.5 },
+          async () => {
+            await this.#runCleanup();
+          },
+        );
       }
+
+      // Only processes that run jobs own the schedule: the worker entry, or an
+      // inline development API. A `WORKER_MODE=off` API leaves it to the worker.
+      if (this.#cleanupSchedule && this.#consumesJobs()) await this.#scheduleCleanup();
     } catch (error) {
-      await this.#stopEventHub();
-      this.#started = false;
+      await this.stop();
       throw error;
     }
   }
@@ -402,6 +454,26 @@ class AnalysisServiceImpl implements AnalysisService {
     if (boss !== null) await boss.stop({ graceful: true, timeout: 30_000 });
 
     this.#started = false;
+  }
+
+  #consumesJobs(): boolean {
+    return this.#role === 'worker' || this.#workerMode === 'inline';
+  }
+
+  async #scheduleCleanup(): Promise<void> {
+    const boss = this.#boss;
+    if (boss === null) return;
+    // A seconds field (six-part cron) only fires with second precision.
+    const secondPrecision = this.#cleanupCron.trim().split(/\s+/).length >= 6;
+    await boss.schedule(
+      this.#cleanupQueueName,
+      this.#cleanupCron,
+      {},
+      {
+        missed: 'once',
+        ...(secondPrecision ? { precision: 'second' as const } : {}),
+      },
+    );
   }
 
   async #stopEventHub(): Promise<void> {
@@ -734,6 +806,80 @@ class AnalysisServiceImpl implements AnalysisService {
       repository: resolution.repository,
       latestAnalysis: latest === undefined ? null : toAnalysisSummary(latest),
     };
+  }
+
+  async runCleanup(): Promise<CleanupResult> {
+    const now = new Date(this.#now());
+
+    // One statement so expired private rows and surplus public rows are removed
+    // with the same snapshot. Events and graphs cascade from the analyses rows.
+    // Expired rows are terminal by construction (only terminal analyses set
+    // expires_at), and only completed public rows are ranked, so queued or
+    // running work is never touched.
+    const result = await this.#database.db.execute<CleanupCountsRow>(sql`
+      WITH expired AS (
+        DELETE FROM analyses
+        WHERE expires_at IS NOT NULL
+          AND expires_at <= ${now}
+          AND status IN ('completed', 'failed', 'cancelled')
+        RETURNING id
+      ), pruned AS (
+        DELETE FROM analyses a
+        USING (
+          SELECT id
+          FROM (
+            SELECT
+              id,
+              row_number() OVER (
+                PARTITION BY repository_id
+                ORDER BY completed_at DESC, id DESC
+              ) AS position
+            FROM analyses
+            WHERE scope = ${PUBLIC_SCOPE}
+              AND status = 'completed'
+              AND completed_at IS NOT NULL
+          ) ranked
+          WHERE ranked.position > ${KEEP_COMPLETED_PUBLIC_ANALYSES}
+        ) doomed
+        WHERE a.id = doomed.id
+        RETURNING a.id
+      )
+      SELECT
+        (SELECT count(*) FROM expired)::int AS expired,
+        (SELECT count(*) FROM pruned)::int AS pruned
+    `);
+
+    const row = result.rows[0];
+    const sweptJobRows =
+      this.#boss === null ? 0 : await this.#boss.deleteStoredJobs(this.#queueName);
+
+    const summary: CleanupResult = {
+      expiredPrivateAnalyses: row?.expired ?? 0,
+      prunedPublicAnalyses: row?.pruned ?? 0,
+      sweptJobRows,
+    };
+
+    if (
+      summary.expiredPrivateAnalyses > 0 ||
+      summary.prunedPublicAnalyses > 0 ||
+      summary.sweptJobRows > 0
+    ) {
+      this.#logger.info(summary, 'analysis cleanup removed stored data');
+    }
+
+    return summary;
+  }
+
+  async #runCleanup(): Promise<void> {
+    try {
+      await this.runCleanup();
+    } catch (error) {
+      this.#logger.error(
+        { err: serializeErrorForLog(error) },
+        'analysis cleanup failed; pg-boss will retry',
+      );
+      throw error;
+    }
   }
 
   #encryptToken(token: string, analysisId: string): string {
