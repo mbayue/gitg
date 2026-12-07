@@ -1,4 +1,4 @@
-import type { FileMetrics } from '../../parser/index';
+import type { FileMetrics, Package } from '../../parser/index';
 import type { GraphCapTracker } from './caps';
 import type { Graph, GraphBuildInput } from './types';
 
@@ -14,8 +14,16 @@ export interface GraphBuildContext {
   repoKey: string;
   /** Kept file paths, sorted. */
   filePaths: string[];
-  /** Directory paths that became folder nodes, sorted. */
+  /** Directory paths that became folder or package nodes, sorted. */
   directoryPaths: string[];
+  /** Every parsed `Package`, sorted by the parser. */
+  packages: readonly Package[];
+  /** Packages whose directory became a `package` node, keyed by directory and sorted. */
+  packagesByDirectory: Map<string, readonly Package[]>;
+  /** Packages declared at the repository root; they are attributes of the `repo` node. */
+  repoPackages: readonly Package[];
+  /** Directories that hold at least one Package and therefore own a `package` node. */
+  packageDirectories: Set<string>;
   /** Deterministic `FileMetrics` keyed by path. */
   metricsByPath: Map<string, FileMetrics>;
   /** Canonical serialized graph, filled by the final phase. */
