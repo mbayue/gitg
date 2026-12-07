@@ -97,6 +97,8 @@ export interface GraphBuildResult {
   readonly graph: Graph;
   /** The canonical serialized graph produced by the final build phase. */
   readonly serialized: string;
+  /** How many Louvain communities the file nodes belong to. */
+  readonly communityCount: number;
   readonly truncated: boolean;
   readonly omittedNodes: number;
   readonly omittedEdges: number;
