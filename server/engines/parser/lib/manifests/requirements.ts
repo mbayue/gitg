@@ -19,7 +19,7 @@ export function parseRequirements(path: string, content: string, run: ParseRun):
 
   for (const logical of logicalLines(content)) {
     const line = stripComment(logical)
-      .replace(/\s--?hash=\S+/g, '')
+      .replace(/\s--?hash(?:=|\s+)\S+/g, '')
       .trim();
     if (line === '') continue;
 

@@ -98,7 +98,12 @@ function collectDependencyGroups(
     }
 
     const value = definitions.get(group);
-    if (value === undefined) return;
+    if (value === undefined) {
+      // Only an `include-group` can reach an undefined group, so this is a
+      // reference to a group the manifest never declares.
+      malformed = true;
+      return;
+    }
     const list = readStringList(value);
     if (list === undefined) {
       const entries = Array.isArray(value) ? value : undefined;
@@ -139,7 +144,7 @@ function collectPoetry(
   seen: Set<string>,
 ): boolean {
   if (tool === undefined) return false;
-  if (!isRecord(tool)) return false;
+  if (!isRecord(tool)) return true;
   const poetry = tool.poetry;
   if (poetry === undefined) return false;
   if (!isRecord(poetry)) return true;
@@ -292,6 +297,21 @@ function quoteOversizedIntegers(content: string): string {
       while (end < content.length && /[0-9_]/.test(content[end] ?? '')) end += 1;
       const literal = content.slice(index, end);
       out += literal.replace(/_/g, '').length > 15 ? `"${literal}"` : literal;
+      index = end;
+      continue;
+    }
+    // A sign is part of an integer literal, so keep it inside the quotes too;
+    // otherwise `-"18446744073709551616"` is not valid TOML.
+    if (
+      (char === '-' || char === '+') &&
+      content[index + 1] !== undefined &&
+      /[0-9]/.test(content[index + 1] ?? '')
+    ) {
+      let end = index + 1;
+      while (end < content.length && /[0-9_]/.test(content[end] ?? '')) end += 1;
+      const digits = content.slice(index + 1, end);
+      out +=
+        digits.replace(/_/g, '').length > 15 ? `"${char}${digits}"` : content.slice(index, end);
       index = end;
       continue;
     }

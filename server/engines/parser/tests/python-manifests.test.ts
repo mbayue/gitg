@@ -107,6 +107,44 @@ describe('pyproject.toml dependencies', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('tolerates oversized negative integers and still reads dependencies', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'pyproject.toml',
+        [
+          '[tool.demo]',
+          'small = -18446744073709551616',
+          '[project]',
+          'dependencies = ["requests>=2.31.0"]',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([['requests', '>=2.31.0', 'prod', 'pyproject.toml']]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('marks a dependency group that includes a missing group as malformed', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('pyproject.toml', '[dependency-groups]\ndev = [{ include-group = "missing" }]\n'),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
+      ['pyproject.toml', 'manifest_malformed'],
+    ]);
+  });
+
+  it('marks a non-table tool as malformed', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('pyproject.toml', 'tool = "nope"\n')]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
+      ['pyproject.toml', 'manifest_malformed'],
+    ]);
+  });
+
   it('round-trips prototype-like dependency names as ordinary names', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
@@ -291,5 +329,51 @@ describe('requirements.txt dependencies', () => {
       ['requirements.txt', 'manifest_malformed'],
     ]);
     expect(rows(result.dependencies)).toEqual([['django', '>=4.2', 'prod', 'requirements.txt']]);
+  });
+
+  it('treats a bare @ with no URL as malformed, not a dependency', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('requirements.txt', 'foo @\ndjango>=4.2\n'),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
+      ['requirements.txt', 'manifest_malformed'],
+    ]);
+    expect(rows(result.dependencies)).toEqual([['django', '>=4.2', 'prod', 'requirements.txt']]);
+  });
+
+  it('splits a direct-URL marker only on whitespace + ; and keeps a ; inside the URL', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'requirements.txt',
+        'pkg @ https://example.com/a;b.whl\ndirect @ https://example.com/d.whl ; python_version >= "3.8"\n',
+      ),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([
+      ['direct', 'https://example.com/d.whl', 'prod', 'requirements.txt'],
+      ['pkg', 'https://example.com/a;b.whl', 'prod', 'requirements.txt'],
+    ]);
+  });
+
+  it('dedupes on the PEP 503 normalized name but keeps the declared name', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('requirements.txt', 'Foo_Bar>=1.0\nfoo-bar>=1.0\n'),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([['Foo_Bar', '>=1.0', 'prod', 'requirements.txt']]);
+  });
+
+  it('strips the space-separated --hash form', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('requirements.txt', 'numpy==2.0.0 --hash sha256:deadbeef\n'),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([['numpy', '==2.0.0', 'prod', 'requirements.txt']]);
+    expect(result.diagnostics).toEqual([]);
   });
 });
