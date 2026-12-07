@@ -1,3 +1,4 @@
+import type { GraphLimits } from '@server/engines/graph';
 import type { Dependency, Package } from '@server/engines/parser';
 
 /** Inputs the main thread sends to the compute worker for one analysis. */
@@ -10,6 +11,8 @@ export interface ComputeJobInput {
   readonly token?: string;
   /** Parse deadline in milliseconds from the start of the compute run. */
   readonly parseDeadlineMs: number;
+  /** Lowered graph caps for tests; production omits them and uses the named defaults. */
+  readonly graphLimits?: Partial<GraphLimits>;
 }
 
 /** The graph build stage reported from inside the worker. */

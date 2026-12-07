@@ -116,6 +116,7 @@ async function runJob(job: ComputeJobInput): Promise<void> {
       fileClass: file.fileClass,
     })),
     parsed,
+    ...(job.graphLimits !== undefined ? { limits: job.graphLimits } : {}),
   });
 
   let folders = 0;
