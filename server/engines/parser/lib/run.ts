@@ -220,6 +220,7 @@ export class ParseRun {
   readonly #cappedOnce = new Set<string>();
   readonly #mavenModulePaths = new Set<string>();
   readonly #mavenManifestPaths = new Set<string>();
+  readonly #goWorkspaceMemberDirectories = new Set<string>();
   #stopped = false;
   #stopCode: StopCode | undefined;
   #diagnosticsCapped = false;
@@ -339,9 +340,8 @@ export class ParseRun {
   }
 
   addGoWorkspaceMember(member: GoWorkspaceMember): void {
-    if (this.goWorkspaceMembers.some((existing) => existing.directory === member.directory)) {
-      return;
-    }
+    if (this.#goWorkspaceMemberDirectories.has(member.directory)) return;
+    this.#goWorkspaceMemberDirectories.add(member.directory);
     this.goWorkspaceMembers.push(member);
   }
 

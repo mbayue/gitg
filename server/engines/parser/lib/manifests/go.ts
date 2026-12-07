@@ -1,5 +1,5 @@
 import { baseName, directorySegments, normalizeRepoPath } from '../paths';
-import type { ParseRun } from '../run';
+import { MAX_DEPENDENCIES_PER_MANIFEST, type ParseRun } from '../run';
 
 const GO_MOD_DIRECTIVES: ReadonlySet<string> = new Set([
   'module',
@@ -135,9 +135,34 @@ export function parseGoMod(path: string, content: string, run: ParseRun): void {
 export function parseGoWork(path: string, content: string, run: ParseRun): void {
   const baseSegments = directorySegments(path);
   const replaces: GoReplace[] = [];
+  let useCount = 0;
+  let replaceCount = 0;
   let malformed = false;
   let sawDirective = false;
   let block: GoBlock = null;
+
+  const recordUseLine = (rawPath: string | undefined): void => {
+    if (useCount >= MAX_DEPENDENCIES_PER_MANIFEST) {
+      run.cap(path, 'dependencies_capped');
+      return;
+    }
+    if (recordUse(path, baseSegments, rawPath, run)) useCount += 1;
+    else malformed = true;
+  };
+
+  const recordReplaceLine = (tokens: readonly string[]): void => {
+    if (replaceCount >= MAX_DEPENDENCIES_PER_MANIFEST) {
+      run.cap(path, 'dependencies_capped');
+      return;
+    }
+    const replacement = parseReplace(tokens);
+    if (replacement === undefined) {
+      malformed = true;
+      return;
+    }
+    replaces.push(replacement);
+    replaceCount += 1;
+  };
 
   for (const rawLine of content.split(/\r?\n/)) {
     const { code } = splitComment(rawLine);
@@ -151,11 +176,9 @@ export function parseGoWork(path: string, content: string, run: ParseRun): void 
       }
       const tokens = tokenize(line);
       if (block === 'use') {
-        if (!recordUse(path, baseSegments, tokens[0], run)) malformed = true;
+        recordUseLine(tokens[0]);
       } else if (block === 'replace') {
-        const replacement = parseReplace(tokens);
-        if (replacement === undefined) malformed = true;
-        else replaces.push(replacement);
+        recordReplaceLine(tokens);
       }
       continue;
     }
@@ -175,11 +198,9 @@ export function parseGoWork(path: string, content: string, run: ParseRun): void 
         continue;
       }
       if (directive === 'use') {
-        if (!recordUse(path, baseSegments, tokens[1], run)) malformed = true;
+        recordUseLine(tokens[1]);
       } else {
-        const replacement = parseReplace(tokens.slice(1));
-        if (replacement === undefined) malformed = true;
-        else replaces.push(replacement);
+        recordReplaceLine(tokens.slice(1));
       }
     }
   }

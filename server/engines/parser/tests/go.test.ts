@@ -496,6 +496,75 @@ describe('Go manifest names', () => {
   });
 });
 
+describe('go.work caps', () => {
+  it('caps use directives at 2,000 per go.work', async () => {
+    const engine = await loadTestEngine();
+    const allowedUses = [
+      ...Array.from({ length: 1_999 }, (_unused, index) => `\t./use${index}`),
+      '\t./real',
+    ].join('\n');
+    const cappedUses = [
+      ...Array.from({ length: 2_000 }, (_unused, index) => `\t./use${index}`),
+      '\t./real2',
+    ].join('\n');
+
+    const result = await engine.parseSnapshot([
+      file('allowed/go.work', `go 1.22\n\nuse (\n${allowedUses}\n)\n`),
+      file('allowed/real/go.mod', 'module example.com/real\n'),
+      file('capped/go.work', `go 1.22\n\nuse (\n${cappedUses}\n)\n`),
+      file('capped/real2/go.mod', 'module example.com/real2\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['allowed/real']);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'capped/go.work',
+      'dependencies_capped',
+    ]);
+    expect(
+      result.diagnostics
+        .filter((diag) => diag.code === 'dependencies_capped')
+        .map((diag) => diag.path),
+    ).toEqual(['capped/go.work']);
+    expect(result.truncated).toBe(true);
+  });
+
+  it('caps replace directives at 2,000 per go.work', async () => {
+    const engine = await loadTestEngine();
+    const allowedReplaces = [
+      ...Array.from(
+        { length: 1_999 },
+        (_unused, index) => `replace example.com/r${index} => ./r${index}`,
+      ),
+      'replace example.com/x => ./x',
+    ].join('\n');
+    const cappedReplaces = [
+      ...Array.from(
+        { length: 2_000 },
+        (_unused, index) => `replace example.com/r${index} => ./r${index}`,
+      ),
+      'replace example.com/x => ./x',
+    ].join('\n');
+
+    const result = await engine.parseSnapshot([
+      file('allowed/go.work', `go 1.22\n\nuse ./m\n\n${allowedReplaces}\n`),
+      file('allowed/m/go.mod', 'module example.com/m\n\nrequire example.com/x v1.0.0\n'),
+      file('capped/go.work', `go 1.22\n\nuse ./n\n\n${cappedReplaces}\n`),
+      file('capped/n/go.mod', 'module example.com/n\n\nrequire example.com/x v1.0.0\n'),
+    ]);
+
+    expect(result.dependencies.map((dep) => [dep.manifestPath, dep.replacedBy ?? null])).toEqual([
+      ['allowed/m/go.mod', './x'],
+      ['capped/n/go.mod', null],
+    ]);
+    expect(
+      result.diagnostics
+        .filter((diag) => diag.code === 'dependencies_capped')
+        .map((diag) => diag.path),
+    ).toEqual(['capped/go.work']);
+    expect(result.truncated).toBe(true);
+  });
+});
+
 describe('go.work replace directives', () => {
   it('applies a go.work replace to a member go.mod requirement', async () => {
     const engine = await loadTestEngine();
