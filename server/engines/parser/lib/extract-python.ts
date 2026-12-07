@@ -28,7 +28,12 @@ export function extractPython(tree: Tree, query: Query): SourceExtraction {
     if (capture.name === 'import') {
       for (const name of importedNames(statement)) {
         if (imports.length > MAX_IMPORTS_PER_FILE) break;
-        imports.push({ specifier: name.text, line, typeOnly: false, dynamicExpression: false });
+        imports.push({
+          specifier: joinDotted(name.text),
+          line,
+          typeOnly: false,
+          dynamicExpression: false,
+        });
       }
       continue;
     }
@@ -58,19 +63,26 @@ function fromSpecifiers(statement: Node): FromSpecifier[] {
   const module = statement.childForFieldName('module_name');
   if (module === null) return [];
 
-  if (module.type !== 'relative_import') return [{ specifier: module.text, implicit: false }];
+  if (module.type !== 'relative_import') {
+    return [{ specifier: joinDotted(module.text), implicit: false }];
+  }
 
   const prefix = module.namedChildren.find((child) => child.type === 'import_prefix');
   const dots = prefix?.text ?? '.';
   const rest = module.text.slice(dots.length);
-  if (rest !== '') return [{ specifier: `${dots}${rest}`, implicit: false }];
+  if (rest !== '') return [{ specifier: joinDotted(`${dots}${rest}`), implicit: false }];
 
   const wildcard = statement.namedChildren.some((child) => child.type === 'wildcard_import');
   if (wildcard) return [{ specifier: dots, implicit: true }];
 
   const names = importedNames(statement);
   if (names.length === 0) return [{ specifier: dots, implicit: true }];
-  return names.map((name) => ({ specifier: `${dots}${name.text}`, implicit: true }));
+  return names.map((name) => ({ specifier: joinDotted(`${dots}${name.text}`), implicit: true }));
+}
+
+/** Dotted names may carry whitespace around the dots; Python ignores it (`pkg . sub`). */
+function joinDotted(text: string): string {
+  return text.replace(/\s*\.\s*/g, '.');
 }
 
 function importedNames(statement: Node): Node[] {
