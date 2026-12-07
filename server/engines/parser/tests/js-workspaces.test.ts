@@ -652,3 +652,65 @@ describe('workspace bare-import resolution', () => {
     ]);
   });
 });
+
+describe('workspace exports map limits', () => {
+  function exportsKeys(count: number): Record<string, string> {
+    const exportsMap: Record<string, string> = {};
+    for (let index = 0; index < count; index += 1) {
+      exportsMap[`./s${index}`] = `./src/s${index}.ts`;
+    }
+    return exportsMap;
+  }
+
+  it('caps a package exports map at 1,000 keys with one exports_capped diagnostic', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file(
+        'packages/big/package.json',
+        JSON.stringify({ name: 'big', exports: exportsKeys(1_100) }),
+      ),
+      file('packages/big/src/s0.ts', ''),
+      file('packages/big/src/s999.ts', ''),
+      file('apps/x.ts', "import 'big/s0';\nimport 'big/s999';\nimport 'big/s1050';\n"),
+    ]);
+
+    expect(result.truncated).toBe(true);
+    expect(
+      result.diagnostics.filter((diag) => diag.code === 'exports_capped').map((diag) => diag.path),
+    ).toEqual(['packages/big/package.json']);
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'packages/big', targetPath: 'packages/big/src/s0.ts' },
+      {
+        kind: 'workspace',
+        packageRootPath: 'packages/big',
+        targetPath: 'packages/big/src/s999.ts',
+      },
+      { kind: 'workspace', packageRootPath: 'packages/big' },
+    ]);
+  });
+
+  it('resolves 5,000 subpath imports against a 1,000-key exports map in linear time', async () => {
+    const engine = await loadTestEngine();
+    const files = [
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file(
+        'packages/big/package.json',
+        JSON.stringify({ name: 'big', exports: exportsKeys(1_000) }),
+      ),
+      file('packages/big/src/s0.ts', ''),
+      file('packages/big/src/s999.ts', ''),
+    ];
+    const lines: string[] = [];
+    for (let index = 0; index < 5_000; index += 1) lines.push(`import 'big/s${index % 1_000}';`);
+    files.push(file('apps/x.ts', lines.join('\n')));
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot(files);
+    const elapsed = performance.now() - start;
+
+    expect(result.importReferences).toHaveLength(5_000);
+    expect(result.diagnostics.some((diag) => diag.code === 'exports_capped')).toBe(false);
+    expect(elapsed).toBeLessThan(2_000);
+  });
+});

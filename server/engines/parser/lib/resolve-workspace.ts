@@ -20,6 +20,21 @@ const MAX_TARGETS_PER_KEY = 20;
 /** Resolved target per package entry and subpath, so repeated imports reuse one search. */
 const RESOLVED_TARGETS = new WeakMap<WorkspaceEntry, Map<string, string | undefined>>();
 
+interface ExportPattern {
+  readonly key: string;
+  readonly prefix: string;
+  readonly suffix: string;
+  readonly target: unknown;
+}
+
+/** An `exports` field parsed once per package: exact keys plus its single-`*` patterns. */
+interface ExportIndex {
+  readonly exact: Map<string, unknown>;
+  readonly patterns: readonly ExportPattern[];
+}
+
+const EXPORT_INDEX = new WeakMap<WorkspaceEntry, ExportIndex | null>();
+
 /**
  * `subpath` is `.` for the bare package name, or `./sub/path` for a subpath.
  * When `exports` names an entry that is not in the snapshot (typically a build
@@ -95,35 +110,50 @@ function resolveExported(
   subpath: string,
   findFile: FileFinder,
 ): ExportedResolution {
-  const map = exportsMap(entry.exports);
-  if (map === undefined) return { matched: false, attempted: false, path: undefined };
+  const index = exportIndex(entry);
+  if (index === undefined) return { matched: false, attempted: false, path: undefined };
 
-  if (map.has(subpath)) {
-    const target = resolveTarget(entry, map.get(subpath), undefined, findFile, 0);
+  if (index.exact.has(subpath)) {
+    const target = resolveTarget(entry, index.exact.get(subpath), undefined, findFile, 0);
     return { matched: true, attempted: target.attempted, path: target.path };
   }
 
-  let best: { key: string; prefix: string; suffix: string } | undefined;
-  for (const key of map.keys()) {
-    const star = key.indexOf('*');
-    if (star < 0 || key.indexOf('*', star + 1) >= 0) continue;
-    const prefix = key.slice(0, star);
-    const suffix = key.slice(star + 1);
-    if (subpath.length < prefix.length + suffix.length) continue;
-    if (!subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
+  let best: ExportPattern | undefined;
+  for (const pattern of index.patterns) {
+    if (subpath.length < pattern.prefix.length + pattern.suffix.length) continue;
+    if (!subpath.startsWith(pattern.prefix) || !subpath.endsWith(pattern.suffix)) continue;
     if (
       best === undefined ||
-      prefix.length > best.prefix.length ||
-      (prefix.length === best.prefix.length && key.length > best.key.length)
+      pattern.prefix.length > best.prefix.length ||
+      (pattern.prefix.length === best.prefix.length && pattern.key.length > best.key.length)
     ) {
-      best = { key, prefix, suffix };
+      best = pattern;
     }
   }
   if (best === undefined) return { matched: false, attempted: false, path: undefined };
 
   const star = subpath.slice(best.prefix.length, subpath.length - best.suffix.length);
-  const target = resolveTarget(entry, map.get(best.key), star, findFile, 0);
+  const target = resolveTarget(entry, best.target, star, findFile, 0);
   return { matched: true, attempted: target.attempted, path: target.path };
+}
+
+/** Builds and caches the exact-key map and single-`*` pattern list once per package entry. */
+function exportIndex(entry: WorkspaceEntry): ExportIndex | undefined {
+  if (!EXPORT_INDEX.has(entry)) EXPORT_INDEX.set(entry, buildExportIndex(entry.exports));
+  return EXPORT_INDEX.get(entry) ?? undefined;
+}
+
+function buildExportIndex(exports: unknown): ExportIndex | null {
+  const map = exportsMap(exports);
+  if (map === undefined) return null;
+
+  const patterns: ExportPattern[] = [];
+  for (const [key, target] of map) {
+    const star = key.indexOf('*');
+    if (star < 0 || key.indexOf('*', star + 1) >= 0) continue;
+    patterns.push({ key, prefix: key.slice(0, star), suffix: key.slice(star + 1), target });
+  }
+  return { exact: map, patterns };
 }
 
 function exportsMap(exports: unknown): Map<string, unknown> | undefined {

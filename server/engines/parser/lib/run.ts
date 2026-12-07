@@ -20,6 +20,7 @@ export const MAX_SPECIFIER_LENGTH = 1_024;
 export const MAX_NAME_LENGTH = 1_024;
 export const MAX_WORKSPACE_GLOBS = 200;
 export const MAX_WORKSPACE_GLOB_LENGTH = 256;
+export const MAX_EXPORTS_KEYS = 1_000;
 
 const MESSAGES: Record<DiagnosticCode, string> = {
   manifest_malformed: 'Manifest could not be parsed and was skipped.',
@@ -42,6 +43,7 @@ const MESSAGES: Record<DiagnosticCode, string> = {
     'Config extends chain is deeper than 10 levels; the deeper links were skipped.',
   tsconfig_extends_unresolved: 'Config extends a file that is not in the snapshot; it was skipped.',
   paths_capped: 'Config paths exceeded the key or target limit; extra entries were dropped.',
+  exports_capped: 'Package exports exceeded the key limit; extra entries were dropped.',
   workspace_globs_capped:
     'Workspace manifest exceeded the glob limits; extra patterns were dropped.',
   source_roots_capped: 'Python source roots exceeded the limit; extra roots were ignored.',
