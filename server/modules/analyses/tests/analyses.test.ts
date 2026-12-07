@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
 import {
-  ANALYSIS_QUEUE,
   ANALYZER_VERSION,
   type AnalysisService,
   type AnalysisServiceOptions,
@@ -28,6 +28,8 @@ import type { Logger } from 'pino';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'analyses-integration-hmac-secret-at-least-32-chars';
+/** One queue per test file, so another process on the shared database never consumes these jobs. */
+const QUEUE_NAME = `analysis_integration_${randomUUID()}`;
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -142,6 +144,17 @@ async function liveJobCountFor(analysisId: string): Promise<number> {
   return rows.rows[0]?.count ?? 0;
 }
 
+/** Waits for the handler's settlement to remove the analysis's live job. */
+async function expectNoLiveJob(analysisId: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let count = await liveJobCountFor(analysisId);
+  while (count > 0 && Date.now() < deadline) {
+    await Bun.sleep(25);
+    count = await liveJobCountFor(analysisId);
+  }
+  expect(count).toBe(0);
+}
+
 /** Seeds a live job for `mock/gitg`'s key that no analysis row owns. */
 async function seedStaleAnalysisJob(): Promise<string> {
   const boss = new PgBoss({ connectionString: TEST_DATABASE_URL, schema: 'pgboss' });
@@ -149,7 +162,7 @@ async function seedStaleAnalysisJob(): Promise<string> {
   await boss.start();
   try {
     const jobId = await boss.send(
-      ANALYSIS_QUEUE,
+      QUEUE_NAME,
       {
         analysisId: crypto.randomUUID(),
         owner: 'mock',
@@ -244,6 +257,7 @@ beforeAll(async () => {
     workerMode: 'inline',
     jobTimeoutMs: 60_000,
     parseDeadlineMs: 45_000,
+    queueName: QUEUE_NAME,
   });
   await analysisService.start();
 
@@ -271,7 +285,7 @@ describe('POST /repositories/:owner/:repo/analyze', () => {
     const analysis = await waitForAnalysisCompletion(app, analysisId);
     expect(analysis.status).toBe('completed');
     expect(analysis.commitSha).toBeTypeOf('string');
-    expect(await liveJobCountFor(analysisId)).toBe(0);
+    await expectNoLiveJob(analysisId);
 
     const events = await database.pool.query<{ seq: number; stage: string }>(
       'SELECT seq, stage FROM analysis_events WHERE analysis_id = $1 ORDER BY seq',
@@ -490,7 +504,7 @@ describe('pg-boss and compute isolation', () => {
 
     const queue = await database.pool.query<{ name: string }>(
       'SELECT name FROM pgboss.queue WHERE name = $1',
-      [ANALYSIS_QUEUE],
+      [QUEUE_NAME],
     );
     expect(queue.rows).toHaveLength(1);
   });
@@ -598,7 +612,7 @@ describe('job lifecycle: cancel', () => {
 
       const analysis = await readAnalysis(target, analysisId);
       expect(analysis.status).toBe('cancelled');
-      expect(await liveJobCountFor(analysisId)).toBe(0);
+      await expectNoLiveJob(analysisId);
 
       const stages = await eventStages(analysisId);
       expect(stages).not.toContain('analysis.started');
@@ -636,7 +650,7 @@ describe('job lifecycle: cancel', () => {
       const cancelled = await waitForStatus(target, analysisId, ['cancelled'], 8_000);
       expect(cancelled.status).toBe('cancelled');
       expect(Date.now() - cancelStarted).toBeLessThan(8_000);
-      expect(await liveJobCountFor(analysisId)).toBe(0);
+      await expectNoLiveJob(analysisId);
 
       const stages = await eventStages(analysisId);
       expect(stages).toContain('analysis.cancelled');
@@ -699,7 +713,7 @@ describe('job lifecycle: deadlines and timeouts', () => {
       const failed = await waitForStatus(target, analysisId, ['failed'], 10_000);
       expect(failed.status).toBe('failed');
       expect(failed.errorCode).toBe('ANALYSIS_TIMEOUT');
-      expect(await liveJobCountFor(analysisId)).toBe(0);
+      await expectNoLiveJob(analysisId);
 
       await waitFor(() => readyWorkerCount() >= readyBefore + 1, 8_000);
       expect(readyWorkerCount()).toBe(readyBefore + 1);
@@ -725,7 +739,7 @@ describe('job lifecycle: retries', () => {
 
       const analysis = await waitForAnalysisCompletion(target, analysisId);
       expect(analysis.status).toBe('completed');
-      expect(await liveJobCountFor(analysisId)).toBe(0);
+      await expectNoLiveJob(analysisId);
 
       const retried = logs
         .entries()
@@ -747,7 +761,7 @@ describe('job lifecycle: retries', () => {
       const failed = await waitForStatus(target, analysisId, ['failed'], 10_000);
       expect(failed.status).toBe('failed');
       expect(failed.errorCode).toBe('REPO_NOT_FOUND');
-      expect(await liveJobCountFor(analysisId)).toBe(0);
+      await expectNoLiveJob(analysisId);
 
       await Bun.sleep(500);
       const stages = await eventStages(analysisId);
@@ -766,7 +780,7 @@ describe('job lifecycle: retries', () => {
 
       const failed = await waitForStatus(target, firstId, ['failed'], 15_000);
       expect(failed.errorCode).toBe('GITHUB_UNAVAILABLE');
-      expect(await liveJobCountFor(firstId)).toBe(0);
+      await expectNoLiveJob(firstId);
 
       const second = await target.handle(analyzeRepoRequest('gitg-fail-3'));
       expect(second.status).toBe(202);
@@ -775,7 +789,7 @@ describe('job lifecycle: retries', () => {
 
       const completed = await waitForStatus(target, secondId, ['completed'], 20_000);
       expect(completed.status).toBe('completed');
-      expect(await liveJobCountFor(secondId)).toBe(0);
+      await expectNoLiveJob(secondId);
     });
   }, 60_000);
 });
@@ -790,7 +804,7 @@ describe('job lifecycle: enqueue recovery', () => {
 
     const analysis = await waitForAnalysisCompletion(app, analysisId);
     expect(analysis.status).toBe('completed');
-    expect(await liveJobCountFor(analysisId)).toBe(0);
+    await expectNoLiveJob(analysisId);
 
     const stale = await database.pool.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM pgboss.job_common WHERE id = $1',

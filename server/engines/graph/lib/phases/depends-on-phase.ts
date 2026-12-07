@@ -35,18 +35,24 @@ function nodeKeyFor(rootPath: string, context: GraphBuildContext): string | unde
   return context.packageDirectories.has(rootPath) ? packageNodeKey(rootPath) : undefined;
 }
 
+export interface DependsOnEdge {
+  readonly key: string;
+  readonly source: string;
+  readonly target: string;
+}
+
 /**
- * Phase 2b — `depends_on` edges between in-repo Packages, driven by workspace
- * `Dependency` names. A dependency whose name and ecosystem match a Package in
- * the graph becomes an edge from the declaring Package's node to that
- * Package's node. External dependencies never become nodes, and self edges are
- * skipped.
+ * Collect the `depends_on` edges between in-repo Packages, driven by workspace
+ * `Dependency` names, sorted by key. A dependency whose name and ecosystem
+ * match a Package in the graph becomes an edge from the declaring Package's
+ * node to that Package's node. External dependencies never become nodes, and
+ * self edges are skipped.
  */
-export function buildDependsOnPhase(context: GraphBuildContext): void {
-  const { graph, input } = context;
+export function collectDependsOnEdges(context: GraphBuildContext): DependsOnEdge[] {
+  const { input } = context;
   const index = packageIndex(context.packages);
   const inRepository = inRepositoryPackageNames(context.packages);
-  const edges = new Map<string, { source: string; target: string }>();
+  const edges = new Map<string, DependsOnEdge>();
 
   for (const dependency of input.parsed.dependencies) {
     if (!inRepository.has(`${dependency.ecosystem}\u0000${dependency.name}`)) continue;
@@ -59,12 +65,15 @@ export function buildDependsOnPhase(context: GraphBuildContext): void {
     if (target === undefined || target === source) continue;
 
     const key = dependsOnEdgeKey(source, target);
-    if (!edges.has(key)) edges.set(key, { source, target });
+    if (!edges.has(key)) edges.set(key, { key, source, target });
   }
 
-  for (const key of [...edges.keys()].sort(compareStrings)) {
-    const edge = edges.get(key);
-    if (edge === undefined) continue;
-    graph.addEdgeWithKey(key, edge.source, edge.target, { type: 'depends_on' });
+  return [...edges.values()].sort((a, b) => compareStrings(a.key, b.key));
+}
+
+/** Phase 2b — insert the `depends_on` edges collected above. */
+export function buildDependsOnPhase(context: GraphBuildContext): void {
+  for (const edge of collectDependsOnEdges(context)) {
+    context.graph.addEdgeWithKey(edge.key, edge.source, edge.target, { type: 'depends_on' });
   }
 }

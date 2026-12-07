@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
@@ -15,6 +16,8 @@ import type { Logger } from 'pino';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'repository-routes-integration-hmac-at-least-32-chars';
+/** One queue per test file, so another process on the shared database never consumes these jobs. */
+const QUEUE_NAME = `analysis_repositories_${randomUUID()}`;
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -176,6 +179,7 @@ beforeAll(async () => {
     workerMode: 'inline',
     jobTimeoutMs: 60_000,
     parseDeadlineMs: 45_000,
+    queueName: QUEUE_NAME,
   });
   await analysisService.start();
 

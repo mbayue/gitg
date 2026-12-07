@@ -1,4 +1,5 @@
 import type { GraphBuildPhase } from '../context';
+import { buildCapReportPhase } from './cap-report-phase';
 import { buildCommunityPhase } from './community-phase';
 import { buildDependsOnPhase } from './depends-on-phase';
 import { buildEdgePhase } from './edge-phase';
@@ -10,7 +11,7 @@ import { buildTreePhase } from './tree-phase';
 /**
  * Ordered graph build phases. Adding a capability means adding one phase file
  * and one line here, in dependency order: nodes/tree → edges → node metrics →
- * communities → serialize.
+ * communities → cap report → serialize.
  */
 export const GRAPH_BUILD_PHASES: readonly GraphBuildPhase[] = [
   buildTreePhase,
@@ -19,5 +20,6 @@ export const GRAPH_BUILD_PHASES: readonly GraphBuildPhase[] = [
   buildDependsOnPhase,
   buildNodeMetricsPhase,
   buildCommunityPhase,
+  buildCapReportPhase,
   serializePhase,
 ];

@@ -20,6 +20,7 @@ export interface AnalysisQueueSettings {
 export interface CreateAnalysisQueueOptions extends AnalysisQueueSettings {
   readonly connectionString: string;
   readonly logger: Logger;
+  /** Queue name override; tests use a unique name so shared databases never cross-consume. */
   readonly queueName?: string;
 }
 

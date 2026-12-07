@@ -13,6 +13,8 @@ const SECRET = 'limits-integration-hmac-secret-at-least-32-chars';
 
 /** Unique per process run, so leftover pgboss rows and analyses never collide. */
 const RUN_ID = crypto.randomUUID().slice(0, 8);
+/** One queue per test file, so another process on the shared database never consumes these jobs. */
+const QUEUE_NAME = `analysis_limits_${RUN_ID}`;
 
 const BASE_ENV = {
   NODE_ENV: 'test',
@@ -93,6 +95,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
     logger,
     hmacSecret: SECRET,
     workerMode: 'off',
+    queueName: QUEUE_NAME,
     ...(options.queueSizeLimit !== undefined ? { queueSizeLimit: options.queueSizeLimit } : {}),
     ...(options.maxEventStreamsPerIp !== undefined
       ? { maxEventStreamsPerIp: options.maxEventStreamsPerIp }

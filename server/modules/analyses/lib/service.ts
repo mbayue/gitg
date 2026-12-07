@@ -1,5 +1,6 @@
 import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db';
 import { analyses, graphSnapshots, repositories } from '@server/db';
+import type { GraphLimits } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
@@ -99,7 +100,9 @@ export interface AnalysisServiceOptions {
   readonly jobTimeoutMs?: number;
   readonly parseDeadlineMs?: number;
   readonly queueSizeLimit?: number;
-  /** Queue name; defaults to the single `analysis` queue. */
+  /** Lowered graph caps for tests; production omits them and uses the named defaults. */
+  readonly graphLimits?: Partial<GraphLimits>;
+  /** Queue name override; tests use a unique name so shared databases never cross-consume. */
   readonly queueName?: string;
   /** Queue expiry, retry and heartbeat tunables (injectable for fast tests). */
   readonly queue?: AnalysisQueueSettings;
@@ -289,6 +292,7 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #jobTimeoutMs: number | undefined;
   readonly #parseDeadlineMs: number;
   readonly #queueSizeLimit: number;
+  readonly #graphLimits: Partial<GraphLimits> | undefined;
   readonly #queueName: string;
   readonly #queueSettings: AnalysisQueueSettings;
   readonly #retryLimit: number;
@@ -314,6 +318,7 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#jobTimeoutMs = options.jobTimeoutMs;
     this.#parseDeadlineMs = options.parseDeadlineMs ?? DEFAULT_PARSE_DEADLINE_MS;
     this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
+    this.#graphLimits = options.graphLimits;
     this.#queueName = options.queueName ?? ANALYSIS_QUEUE;
     this.#queueSettings = options.queue ?? {};
     this.#retryLimit = this.#queueSettings.retryLimit ?? DEFAULT_QUEUE_SETTINGS.retryLimit;
@@ -1025,6 +1030,7 @@ class AnalysisServiceImpl implements AnalysisService {
           jobStartedAt,
           parseDeadlineMs: this.#parseDeadlineMs,
           ...(this.#enableMockScenarios ? { enableMockScenarios: true } : {}),
+          ...(this.#graphLimits !== undefined ? { graphLimits: this.#graphLimits } : {}),
           ...(token !== undefined ? { token } : {}),
         },
         { onStage, signal: job.signal },
