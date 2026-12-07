@@ -10,6 +10,8 @@ export interface Requirement {
 
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?/;
 const STRING_LIST = z.array(z.string());
+/** One PEP 440 clause: a comparison operator and a bounded version token. */
+const SPECIFIER_CLAUSE = /^(?:===|==|~=|!=|<=|>=|<|>)\s*[0-9A-Za-z][0-9A-Za-z.*+!_-]*$/;
 
 export function readStringList(value: unknown): readonly string[] | undefined {
   if (value === undefined) return [];
@@ -53,16 +55,22 @@ function versionSpecifier(rest: string): string | undefined {
     const inner = rest.slice(1, close).trim();
     const after = rest.slice(close + 1).trimStart();
     if (after !== '' && !after.startsWith(';')) return undefined;
-    return inner === '' ? undefined : normalizeSpecifier(inner);
+    return inner === '' ? undefined : normalizeClauses(inner);
   }
 
   if (!/^[<>=!~]/.test(rest)) return undefined;
   const specifier = rest.split(';')[0]?.trim() ?? '';
-  return specifier === '' ? undefined : normalizeSpecifier(specifier);
+  return specifier === '' ? undefined : normalizeClauses(specifier);
 }
 
-function normalizeSpecifier(specifier: string): string {
-  return specifier.replace(/\s+/g, '');
+/**
+ * Every comma-separated clause must be an operator plus one bounded version
+ * token, so an extra word (`>=1 invalid`) rejects the whole requirement.
+ */
+function normalizeClauses(specifier: string): string | undefined {
+  const clauses = specifier.split(',').map((clause) => clause.trim());
+  if (clauses.some((clause) => !SPECIFIER_CLAUSE.test(clause))) return undefined;
+  return clauses.map((clause) => clause.replace(/\s+/g, '')).join(',');
 }
 
 /** PEP 503 normalization, so `Foo_Bar`, `foo-bar`, and `foo.bar` are one distribution. */

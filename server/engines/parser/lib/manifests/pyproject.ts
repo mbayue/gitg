@@ -322,6 +322,12 @@ function quoteOversizedIntegers(content: string): string {
 }
 
 function stringEnd(content: string, start: number, quote: string): number {
+  // A triple-quoted (`"""` or `'''`) string is one span, so an oversized integer
+  // quoted inside it is never touched.
+  if (content.startsWith(quote.repeat(3), start)) {
+    return multilineStringEnd(content, start + 3, quote);
+  }
+
   let index = start + 1;
   while (index < content.length) {
     const char = content[index] ?? '';
@@ -331,6 +337,26 @@ function stringEnd(content: string, start: number, quote: string): number {
     }
     index += 1;
     if (char === quote) return index;
+  }
+  return content.length;
+}
+
+function multilineStringEnd(content: string, start: number, quote: string): number {
+  const delimiter = quote.repeat(3);
+  let index = start;
+  while (index < content.length) {
+    const char = content[index] ?? '';
+    if (quote === '"' && char === '\\') {
+      index += 2;
+      continue;
+    }
+    if (char === quote && content.startsWith(delimiter, index)) {
+      index += 3;
+      // Up to two quotes may sit next to the closing delimiter as content.
+      while (content[index] === quote) index += 1;
+      return index;
+    }
+    index += 1;
   }
   return content.length;
 }

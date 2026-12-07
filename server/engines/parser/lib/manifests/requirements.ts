@@ -18,9 +18,7 @@ export function parseRequirements(path: string, content: string, run: ParseRun):
   if (packageRoot === '') run.addPythonRootManifest({ path, kind: 'requirements' });
 
   for (const logical of logicalLines(content)) {
-    const line = stripComment(logical)
-      .replace(/\s--?hash(?:=|\s+)\S+/g, '')
-      .trim();
+    const line = requirementText(logical);
     if (line === '') continue;
 
     if (OPTION_PREFIX.test(line)) {
@@ -116,6 +114,17 @@ function isReference(line: string): boolean {
 function stripComment(line: string): string {
   const index = line.search(/(?:^|\s)#/);
   return index < 0 ? line : line.slice(0, index);
+}
+
+/**
+ * Cuts the line at the first per-requirement pip option (` --no-binary=…`,
+ * ` --config-settings …`, ` --hash …`) after dropping any inline comment, so an
+ * option never leaks into the parsed version specifier.
+ */
+function requirementText(line: string): string {
+  const code = stripComment(line);
+  const option = code.search(/\s--?[A-Za-z]/);
+  return (option < 0 ? code : code.slice(0, option)).trim();
 }
 
 /** Joins backslash continuations by collecting parts and joining once per logical line. */
