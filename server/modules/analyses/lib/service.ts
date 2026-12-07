@@ -359,14 +359,7 @@ class AnalysisServiceImpl implements AnalysisService {
       throw repositoryNotFound();
     }
 
-    const compressed = row.snapshot.bytes as unknown as Uint8Array<ArrayBuffer>;
-    const decoded = new TextDecoder().decode(Bun.gunzipSync(compressed));
-    return {
-      analysisId: row.analysis.id,
-      sha: row.analysis.commitSha,
-      truncated: row.analysis.truncated,
-      graph: JSON.parse(decoded) as Record<string, unknown>,
-    };
+    return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
   }
 
   #encryptToken(token: string): string {
@@ -673,10 +666,10 @@ class AnalysisServiceImpl implements AnalysisService {
     await this.#database.db.transaction(async (tx) => {
       await tx
         .insert(graphSnapshots)
-        .values({ analysisId, sha, bytes: result.graph })
+        .values({ analysisId, sha, bytes: result.body })
         .onConflictDoUpdate({
           target: graphSnapshots.analysisId,
-          set: { sha, bytes: result.graph },
+          set: { sha, bytes: result.body },
         });
 
       await tx

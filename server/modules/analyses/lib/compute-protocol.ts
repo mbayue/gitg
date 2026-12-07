@@ -29,8 +29,12 @@ export interface ComputeDiagnostic {
 }
 
 export interface ComputeResult {
-  /** Gzipped serialized graphology JSON, transferred without parsing. */
-  readonly graph: Uint8Array;
+  /**
+   * Gzipped complete success body for the graph endpoint:
+   * `{ analysisId, sha, truncated, graph }`. Built and compressed in the
+   * worker so the API never parses or re-gzips the graph.
+   */
+  readonly body: Uint8Array;
   readonly counts: ComputeCounts;
   readonly packages: readonly Package[];
   readonly dependencies: readonly Dependency[];

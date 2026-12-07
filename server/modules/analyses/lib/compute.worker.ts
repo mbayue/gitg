@@ -136,13 +136,17 @@ async function runJob(job: ComputeJobInput): Promise<void> {
     })),
   ];
 
-  const gzip = Bun.gzipSync(result.serialized);
+  const truncated = parsed.truncated || snapshot.truncated || result.truncated;
+  // Build the endpoint body in the worker so the API can serve the stored
+  // bytes verbatim: `graph` is embedded as the already-serialized JSON.
+  const body = `{"analysisId":${JSON.stringify(job.analysisId)},"sha":${JSON.stringify(job.commitSha)},"truncated":${truncated},"graph":${result.serialized}}`;
+  const gzip = Bun.gzipSync(body);
   const bytes = gzip instanceof Uint8Array ? gzip : new Uint8Array(gzip);
   scope.postMessage(
     {
       type: 'result',
       analysisId: job.analysisId,
-      graph: bytes,
+      body: bytes,
       counts: {
         files: snapshot.indexedFiles,
         folders,
@@ -152,7 +156,7 @@ async function runJob(job: ComputeJobInput): Promise<void> {
       packages: parsed.packages,
       dependencies: parsed.dependencies,
       diagnostics,
-      truncated: parsed.truncated || snapshot.truncated || result.truncated,
+      truncated,
     },
     [bytes.buffer],
   );

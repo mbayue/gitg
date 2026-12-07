@@ -204,7 +204,7 @@ export class ComputePool {
     if (message.type === 'result') {
       if (message.analysisId !== active.analysisId) return;
       active.resolve({
-        graph: message.graph,
+        body: message.body,
         counts: message.counts,
         packages: message.packages,
         dependencies: message.dependencies,

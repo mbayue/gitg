@@ -6,7 +6,11 @@ import { GITHUB_TOKEN_HEADER } from '@server/modules/repositories';
  * endpoint that varies on `x-github-token` uses this on both success and error
  * paths.
  */
-export function rethrowWithIsolation(error: unknown, hasToken: boolean): never {
+export function rethrowWithIsolation(
+  error: unknown,
+  hasToken: boolean,
+  vary: string = GITHUB_TOKEN_HEADER,
+): never {
   if (error instanceof ApiProblemError) {
     throw new ApiProblemError(error.status, error.detail, {
       type: error.type,
@@ -15,7 +19,7 @@ export function rethrowWithIsolation(error: unknown, hasToken: boolean): never {
       cause: error.cause,
       headers: {
         ...error.headers,
-        vary: GITHUB_TOKEN_HEADER,
+        vary,
         ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
       },
     });

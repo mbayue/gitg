@@ -23,7 +23,6 @@ import type { Logger } from 'pino';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'analyses-integration-hmac-secret-at-least-32-chars';
-const GITHUB_TOKEN_HEADER = 'x-github-token';
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -172,6 +171,13 @@ describe('POST /repositories/:owner/:repo/analyze', () => {
 });
 
 describe('GET /repositories/:owner/:repo/graph', () => {
+  async function completedAnalysis(): Promise<string> {
+    const analyze = await app.handle(analyzeRequest());
+    const analysisId = await analysisIdFrom(analyze);
+    await waitForAnalysisCompletion(app, analysisId);
+    return analysisId;
+  }
+
   it('returns 404 ANALYSIS_NOT_FOUND before any analysis exists', async () => {
     const response = await app.handle(request('/api/v1/repositories/mock/gitg/graph'));
     expect(response.status).toBe(404);
@@ -181,29 +187,86 @@ describe('GET /repositories/:owner/:repo/graph', () => {
     expect(body.title).toBe('Analysis Not Found');
   });
 
-  it('returns gzipped graphology JSON that loads with Graph.from', async () => {
-    const analyze = await app.handle(analyzeRequest());
-    const analysisId = await analysisIdFrom(analyze);
-    await waitForAnalysisCompletion(app, analysisId);
+  it('serves the stored gzip body byte-for-byte when the client accepts gzip', async () => {
+    const analysisId = await completedAnalysis();
 
-    const response = await app.handle(request('/api/v1/repositories/mock/gitg/graph'));
+    const response = await app.handle(
+      request('/api/v1/repositories/mock/gitg/graph', {
+        headers: { 'accept-encoding': 'gzip' },
+      }),
+    );
     expect(response.status).toBe(200);
     expect(response.headers.get('content-encoding')).toBe('gzip');
-    expect(response.headers.get('vary')).toBe(GITHUB_TOKEN_HEADER);
+    const vary = (response.headers.get('vary') ?? '').toLowerCase();
+    expect(vary).toContain('accept-encoding');
+    expect(vary).toContain('x-github-token');
 
-    const compressed = (await response.arrayBuffer()) as ArrayBuffer;
-    const body = JSON.parse(
-      new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(compressed))),
-    ) as {
-      data: { analysisId: string; sha: string; truncated: boolean; graph: unknown };
+    const delivered = new Uint8Array(await response.arrayBuffer());
+    const stored = await database.pool.query<{ bytes: Buffer }>(
+      'SELECT bytes FROM graph_snapshots WHERE analysis_id = $1',
+      [analysisId],
+    );
+    expect(delivered).toEqual(new Uint8Array(stored.rows[0]?.bytes ?? []));
+
+    const body = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(delivered))) as {
+      analysisId: string;
+      sha: string;
+      truncated: boolean;
+      graph: unknown;
+      data?: unknown;
+      meta?: unknown;
     };
+    expect(body.data).toBeUndefined();
+    expect(body.meta).toBeUndefined();
+    expect(body.analysisId).toBe(analysisId);
+    expect(body.truncated).toBe(false);
 
-    expect(body.data.analysisId).toBe(analysisId);
-    expect(body.data.truncated).toBe(false);
-
-    const graph = MultiDirectedGraph.from(body.data.graph as never);
+    const graph = MultiDirectedGraph.from(body.graph as never);
     expect(graph.hasNode('repo:mock/gitg')).toBe(true);
     expect(graph.order).toBeGreaterThan(1);
+  }, 60_000);
+
+  it('decompresses once to plain JSON when gzip is not accepted', async () => {
+    const analysisId = await completedAnalysis();
+
+    const response = await app.handle(
+      request('/api/v1/repositories/mock/gitg/graph', {
+        headers: { 'accept-encoding': 'identity' },
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-encoding')).toBeNull();
+    expect(response.headers.get('content-type')).toContain('application/json');
+
+    const body = (await response.json()) as {
+      analysisId: string;
+      truncated: boolean;
+      graph: unknown;
+    };
+    expect(body.analysisId).toBe(analysisId);
+    const graph = MultiDirectedGraph.from(body.graph as never);
+    expect(graph.hasNode('repo:mock/gitg')).toBe(true);
+  }, 60_000);
+
+  it('returns 304 with no body when If-None-Match matches the ETag', async () => {
+    await completedAnalysis();
+
+    const first = await app.handle(
+      request('/api/v1/repositories/mock/gitg/graph', {
+        headers: { 'accept-encoding': 'gzip' },
+      }),
+    );
+    const etag = first.headers.get('etag');
+    expect(etag).toBeTruthy();
+
+    const second = await app.handle(
+      request('/api/v1/repositories/mock/gitg/graph', {
+        headers: { 'accept-encoding': 'gzip', 'if-none-match': etag ?? '' },
+      }),
+    );
+    expect(second.status).toBe(304);
+    expect(second.headers.get('etag')).toBe(etag);
+    expect((await second.arrayBuffer()).byteLength).toBe(0);
   }, 60_000);
 });
 
@@ -235,6 +298,7 @@ describe('GET /analyses/:id and OpenAPI', () => {
     const graphOperation = spec.paths['/api/v1/repositories/{owner}/{repo}/graph']?.get;
     expect(graphOperation).toBeDefined();
     expect(graphOperation?.responses).toHaveProperty('200');
+    expect(graphOperation?.responses).toHaveProperty('304');
     expect(graphOperation?.responses).toHaveProperty('404');
 
     const analysisOperation = spec.paths['/api/v1/analyses/{id}']?.get;
@@ -307,7 +371,10 @@ describe('token encryption', () => {
     expect(encrypted).not.toContain('ghp_private_token_value');
     expect(decryptToken(key, encrypted)).toBe('ghp_private_token_value');
 
-    const tampered = `${encrypted.slice(0, -1)}${encrypted.endsWith('A') ? 'B' : 'A'}`;
+    const parts = encrypted.split('.');
+    const ciphertext = parts[3] ?? '';
+    const tamperedCiphertext = `${ciphertext[0] === 'A' ? 'B' : 'A'}${ciphertext.slice(1)}`;
+    const tampered = [parts[0], parts[1], parts[2], tamperedCiphertext].join('.');
     expect(() => decryptToken(key, tampered)).toThrow();
   });
 });

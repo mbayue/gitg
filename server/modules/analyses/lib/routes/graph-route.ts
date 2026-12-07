@@ -1,4 +1,3 @@
-import { success } from '@server/lib/http/envelope';
 import {
   GITHUB_TOKEN_HEADER,
   ownerSchema,
@@ -21,11 +20,16 @@ const graphQuerySchema = z.object({ ref: revisionRefSchema });
 
 const graphJsonSchema: Record<string, unknown> = z.toJSONSchema(graphResponseSchema);
 
+const GRAPH_VARY = `Accept-Encoding, ${GITHUB_TOKEN_HEADER}`;
+
 const graphResponses: DocumentDecoration['responses'] = {
   200: json(
-    'Gzipped JSON envelope whose `data.graph` is the serialized graphology graph.',
+    'Deliberate envelope exception: the raw `{ analysisId, sha, truncated, graph }` body (no data/meta). Send `Accept-Encoding: gzip` to receive the stored gzip bytes verbatim; without gzip the same JSON is decompressed once. The request id is in `x-request-id`.',
     graphJsonSchema,
   ),
+  304: {
+    description: 'Not Modified when `If-None-Match` matches the analysis-derived ETag.',
+  },
   400: problem('RFC 9457 problem returned when owner, repo or ref is invalid.'),
   401: problem('RFC 9457 problem returned when GitHub rejects the supplied token.'),
   403: problem('RFC 9457 problem returned when GitHub denies access.'),
@@ -34,7 +38,45 @@ const graphResponses: DocumentDecoration['responses'] = {
   504: problem('RFC 9457 problem returned when GitHub does not respond in time.'),
 };
 
-const encoder = new TextEncoder();
+/** True when the client's `Accept-Encoding` allows gzip (explicitly or via `*`). */
+function acceptsGzip(header: string | null): boolean {
+  if (header === null || header.trim().length === 0) return false;
+
+  let wildcard: boolean | undefined;
+  for (const part of header.split(',')) {
+    const segments = part.trim().toLowerCase().split(';');
+    const name = segments[0]?.trim();
+    if (name === undefined || name.length === 0) continue;
+
+    let quality = 1;
+    for (const parameter of segments.slice(1)) {
+      const [key, value] = parameter.trim().split('=');
+      if (key === 'q' && value !== undefined) {
+        const parsed = Number.parseFloat(value);
+        if (Number.isFinite(parsed)) quality = parsed;
+      }
+    }
+
+    if (name === 'gzip') return quality > 0;
+    if (name === '*') wildcard = quality > 0;
+  }
+
+  return wildcard ?? false;
+}
+
+function matchesEtag(header: string | null, etag: string): boolean {
+  if (header === null) return false;
+  const normalize = (value: string): string => value.trim().replace(/^W\//, '');
+  const target = normalize(etag);
+  return header.split(',').some((candidate) => {
+    const trimmed = candidate.trim();
+    return trimmed === '*' || normalize(trimmed) === target;
+  });
+}
+
+function graphEtag(analysisId: string): string {
+  return `"graph-${analysisId}"`;
+}
 
 /** `GET /repositories/:owner/:repo/graph` — the gzipped graph for the current commit. */
 export function registerGraphRoute<const App extends AnyElysia>(
@@ -56,29 +98,36 @@ export function registerGraphRoute<const App extends AnyElysia>(
           ...(token !== undefined ? { token } : {}),
         });
       } catch (error) {
-        rethrowWithIsolation(error, hasToken);
+        rethrowWithIsolation(error, hasToken, GRAPH_VARY);
       }
 
-      const body = success(
-        {
-          analysisId: graph.analysisId,
-          sha: graph.sha,
-          truncated: graph.truncated,
-          graph: graph.graph,
-        },
-        requestId,
-      );
-      const gzip = Bun.gzipSync(encoder.encode(JSON.stringify(body)));
+      const etag = graphEtag(graph.analysisId);
+      const headers: Record<string, string> = {
+        'x-request-id': requestId,
+        vary: GRAPH_VARY,
+        etag,
+        ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
+      };
 
-      return new Response(gzip, {
+      if (matchesEtag(request.headers.get('if-none-match'), etag)) {
+        return new Response(null, { status: 304, headers });
+      }
+
+      if (acceptsGzip(request.headers.get('accept-encoding'))) {
+        return new Response(graph.bytes as unknown as Uint8Array<ArrayBuffer>, {
+          status: 200,
+          headers: {
+            ...headers,
+            'content-type': 'application/json',
+            'content-encoding': 'gzip',
+          },
+        });
+      }
+
+      const plain = Bun.gunzipSync(graph.bytes as unknown as Uint8Array<ArrayBuffer>);
+      return new Response(plain, {
         status: 200,
-        headers: {
-          'content-type': 'application/json',
-          'content-encoding': 'gzip',
-          vary: GITHUB_TOKEN_HEADER,
-          'x-request-id': requestId,
-          ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
-        },
+        headers: { ...headers, 'content-type': 'application/json' },
       });
     },
     {
@@ -87,7 +136,7 @@ export function registerGraphRoute<const App extends AnyElysia>(
       detail: {
         summary: 'Fetch a repository graph',
         description:
-          'Resolves the ref to its current commit live, then returns that commit’s completed graph gzipped. Returns 404 ANALYSIS_NOT_FOUND without starting work when none exists.',
+          'Resolves the ref to its current commit live, then serves that commit’s completed graph. The body deliberately omits the `{ data, meta }` envelope so the stored gzip bytes can be served without parsing: with `Accept-Encoding: gzip` the exact stored bytes are returned; otherwise they are gunzipped once. `Vary: Accept-Encoding, x-github-token`, an analysis-derived `ETag` and `If-None-Match`/304 are supported. Returns 404 ANALYSIS_NOT_FOUND without starting work when none exists.',
         tags: ['analyses'],
         responses: graphResponses,
       },

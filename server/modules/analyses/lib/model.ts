@@ -64,9 +64,12 @@ export interface AnalysisView {
 
 export interface AnalysisGraphView {
   readonly analysisId: string;
-  readonly sha: string;
-  readonly truncated: boolean;
-  readonly graph: Record<string, unknown>;
+  /**
+   * The stored gzip of the complete graph-endpoint success body
+   * (`{ analysisId, sha, truncated, graph }`). Served verbatim when the client
+   * accepts gzip; decompressed once otherwise.
+   */
+  readonly bytes: Uint8Array;
 }
 
 /** Job payload handed to `pg-boss`; the token is ciphertext under the encryption key. */

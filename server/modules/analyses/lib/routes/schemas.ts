@@ -88,12 +88,19 @@ export const graphExportSchema = z.object({
   edges: z.array(z.record(z.string(), z.unknown())),
 });
 
-export const graphResponseSchema = z.object({
-  data: z.object({
+/**
+ * Graph endpoint body. This endpoint deliberately skips the `{ data, meta }`
+ * envelope: it is the exact stored success body so the API can serve gzip bytes
+ * without parsing them. The request id stays in the `x-request-id` header.
+ */
+export const graphResponseSchema = z
+  .object({
     analysisId: z.uuid(),
     sha: z.string(),
     truncated: z.boolean(),
     graph: graphExportSchema,
-  }),
-  meta: z.object({ requestId: z.string().min(1) }),
-});
+  })
+  .meta({
+    description:
+      'Raw graph body without the `{ data, meta }` envelope so the stored gzip bytes can be served verbatim. Request id is in `x-request-id`.',
+  });
