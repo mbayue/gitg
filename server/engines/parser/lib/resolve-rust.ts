@@ -8,15 +8,24 @@ const TARGET_ROOT_DIRECTORIES: ReadonlySet<string> = new Set(['examples', 'tests
 
 /**
  * Cargo gives every target entry file its own crate root: `src/bin/*.rs` and
- * the `.rs` files directly under `examples/`, `tests/`, and `benches/`.
+ * the `.rs` files directly under `examples/`, `tests/`, and `benches/`. Those
+ * directories only hold targets at a package root, the directory with the
+ * `Cargo.toml`; elsewhere (`src/tests/foo.rs`) they are ordinary modules.
  */
-function isTargetRootFile(path: string): boolean {
+function isTargetRootFile(path: string, run: ParseRun): boolean {
   if (!path.endsWith('.rs')) return false;
   const segments = directorySegments(path);
   const parent = segments[segments.length - 1];
   if (parent === undefined) return false;
-  if (parent === 'bin' && segments[segments.length - 2] === 'src') return true;
-  return TARGET_ROOT_DIRECTORIES.has(parent);
+  if (parent === 'bin' && segments[segments.length - 2] === 'src') {
+    return holdsCargoManifest(segments.slice(0, -2), run);
+  }
+  if (!TARGET_ROOT_DIRECTORIES.has(parent)) return false;
+  return holdsCargoManifest(segments.slice(0, -1), run);
+}
+
+function holdsCargoManifest(segments: readonly string[], run: ParseRun): boolean {
+  return run.hasFile(joinPath(segments.join('/'), 'Cargo.toml'));
 }
 
 /**
@@ -49,7 +58,7 @@ export function createRustResolver(
   const moduleDirectoryFor = (fromPath: string, raw: RawImport | undefined): string => {
     let directory = baseModuleDirectories.get(fromPath);
     if (directory === undefined) {
-      directory = moduleDirectoryOf(fromPath);
+      directory = moduleDirectoryOf(fromPath, run);
       baseModuleDirectories.set(fromPath, directory);
     }
     for (const inlineModule of raw?.inlineModules ?? []) {
@@ -90,7 +99,7 @@ export function createRustResolver(
 }
 
 function crateRootOf(fromPath: string, run: ParseRun): string {
-  if (isTargetRootFile(fromPath)) return directorySegments(fromPath).join('/');
+  if (isTargetRootFile(fromPath, run)) return directorySegments(fromPath).join('/');
   const segments = directorySegments(fromPath);
   for (let depth = segments.length; depth >= 0; depth -= 1) {
     const directory = segments.slice(0, depth).join('/');
@@ -104,10 +113,10 @@ function isCrateRoot(directory: string, run: ParseRun): boolean {
 }
 
 /** The directory whose children are this file's child modules. */
-function moduleDirectoryOf(fromPath: string): string {
+function moduleDirectoryOf(fromPath: string, run: ParseRun): string {
   const segments = directorySegments(fromPath);
   const name = baseName(fromPath);
-  if (CRATE_ROOT_FILES.has(name) || isTargetRootFile(fromPath)) return segments.join('/');
+  if (CRATE_ROOT_FILES.has(name) || isTargetRootFile(fromPath, run)) return segments.join('/');
   const stem = name.endsWith('.rs') ? name.slice(0, -'.rs'.length) : name;
   return [...segments, stem].join('/');
 }

@@ -573,6 +573,7 @@ describe('Cargo target roots', () => {
   it('treats src/bin, examples, tests, and benches entry files as crate roots', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[package]\nname = "app"\n'),
       file('src/lib.rs', 'pub fn lib() {}\n'),
       file('src/bin/cli.rs', 'mod foo;\n'),
       file('src/bin/foo.rs', 'pub fn foo() {}\n'),
@@ -604,6 +605,31 @@ describe('Cargo target roots', () => {
     expect(resolutions.get('benches/bench.rs:util')).toEqual({
       kind: 'file',
       targetPath: 'benches/util.rs',
+    });
+  });
+
+  it('treats src/tests as an ordinary module, not a crate root', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[package]\nname = "app"\n'),
+      file('src/lib.rs', 'pub fn lib() {}\n'),
+      file('src/util.rs', 'pub fn util() {}\n'),
+      file('src/tests/foo.rs', 'use crate::util::util;\nmod bar;\n'),
+      file('src/tests/foo/bar.rs', 'pub fn bar() {}\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences
+        .filter((ref) => ref.fromPath === 'src/tests/foo.rs')
+        .map((ref) => [ref.specifier, ref.resolution] as const),
+    );
+    expect(resolutions.get('crate::util::util')).toEqual({
+      kind: 'file',
+      targetPath: 'src/util.rs',
+    });
+    expect(resolutions.get('bar')).toEqual({
+      kind: 'file',
+      targetPath: 'src/tests/foo/bar.rs',
     });
   });
 });
