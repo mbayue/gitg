@@ -42,6 +42,8 @@ describe('parseEnv', () => {
       RATE_LIMIT_WINDOW_MS: 15_000,
       GITHUB_TOKEN: 'ghp_example_token',
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
+      WORKER_MODE: 'inline',
+      TOKEN_ENCRYPTION_KEY: undefined,
     });
   });
 

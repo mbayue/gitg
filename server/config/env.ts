@@ -107,6 +107,23 @@ const githubTokenSchema = z
 
 export const TOKEN_HMAC_SECRET_MIN_LENGTH = 32;
 
+export const WORKER_MODES = ['inline', 'off'] as const;
+
+export type WorkerMode = (typeof WORKER_MODES)[number];
+
+/** Where the `AnalysisJob` consumer runs: inside the API process (default) or nowhere. */
+const workerModeSchema = z.enum(WORKER_MODES).default('inline');
+
+/**
+ * AES-256-GCM key for private-repository tokens in `AnalysisJob` payloads.
+ * Optional until private analyses land; a blank `.env` placeholder is treated
+ * as absent. Values are never included in validation errors.
+ */
+const tokenEncryptionKeySchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
+  z.string().min(32, 'TOKEN_ENCRYPTION_KEY must be at least 32 characters').optional(),
+);
+
 /**
  * Isolates private-repository snapshots by `HMAC-SHA256(secret, token)`. A blank
  * value is treated as absent so `.env` placeholders never fail local startup;
@@ -139,6 +156,8 @@ const envSchema = z
     RATE_LIMIT_WINDOW_MS: rateLimitWindowMsSchema,
     GITHUB_TOKEN: githubTokenSchema,
     TOKEN_HMAC_SECRET: tokenHmacSecretSchema,
+    WORKER_MODE: workerModeSchema,
+    TOKEN_ENCRYPTION_KEY: tokenEncryptionKeySchema,
   })
   .transform((env, ctx) => {
     if (env.TOKEN_HMAC_SECRET !== undefined) {
