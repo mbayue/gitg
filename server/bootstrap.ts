@@ -90,6 +90,9 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
     logger,
     hmacSecret: options.env.TOKEN_HMAC_SECRET,
     workerMode: options.env.WORKER_MODE,
+    queueSizeLimit: options.env.ANALYSIS_QUEUE_MAX,
+    maxEventStreamsPerIp: options.env.MAX_EVENT_STREAMS_PER_IP,
+    maxEventStreamsPerProcess: options.env.MAX_EVENT_STREAMS_PER_PROCESS,
     ...(options.env.TOKEN_ENCRYPTION_KEY !== undefined
       ? { tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY }
       : {}),
