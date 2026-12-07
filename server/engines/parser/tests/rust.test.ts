@@ -472,6 +472,21 @@ describe('Rust inline modules', () => {
   });
 });
 
+describe('Rust extraction bounds', () => {
+  it('extracts 500 use lines under 1,000 nested braces in bounded time', async () => {
+    const engine = await loadTestEngine();
+    const uses = Array.from({ length: 500 }, (_unused, index) => `use a::b${index};`).join('\n');
+    const content = `fn f() {\n${'{'.repeat(1_000)}\n${uses}\n${'}'.repeat(1_000)}\n}\n`;
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot([file('src/deep.rs', content)]);
+    const elapsed = performance.now() - start;
+
+    expect(result.importReferences).toHaveLength(500);
+    expect(elapsed).toBeLessThan(3_000);
+  });
+});
+
 describe('Cargo dependency aliases', () => {
   it('resolves a renamed path dependency through its declared alias', async () => {
     const engine = await loadTestEngine();

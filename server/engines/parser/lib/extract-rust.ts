@@ -5,6 +5,8 @@ import { MAX_IMPORTS_PER_FILE } from './run';
 /** Inline `mod` nesting deeper than this is not carried into resolution. */
 const MAX_INLINE_MODULE_DEPTH = 64;
 
+const EMPTY_INLINE_MODULES: readonly string[] = [];
+
 /**
  * One `ImportReference` per `mod foo;` declaration, per flattened leaf of a
  * `use` tree (nested braces, `self`, globs), and per `extern crate`. Inline
@@ -14,6 +16,7 @@ const MAX_INLINE_MODULE_DEPTH = 64;
 export function extractRustImports(tree: Tree, query: Query): SourceExtraction {
   const imports: RawImport[] = [];
   const seen = new Set<string>();
+  const inlineModulesFor = createInlineModuleChains(tree);
 
   for (const match of query.matches(tree.rootNode)) {
     if (imports.length > MAX_IMPORTS_PER_FILE) break;
@@ -24,7 +27,7 @@ export function extractRustImports(tree: Tree, query: Query): SourceExtraction {
     if (modDeclaration !== undefined) {
       const name = match.captures.find((capture) => capture.name === 'mod')?.node;
       if (name === undefined) continue;
-      const inlineModules = inlineModuleChain(modDeclaration);
+      const inlineModules = inlineModulesFor(modDeclaration);
       const pathAttribute = pathAttributeOf(modDeclaration);
       push(imports, seen, {
         specifier: name.text,
@@ -42,7 +45,7 @@ export function extractRustImports(tree: Tree, query: Query): SourceExtraction {
       const useTree = match.captures.find((capture) => capture.name === 'use_tree')?.node;
       if (useTree === undefined) continue;
       const line = useDeclaration.startPosition.row + 1;
-      const inlineModules = inlineModuleChain(useDeclaration);
+      const inlineModules = inlineModulesFor(useDeclaration);
       for (const specifier of flattenUseTree(useTree, MAX_IMPORTS_PER_FILE + 1)) {
         if (imports.length > MAX_IMPORTS_PER_FILE) break;
         push(imports, seen, {
@@ -80,20 +83,56 @@ function push(imports: RawImport[], seen: Set<string>, raw: RawImport): void {
 
 /**
  * The names of the inline `mod x { … }` items that enclose a node, outermost
- * first. The walk stops after a bounded number of ancestors.
+ * first. Walking up from every declaration made a deeply nested file
+ * quadratic, so each visited ancestor records its chain once and every
+ * descendant reuses the nearest recorded chain.
  */
-function inlineModuleChain(node: Node): string[] {
-  const chain: string[] = [];
-  let current = node.parent;
-  while (current !== null && chain.length < MAX_INLINE_MODULE_DEPTH) {
-    if (current.type === 'mod_item' && current.childForFieldName('body') !== null) {
-      const name = current.childForFieldName('name');
-      if (name !== null) chain.push(name.text);
+function createInlineModuleChains(tree: Tree): (node: Node) => readonly string[] {
+  const chains = new Map<number, readonly string[]>([[tree.rootNode.id, EMPTY_INLINE_MODULES]]);
+
+  return (node) => {
+    const cached = chains.get(node.id);
+    if (cached !== undefined) return cached;
+
+    const pending: Node[] = [];
+    let current: Node | null = node;
+    while (current !== null) {
+      const known = chains.get(current.id);
+      if (known !== undefined) break;
+      pending.push(current);
+      current = current.parent;
     }
-    current = current.parent;
-  }
-  chain.reverse();
-  return chain;
+
+    let parent = current;
+    let parentChain =
+      current === null ? EMPTY_INLINE_MODULES : (chains.get(current.id) ?? EMPTY_INLINE_MODULES);
+    for (let index = pending.length - 1; index >= 0; index -= 1) {
+      const child = pending[index];
+      if (child === undefined) continue;
+      const chain =
+        parent !== null && isInlineModule(parent)
+          ? appendInlineModule(parentChain, inlineModuleName(parent))
+          : parentChain;
+      chains.set(child.id, chain);
+      parent = child;
+      parentChain = chain;
+    }
+    return parentChain;
+  };
+}
+
+function isInlineModule(node: Node): boolean {
+  return node.type === 'mod_item' && node.childForFieldName('body') !== null;
+}
+
+function inlineModuleName(node: Node): string | undefined {
+  return node.childForFieldName('name')?.text;
+}
+
+function appendInlineModule(chain: readonly string[], name: string | undefined): readonly string[] {
+  if (name === undefined || name === '') return chain;
+  if (chain.length < MAX_INLINE_MODULE_DEPTH) return [...chain, name];
+  return [...chain.slice(chain.length - MAX_INLINE_MODULE_DEPTH + 1), name];
 }
 
 const PATH_ATTRIBUTE = /^\s*#\s*\[\s*path\s*=\s*"([^"]*)"\s*\]/;
