@@ -110,6 +110,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
     hmacSecret: SECRET,
     ...(encryptionKey !== undefined ? { tokenEncryptionKey: encryptionKey } : {}),
     workerMode: 'inline',
+    cleanupSchedule: false,
     jobTimeoutMs: 30_000,
     parseDeadlineMs: 20_000,
     queueName: `analysis_private_${crypto.randomUUID()}`,

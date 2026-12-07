@@ -38,6 +38,30 @@ update the port in **both** `DATABASE_URL` and `TEST_DATABASE_URL` in `.env` to 
 `postgres://gitg:gitg@localhost:5433/gitg_test`). Compose binds the host port to
 `127.0.0.1` only.
 
+## Running the API and the worker
+
+By default (`WORKER_MODE=inline`) the API process also runs the analysis job
+consumer, so `bun run dev` is all you need locally. Production can run the
+consumer as its own process:
+
+```sh
+# Terminal 1 — API without an inline consumer
+WORKER_MODE=off bun start
+
+# Terminal 2 — analysis worker: consumer, compute thread, hourly cleanup
+bun run worker
+```
+
+The two processes share only PostgreSQL: jobs live in `pg-boss` and progress
+events in `analysis_events`, so SSE clients connected to the API still receive
+updates produced by the worker.
+
+Both processes need the same `TOKEN_HMAC_SECRET` and `TOKEN_ENCRYPTION_KEY`
+(each at least 32 characters). They are required whenever `NODE_ENV=production`
+or `WORKER_MODE=off`, and by the worker; only inline development may omit them
+and use a per-boot random HMAC secret. Startup fails with the variable name (not
+its value) when a required secret is missing.
+
 ## Next Step
 
 Implement **M1** (Project Scaffold, Database & API Shell) sub-issues in dependency order.

@@ -31,6 +31,7 @@ const TEST_ENV = {
   ANALYZE_RATE_LIMIT_WINDOW_MS: '3600000',
   WORKER_MODE: 'off',
   TOKEN_HMAC_SECRET: SECRET,
+  TOKEN_ENCRYPTION_KEY: 'events-integration-encryption-key-at-least-32-chars',
 } as const;
 
 const STAGES = [
@@ -232,6 +233,7 @@ async function startRunner(): Promise<void> {
     logger,
     hmacSecret: SECRET,
     workerMode: 'inline',
+    cleanupSchedule: false,
     jobTimeoutMs: 60_000,
     parseDeadlineMs: 45_000,
     queueName: QUEUE_NAME,

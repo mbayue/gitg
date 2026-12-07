@@ -177,6 +177,7 @@ beforeAll(async () => {
     logger,
     hmacSecret: SECRET,
     workerMode: 'inline',
+    cleanupSchedule: false,
     jobTimeoutMs: 60_000,
     parseDeadlineMs: 45_000,
     queueName: QUEUE_NAME,

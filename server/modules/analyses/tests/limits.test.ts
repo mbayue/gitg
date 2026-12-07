@@ -27,6 +27,7 @@ const BASE_ENV = {
   ANALYZE_RATE_LIMIT_WINDOW_MS: '3600000',
   WORKER_MODE: 'off',
   TOKEN_HMAC_SECRET: SECRET,
+  TOKEN_ENCRYPTION_KEY: 'limits-integration-encryption-key-at-least-32-chars',
 } as const;
 
 let database: Database;

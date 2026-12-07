@@ -43,6 +43,7 @@ export {
   type AnalysisService,
   type AnalysisServiceOptions,
   type CancelAnalysisResult,
+  type CleanupResult,
   createAnalysisService,
   type RepositoryDetailQuery,
   type RepositoryListQuery,

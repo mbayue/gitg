@@ -19,6 +19,8 @@ const BASE_ENV = {
   LOG_LEVEL: 'silent',
   RATE_LIMIT_MAX: '1000',
   WORKER_MODE: 'off',
+  TOKEN_HMAC_SECRET: 'bootstrap-test-hmac-secret-at-least-32-chars',
+  TOKEN_ENCRYPTION_KEY: 'bootstrap-test-encryption-key-at-least-32-chars',
 } as const;
 
 let logger: Logger;

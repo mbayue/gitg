@@ -21,6 +21,7 @@ describe('parseEnv', () => {
     expect(env.ANALYSIS_QUEUE_MAX).toBe(50);
     expect(env.MAX_EVENT_STREAMS_PER_IP).toBe(6);
     expect(env.MAX_EVENT_STREAMS_PER_PROCESS).toBe(500);
+    expect(env.ANALYSIS_QUEUE_NAME).toBe('analysis');
     expect(env.GITHUB_TOKEN).toBeUndefined();
   });
 
@@ -35,6 +36,7 @@ describe('parseEnv', () => {
       RATE_LIMIT_WINDOW_MS: '15000',
       GITHUB_TOKEN: 'ghp_example_token',
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
+      TOKEN_ENCRYPTION_KEY: 'y'.repeat(40),
     });
 
     expect(env).toEqual({
@@ -50,10 +52,11 @@ describe('parseEnv', () => {
       ANALYSIS_QUEUE_MAX: 50,
       MAX_EVENT_STREAMS_PER_IP: 6,
       MAX_EVENT_STREAMS_PER_PROCESS: 500,
+      ANALYSIS_QUEUE_NAME: 'analysis',
       GITHUB_TOKEN: 'ghp_example_token',
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
       WORKER_MODE: 'inline',
-      TOKEN_ENCRYPTION_KEY: undefined,
+      TOKEN_ENCRYPTION_KEY: 'y'.repeat(40),
     });
   });
 
@@ -209,12 +212,91 @@ describe('parseEnv TOKEN_HMAC_SECRET', () => {
     const secret = 'short-secret-value';
 
     try {
-      parseEnv({ ...BASE_ENV, NODE_ENV: 'production', TOKEN_HMAC_SECRET: secret });
+      parseEnv({
+        ...BASE_ENV,
+        NODE_ENV: 'production',
+        TOKEN_HMAC_SECRET: secret,
+        TOKEN_ENCRYPTION_KEY: 'y'.repeat(40),
+      });
       throw new Error('expected parseEnv to throw');
     } catch (error) {
       expect(error).toBeInstanceOf(EnvValidationError);
       expect(String(error)).toContain('TOKEN_HMAC_SECRET');
       expect(String(error)).not.toContain(secret);
     }
+  });
+});
+
+describe('parseEnv stable secrets outside inline development', () => {
+  const HMAC = 'stable-hmac-secret-value-at-least-32-chars';
+  const ENCRYPTION = 'stable-encryption-key-value-at-least-32-chars';
+
+  function captureError(run: () => unknown): EnvValidationError {
+    try {
+      run();
+    } catch (error) {
+      if (error instanceof EnvValidationError) return error;
+      throw error;
+    }
+    throw new Error('expected parseEnv to throw');
+  }
+
+  it('requires both secrets once WORKER_MODE is off', () => {
+    const error = captureError(() =>
+      parseEnv({ ...BASE_ENV, NODE_ENV: 'test', WORKER_MODE: 'off' }),
+    );
+
+    expect(error.issues.map((issue) => issue.path)).toEqual(
+      expect.arrayContaining(['TOKEN_HMAC_SECRET', 'TOKEN_ENCRYPTION_KEY']),
+    );
+    expect(String(error)).toContain('TOKEN_HMAC_SECRET');
+    expect(String(error)).toContain('TOKEN_ENCRYPTION_KEY');
+  });
+
+  it('requires both secrets for the worker entry regardless of NODE_ENV', () => {
+    const error = captureError(() =>
+      parseEnv({ ...BASE_ENV, NODE_ENV: 'test', WORKER_MODE: 'inline' }, { role: 'worker' }),
+    );
+
+    expect(error.issues.map((issue) => issue.path)).toEqual(
+      expect.arrayContaining(['TOKEN_HMAC_SECRET', 'TOKEN_ENCRYPTION_KEY']),
+    );
+  });
+
+  it('requires both secrets in production', () => {
+    const error = captureError(() => parseEnv({ ...BASE_ENV, NODE_ENV: 'production' }));
+
+    expect(error.issues.map((issue) => issue.path)).toEqual(
+      expect.arrayContaining(['TOKEN_HMAC_SECRET', 'TOKEN_ENCRYPTION_KEY']),
+    );
+  });
+
+  it('names only the missing variable and never echoes the supplied secret', () => {
+    const error = captureError(() =>
+      parseEnv({
+        ...BASE_ENV,
+        NODE_ENV: 'test',
+        WORKER_MODE: 'off',
+        TOKEN_ENCRYPTION_KEY: ENCRYPTION,
+      }),
+    );
+    const text = String(error);
+
+    expect(text).toContain('TOKEN_HMAC_SECRET');
+    expect(text).not.toContain('TOKEN_ENCRYPTION_KEY');
+    expect(text).not.toContain(ENCRYPTION);
+  });
+
+  it('accepts both secrets outside inline development and keeps them verbatim', () => {
+    const env = parseEnv({
+      ...BASE_ENV,
+      NODE_ENV: 'test',
+      WORKER_MODE: 'off',
+      TOKEN_HMAC_SECRET: HMAC,
+      TOKEN_ENCRYPTION_KEY: ENCRYPTION,
+    });
+
+    expect(env.TOKEN_HMAC_SECRET).toBe(HMAC);
+    expect(env.TOKEN_ENCRYPTION_KEY).toBe(ENCRYPTION);
   });
 });

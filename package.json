@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "bun --watch server/index.ts",
     "start": "bun server/index.ts",
+    "worker": "bun server/worker.ts",
     "lint": "biome check .",
     "lint:boundaries": "depcruise --config .dependency-cruiser.cjs server",
     "format": "biome format --write .",
