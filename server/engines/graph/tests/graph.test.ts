@@ -139,7 +139,10 @@ describe('graph engine blast radius', () => {
       },
     );
 
-    expect(blastRadius(graph, 'file:src/lib/a.ts')).toEqual(['file:src/lib/b.ts']);
-    expect(blastRadius(graph, 'file:src/lib/a.ts', { maxDepth: 0 })).toEqual([]);
+    expect(blastRadius(graph, 'file:src/lib/a.ts')).toEqual([
+      'file:src/lib/a.ts',
+      'file:src/lib/b.ts',
+    ]);
+    expect(blastRadius(graph, 'file:src/lib/a.ts', { maxDepth: 0 })).toEqual(['file:src/lib/a.ts']);
   });
 });

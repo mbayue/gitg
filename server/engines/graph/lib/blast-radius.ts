@@ -28,7 +28,8 @@ function filesUnder(graph: Graph, root: string): string[] {
 /**
  * Files that directly or transitively import the selected file, or any file
  * inside the selected folder or package, following reversed `imports` edges
- * only. `maxDepth` 0 returns no importers; the default follows every hop.
+ * only. The seeds are always part of the result; `maxDepth` counts import hops,
+ * so 0 returns only the seed files and 1 adds the direct importers.
  */
 export function blastRadius(
   graph: Graph,
@@ -37,18 +38,15 @@ export function blastRadius(
 ): string[] {
   if (!graph.hasNode(seed)) return [];
 
-  const maxDepth = options.maxDepth ?? Number.POSITIVE_INFINITY;
-  if (maxDepth < 1) return [];
-
+  const maxDepth = Math.max(0, options.maxDepth ?? Number.POSITIVE_INFINITY);
   const seeds = nodeKind(graph, seed) === 'file' ? [seed] : filesUnder(graph, seed);
 
-  const reached = new Set<string>();
+  const reached = new Set(seeds);
   const queue: Array<{ key: string; depth: number }> = seeds.map((key) => ({ key, depth: 0 }));
 
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (current === undefined) break;
-    if (current.depth + 1 > maxDepth) continue;
+  for (let index = 0; index < queue.length; index += 1) {
+    const current = queue[index];
+    if (current === undefined || current.depth >= maxDepth) continue;
 
     graph.forEachInEdge(current.key, (_edge, attributes, source) => {
       if (attributes.type !== 'imports') return;

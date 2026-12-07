@@ -33,6 +33,7 @@ export function buildGraph(input: GraphBuildInput): GraphBuildResult {
     repoPackages: [],
     packageDirectories: new Set(),
     metricsByPath: new Map(),
+    communityCount: 0,
     serialized: '',
   };
 
@@ -41,6 +42,7 @@ export function buildGraph(input: GraphBuildInput): GraphBuildResult {
   return {
     graph,
     serialized: context.serialized,
+    communityCount: context.communityCount,
     truncated: context.caps.truncated,
     omittedNodes: context.caps.omittedNodes,
     omittedEdges: context.caps.omittedEdges,
