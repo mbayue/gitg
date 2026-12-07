@@ -19,8 +19,11 @@ export function compileWorkspaceGlobs(
   const exclude: Bun.Glob[] = [];
 
   for (const raw of patterns) {
-    const negated = raw.startsWith('!');
-    const pattern = normalizeWorkspaceGlob(negated ? raw.slice(1) : raw);
+    // Trim first: a leading-space ` !pattern` is still an exclusion, and Bun's
+    // own `!` handling would otherwise match everything else as an include.
+    const trimmed = raw.trim();
+    const negated = trimmed.startsWith('!');
+    const pattern = normalizeWorkspaceGlob(negated ? trimmed.slice(1) : trimmed);
     if (pattern === '') continue;
 
     try {

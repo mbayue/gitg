@@ -108,6 +108,21 @@ describe('workspace Package detection', () => {
     expect(packageRows(result).map((row) => (row as unknown[])[2])).toEqual(['root', 'ui']);
   });
 
+  it('treats a pattern with leading whitespace before ! as an exclusion', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'package.json',
+        JSON.stringify({ name: 'root', workspaces: ['packages/*', ' !packages/old'] }),
+      ),
+      file('packages/ui/package.json', memberManifest('ui')),
+      file('packages/old/package.json', memberManifest('old')),
+      file('loose/x/package.json', memberManifest('loose-x')),
+    ]);
+
+    expect(packageRows(result).map((row) => (row as unknown[])[2])).toEqual(['root', 'ui']);
+  });
+
   it('reports only the declared members when a pnpm workspace has no root package.json', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
