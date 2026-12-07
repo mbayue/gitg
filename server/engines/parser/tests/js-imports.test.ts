@@ -141,6 +141,42 @@ describe('relative resolution', () => {
     expect(refs[0]?.specifier.length).toBe(1024);
     expect(refs[0]?.resolution).toEqual({ kind: 'unresolved' });
   });
+
+  it('decodes JS string escapes in specifiers and falls back to raw text on a bad escape', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'src/a.ts',
+        [
+          "import './\\u0061pp';",
+          "import './\\x62ase';",
+          "import './esc\\\\aped';",
+          "import './br\\u{41}ced';",
+          "import './ba\\u12';",
+          "import './oct\\1al';",
+        ].join('\n'),
+      ),
+      file('src/app.ts', ''),
+      file('src/base.ts', ''),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.specifier)).toEqual([
+      './app',
+      './base',
+      './esc\\aped',
+      './brAced',
+      './ba\\u12',
+      './oct\\1al',
+    ]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'file',
+      targetPath: 'src/app.ts',
+    });
+    expect(result.importReferences[1]?.resolution).toEqual({
+      kind: 'file',
+      targetPath: 'src/base.ts',
+    });
+  });
 });
 
 describe('FileMetrics', () => {

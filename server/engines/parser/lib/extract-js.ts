@@ -79,8 +79,92 @@ export function extractJsLike(tree: Tree, query: Query): SourceExtraction {
 }
 
 function unquote(text: string): string {
-  return text.length >= 2 ? text.slice(1, -1) : '';
+  if (text.length < 2) return '';
+  const inner = text.slice(1, -1);
+  const quote = text[0] ?? '';
+  if (quote !== "'" && quote !== '"') return inner;
+  return decodeJsString(inner) ?? inner;
 }
+
+/**
+ * Decodes the escape sequences of a JS `'…'` or `"…'` string. Returns
+ * `undefined` when the text holds a malformed escape, so the caller can fall
+ * back to the raw text.
+ */
+function decodeJsString(text: string): string | undefined {
+  if (!text.includes('\\')) return text;
+
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index] ?? '';
+    if (char !== '\\') {
+      out += char;
+      index += 1;
+      continue;
+    }
+
+    const escape = text[index + 1];
+    if (escape === undefined) return undefined;
+    index += 2;
+
+    if (escape === 'u') {
+      const decoded = decodeUnicodeEscape(text, index);
+      if (decoded === undefined) return undefined;
+      out += decoded.value;
+      index = decoded.next;
+      continue;
+    }
+    if (escape === 'x') {
+      const digits = text.slice(index, index + 2);
+      if (!/^[0-9a-fA-F]{2}$/.test(digits)) return undefined;
+      out += String.fromCodePoint(Number.parseInt(digits, 16));
+      index += 2;
+      continue;
+    }
+
+    const mapped = SIMPLE_ESCAPES.get(escape);
+    if (mapped !== undefined) {
+      out += mapped;
+      continue;
+    }
+    if (escape >= '0' && escape <= '9') return undefined;
+    out += escape;
+  }
+  return out;
+}
+
+/** `\u0061` and `\u{1F600}`; returns the decoded character and the next index. */
+function decodeUnicodeEscape(
+  text: string,
+  index: number,
+): { readonly value: string; readonly next: number } | undefined {
+  if (text[index] === '{') {
+    const close = text.indexOf('}', index + 1);
+    if (close < 0) return undefined;
+    const digits = text.slice(index + 1, close);
+    if (!/^[0-9a-fA-F]+$/.test(digits)) return undefined;
+    const code = Number.parseInt(digits, 16);
+    if (!Number.isInteger(code) || code > 0x10_ffff) return undefined;
+    return { value: String.fromCodePoint(code), next: close + 1 };
+  }
+
+  const digits = text.slice(index, index + 4);
+  if (!/^[0-9a-fA-F]{4}$/.test(digits)) return undefined;
+  return { value: String.fromCharCode(Number.parseInt(digits, 16)), next: index + 4 };
+}
+
+const SIMPLE_ESCAPES: ReadonlyMap<string, string> = new Map([
+  ['n', '\n'],
+  ['t', '\t'],
+  ['r', '\r'],
+  ['b', '\b'],
+  ['f', '\f'],
+  ['v', '\v'],
+  ['0', '\0'],
+  ['\n', ''],
+  ['\r', ''],
+]);
 
 function hasTypeKeyword(node: Node): boolean {
   return node.children.some((child) => child.type === 'type' && !child.isNamed);
