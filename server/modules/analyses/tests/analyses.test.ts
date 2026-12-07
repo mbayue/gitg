@@ -805,6 +805,36 @@ describe('job lifecycle: retries', () => {
     });
   }, 30_000);
 
+  it('fails an injected parse exception at once with no retry and no job row', async () => {
+    // A non-finite deadline makes the parser throw a plain TypeError, which is
+    // an unknown failure: permanent, never a transient retry.
+    await withLifecycleService({ parseDeadlineMs: Number.POSITIVE_INFINITY }, async (target) => {
+      const analyze = await target.handle(analyzeRequest());
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      const failed = await waitForStatus(target, analysisId, ['failed'], 10_000);
+      expect(failed.status).toBe('failed');
+      expect(failed.errorCode).toBe('ANALYSIS_FAILED');
+      await expectNoLiveJob(analysisId);
+
+      // One attempt only: a retry would fetch and parse a second time.
+      await Bun.sleep(500);
+      const stages = await eventStages(analysisId);
+      expect(stages.filter((stage) => stage === 'repository.parsing')).toHaveLength(1);
+      expect(stages.filter((stage) => stage === 'analysis.failed')).toHaveLength(1);
+      expect(
+        logs
+          .entries()
+          .some(
+            (entry) =>
+              entry.msg === 'transient analysis failure; pg-boss will retry' &&
+              entry.analysisId === analysisId,
+          ),
+      ).toBe(false);
+    });
+  }, 30_000);
+
   it('lets a new attempt for the same commit start and complete after a failure', async () => {
     await withLifecycleService({}, async (target) => {
       const first = await target.handle(analyzeRepoRequest('gitg-fail-3'));

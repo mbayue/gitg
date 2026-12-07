@@ -164,6 +164,10 @@ const DEFAULT_MAX_EVENT_STREAMS_PER_IP = 6;
 const DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS = 500;
 /** Stable code recorded when the analysis row could not be given a live job. */
 const ENQUEUE_FAILED_CODE = 'ANALYSIS_ENQUEUE_FAILED';
+/** Stable code for an unexpected (non-transient) compute failure. */
+const ANALYSIS_FAILED_CODE = 'ANALYSIS_FAILED';
+/** Stable code when the job's encrypted token cannot be decrypted. */
+const ANALYSIS_TOKEN_UNREADABLE_CODE = 'ANALYSIS_TOKEN_UNREADABLE';
 const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
 const MAX_REPOSITORY_PAGE_SIZE = 100;
 /** Private analyses are readable for one hour after they finish, then never again. */
@@ -1186,11 +1190,27 @@ class AnalysisServiceImpl implements AnalysisService {
         });
     };
 
+    let token: string | undefined;
+    if (job.data.encryptedToken !== undefined) {
+      try {
+        token = this.#decryptToken(job.data.encryptedToken, analysisId);
+      } catch (error) {
+        await stageChain.catch(() => undefined);
+        if (this.#stopping) return { id: job.id, status: 'failed' };
+
+        // A ciphertext this deployment cannot read never becomes readable on a
+        // retry, so fail it once, terminally, and drop the job row.
+        this.#logger.error(
+          { err: serializeErrorForLog(error), analysisId, code: ANALYSIS_TOKEN_UNREADABLE_CODE },
+          'analysis failed permanently',
+        );
+        await this.#fail(analysisId, ANALYSIS_TOKEN_UNREADABLE_CODE);
+        await this.#deleteJob(job.id);
+        return { id: job.id, status: 'deadletter' };
+      }
+    }
+
     try {
-      const token =
-        job.data.encryptedToken !== undefined
-          ? this.#decryptToken(job.data.encryptedToken, analysisId)
-          : undefined;
       if (this.#pool === null) {
         throw new ComputeError('ANALYSIS_FAILED', 'The compute worker is unavailable.', true);
       }
@@ -1216,14 +1236,24 @@ class AnalysisServiceImpl implements AnalysisService {
       return { id: job.id, status: 'completed' };
     } catch (error) {
       await stageChain.catch(() => undefined);
-      const computeError =
-        error instanceof ComputeError
-          ? error
-          : new ComputeError('ANALYSIS_FAILED', 'The analysis failed.', true);
 
       if (this.#stopping) {
         return { id: job.id, status: 'failed' };
       }
+
+      // Anything that is not a classified compute failure (a parser, graph or
+      // gzip exception) is permanent: retrying the same input cannot help.
+      if (!(error instanceof ComputeError)) {
+        this.#logger.error(
+          { err: serializeErrorForLog(error), analysisId, code: ANALYSIS_FAILED_CODE },
+          'analysis failed permanently',
+        );
+        await this.#fail(analysisId, ANALYSIS_FAILED_CODE);
+        await this.#deleteJob(job.id);
+        return { id: job.id, status: 'deadletter' };
+      }
+
+      const computeError = error;
 
       if (computeError.code === 'ANALYSIS_CANCELLED') {
         const status = await this.#statusOf(analysisId);
