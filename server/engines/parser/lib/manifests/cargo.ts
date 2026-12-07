@@ -311,14 +311,21 @@ function matchMemberDirectories(
     return segments.slice(base.length).join('/');
   };
 
-  const globs = compileWorkspaceGlobs(
-    [...info.members, ...info.exclude.map((pattern) => `!${pattern.replace(/^!+/, '')}`)],
+  // Cargo has no `!` exclusion in `members`: such a pattern is literal and
+  // matches nothing. Exclusion is `[workspace].exclude`, compiled separately.
+  const memberGlobs = compileWorkspaceGlobs(
+    info.members.filter((pattern) => !pattern.startsWith('!')),
+    info.manifestPath,
+    run,
+  );
+  const excludeGlobs = compileWorkspaceGlobs(
+    info.exclude.map((pattern) => `!${pattern.replace(/^!+/, '')}`),
     info.manifestPath,
     run,
   );
 
   const excluded = new Set<string>();
-  for (const glob of globs.exclude) {
+  for (const glob of excludeGlobs.exclude) {
     for (const directory of manifestDirectories) {
       const relative = relativeToBase(directory);
       if (relative !== undefined && glob.match(relative)) excluded.add(directory);
@@ -326,7 +333,7 @@ function matchMemberDirectories(
   }
 
   const members = new Set<string>();
-  for (const glob of globs.include) {
+  for (const glob of memberGlobs.include) {
     for (const directory of manifestDirectories) {
       const relative = relativeToBase(directory);
       if (relative === undefined || relative === '' || excluded.has(directory)) continue;
