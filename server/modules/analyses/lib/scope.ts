@@ -1,9 +1,10 @@
-import { createHmac } from 'node:crypto';
-
 export const PUBLIC_SCOPE = 'public';
 
+/** `HMAC-SHA256(secret, token)` as lowercase hex, using Bun's built-in hasher. */
 function hmacToken(secret: string, token: string): string {
-  return createHmac('sha256', secret).update(token).digest('hex');
+  const hasher = new Bun.CryptoHasher('sha256', secret);
+  hasher.update(token);
+  return hasher.digest('hex');
 }
 
 /** Trims a caller token header to the value used for scope checks, or `null`. */

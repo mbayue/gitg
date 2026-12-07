@@ -170,11 +170,8 @@ const tokenHmacSecretSchema = z.preprocess(
     .optional(),
 );
 
-function generateTokenHmacSecret(): string {
-  return randomBytes(32).toString('hex');
-}
-
-function generateTokenEncryptionKey(): string {
+/** A fresh 32-byte hex secret for a per-boot HMAC secret or encryption key. */
+function generateSecret(): string {
   return randomBytes(32).toString('hex');
 }
 
@@ -240,8 +237,8 @@ function buildEnvSchema(options: ParseEnvOptions) {
 
       return {
         ...env,
-        TOKEN_HMAC_SECRET: env.TOKEN_HMAC_SECRET ?? generateTokenHmacSecret(),
-        TOKEN_ENCRYPTION_KEY: env.TOKEN_ENCRYPTION_KEY ?? generateTokenEncryptionKey(),
+        TOKEN_HMAC_SECRET: env.TOKEN_HMAC_SECRET ?? generateSecret(),
+        TOKEN_ENCRYPTION_KEY: env.TOKEN_ENCRYPTION_KEY ?? generateSecret(),
       };
     });
 }

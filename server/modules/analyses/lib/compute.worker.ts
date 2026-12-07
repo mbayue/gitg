@@ -79,6 +79,11 @@ function errorCode(status: number): string {
   }
 }
 
+/**
+ * Only a GitHub 5xx/429 (the client maps network and timeout failures to 502
+ * and 504) is transient. Parser, graph and gzip exceptions are corrupt-input
+ * failures, so an unknown error is permanent.
+ */
 function classify(error: unknown): { readonly code: string; readonly transient: boolean } {
   if (error instanceof ApiProblemError) {
     const status = error.status;
@@ -87,7 +92,7 @@ function classify(error: unknown): { readonly code: string; readonly transient: 
       transient: status === 429 || status >= 500,
     };
   }
-  return { code: 'ANALYSIS_FAILED', transient: true };
+  return { code: 'ANALYSIS_FAILED', transient: false };
 }
 
 async function runJob(job: ComputeJobInput): Promise<void> {

@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { z } from 'zod';
 
@@ -30,8 +30,14 @@ function invalidCursor(): ApiProblemError {
   });
 }
 
+function cursorHmac(secret: string, payload: string): Bun.CryptoHasher {
+  const hasher = new Bun.CryptoHasher('sha256', secret);
+  hasher.update(`${CURSOR_CONTEXT}:${payload}`);
+  return hasher;
+}
+
 function sign(secret: string, payload: string): string {
-  return createHmac('sha256', secret).update(`${CURSOR_CONTEXT}:${payload}`).digest('base64url');
+  return cursorHmac(secret, payload).digest('base64url');
 }
 
 export function encodeRepositoryListCursor(cursor: RepositoryListCursor, secret: string): string {
@@ -60,7 +66,7 @@ export function decodeRepositoryListCursor(value: string, secret: string): Repos
     throw invalidCursor();
   }
 
-  const expected = createHmac('sha256', secret).update(`${CURSOR_CONTEXT}:${payload}`).digest();
+  const expected = cursorHmac(secret, payload).digest();
   const provided = Buffer.from(signature, 'base64url');
   if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
     throw invalidCursor();

@@ -30,11 +30,12 @@ import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from
 import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
-import type {
-  RepositoryAnalysisSummary,
-  RepositoryDetailView,
-  RepositoryListItem,
-  RepositoryListResult,
+import {
+  DEFAULT_REPOSITORY_PAGE_SIZE,
+  type RepositoryAnalysisSummary,
+  type RepositoryDetailView,
+  type RepositoryListItem,
+  type RepositoryListResult,
 } from './repository-model';
 import { canReadAnalysis, normalizeToken, PUBLIC_SCOPE, resolveAnalysisScope } from './scope';
 import { StreamLimiter } from './stream-limiter';
@@ -164,8 +165,10 @@ const DEFAULT_MAX_EVENT_STREAMS_PER_IP = 6;
 const DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS = 500;
 /** Stable code recorded when the analysis row could not be given a live job. */
 const ENQUEUE_FAILED_CODE = 'ANALYSIS_ENQUEUE_FAILED';
-const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
-const MAX_REPOSITORY_PAGE_SIZE = 100;
+/** Stable code for an unexpected (non-transient) compute failure. */
+const ANALYSIS_FAILED_CODE = 'ANALYSIS_FAILED';
+/** Stable code when the job's encrypted token cannot be decrypted. */
+const ANALYSIS_TOKEN_UNREADABLE_CODE = 'ANALYSIS_TOKEN_UNREADABLE';
 /** Private analyses are readable for one hour after they finish, then never again. */
 const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 /** How many completed public analyses each repository keeps. */
@@ -208,10 +211,6 @@ function isExpired(expiresAt: Date | null, nowMs: number): boolean {
 /** `completed_at + 1 hour` for a private scope, `NULL` for the public scope. */
 function privateExpiry(now: Date): SQL {
   return sql`CASE WHEN ${analyses.scope} = ${PUBLIC_SCOPE} THEN NULL ELSE ${new Date(now.getTime() + PRIVATE_ANALYSIS_TTL_MS)}::timestamptz END`;
-}
-
-function toMetadataJson(metadata: RepositoryMetadataJson): RepositoryMetadataJson {
-  return metadata;
 }
 
 function toView(analysis: AnalysisRow, repository: RepositoryRow): AnalysisView {
@@ -298,17 +297,6 @@ function toRepositoryListItem(row: RepositoryListRow): RepositoryListItem {
       completed_at: row.completed_at,
     }),
   };
-}
-
-function invalidRepositoryLimit(): ApiProblemError {
-  return new ApiProblemError(
-    400,
-    `limit must be an integer between 1 and ${MAX_REPOSITORY_PAGE_SIZE}.`,
-    {
-      type: 'https://gitg.xyz/problems/invalid-limit',
-      title: 'Invalid Limit',
-    },
-  );
 }
 
 /**
@@ -540,7 +528,7 @@ class AnalysisServiceImpl implements AnalysisService {
       if (existing === null) throw privateAnalysisUnavailable();
     }
 
-    const metadata = toMetadataJson({
+    const metadata: RepositoryMetadataJson = {
       fullName: resolution.repository.fullName,
       url: resolution.repository.url,
       description: resolution.repository.description,
@@ -552,7 +540,7 @@ class AnalysisServiceImpl implements AnalysisService {
       license: resolution.repository.license,
       createdAt: resolution.repository.createdAt,
       updatedAt: resolution.repository.updatedAt,
-    });
+    };
 
     let outcome: IdentityOutcome;
     try {
@@ -703,9 +691,6 @@ class AnalysisServiceImpl implements AnalysisService {
 
   async listRepositories(query: RepositoryListQuery = {}): Promise<RepositoryListResult> {
     const limit = query.limit ?? DEFAULT_REPOSITORY_PAGE_SIZE;
-    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_REPOSITORY_PAGE_SIZE) {
-      throw invalidRepositoryLimit();
-    }
 
     const cursor =
       query.cursor !== undefined && query.cursor.length > 0
@@ -1164,7 +1149,7 @@ class AnalysisServiceImpl implements AnalysisService {
       return { id: job.id, status: 'completed' };
     }
 
-    const jobStartedAt = Date.now();
+    const jobStartedAt = this.#now();
     let stageChain = Promise.resolve();
     const onStage = (stage: ComputeStage): void => {
       const mapped = stageProgress(stage);
@@ -1186,11 +1171,27 @@ class AnalysisServiceImpl implements AnalysisService {
         });
     };
 
+    let token: string | undefined;
+    if (job.data.encryptedToken !== undefined) {
+      try {
+        token = this.#decryptToken(job.data.encryptedToken, analysisId);
+      } catch (error) {
+        await stageChain.catch(() => undefined);
+        if (this.#stopping) return { id: job.id, status: 'failed' };
+
+        // A ciphertext this deployment cannot read never becomes readable on a
+        // retry, so fail it once, terminally, and drop the job row.
+        this.#logger.error(
+          { err: serializeErrorForLog(error), analysisId, code: ANALYSIS_TOKEN_UNREADABLE_CODE },
+          'analysis failed permanently',
+        );
+        await this.#fail(analysisId, ANALYSIS_TOKEN_UNREADABLE_CODE);
+        await this.#deleteJob(job.id);
+        return { id: job.id, status: 'deadletter' };
+      }
+    }
+
     try {
-      const token =
-        job.data.encryptedToken !== undefined
-          ? this.#decryptToken(job.data.encryptedToken, analysisId)
-          : undefined;
       if (this.#pool === null) {
         throw new ComputeError('ANALYSIS_FAILED', 'The compute worker is unavailable.', true);
       }
@@ -1216,14 +1217,24 @@ class AnalysisServiceImpl implements AnalysisService {
       return { id: job.id, status: 'completed' };
     } catch (error) {
       await stageChain.catch(() => undefined);
-      const computeError =
-        error instanceof ComputeError
-          ? error
-          : new ComputeError('ANALYSIS_FAILED', 'The analysis failed.', true);
 
       if (this.#stopping) {
         return { id: job.id, status: 'failed' };
       }
+
+      // Anything that is not a classified compute failure (a parser, graph or
+      // gzip exception) is permanent: retrying the same input cannot help.
+      if (!(error instanceof ComputeError)) {
+        this.#logger.error(
+          { err: serializeErrorForLog(error), analysisId, code: ANALYSIS_FAILED_CODE },
+          'analysis failed permanently',
+        );
+        await this.#fail(analysisId, ANALYSIS_FAILED_CODE);
+        await this.#deleteJob(job.id);
+        return { id: job.id, status: 'deadletter' };
+      }
+
+      const computeError = error;
 
       if (computeError.code === 'ANALYSIS_CANCELLED') {
         const status = await this.#statusOf(analysisId);

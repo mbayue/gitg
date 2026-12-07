@@ -3,6 +3,10 @@ import type { RepositoryResolution } from '@server/modules/repositories';
 /** Live repository metadata as returned by the repositories module. */
 export type RepositoryMetadataView = RepositoryResolution['repository'];
 
+/** `GET /repositories` page size: the default, and the hard maximum the route enforces. */
+export const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
+export const MAX_REPOSITORY_PAGE_SIZE = 100;
+
 /** The small completed-analysis summary embedded in repository responses. */
 export interface RepositoryAnalysisSummary {
   readonly id: string;

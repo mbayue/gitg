@@ -19,6 +19,11 @@ const ENCRYPTION_KEY = 'private-integration-encryption-key-at-least-32-chars';
 const OWNER_TOKEN = `ghp_owner_${crypto.randomUUID()}`;
 const OTHER_TOKEN = `ghp_other_${crypto.randomUUID()}`;
 const PRIVATE_TTL_MS = 60 * 60 * 1000;
+const DECRYPT_PRODUCER_KEY = 'decrypt-producer-encryption-key-32-chars';
+const DECRYPT_CONSUMER_KEY = 'decrypt-consumer-encryption-key-32-chars';
+const FIXED_SCOPE_TOKEN = 'ghp_fixed_scope_token';
+/** `HMAC-SHA256(SECRET, "ghp_fixed_scope_token")`; pins the bytes across implementations. */
+const FIXED_SCOPE_HEX = '88e5c85c8c4b5fe6f215b73100284f22c0a3aff46da9ad801d0ffc893c534f70';
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -90,6 +95,10 @@ interface HarnessOptions {
   readonly now?: () => number;
   /** `null` boots the service without `TOKEN_ENCRYPTION_KEY`, as an inline dev deployment. */
   readonly encryptionKey?: string | null;
+  /** `off` enqueues without consuming, so another harness can pick the job up. */
+  readonly workerMode?: 'inline' | 'off';
+  /** Shared by two harnesses to hand one job from a producer to a consumer. */
+  readonly queueName?: string;
 }
 
 async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -109,11 +118,11 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
     logger,
     hmacSecret: SECRET,
     ...(encryptionKey !== undefined ? { tokenEncryptionKey: encryptionKey } : {}),
-    workerMode: 'inline',
+    workerMode: options.workerMode ?? 'inline',
     cleanupSchedule: false,
     jobTimeoutMs: 30_000,
     parseDeadlineMs: 20_000,
-    queueName: `analysis_private_${crypto.randomUUID()}`,
+    queueName: options.queueName ?? `analysis_private_${crypto.randomUUID()}`,
     queue: { retryLimit: 2, retryDelaySeconds: 0, retryDelayMaxSeconds: 0 },
     enableMockScenarios: true,
     ...(options.now !== undefined ? { now: options.now } : {}),
@@ -195,6 +204,38 @@ async function waitForNoJob(analysisId: string, timeoutMs = 5_000): Promise<void
     count = await jobRowsFor(analysisId);
   }
   expect(count).toBe(0);
+}
+
+interface AnalysisStatusRow {
+  readonly status: string;
+  readonly errorCode: string | null;
+}
+
+async function waitForTerminalRow(
+  analysisId: string,
+  statuses: readonly string[],
+  timeoutMs = 10_000,
+): Promise<AnalysisStatusRow> {
+  const deadline = Date.now() + timeoutMs;
+  let last: AnalysisStatusRow | undefined;
+  while (Date.now() < deadline) {
+    const rows = await database.pool.query<AnalysisStatusRow>(
+      'SELECT status, error_code AS "errorCode" FROM analyses WHERE id = $1',
+      [analysisId],
+    );
+    last = rows.rows[0];
+    if (last !== undefined && statuses.includes(last.status)) return last;
+    await Bun.sleep(25);
+  }
+  throw new Error(`Analysis ${analysisId} did not reach ${statuses.join('/')} (${last?.status})`);
+}
+
+async function failedStageCount(analysisId: string): Promise<number> {
+  const rows = await database.pool.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM analysis_events WHERE analysis_id = $1 AND stage = 'analysis.failed'",
+    [analysisId],
+  );
+  return rows.rows[0]?.count ?? 0;
 }
 
 /** Rows whose JSON text contains `needle`, across every table a token could reach. */
@@ -439,6 +480,56 @@ describe('private repositories', () => {
     }
     expect(status).toBe('failed');
     await waitForNoJob(analysisId);
+  }, 60_000);
+
+  it('fails an unreadable token at once with ANALYSIS_TOKEN_UNREADABLE and no retry', async () => {
+    const queueName = `analysis_private_decrypt_${crypto.randomUUID()}`;
+    const producer = await createHarness({
+      workerMode: 'off',
+      encryptionKey: DECRYPT_PRODUCER_KEY,
+      queueName,
+    });
+    producer.visibility.acceptedTokens.add(FIXED_SCOPE_TOKEN);
+
+    const analyze = await producer.app.handle(analyzeRequest('gitg', FIXED_SCOPE_TOKEN));
+    expect(analyze.status).toBe(202);
+    const analysisId = await analysisIdFrom(analyze);
+
+    // A consumer with a different key cannot decrypt the job payload.
+    const consumer = await createHarness({
+      workerMode: 'inline',
+      encryptionKey: DECRYPT_CONSUMER_KEY,
+      queueName,
+    });
+
+    const failed = await waitForTerminalRow(analysisId, ['failed'], 15_000);
+    expect(failed.errorCode).toBe('ANALYSIS_TOKEN_UNREADABLE');
+    await waitForNoJob(analysisId);
+
+    // One attempt only, with no transient retry recorded.
+    expect(await failedStageCount(analysisId)).toBe(1);
+    expect(
+      consumer.logs
+        .entries()
+        .some(
+          (entry) =>
+            entry.msg === 'transient analysis failure; pg-boss will retry' &&
+            entry.analysisId === analysisId,
+        ),
+    ).toBe(false);
+  }, 60_000);
+
+  it('stores the scope as the same HMAC-SHA256 hex as before', async () => {
+    const harness = await createHarness();
+    harness.visibility.acceptedTokens.add(FIXED_SCOPE_TOKEN);
+
+    const analysisId = await completeAnalysis(harness.app, 'gitg', FIXED_SCOPE_TOKEN);
+
+    const row = await database.pool.query<{ scope: string }>(
+      'SELECT scope FROM analyses WHERE id = $1',
+      [analysisId],
+    );
+    expect(row.rows[0]?.scope).toBe(FIXED_SCOPE_HEX);
   }, 60_000);
 
   it('rejects a new private analysis with a stable 503 and no row when the key is missing', async () => {
