@@ -22,12 +22,38 @@ import type {
 } from './types';
 
 let runtimeReady: Promise<void> | undefined;
+let runtimeBytes: Uint8Array | undefined;
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
+/**
+ * The tree-sitter runtime is initialized once per process. A later engine must
+ * pass the same runtime bytes (by content, not by array identity); anything
+ * else is rejected so two engines never share a runtime they disagree on.
+ */
 function initRuntime(runtimeWasm: Uint8Array): Promise<void> {
-  runtimeReady ??= Parser.init({ wasmBinary: runtimeWasm }).catch((error: unknown) => {
-    runtimeReady = undefined;
-    throw error;
-  });
+  if (runtimeReady === undefined) {
+    const bytes = runtimeWasm.slice();
+    runtimeBytes = bytes;
+    runtimeReady = Parser.init({ wasmBinary: bytes }).catch((error: unknown) => {
+      runtimeReady = undefined;
+      runtimeBytes = undefined;
+      throw error;
+    });
+    return runtimeReady;
+  }
+  if (runtimeBytes !== undefined && !sameBytes(runtimeBytes, runtimeWasm)) {
+    return Promise.reject(
+      new Error('Parser runtime was already initialized with different runtimeWasm bytes'),
+    );
+  }
   return runtimeReady;
 }
 

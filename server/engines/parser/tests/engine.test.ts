@@ -21,6 +21,30 @@ describe('createParserEngine', () => {
       }),
     ).rejects.toThrow();
   });
+
+  it('accepts the same runtime bytes in a new array', async () => {
+    const input = await loadEngineInput();
+    await loadTestEngine();
+
+    const engine = await createParserEngine({
+      ...input,
+      runtimeWasm: input.runtimeWasm.slice(),
+    });
+
+    expect(typeof engine.parseSnapshot).toBe('function');
+  });
+
+  it('rejects a later engine whose runtime bytes differ from the first', async () => {
+    const input = await loadEngineInput();
+    await loadTestEngine();
+
+    const changed = input.runtimeWasm.slice();
+    changed[0] = (changed[0] ?? 0) ^ 0xff;
+
+    await expect(
+      createParserEngine({ ...input, runtimeWasm: changed }),
+    ).rejects.toThrow(/runtime/i);
+  });
 });
 
 describe('parseSnapshot', () => {
