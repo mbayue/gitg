@@ -23,6 +23,13 @@ export {
   STAGE_PROGRESS,
 } from './lib/model';
 export { type AnalysisQueueSettings, DEFAULT_QUEUE_SETTINGS } from './lib/queue';
+export type {
+  RepositoryAnalysisSummary,
+  RepositoryDetailView,
+  RepositoryListItem,
+  RepositoryListResult,
+  RepositoryMetadataView,
+} from './lib/repository-model';
 export { type AnalysisRoutesOptions, registerAnalysisRoutes } from './lib/routes';
 export {
   canReadAnalysis,
@@ -37,6 +44,8 @@ export {
   type AnalysisServiceOptions,
   type CancelAnalysisResult,
   createAnalysisService,
+  type RepositoryDetailQuery,
+  type RepositoryListQuery,
   type RequestAnalysisInput,
   type RequestAnalysisResult,
 } from './lib/service';

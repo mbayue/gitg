@@ -5,7 +5,9 @@ import { registerAnalyzeRoute } from './analyze-route';
 import { registerCancelAnalysisRoute } from './cancel-route';
 import { registerAnalysisEventsRoute } from './events-route';
 import { registerGetAnalysisRoute } from './get-analysis-route';
+import { registerGetRepositoryRoute } from './get-repository-route';
 import { registerGraphRoute } from './graph-route';
+import { registerListRepositoriesRoute } from './list-repositories-route';
 
 export interface AnalysisRoutesOptions {
   readonly analysisService: AnalysisService;
@@ -27,6 +29,8 @@ export const ANALYSIS_ROUTE_REGISTRATIONS: readonly AnalysisRouteRegistrar[] = [
   registerCancelAnalysisRoute,
   registerAnalysisEventsRoute,
   registerGraphRoute,
+  registerListRepositoriesRoute,
+  registerGetRepositoryRoute,
 ];
 
 export function registerAnalysisRoutes<const App extends AnyElysia>(
