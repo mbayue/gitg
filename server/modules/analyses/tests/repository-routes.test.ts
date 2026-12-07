@@ -353,7 +353,7 @@ describe('GET /repositories', () => {
     const cursor = ((await first.json()) as ListBody).meta.nextCursor;
     expect(cursor).toBeTruthy();
 
-    const tampered = `${cursor?.slice(0, -1) ?? ''}${cursor?.endsWith('A') === true ? 'B' : 'A'}`;
+    const tampered = `${cursor?.startsWith('A') === true ? 'B' : 'A'}${cursor?.slice(1) ?? ''}`;
     const response = await listRepositories(`?limit=1&cursor=${encodeURIComponent(tampered)}`);
     expect(response.status).toBe(400);
     const body = (await response.json()) as { type: string };
