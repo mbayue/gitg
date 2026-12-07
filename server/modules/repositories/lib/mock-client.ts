@@ -73,6 +73,8 @@ export interface MockGitHubClientOptions {
 }
 
 const MAIN_SHA = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
+/** The commit SHA `main` resolves to; tests build stale-job keys from it. */
+export const MOCK_MAIN_SHA = MAIN_SHA;
 const DEVELOP_SHA = 'f9e8d7c6b5a4938271605f4e3d2c1b0a99887766';
 
 const BRANCH_SHAS: Readonly<Record<string, string>> = {

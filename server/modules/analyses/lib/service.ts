@@ -4,7 +4,7 @@ import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { Job, JobResult } from 'pg-boss';
+import type { Job, JobResult, JobWithMetadata } from 'pg-boss';
 import type { Logger } from 'pino';
 import { ComputeError, ComputePool } from './compute-pool';
 import type { ComputeResult, ComputeStage } from './compute-protocol';
@@ -142,6 +142,8 @@ const DEFAULT_EVENT_HEARTBEAT_MS = 15_000;
 const HEARTBEAT_REFRESH_SECONDS = 1;
 const DEFAULT_MAX_EVENT_STREAMS_PER_IP = 6;
 const DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS = 500;
+/** Stable code recorded when the analysis row could not be given a live job. */
+const ENQUEUE_FAILED_CODE = 'ANALYSIS_ENQUEUE_FAILED';
 const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
 const MAX_REPOSITORY_PAGE_SIZE = 100;
 
@@ -885,7 +887,11 @@ class AnalysisServiceImpl implements AnalysisService {
       readonly encryptedToken?: string;
     },
   ): Promise<void> {
-    if (this.#boss === null) return;
+    const boss = this.#boss;
+    if (boss === null) {
+      await this.#failEnqueue(analysis.id);
+      return;
+    }
     const jobData: AnalysisJobData = {
       analysisId: analysis.id,
       owner: input.owner,
@@ -896,19 +902,79 @@ class AnalysisServiceImpl implements AnalysisService {
     const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
 
     try {
-      const jobId = await this.#boss.send(this.#queueName, jobData, { singletonKey });
+      const jobId = await boss.send(this.#queueName, jobData, { singletonKey });
       if (jobId !== null) {
-        await this.#database.db
-          .update(analyses)
-          .set({ jobId, updatedAt: new Date(this.#now()) })
-          .where(eq(analyses.id, analysis.id));
+        await this.#recordJob(analysis.id, jobId);
+        return;
       }
+
+      // The exclusive policy holds the key while a created/retry/active job
+      // exists. Reuse our own live job if it survived a lost enqueue write;
+      // otherwise the holder is stale (a different or vanished analysis) and
+      // must be discarded before one resend.
+      const holder = await this.#findLiveJob(singletonKey);
+      if (holder !== undefined) {
+        const holderAnalysisId = (holder.data as Partial<AnalysisJobData> | undefined)?.analysisId;
+        if (holderAnalysisId === analysis.id) {
+          await this.#recordJob(analysis.id, holder.id);
+          return;
+        }
+        await this.#discardJob(holder.id);
+      }
+
+      const resent = await boss.send(this.#queueName, jobData, { singletonKey });
+      if (resent !== null) {
+        await this.#recordJob(analysis.id, resent);
+        return;
+      }
+
+      await this.#failEnqueue(analysis.id);
     } catch (error) {
       this.#logger.error(
         { err: serializeErrorForLog(error), analysisId: analysis.id },
         'failed to enqueue analysis job',
       );
+      await this.#failEnqueue(analysis.id);
     }
+  }
+
+  async #findLiveJob(singletonKey: string): Promise<JobWithMetadata<AnalysisJobData> | undefined> {
+    const boss = this.#boss;
+    if (boss === null) return undefined;
+    const jobs = await boss.findJobs<AnalysisJobData>(this.#queueName, {
+      key: singletonKey,
+      limit: 20,
+    });
+    return jobs.find(
+      (job) => job.state === 'created' || job.state === 'retry' || job.state === 'active',
+    );
+  }
+
+  async #recordJob(analysisId: string, jobId: string): Promise<void> {
+    await this.#database.db
+      .update(analyses)
+      .set({ jobId, updatedAt: new Date(this.#now()) })
+      .where(eq(analyses.id, analysisId));
+  }
+
+  async #discardJob(jobId: string): Promise<void> {
+    try {
+      await this.#boss?.cancel(this.#queueName, jobId);
+    } catch (error) {
+      this.#logger.warn(
+        { err: serializeErrorForLog(error), jobId },
+        'failed to cancel a stale analysis job',
+      );
+    }
+    await this.#deleteJob(jobId);
+  }
+
+  async #failEnqueue(analysisId: string): Promise<void> {
+    this.#logger.error(
+      { analysisId, code: ENQUEUE_FAILED_CODE },
+      'analysis could not be enqueued; failing it',
+    );
+    await this.#fail(analysisId, ENQUEUE_FAILED_CODE);
   }
 
   async #handleJob(job: Job<AnalysisJobData>): Promise<JobResult> {
