@@ -22,6 +22,13 @@ export {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './lib/model';
+export type {
+  RepositoryAnalysisSummary,
+  RepositoryDetailView,
+  RepositoryListItem,
+  RepositoryListResult,
+  RepositoryMetadataView,
+} from './lib/repository-model';
 export { type AnalysisRoutesOptions, registerAnalysisRoutes } from './lib/routes';
 export {
   canReadAnalysis,
@@ -34,6 +41,8 @@ export {
   type AnalysisService,
   type AnalysisServiceOptions,
   createAnalysisService,
+  type RepositoryDetailQuery,
+  type RepositoryListQuery,
   type RequestAnalysisInput,
   type RequestAnalysisResult,
 } from './lib/service';
