@@ -47,7 +47,7 @@ A source reference resolved within the same `Repository`, from a file to a file,
 _Avoid_: Dependency, package link
 
 **ImportReference**:
-One import statement found in a source file, recorded with its specifier and what it resolved to: a file (an `Import`), a workspace package, an external package, or nothing.
+One import found in a source file, resolving to a file or package directory (an `Import`), a workspace package, an external package, or unresolved.
 _Avoid_: Raw import, edge, specifier
 
 **Manifest**:
@@ -59,7 +59,7 @@ A directory with a `Manifest` that is either the `Repository` root or a member d
 _Avoid_: Module, project, workspace (that term is the UI view)
 
 **FileMetrics**:
-The deterministic size and coupling measures for one source file: lines, import count, export count, and the complexity score derived from them.
+The deterministic size and coupling measures for every text file: lines, import count, export count, and the complexity score derived from them.
 _Avoid_: Stats, file score
 
 **Overlay**:
