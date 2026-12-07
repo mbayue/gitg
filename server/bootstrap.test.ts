@@ -18,6 +18,7 @@ const BASE_ENV = {
   CORS_ORIGINS: 'http://allowed.test',
   LOG_LEVEL: 'silent',
   RATE_LIMIT_MAX: '1000',
+  WORKER_MODE: 'off',
 } as const;
 
 let logger: Logger;

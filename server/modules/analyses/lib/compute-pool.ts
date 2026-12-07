@@ -1,0 +1,248 @@
+import { serializeErrorForLog } from '@server/lib/logger';
+import type { Logger } from 'pino';
+import type {
+  ComputeJobInput,
+  ComputeReadyMessage,
+  ComputeResult,
+  ComputeStage,
+  ComputeWorkerMessage,
+} from './compute-protocol';
+
+/** A compute failure with a stable code and retry classification. */
+export class ComputeError extends Error {
+  readonly code: string;
+  readonly transient: boolean;
+
+  constructor(code: string, message: string, transient: boolean) {
+    super(message);
+    this.name = 'ComputeError';
+    this.code = code;
+    this.transient = transient;
+  }
+}
+
+export interface RunComputeOptions {
+  readonly onStage?: (stage: ComputeStage) => void;
+  readonly signal?: AbortSignal;
+}
+
+export interface ComputePoolOptions {
+  readonly logger: Logger;
+  /** Hard limit before the thread is terminated. Defaults to the pg-boss 120 s expiry. */
+  readonly jobTimeoutMs?: number;
+}
+
+interface ActiveJob {
+  readonly analysisId: string;
+  readonly onStage: ((stage: ComputeStage) => void) | undefined;
+  readonly signal: AbortSignal | undefined;
+  readonly onAbort: () => void;
+  readonly timer: ReturnType<typeof setTimeout>;
+  readonly resolve: (result: ComputeResult) => void;
+  readonly reject: (error: Error) => void;
+}
+
+const DEFAULT_JOB_TIMEOUT_MS = 120_000;
+
+/**
+ * One long-lived warm compute worker. `run` enforces the hard timeout by
+ * terminating the thread and spawning a replacement, so a timed-out parse
+ * never keeps burning CPU. The worker is spawned with an empty environment and
+ * returns the gzipped graph by transfer.
+ */
+export class ComputePool {
+  readonly #logger: Logger;
+  readonly #jobTimeoutMs: number;
+  #worker: Worker | null = null;
+  #ready: Promise<void> | null = null;
+  #active: ActiveJob | null = null;
+  #stopped = false;
+
+  constructor(options: ComputePoolOptions) {
+    this.#logger = options.logger;
+    this.#jobTimeoutMs = options.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
+  }
+
+  start(): Promise<void> {
+    this.#ready ??= this.#spawn();
+    return this.#ready;
+  }
+
+  async run(input: ComputeJobInput, options: RunComputeOptions = {}): Promise<ComputeResult> {
+    if (this.#stopped) {
+      throw new ComputeError('ANALYSIS_CANCELLED', 'The compute worker is stopped.', false);
+    }
+    if (this.#active !== null) {
+      throw new ComputeError('ANALYSIS_BUSY', 'A compute job is already running.', true);
+    }
+
+    await this.start();
+    const worker = this.#worker;
+    if (worker === null) {
+      throw new ComputeError('ANALYSIS_FAILED', 'The compute worker is unavailable.', true);
+    }
+
+    return new Promise<ComputeResult>((resolve, reject) => {
+      const settle = (error: Error | null, result?: ComputeResult): void => {
+        if (this.#active === null) return;
+        clearTimeout(this.#active.timer);
+        this.#active.signal?.removeEventListener('abort', this.#active.onAbort);
+        this.#active = null;
+        if (error) reject(error);
+        else if (result) resolve(result);
+      };
+
+      const fail = (error: ComputeError): void => {
+        if (this.#active === null) return;
+        settle(error);
+        this.#replaceWorker();
+      };
+
+      const onAbort = (): void => {
+        fail(new ComputeError('ANALYSIS_CANCELLED', 'The compute job was cancelled.', false));
+      };
+
+      const timer = setTimeout(() => {
+        this.#logger.warn(
+          { analysisId: input.analysisId },
+          'compute worker timed out; terminating',
+        );
+        fail(new ComputeError('ANALYSIS_TIMEOUT', 'The analysis exceeded its time limit.', false));
+      }, this.#jobTimeoutMs);
+
+      this.#active = {
+        analysisId: input.analysisId,
+        onStage: options.onStage,
+        signal: options.signal,
+        onAbort,
+        timer,
+        resolve: (result) => settle(null, result),
+        reject: (error) => settle(error),
+      };
+
+      if (options.signal?.aborted) {
+        onAbort();
+        return;
+      }
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+
+      worker.postMessage({ type: 'run', job: input });
+    });
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    if (this.#active !== null) {
+      clearTimeout(this.#active.timer);
+      this.#active.signal?.removeEventListener('abort', this.#active.onAbort);
+      this.#active.reject(new ComputeError('ANALYSIS_CANCELLED', 'The worker is stopping.', false));
+      this.#active = null;
+    }
+    const worker = this.#worker;
+    this.#worker = null;
+    this.#ready = null;
+    if (worker !== null) await worker.terminate();
+  }
+
+  #spawn(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const worker = new Worker(new URL('./compute.worker.ts', import.meta.url), { env: {} });
+      this.#worker = worker;
+      let ready = false;
+
+      worker.onmessage = (event: MessageEvent<ComputeWorkerMessage>) => {
+        const message = event.data;
+        if (message.type === 'ready') {
+          if (!ready) {
+            ready = true;
+            this.#logReady(message);
+            resolve();
+          }
+          return;
+        }
+        this.#handleMessage(message);
+      };
+
+      worker.addEventListener('error', (event: Event) => {
+        const error = event instanceof ErrorEvent ? event.error : new Error('Compute worker error');
+        if (!ready) {
+          ready = true;
+          reject(asError(error));
+        }
+        this.#handleFatal(asError(error));
+      });
+
+      worker.addEventListener('close', () => {
+        if (!ready) {
+          ready = true;
+          reject(new Error('The compute worker closed before it was ready.'));
+          return;
+        }
+        this.#handleFatal(new Error('The compute worker exited unexpectedly.'));
+        this.#worker = null;
+        this.#ready = null;
+      });
+    });
+  }
+
+  #logReady(message: ComputeReadyMessage): void {
+    this.#logger.info(
+      { mainThread: message.mainThread, envKeys: message.envKeys },
+      'compute worker ready',
+    );
+  }
+
+  #handleMessage(message: ComputeWorkerMessage): void {
+    const active = this.#active;
+    if (active === null) return;
+
+    if (message.type === 'stage') {
+      if (message.analysisId === active.analysisId) active.onStage?.(message.stage);
+      return;
+    }
+
+    if (message.type === 'result') {
+      if (message.analysisId !== active.analysisId) return;
+      active.resolve({
+        graph: message.graph,
+        counts: message.counts,
+        packages: message.packages,
+        dependencies: message.dependencies,
+        diagnostics: message.diagnostics,
+        truncated: message.truncated,
+      });
+      return;
+    }
+
+    if (message.type === 'error' && message.analysisId === active.analysisId) {
+      active.reject(new ComputeError(message.code, 'The compute job failed.', message.transient));
+    }
+  }
+
+  #handleFatal(error: Error): void {
+    this.#logger.error({ err: serializeErrorForLog(error) }, 'compute worker failed');
+    const active = this.#active;
+    if (active !== null) {
+      clearTimeout(active.timer);
+      active.signal?.removeEventListener('abort', active.onAbort);
+      this.#active = null;
+      active.reject(new ComputeError('ANALYSIS_FAILED', 'The compute worker crashed.', true));
+    }
+  }
+
+  /** Terminate the thread and pre-spawn a warm replacement for the next job. */
+  #replaceWorker(): void {
+    const worker = this.#worker;
+    this.#worker = null;
+    this.#ready = null;
+    if (worker !== null) void worker.terminate();
+    if (this.#stopped) return;
+    void this.start().catch((error: unknown) => {
+      this.#logger.error({ err: serializeErrorForLog(error) }, 'compute worker respawn failed');
+    });
+  }
+}
+
+function asError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
+}

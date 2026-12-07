@@ -47,6 +47,13 @@ export interface RepositoryRevision {
   readonly sha: string | null;
 }
 
+/** Live repository metadata plus the resolved revision, without downloading a tarball. */
+export interface RepositoryResolution {
+  readonly repository: RepositoryMetadata;
+  readonly revision: RepositoryRevision;
+  readonly empty: boolean;
+}
+
 /** Input for {@link RepositoryService.getSnapshot}. */
 export interface RepositorySnapshotQuery {
   readonly owner: string;
@@ -127,6 +134,8 @@ export interface RepositoryServiceOptions {
 export interface RepositoryService {
   getSnapshot(query: RepositorySnapshotQuery): Promise<RepositorySnapshotResult>;
   getFile(query: RepositoryFileQuery): Promise<RepositoryFileResult>;
+  /** Live metadata and resolved SHA for cache lookups, without a tarball download. */
+  resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution>;
 }
 
 function normalizeToken(token: string | undefined): string | null {
@@ -276,9 +285,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     });
   }
 
-  async function resolveSnapshot(
-    query: RepositorySnapshotQuery,
-  ): Promise<RepositorySnapshotResult> {
+  /** Resolve metadata and SHA through the selected client, enforcing private visibility. */
+  async function resolveIdentity(query: RepositorySnapshotQuery): Promise<{
+    readonly callerToken: string | null;
+    readonly client: GitHubClient;
+    readonly repository: RepositoryMetadata;
+    readonly revision: RepositoryRevision;
+    readonly empty: boolean;
+  }> {
     const callerToken = normalizeToken(query.token);
     const effectiveToken = callerToken ?? serverToken;
     const client = selectClient(query.owner, query.repo, effectiveToken, callerToken !== null);
@@ -300,9 +314,32 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     const revision = await client.resolveRevision(query.owner, query.repo, requestedRef, {
       signal,
     });
-    const resolvedRevision: RepositoryRevision = { ref: revision.ref, sha: revision.sha };
+    return {
+      callerToken,
+      client,
+      repository,
+      revision: { ref: revision.ref, sha: revision.sha },
+      empty: revision.empty,
+    };
+  }
 
-    if (revision.empty) {
+  async function resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution> {
+    const identity = await resolveIdentity(query);
+    return {
+      repository: identity.repository,
+      revision: identity.revision,
+      empty: identity.empty,
+    };
+  }
+
+  async function resolveSnapshot(
+    query: RepositorySnapshotQuery,
+  ): Promise<RepositorySnapshotResult> {
+    const identity = await resolveIdentity(query);
+    const { callerToken, client, repository, revision } = identity;
+    const resolvedRevision = revision;
+
+    if (identity.empty) {
       logger?.debug(
         {
           owner: query.owner,
@@ -333,6 +370,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       return withRequestedRef(await pendingLoad, resolvedRevision.ref);
     }
 
+    const signal = AbortSignal.timeout(timeoutMs);
     const pending = (async () => {
       logger?.debug(
         {
@@ -398,5 +436,5 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
-  return { getSnapshot: resolveSnapshot, getFile };
+  return { getSnapshot: resolveSnapshot, getFile, resolveRepository };
 }

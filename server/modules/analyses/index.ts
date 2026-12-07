@@ -1,0 +1,34 @@
+/**
+ * Public entrypoint for the analyses `Module` (ADR-0001): import only from this
+ * file. The module owns analysis routes, the analysis service, its Drizzle
+ * tables, the pg-boss queue and inline consumer, the compute worker thread, the
+ * production wasm loader, and token encryption.
+ */
+
+export {
+  ANALYSIS_QUEUE,
+  ANALYZER_VERSION,
+  type AnalysisGraphView,
+  type AnalysisJobData,
+  type AnalysisRepositoryView,
+  type AnalysisStage,
+  type AnalysisView,
+  STAGE_PROGRESS,
+} from './lib/model';
+export { type AnalysisRoutesOptions, registerAnalysisRoutes } from './lib/routes';
+export {
+  canReadAnalysis,
+  PUBLIC_SCOPE,
+  resolveAnalysisScope,
+} from './lib/scope';
+export {
+  type AnalysisGraphQuery,
+  type AnalysisReadQuery,
+  type AnalysisService,
+  type AnalysisServiceOptions,
+  createAnalysisService,
+  type RequestAnalysisInput,
+  type RequestAnalysisResult,
+} from './lib/service';
+export { decryptToken, encryptToken } from './lib/token-crypto';
+export { loadProductionParserInput, type ParserWasmSource } from './lib/wasm-loader';

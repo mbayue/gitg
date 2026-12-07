@@ -11,6 +11,7 @@ import {
   type RateLimitStore,
   rateLimitHook,
 } from '@server/middleware/rate-limit';
+import { type AnalysisService, registerAnalysisRoutes } from '@server/modules/analyses';
 import { healthRoutes } from '@server/modules/health';
 import {
   createRepositoryService,
@@ -47,6 +48,11 @@ export interface AppDependencies {
    * built from `env.TOKEN_HMAC_SECRET` and `env.GITHUB_TOKEN`.
    */
   readonly repositoryService?: RepositoryService;
+  /**
+   * The analyses module. When absent the analysis routes are not mounted, so
+   * lightweight shell tests need no database or job queue.
+   */
+  readonly analysisService?: AnalysisService;
 }
 
 const DEFAULT_STATIC_DIR = 'dist';
@@ -128,8 +134,10 @@ export function createApp(deps: AppDependencies) {
       // receives `access-control-allow-origin` on a 429 and can read `Retry-After`.
       .onRequest(rateLimitHook(limiter))
       .use(errorHandler())
-      .group('/api/v1', (api) =>
-        api
+      .group('/api/v1', (api) => {
+        const analysisService = deps.analysisService;
+
+        const core = api
           .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
             response: { 200: apiRootResponseSchema },
             detail: {
@@ -138,8 +146,12 @@ export function createApp(deps: AppDependencies) {
             },
           })
           .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now }))
-          .use((scoped) => repositoryRoutes(scoped, { repositoryService })),
-      )
+          .use((scoped) => repositoryRoutes(scoped, { repositoryService }));
+
+        if (analysisService === undefined) return core;
+
+        return core.use((scoped) => registerAnalysisRoutes(scoped, { analysisService }));
+      })
       .use(
         openapi({
           path: '/openapi',
