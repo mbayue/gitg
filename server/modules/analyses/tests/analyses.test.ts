@@ -735,6 +735,23 @@ describe('job lifecycle: deadlines and timeouts', () => {
     });
   }, 60_000);
 
+  it('starts the parse deadline from the injected clock', async () => {
+    // `now() === 0` puts the deadline at epoch + 20 s, so a real wall clock would
+    // still be inside it. Only a deadline started from the injected clock is
+    // already past, which is the observable effect under test.
+    await withLifecycleService({ now: () => 0, parseDeadlineMs: 20_000 }, async (target) => {
+      const analyze = await target.handle(analyzeRequest());
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      const analysis = await waitForAnalysisCompletion(target, analysisId);
+      expect(analysis.status).toBe('completed');
+      expect(analysis.truncated).toBe(true);
+      const diagnostics = analysis.diagnostics as Array<{ code: string }>;
+      expect(diagnostics.some((diagnostic) => diagnostic.code === 'deadline_exceeded')).toBe(true);
+    });
+  }, 60_000);
+
   it('fails a stuck thread with ANALYSIS_TIMEOUT and never retries it', async () => {
     await withLifecycleService({ jobTimeoutMs: 600 }, async (target) => {
       const readyBefore = readyWorkerCount();

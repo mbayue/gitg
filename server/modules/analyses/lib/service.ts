@@ -1168,7 +1168,7 @@ class AnalysisServiceImpl implements AnalysisService {
       return { id: job.id, status: 'completed' };
     }
 
-    const jobStartedAt = Date.now();
+    const jobStartedAt = this.#now();
     let stageChain = Promise.resolve();
     const onStage = (stage: ComputeStage): void => {
       const mapped = stageProgress(stage);
