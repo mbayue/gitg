@@ -109,12 +109,19 @@ export function blastRadius(
     });
   };
 
+  // Ancestors are shared by many files; expanding each one's in-edges once
+  // keeps the walk linear instead of scanning a popular folder N times. BFS
+  // visits shallower depths first, so the first expansion is the closest hop.
+  const expandedAncestors = new Set<string>();
+
   for (let index = 0; index < queue.length; index += 1) {
     const current = queue[index];
     if (current === undefined || current.depth >= maxDepth) continue;
 
     enqueueImportersOf(current.key, current.depth);
     for (const ancestor of ancestorTargets.get(current.key) ?? []) {
+      if (expandedAncestors.has(ancestor)) continue;
+      expandedAncestors.add(ancestor);
       enqueueImportersOf(ancestor, current.depth);
     }
   }
