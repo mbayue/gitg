@@ -11,8 +11,9 @@ const CRATE_ROOT_FILES: ReadonlySet<string> = new Set(['mod.rs', 'lib.rs', 'main
  * and `main.rs` the module directory is the file's folder; elsewhere it is the
  * folder plus the file's stem. A `use` path starting with `crate` walks from the
  * crate root, `self` from the current module, and `super` from each parent
- * module. A first segment naming a workspace member crate is `workspace`;
- * anything else is `external`.
+ * module; a glob or bare `self` resolves to the base module file itself. A
+ * first segment naming a workspace member crate is `workspace`; anything else
+ * is `external`.
  */
 export function createRustResolver(
   run: ParseRun,
@@ -137,9 +138,28 @@ function resolveModulePath(
   run: ParseRun,
 ): ImportResolution {
   const moduleSegments = segments.filter((segment) => segment !== 'self' && segment !== '*');
+  if (moduleSegments.length === 0) return baseModuleFile(root, run);
   for (let end = moduleSegments.length; end >= 1; end -= 1) {
     const target = moduleFileOf(root, moduleSegments.slice(0, end), run);
     if (target !== undefined) return { kind: 'file', targetPath: target };
+  }
+  return { kind: 'unresolved' };
+}
+
+/**
+ * The file that is the module of a directory: `<dir>.rs`, `<dir>/mod.rs`, or
+ * the crate roots `lib.rs`/`main.rs`. Reached by `use crate::*`, `use self::*`,
+ * and `use super::*`, which import the module itself rather than a child.
+ */
+function baseModuleFile(directory: string, run: ParseRun): ImportResolution {
+  const candidates = [
+    ...(directory === '' ? [] : [`${directory}.rs`]),
+    joinPath(directory, 'mod.rs'),
+    joinPath(directory, 'lib.rs'),
+    joinPath(directory, 'main.rs'),
+  ];
+  for (const candidate of candidates) {
+    if (run.hasFile(candidate)) return { kind: 'file', targetPath: candidate };
   }
   return { kind: 'unresolved' };
 }

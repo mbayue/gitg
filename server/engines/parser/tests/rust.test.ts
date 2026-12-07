@@ -354,6 +354,34 @@ describe('Rust module path rules (2018)', () => {
     expect(resolutions.get('super::super::d::Z')).toEqual({ kind: 'file', targetPath: 'src/d.rs' });
     expect(resolutions.get('self::e::V')).toEqual({ kind: 'file', targetPath: 'src/a/deep/e.rs' });
   });
+
+  it('resolves crate, self, and super glob uses to the base module file', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/lib.rs', 'mod a;\nmod b;\n'),
+      file('src/a.rs', 'use super::*;\nuse self::*;\n'),
+      file('src/b/mod.rs', 'use super::*;\n'),
+      file('src/b/inner.rs', 'use super::*;\nuse crate::*;\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences.map((ref) => [`${ref.fromPath}:${ref.specifier}`, ref.resolution] as const),
+    );
+    expect(resolutions.get('src/a.rs:super::*')).toEqual({ kind: 'file', targetPath: 'src/lib.rs' });
+    expect(resolutions.get('src/a.rs:self::*')).toEqual({ kind: 'file', targetPath: 'src/a.rs' });
+    expect(resolutions.get('src/b/mod.rs:super::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/lib.rs',
+    });
+    expect(resolutions.get('src/b/inner.rs:super::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/b/mod.rs',
+    });
+    expect(resolutions.get('src/b/inner.rs:crate::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/lib.rs',
+    });
+  });
 });
 
 describe('Cargo manifest safety', () => {
