@@ -104,18 +104,18 @@ function decodeJsString(text: string): string | undefined {
       continue;
     }
 
-    const escape = text[index + 1];
-    if (escape === undefined) return undefined;
+    const escaped = text[index + 1];
+    if (escaped === undefined) return undefined;
     index += 2;
 
-    if (escape === 'u') {
+    if (escaped === 'u') {
       const decoded = decodeUnicodeEscape(text, index);
       if (decoded === undefined) return undefined;
       out += decoded.value;
       index = decoded.next;
       continue;
     }
-    if (escape === 'x') {
+    if (escaped === 'x') {
       const digits = text.slice(index, index + 2);
       if (!/^[0-9a-fA-F]{2}$/.test(digits)) return undefined;
       out += String.fromCodePoint(Number.parseInt(digits, 16));
@@ -123,13 +123,13 @@ function decodeJsString(text: string): string | undefined {
       continue;
     }
 
-    const mapped = SIMPLE_ESCAPES.get(escape);
+    const mapped = SIMPLE_ESCAPES.get(escaped);
     if (mapped !== undefined) {
       out += mapped;
       continue;
     }
-    if (escape >= '0' && escape <= '9') return undefined;
-    out += escape;
+    if (escaped >= '0' && escaped <= '9') return undefined;
+    out += escaped;
   }
   return out;
 }

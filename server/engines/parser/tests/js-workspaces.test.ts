@@ -239,10 +239,7 @@ describe('workspace Package detection', () => {
     const files = [file('package.json', JSON.stringify({ name: 'root', workspaces: ['**'] }))];
     for (let index = 0; index < 10_000; index += 1) {
       files.push(
-        file(
-          `m${index}/package.json`,
-          JSON.stringify({ name: `m${index}`, workspaces: ['**'] }),
-        ),
+        file(`m${index}/package.json`, JSON.stringify({ name: `m${index}`, workspaces: ['**'] })),
       );
     }
 
@@ -273,7 +270,7 @@ describe('workspace Package detection', () => {
       files.push(file(`m${index}/package.json`, JSON.stringify({ name: `m${index}` })));
     }
 
-    let result;
+    let result: ParsedSnapshot;
     try {
       result = await engine.parseSnapshot(files, { deadline: realNow() + 30_000 });
     } finally {
@@ -282,7 +279,13 @@ describe('workspace Package detection', () => {
 
     expect(result.truncated).toBe(true);
     expect(result.packages).toEqual([
-      { ecosystem: 'npm', manager: 'npm', name: 'root', rootPath: '', manifestPath: 'package.json' },
+      {
+        ecosystem: 'npm',
+        manager: 'npm',
+        name: 'root',
+        rootPath: '',
+        manifestPath: 'package.json',
+      },
     ]);
   });
 
@@ -489,10 +492,7 @@ describe('workspace bare-import resolution', () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
-      file(
-        'libs/ui/package.json',
-        JSON.stringify({ name: 'ui', exports: { '.': './index.js' } }),
-      ),
+      file('libs/ui/package.json', JSON.stringify({ name: 'ui', exports: { '.': './index.js' } })),
       file('libs/ui/index.js', ''),
       file('libs/ui/private.ts', ''),
       file('apps/x.ts', "import 'ui/private';\n"),

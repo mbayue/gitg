@@ -333,9 +333,7 @@ describe('requirements.txt dependencies', () => {
 
   it('treats a bare @ with no URL as malformed, not a dependency', async () => {
     const engine = await loadTestEngine();
-    const result = await engine.parseSnapshot([
-      file('requirements.txt', 'foo @\ndjango>=4.2\n'),
-    ]);
+    const result = await engine.parseSnapshot([file('requirements.txt', 'foo @\ndjango>=4.2\n')]);
 
     expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
       ['requirements.txt', 'manifest_malformed'],

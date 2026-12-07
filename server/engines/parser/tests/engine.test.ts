@@ -41,9 +41,9 @@ describe('createParserEngine', () => {
     const changed = input.runtimeWasm.slice();
     changed[0] = (changed[0] ?? 0) ^ 0xff;
 
-    await expect(
-      createParserEngine({ ...input, runtimeWasm: changed }),
-    ).rejects.toThrow(/runtime/i);
+    await expect(createParserEngine({ ...input, runtimeWasm: changed })).rejects.toThrow(
+      /runtime/i,
+    );
   });
 });
 

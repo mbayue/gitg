@@ -73,21 +73,21 @@ function unescapeGoString(text: string): string {
       continue;
     }
 
-    const escape = text[index + 1];
-    if (escape === undefined) {
+    const escaped = text[index + 1];
+    if (escaped === undefined) {
       out += '\\';
       break;
     }
 
-    if (escape === 'x' || escape === 'u' || escape === 'U') {
-      const width = escape === 'x' ? 2 : escape === 'u' ? 4 : 8;
+    if (escaped === 'x' || escaped === 'u' || escaped === 'U') {
+      const width = escaped === 'x' ? 2 : escaped === 'u' ? 4 : 8;
       const digits = text.slice(index + 2, index + 2 + width);
       if (digits.length === width && /^[0-9a-fA-F]+$/.test(digits)) {
         out += String.fromCodePoint(Number.parseInt(digits, 16));
         index += 2 + width;
         continue;
       }
-    } else if (escape >= '0' && escape <= '7') {
+    } else if (escaped >= '0' && escaped <= '7') {
       const digits = text.slice(index + 1, index + 4);
       if (/^[0-7]{3}$/.test(digits)) {
         out += String.fromCharCode(Number.parseInt(digits, 8));
@@ -95,7 +95,7 @@ function unescapeGoString(text: string): string {
         continue;
       }
     } else {
-      const mapped = SINGLE_ESCAPES.get(escape);
+      const mapped = SINGLE_ESCAPES.get(escaped);
       if (mapped !== undefined) {
         out += mapped;
         index += 2;
@@ -104,7 +104,7 @@ function unescapeGoString(text: string): string {
     }
 
     // Unknown or truncated escape: keep it as written.
-    out += `\\${escape}`;
+    out += `\\${escaped}`;
     index += 2;
   }
   return out;

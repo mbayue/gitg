@@ -71,12 +71,7 @@ function flattenUseTree(node: Node, limit: number): string[] {
   return paths;
 }
 
-function walkUseTree(
-  node: Node,
-  prefix: readonly string[],
-  paths: string[],
-  limit: number,
-): void {
+function walkUseTree(node: Node, prefix: readonly string[], paths: string[], limit: number): void {
   if (paths.length >= limit) return;
   switch (node.type) {
     case 'scoped_use_list': {

@@ -73,7 +73,7 @@ function heredocOpeners(instruction: string): Heredoc[] {
   return openers;
 }
 
-function logicalLines(content: string, escape: string): string[] {
+function logicalLines(content: string, continuation: string): string[] {
   const lines: string[] = [];
   let pending = '';
   const heredocs: Heredoc[] = [];
@@ -87,7 +87,7 @@ function logicalLines(content: string, escape: string): string[] {
     }
     const line = rawLine.trim();
     if (line === '' || line.startsWith('#')) continue;
-    if (line.endsWith(escape)) {
+    if (line.endsWith(continuation)) {
       pending += `${line.slice(0, -1)} `;
       continue;
     }

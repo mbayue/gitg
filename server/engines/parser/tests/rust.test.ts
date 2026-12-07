@@ -419,9 +419,14 @@ describe('Rust module path rules (2018)', () => {
     ]);
 
     const resolutions = new Map(
-      result.importReferences.map((ref) => [`${ref.fromPath}:${ref.specifier}`, ref.resolution] as const),
+      result.importReferences.map(
+        (ref) => [`${ref.fromPath}:${ref.specifier}`, ref.resolution] as const,
+      ),
     );
-    expect(resolutions.get('src/a.rs:super::*')).toEqual({ kind: 'file', targetPath: 'src/lib.rs' });
+    expect(resolutions.get('src/a.rs:super::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/lib.rs',
+    });
     expect(resolutions.get('src/a.rs:self::*')).toEqual({ kind: 'file', targetPath: 'src/a.rs' });
     expect(resolutions.get('src/b/mod.rs:super::*')).toEqual({
       kind: 'file',

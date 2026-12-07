@@ -278,9 +278,10 @@ describe('budgets, deadlines, and abort', () => {
 
     expect(result.truncated).toBe(true);
     expect(result.importReferences).toEqual([]);
-    expect(
-      result.diagnostics.map((diag) => [diag.path, diag.code] as const),
-    ).toContainEqual(['a.ts', 'aborted']);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code] as const)).toContainEqual([
+      'a.ts',
+      'aborted',
+    ]);
     expect(result.diagnostics.map((diag) => [diag.path, diag.code] as const)).toContainEqual([
       'b.ts',
       'aborted',
@@ -313,10 +314,7 @@ describe('budgets, deadlines, and abort', () => {
     let result: ParsedSnapshot;
     try {
       result = await engine.parseSnapshot(
-        [
-          file('a.ts', "import './x1';\n"),
-          file('b.ts', "import './x2';\nimport './x3';\n"),
-        ],
+        [file('a.ts', "import './x1';\n"), file('b.ts', "import './x2';\nimport './x3';\n")],
         { deadline: realNow() + 30_000 },
       );
     } finally {

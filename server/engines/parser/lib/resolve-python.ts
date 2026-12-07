@@ -146,8 +146,7 @@ function resolveRelative(
   // `from .missing import value` names a module, so it never falls back.
   return (
     moduleFile(base, segments, context) ??
-    (implicitModule ? moduleFile(base, [], context) : undefined) ??
-    { kind: 'unresolved' }
+    (implicitModule ? moduleFile(base, [], context) : undefined) ?? { kind: 'unresolved' }
   );
 }
 

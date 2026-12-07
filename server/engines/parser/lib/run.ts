@@ -27,8 +27,7 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   source_parse_failed: 'Source file contains syntax the grammar could not read.',
   source_parse_partial:
     'Source file was only partially parsed; the imports that were found are recorded.',
-  imports_capped:
-    'An import reference limit was exceeded; extra imports were dropped.',
+  imports_capped: 'An import reference limit was exceeded; extra imports were dropped.',
   dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
   parse_budget_exhausted:
     'Parsing stopped at the aggregate byte budget before this file; it only has a line count.',
