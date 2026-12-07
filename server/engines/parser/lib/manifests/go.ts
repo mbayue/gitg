@@ -134,6 +134,7 @@ export function parseGoMod(path: string, content: string, run: ParseRun): void {
 
 export function parseGoWork(path: string, content: string, run: ParseRun): void {
   const baseSegments = directorySegments(path);
+  const replaces: GoReplace[] = [];
   let malformed = false;
   let sawDirective = false;
   let block: GoBlock = null;
@@ -148,9 +149,13 @@ export function parseGoWork(path: string, content: string, run: ParseRun): void 
         block = null;
         continue;
       }
+      const tokens = tokenize(line);
       if (block === 'use') {
-        const tokens = tokenize(line);
         if (!recordUse(path, baseSegments, tokens[0], run)) malformed = true;
+      } else if (block === 'replace') {
+        const replacement = parseReplace(tokens);
+        if (replacement === undefined) malformed = true;
+        else replaces.push(replacement);
       }
       continue;
     }
@@ -169,12 +174,28 @@ export function parseGoWork(path: string, content: string, run: ParseRun): void 
         block = directive;
         continue;
       }
-      if (directive === 'use' && !recordUse(path, baseSegments, tokens[1], run)) malformed = true;
+      if (directive === 'use') {
+        if (!recordUse(path, baseSegments, tokens[1], run)) malformed = true;
+      } else {
+        const replacement = parseReplace(tokens.slice(1));
+        if (replacement === undefined) malformed = true;
+        else replaces.push(replacement);
+      }
     }
   }
 
   if (block !== null || !sawDirective) malformed = true;
   if (malformed) run.diagnose(path, 'manifest_malformed');
+
+  for (const replace of replaces) {
+    run.addGoWorkspaceReplace({
+      workPath: path,
+      from: replace.from,
+      ...(replace.fromVersion === undefined ? {} : { fromVersion: replace.fromVersion }),
+      to: replace.to,
+      ...(replace.toVersion === undefined ? {} : { toVersion: replace.toVersion }),
+    });
+  }
 }
 
 /** Adds the Go `Package`s that are only known once every manifest has been parsed. */
@@ -206,6 +227,8 @@ export function finalizeGoManifests(run: ParseRun): void {
     });
   }
   for (const workPath of [...missing].sort()) run.diagnose(workPath, 'manifest_malformed');
+
+  applyGoWorkspaceReplaces(run);
 }
 
 function recordUse(
@@ -230,22 +253,7 @@ function recordGoDependencies(
 ): void {
   // A version-qualified replace only applies to the require with that exact
   // version; an unversioned replace is the fallback for every version.
-  const unversioned = new Map<string, GoReplace>();
-  const byVersion = new Map<string, Map<string, GoReplace>>();
-  for (const replacement of replaces) {
-    if (replacement.fromVersion === undefined) {
-      if (!unversioned.has(replacement.from)) unversioned.set(replacement.from, replacement);
-      continue;
-    }
-    let versions = byVersion.get(replacement.from);
-    if (versions === undefined) {
-      versions = new Map<string, GoReplace>();
-      byVersion.set(replacement.from, versions);
-    }
-    if (!versions.has(replacement.fromVersion)) versions.set(replacement.fromVersion, replacement);
-  }
-  const replaceFor = (name: string, version: string): GoReplace | undefined =>
-    byVersion.get(name)?.get(version) ?? unversioned.get(name);
+  const replaceFor = createReplaceResolver(replaces);
 
   const requiredNames = new Set<string>();
   for (const requirement of requires) {
@@ -275,6 +283,75 @@ function recordGoDependencies(
       packageRootPath,
       replacedBy: replacementText(replacement),
     });
+  }
+}
+
+type ReplaceResolver = (name: string, version: string) => GoReplace | undefined;
+
+/** Version-qualified replaces win for that exact version; an unversioned replace is the fallback. */
+function createReplaceResolver(replaces: readonly GoReplace[]): ReplaceResolver {
+  const unversioned = new Map<string, GoReplace>();
+  const byVersion = new Map<string, Map<string, GoReplace>>();
+  for (const replacement of replaces) {
+    if (replacement.fromVersion === undefined) {
+      if (!unversioned.has(replacement.from)) unversioned.set(replacement.from, replacement);
+      continue;
+    }
+    let versions = byVersion.get(replacement.from);
+    if (versions === undefined) {
+      versions = new Map<string, GoReplace>();
+      byVersion.set(replacement.from, versions);
+    }
+    if (!versions.has(replacement.fromVersion)) versions.set(replacement.fromVersion, replacement);
+  }
+  return (name, version) => byVersion.get(name)?.get(version) ?? unversioned.get(name);
+}
+
+/** A `go.work` replace applies to every module the workspace uses and wins over its `go.mod`. */
+function applyGoWorkspaceReplaces(run: ParseRun): void {
+  if (run.goWorkspaceReplaces.length === 0) return;
+
+  const replacesByWork = new Map<string, GoReplace[]>();
+  for (const replacement of run.goWorkspaceReplaces) {
+    let replaces = replacesByWork.get(replacement.workPath);
+    if (replaces === undefined) {
+      replaces = [];
+      replacesByWork.set(replacement.workPath, replaces);
+    }
+    replaces.push({
+      from: replacement.from,
+      ...(replacement.fromVersion === undefined ? {} : { fromVersion: replacement.fromVersion }),
+      to: replacement.to,
+      ...(replacement.toVersion === undefined ? {} : { toVersion: replacement.toVersion }),
+    });
+  }
+
+  const membersByWork = new Map<string, string[]>();
+  for (const member of run.goWorkspaceMembers) {
+    let directories = membersByWork.get(member.workPath);
+    if (directories === undefined) {
+      directories = [];
+      membersByWork.set(member.workPath, directories);
+    }
+    directories.push(member.directory);
+  }
+
+  const resolvers = new Map<string, ReplaceResolver>();
+  for (const [workPath, replaces] of replacesByWork) {
+    const replaceFor = createReplaceResolver(replaces);
+    for (const directory of membersByWork.get(workPath) ?? []) {
+      resolvers.set(directory, replaceFor);
+    }
+  }
+
+  for (let index = 0; index < run.dependencies.length; index += 1) {
+    const dependency = run.dependencies[index];
+    if (dependency === undefined || dependency.ecosystem !== 'go') continue;
+    const replaceFor = resolvers.get(dependency.packageRootPath);
+    if (replaceFor === undefined) continue;
+    const replacement = replaceFor(dependency.name, dependency.versionSpec ?? '');
+    if (replacement === undefined) continue;
+    run.dependencies[index] = { ...dependency, replacedBy: replacementText(replacement) };
   }
 }
 

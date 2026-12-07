@@ -495,3 +495,34 @@ describe('Go manifest names', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 });
+
+describe('go.work replace directives', () => {
+  it('applies a go.work replace to a member go.mod requirement', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.work', 'go 1.22\n\nuse ./m\n\nreplace example.com/x => ./x\n'),
+      file('m/go.mod', 'module example.com/m\n\nrequire example.com/x v1.0.0\n'),
+      file('m/main.go', 'package main\n'),
+    ]);
+
+    expect(result.dependencies.map((dep) => [dep.name, dep.replacedBy ?? null])).toEqual([
+      ['example.com/x', './x'],
+    ]);
+  });
+
+  it('lets a go.work replace win over a go.mod replace', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.work', 'go 1.22\n\nuse ./m\n\nreplace example.com/x => ./x\n'),
+      file(
+        'm/go.mod',
+        'module example.com/m\n\nrequire example.com/x v1.0.0\n\nreplace example.com/x => ../wrong\n',
+      ),
+      file('m/main.go', 'package main\n'),
+    ]);
+
+    expect(result.dependencies.map((dep) => [dep.name, dep.replacedBy ?? null])).toEqual([
+      ['example.com/x', './x'],
+    ]);
+  });
+});

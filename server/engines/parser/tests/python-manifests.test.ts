@@ -443,3 +443,28 @@ describe('requirements.txt dependencies', () => {
     expect(rows(result.dependencies)).toEqual([['django', '>=4.2', 'prod', 'requirements.txt']]);
   });
 });
+
+describe('requirements.txt VCS lines', () => {
+  it('records the #egg name for a plain non-editable VCS line', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'requirements.txt',
+        [
+          'git+https://github.com/x/SomeProject.git#egg=SomeProject',
+          '-e git+https://example.com/repo.git#egg=Other',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([
+      ['Other', null, 'prod', 'requirements.txt'],
+      ['SomeProject', null, 'prod', 'requirements.txt'],
+    ]);
+    expect(result.dependencies.map((dep) => [dep.name, dep.reference ?? null])).toEqual([
+      ['Other', 'editable'],
+      ['SomeProject', null],
+    ]);
+  });
+});
