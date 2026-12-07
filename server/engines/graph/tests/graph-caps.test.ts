@@ -295,7 +295,8 @@ describe('cap wall-clock guard', () => {
 
   it('applies both caps in near-linear time over attacker-sized sets', () => {
     // 20k files / 60k import references. A nested scan over two attacker-sized
-    // sets would take minutes; linear or n-log-n passes well under this guard.
+    // sets would take minutes (the old node cap took ~2 minutes); linear or
+    // n-log-n passes near 300 ms, so 1.5 s leaves 5x headroom.
     const input = attackerSizedInput();
     const startedAt = performance.now();
     const result = buildGraph(input);
@@ -304,6 +305,6 @@ describe('cap wall-clock guard', () => {
     expect(result.truncated).toBe(true);
     expect(result.graph.order).toBeLessThanOrEqual(6_000);
     expect(result.graph.size).toBeLessThanOrEqual(8_000);
-    expect(elapsedMs).toBeLessThan(4_000);
+    expect(elapsedMs).toBeLessThan(1_500);
   }, 30_000);
 });
