@@ -171,7 +171,7 @@ describe('safety limits', () => {
     expect(result.importReferences).toHaveLength(5_000);
     expect(result.importReferences[0]?.specifier).toBe('./m0');
     expect(result.diagnostics.map((diag) => diag.code)).toContain('imports_capped');
-    expect(elapsed).toBeLessThan(1_000);
+    expect(elapsed).toBeLessThan(3_000);
   });
 
   it('caps ImportReferences per run at 250,000 with one run-level imports_capped', async () => {

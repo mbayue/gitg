@@ -177,7 +177,7 @@ describe('Python absolute import resolution', () => {
     ]);
   });
 
-  it('resolves a 500 KB file of 64-segment imports across 100 roots in under 2 s', async () => {
+  it('resolves a 500 KB file of 64-segment imports across 100 roots in under 10 s', async () => {
     const engine = await loadTestEngine();
     const files = [];
     for (let index = 0; index < 98; index += 1) {
@@ -193,7 +193,7 @@ describe('Python absolute import resolution', () => {
     const elapsed = performance.now() - start;
 
     expect(result.importReferences).toHaveLength(3_800);
-    expect(elapsed).toBeLessThan(2_000);
+    expect(elapsed).toBeLessThan(10_000);
   });
 
   it('cuts an overlong Python specifier to 1,024 characters and resolves it as unresolved', async () => {

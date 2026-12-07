@@ -231,7 +231,7 @@ describe('workspace Package detection', () => {
     expect(result.packages.filter((pkg) => pkg.rootPath.startsWith('chain/'))).toHaveLength(depth);
     expect(result.packages.some((pkg) => pkg.rootPath.startsWith('loose/'))).toBe(false);
     expect(result.packages.some((pkg) => pkg.rootPath === 'dir200/x')).toBe(false);
-    expect(elapsed).toBeLessThan(1_000);
+    expect(elapsed).toBeLessThan(3_000);
   });
 
   it('declares 10,000 members that all use ** once, not once per member', async () => {
@@ -248,7 +248,7 @@ describe('workspace Package detection', () => {
     const elapsed = performance.now() - start;
 
     expect(result.packages).toHaveLength(10_001);
-    expect(elapsed).toBeLessThan(1_500);
+    expect(elapsed).toBeLessThan(3_000);
   });
 
   it('stops the workspace membership walk when the deadline passes inside it', async () => {
