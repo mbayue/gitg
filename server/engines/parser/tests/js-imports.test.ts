@@ -221,4 +221,34 @@ describe('Dockerfile manifest', () => {
     ]);
     expect(result.dependencies.every((dep) => dep.ecosystem === 'docker')).toBe(true);
   });
+
+  it('ignores FROM lines inside a heredoc body', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'Dockerfile',
+        [
+          'FROM alpine:3.20',
+          'RUN <<EOF',
+          'FROM attacker:9',
+          'EOF',
+          'RUN <<-"END"',
+          '\tFROM evil:1',
+          '\tEND',
+          'FROM node:22',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(result.dependencies.map((dep) => dep.name)).toEqual(['alpine', 'node']);
+  });
+
+  it('honours a leading # escape directive for line continuation', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Dockerfile', '# escape=`\nFROM node:22 `\n  AS build\nFROM build\n'),
+    ]);
+
+    expect(result.dependencies.map((dep) => dep.name)).toEqual(['node']);
+  });
 });
