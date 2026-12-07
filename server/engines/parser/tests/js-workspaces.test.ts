@@ -208,6 +208,58 @@ describe('workspace Package detection', () => {
     expect(elapsed).toBeLessThan(1_000);
   });
 
+  it('declares 10,000 members that all use ** once, not once per member', async () => {
+    const engine = await loadTestEngine();
+    const files = [file('package.json', JSON.stringify({ name: 'root', workspaces: ['**'] }))];
+    for (let index = 0; index < 10_000; index += 1) {
+      files.push(
+        file(
+          `m${index}/package.json`,
+          JSON.stringify({ name: `m${index}`, workspaces: ['**'] }),
+        ),
+      );
+    }
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot(files);
+    const elapsed = performance.now() - start;
+
+    expect(result.packages).toHaveLength(10_001);
+    expect(elapsed).toBeLessThan(1_500);
+  });
+
+  it('stops the workspace membership walk when the deadline passes inside it', async () => {
+    const engine = await loadTestEngine();
+    const realNow = Date.now;
+    let armed = false;
+    Date.now = (): number => {
+      if (armed) return realNow() + 60_000;
+      const stack = new Error().stack ?? '';
+      if (stack.includes('activeWorkspaceMemberDirectories')) {
+        armed = true;
+        return realNow() + 60_000;
+      }
+      return realNow();
+    };
+
+    const files = [file('package.json', JSON.stringify({ name: 'root', workspaces: ['**'] }))];
+    for (let index = 0; index < 100; index += 1) {
+      files.push(file(`m${index}/package.json`, JSON.stringify({ name: `m${index}` })));
+    }
+
+    let result;
+    try {
+      result = await engine.parseSnapshot(files, { deadline: realNow() + 30_000 });
+    } finally {
+      Date.now = realNow;
+    }
+
+    expect(result.truncated).toBe(true);
+    expect(result.packages).toEqual([
+      { ecosystem: 'npm', manager: 'npm', name: 'root', rootPath: '', manifestPath: 'package.json' },
+    ]);
+  });
+
   it('caps workspace globs at 200 patterns and sets truncated with a diagnostic', async () => {
     const engine = await loadTestEngine();
     const patterns = Array.from({ length: 201 }, (_, index) => `dir${index}/*`);
