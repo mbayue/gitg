@@ -538,18 +538,49 @@ describe('production wasm loader', () => {
 });
 
 describe('token encryption', () => {
-  it('round-trips a token and rejects a tampered ciphertext', () => {
-    const key = 'k'.repeat(32);
-    const encrypted = encryptToken(key, 'ghp_private_token_value');
+  const KEY = 'k'.repeat(32);
+  const TOKEN = 'ghp_private_token_value';
+  const ANALYSIS_ID = '3f6a1d6e-1c5f-4b8e-9d47-2b1f0c9a7e11';
 
-    expect(encrypted).not.toContain('ghp_private_token_value');
-    expect(decryptToken(key, encrypted)).toBe('ghp_private_token_value');
-
+  function tamper(part: number): string {
+    const encrypted = encryptToken(KEY, TOKEN, ANALYSIS_ID);
     const parts = encrypted.split('.');
-    const ciphertext = parts[3] ?? '';
-    const tamperedCiphertext = `${ciphertext[0] === 'A' ? 'B' : 'A'}${ciphertext.slice(1)}`;
-    const tampered = [parts[0], parts[1], parts[2], tamperedCiphertext].join('.');
-    expect(() => decryptToken(key, tampered)).toThrow();
+    expect(parts).toHaveLength(4);
+    expect(parts[0]).toBe('v1');
+    const value = parts[part] ?? '';
+    const flipped = `${value[0] === 'A' ? 'B' : 'A'}${value.slice(1)}`;
+    parts[part] = flipped;
+    return parts.join('.');
+  }
+
+  it('round-trips a token under its analysis id and never stores it in plaintext', () => {
+    const encrypted = encryptToken(KEY, TOKEN, ANALYSIS_ID);
+
+    expect(encrypted).not.toContain(TOKEN);
+    expect(encrypted.startsWith('v1.')).toBe(true);
+    expect(decryptToken(KEY, encrypted, ANALYSIS_ID)).toBe(TOKEN);
+  });
+
+  it('uses a fresh random IV for every encryption', () => {
+    const first = encryptToken(KEY, TOKEN, ANALYSIS_ID).split('.')[1];
+    const second = encryptToken(KEY, TOKEN, ANALYSIS_ID).split('.')[1];
+    expect(first).not.toBe(second);
+  });
+
+  it('rejects a tampered ciphertext, IV, or auth tag', () => {
+    for (const part of [1, 2, 3]) {
+      expect(() => decryptToken(KEY, tamper(part), ANALYSIS_ID)).toThrow();
+    }
+  });
+
+  it('rejects a different analysis id as additional authenticated data', () => {
+    const encrypted = encryptToken(KEY, TOKEN, ANALYSIS_ID);
+    expect(() => decryptToken(KEY, encrypted, crypto.randomUUID())).toThrow();
+  });
+
+  it('rejects decryption under a different key', () => {
+    const encrypted = encryptToken(KEY, TOKEN, ANALYSIS_ID);
+    expect(() => decryptToken('z'.repeat(32), encrypted, ANALYSIS_ID)).toThrow();
   });
 });
 
