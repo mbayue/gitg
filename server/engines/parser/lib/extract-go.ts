@@ -5,8 +5,10 @@ import { MAX_IMPORTS_PER_FILE } from './run';
 /**
  * One `ImportReference` per import spec, single or grouped. Aliases (including
  * blank `_` and dot `.`) do not change the path, so only the path is captured.
- * Collection stops just past the per-file cap so a dense file never
- * materializes tens of thousands of raw imports.
+ * The whole string literal is captured and Go-unquoted (`\\x2f`, `\\u0061`,
+ * `\\\"`, `\\\\`); raw strings are taken verbatim. Collection stops just past
+ * the per-file cap so a dense file never materializes tens of thousands of
+ * raw imports.
  */
 export function extractGoImports(tree: Tree, query: Query): SourceExtraction {
   const imports: RawImport[] = [];
@@ -23,7 +25,7 @@ export function extractGoImports(tree: Tree, query: Query): SourceExtraction {
     seen.add(key);
 
     imports.push({
-      specifier: path.text,
+      specifier: goUnquote(path.text),
       line: spec.startPosition.row + 1,
       typeOnly: false,
       dynamicExpression: false,
@@ -31,4 +33,79 @@ export function extractGoImports(tree: Tree, query: Query): SourceExtraction {
   }
 
   return { imports, exportCount: 0 };
+}
+
+/** Strips the quotes of a Go string literal, unescaping interpreted strings. */
+function goUnquote(literal: string): string {
+  if (literal.length >= 2 && literal.startsWith('`') && literal.endsWith('`')) {
+    return literal.slice(1, -1);
+  }
+  if (literal.length >= 2 && literal.startsWith('"') && literal.endsWith('"')) {
+    return unescapeGoString(literal.slice(1, -1));
+  }
+  return literal;
+}
+
+const SINGLE_ESCAPES: ReadonlyMap<string, string> = new Map([
+  ['a', '\x07'],
+  ['b', '\x08'],
+  ['f', '\x0C'],
+  ['n', '\n'],
+  ['r', '\r'],
+  ['t', '\t'],
+  ['v', '\x0B'],
+  ['\\', '\\'],
+  ['"', '"'],
+  ["'", "'"],
+]);
+
+/** Go escape sequences: `\x2f`, `\u0061`, `\U0001F600`, octal, and single chars. */
+function unescapeGoString(text: string): string {
+  if (!text.includes('\\')) return text;
+
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index] ?? '';
+    if (char !== '\\') {
+      out += char;
+      index += 1;
+      continue;
+    }
+
+    const escape = text[index + 1];
+    if (escape === undefined) {
+      out += '\\';
+      break;
+    }
+
+    if (escape === 'x' || escape === 'u' || escape === 'U') {
+      const width = escape === 'x' ? 2 : escape === 'u' ? 4 : 8;
+      const digits = text.slice(index + 2, index + 2 + width);
+      if (digits.length === width && /^[0-9a-fA-F]+$/.test(digits)) {
+        out += String.fromCodePoint(Number.parseInt(digits, 16));
+        index += 2 + width;
+        continue;
+      }
+    } else if (escape >= '0' && escape <= '7') {
+      const digits = text.slice(index + 1, index + 4);
+      if (/^[0-7]{3}$/.test(digits)) {
+        out += String.fromCharCode(Number.parseInt(digits, 8));
+        index += 4;
+        continue;
+      }
+    } else {
+      const mapped = SINGLE_ESCAPES.get(escape);
+      if (mapped !== undefined) {
+        out += mapped;
+        index += 2;
+        continue;
+      }
+    }
+
+    // Unknown or truncated escape: keep it as written.
+    out += `\\${escape}`;
+    index += 2;
+  }
+  return out;
 }

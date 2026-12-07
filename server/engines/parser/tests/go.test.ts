@@ -230,6 +230,45 @@ describe('Go ImportReferences', () => {
     ]);
   });
 
+  it('captures the whole Go string literal and unquotes its escapes', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/m\n'),
+      file(
+        'main.go',
+        [
+          'package main',
+          '',
+          'import (',
+          '\t"example.com/m/pkg\\x2fsub"',
+          '\t"example.com/m/esc\\u0061ped"',
+          '\t"example.com/m/back\\\\slash"',
+          '\t"example.com/m/q\\"uote"',
+          '\t`example.com/m/raw`',
+          '\t"example.com/m/plain"',
+          ')',
+          '',
+        ].join('\n'),
+      ),
+      file('pkg/sub/x.go', 'package sub\n'),
+      file('esc/ped/x.go', 'package ped\n'),
+      file('plain/x.go', 'package plain\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.specifier)).toEqual([
+      'example.com/m/pkg/sub',
+      'example.com/m/escaped',
+      'example.com/m/back\\slash',
+      'example.com/m/q"uote',
+      'example.com/m/raw',
+      'example.com/m/plain',
+    ]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'directory',
+      targetPath: 'pkg/sub',
+    });
+  });
+
   it('marks an import of a module directory with no Go files unresolved', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
