@@ -355,8 +355,13 @@ export class ParseRun {
   }
 
   addWorkspace(manifestPath: string, name: string, entry: WorkspaceEntry): void {
-    const cappedName = this.capName(manifestPath, name);
-    if (!this.workspaces.has(cappedName)) this.workspaces.set(cappedName, entry);
+    // An overlong name is still reported and its Package keeps the cut-off name,
+    // but it never enters the lookup, so the truncation cannot alias a real name.
+    if (name.length > MAX_NAME_LENGTH) {
+      this.cap(manifestPath, 'name_too_long');
+      return;
+    }
+    if (!this.workspaces.has(name)) this.workspaces.set(name, entry);
   }
 
   addImports(path: string, references: readonly ImportReference[]): readonly ImportReference[] {

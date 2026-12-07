@@ -477,6 +477,23 @@ describe('workspace bare-import resolution', () => {
     ]);
   });
 
+  it('reports an overlong workspace name without adding it to the bare-import lookup', async () => {
+    const engine = await loadTestEngine();
+    const long = 'p'.repeat(2_000);
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file('libs/pkg/package.json', JSON.stringify({ name: long })),
+      file('libs/pkg/index.ts', ''),
+      // The 1,024-character truncation must not masquerade as a real workspace name.
+      file('apps/x.ts', `import '${long.slice(0, 1_024)}';\n`),
+    ]);
+
+    expect(result.packages.some((pkg) => pkg.rootPath === 'libs/pkg')).toBe(true);
+    expect(result.diagnostics.some((diag) => diag.code === 'name_too_long')).toBe(true);
+    const reference = result.importReferences.find((ref) => ref.fromPath === 'apps/x.ts');
+    expect(reference?.resolution.kind).not.toBe('workspace');
+  });
+
   it('falls back to module, main, and types when there is no exports field', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
