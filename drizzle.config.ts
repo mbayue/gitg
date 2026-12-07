@@ -11,4 +11,6 @@ export default defineConfig({
   },
   strict: true,
   verbose: true,
+  // pg-boss owns the `pgboss` schema; never diff or drop it from Drizzle.
+  schemaFilter: ['public'],
 });

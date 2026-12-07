@@ -123,7 +123,7 @@ describe('runMigrations', () => {
         const applied = await database.pool.query<{ count: string }>(
           'SELECT count(*)::text AS count FROM drizzle.__drizzle_migrations',
         );
-        expect(applied.rows[0]?.count).toBe('1');
+        expect(applied.rows[0]?.count).toBe('2');
       } finally {
         await database.close();
       }
@@ -136,7 +136,7 @@ describe('runMigrations', () => {
         const applied = await rerun.pool.query<{ count: string }>(
           'SELECT count(*)::text AS count FROM drizzle.__drizzle_migrations',
         );
-        expect(applied.rows[0]?.count).toBe('1');
+        expect(applied.rows[0]?.count).toBe('2');
       } finally {
         await rerun.close();
       }

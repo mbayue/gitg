@@ -3,6 +3,8 @@ import { type App, createApp } from '@server/app';
 import type { Env } from '@server/config/env';
 import { createDatabase, createDatabaseHealthCheck, type Database } from '@server/db';
 import { createLogger, serializeErrorForLog } from '@server/lib/logger';
+import { type AnalysisService, createAnalysisService } from '@server/modules/analyses';
+import { createRepositoryService } from '@server/modules/repositories';
 import type { Logger } from 'pino';
 
 export interface GracefulShutdownTargets {
@@ -64,6 +66,7 @@ export interface StartServerOptions {
 export interface ServerLifecycle {
   readonly app: App;
   readonly database: Database;
+  readonly analysisService: AnalysisService;
   readonly shutdown: () => Promise<void>;
 }
 
@@ -75,11 +78,33 @@ export interface ServerLifecycle {
 export function startServer(options: StartServerOptions): ServerLifecycle {
   const logger = options.logger ?? createLogger({ level: options.env.LOG_LEVEL });
   const database = createDatabase(options.env.DATABASE_URL, { logger });
+  const repositoryService = createRepositoryService({
+    hmacSecret: options.env.TOKEN_HMAC_SECRET,
+    serverToken: options.env.GITHUB_TOKEN,
+    logger,
+  });
+  const analysisService = createAnalysisService({
+    database,
+    databaseUrl: options.env.DATABASE_URL,
+    repositoryService,
+    logger,
+    hmacSecret: options.env.TOKEN_HMAC_SECRET,
+    workerMode: options.env.WORKER_MODE,
+    ...(options.env.TOKEN_ENCRYPTION_KEY !== undefined
+      ? { tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY }
+      : {}),
+  });
   const app = createApp({
     env: options.env,
     logger,
     checkHealth: createDatabaseHealthCheck(database),
     staticDir: options.staticDir,
+    repositoryService,
+    analysisService,
+  });
+
+  const analysisReady = analysisService.start().catch((error: unknown) => {
+    logger.error({ err: serializeErrorForLog(error) }, 'Failed to start the analyses service');
   });
 
   const port = options.port ?? options.env.PORT;
@@ -87,6 +112,8 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
 
   const baseShutdown = createGracefulShutdown({
     stopServer: async () => {
+      await analysisReady;
+      await analysisService.stop();
       await app.stop();
     },
     closeDatabase: () => database.close(),
@@ -135,5 +162,5 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
 
   logger.info({ port, nodeEnv: options.env.NODE_ENV }, 'gitg HTTP server listening');
 
-  return { app, database, shutdown };
+  return { app, database, analysisService, shutdown };
 }

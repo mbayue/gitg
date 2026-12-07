@@ -1,0 +1,757 @@
+import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db';
+import { analyses, graphSnapshots, repositories } from '@server/db';
+import { ApiProblemError } from '@server/lib/http/problem';
+import { serializeErrorForLog } from '@server/lib/logger';
+import type { RepositoryService } from '@server/modules/repositories';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import type { Job } from 'pg-boss';
+import type { Logger } from 'pino';
+import { ComputeError, ComputePool } from './compute-pool';
+import type { ComputeResult, ComputeStage } from './compute-protocol';
+import { reportStage } from './events';
+import {
+  ANALYSIS_QUEUE,
+  ANALYZER_VERSION,
+  type AnalysisGraphView,
+  type AnalysisJobData,
+  type AnalysisStage,
+  type AnalysisStatus,
+  type AnalysisView,
+  STAGE_PROGRESS,
+} from './model';
+import { createAnalysisQueue } from './queue';
+import { canReadAnalysis, resolveAnalysisScope } from './scope';
+import { decryptToken, encryptToken } from './token-crypto';
+
+export interface RequestAnalysisInput {
+  readonly owner: string;
+  readonly repo: string;
+  readonly ref?: string;
+  readonly token?: string;
+}
+
+export type RequestAnalysisResult =
+  | { readonly kind: 'completed'; readonly analysis: AnalysisView }
+  | { readonly kind: 'accepted'; readonly analysisId: string; readonly status: AnalysisStatus };
+
+export interface AnalysisReadQuery {
+  readonly token?: string;
+}
+
+export interface AnalysisGraphQuery {
+  readonly owner: string;
+  readonly repo: string;
+  readonly ref?: string;
+  readonly token?: string;
+}
+
+export interface AnalysisServiceOptions {
+  readonly database: Database;
+  readonly databaseUrl: string;
+  readonly repositoryService: RepositoryService;
+  readonly logger: Logger;
+  readonly hmacSecret: string;
+  readonly workerMode: 'inline' | 'off';
+  readonly tokenEncryptionKey?: string;
+  readonly now?: () => number;
+  readonly jobTimeoutMs?: number;
+  readonly parseDeadlineMs?: number;
+  readonly queueSizeLimit?: number;
+}
+
+export interface AnalysisService {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  requestAnalysis(input: RequestAnalysisInput): Promise<RequestAnalysisResult>;
+  getAnalysis(id: string, query?: AnalysisReadQuery): Promise<AnalysisView>;
+  getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
+}
+
+const DEFAULT_PARSE_DEADLINE_MS = 90_000;
+const DEFAULT_QUEUE_SIZE_LIMIT = 50;
+const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
+
+type IdentityOutcome =
+  | { readonly kind: 'completed'; readonly row: AnalysisRow }
+  | { readonly kind: 'accepted'; readonly row: AnalysisRow }
+  | { readonly kind: 'created'; readonly row: AnalysisRow };
+
+type AnalysisRow = typeof analyses.$inferSelect;
+
+interface AnalysisWithRepository {
+  readonly analysis: AnalysisRow;
+  readonly repository: RepositoryRow;
+}
+
+function normalizeToken(token: string | undefined): string | null {
+  if (typeof token !== 'string') return null;
+  const trimmed = token.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '23505'
+  );
+}
+
+function analysisNotFound(): ApiProblemError {
+  return new ApiProblemError(
+    404,
+    'No completed analysis exists for this repository and revision.',
+    {
+      type: 'https://gitg.xyz/problems/analysis-not-found',
+      title: 'Analysis Not Found',
+    },
+  );
+}
+
+function repositoryNotFound(): ApiProblemError {
+  return new ApiProblemError(404, 'The repository was not found.', {
+    type: 'https://gitg.xyz/problems/repository-not-found',
+    title: 'Repository Not Found',
+  });
+}
+
+function toMetadataJson(metadata: RepositoryMetadataJson): RepositoryMetadataJson {
+  return metadata;
+}
+
+function toView(analysis: AnalysisRow, repository: RepositoryRow): AnalysisView {
+  return {
+    id: analysis.id,
+    repository: {
+      owner: repository.owner,
+      repo: repository.name,
+      fullName: repository.fullName,
+    },
+    commitSha: analysis.commitSha,
+    ref: analysis.ref,
+    status: analysis.status,
+    stage: analysis.stage,
+    progress: analysis.progress,
+    errorCode: analysis.errorCode,
+    truncated: analysis.truncated,
+    counts: analysis.counts ?? null,
+    packages: analysis.packages ?? null,
+    dependencies: analysis.dependencies ?? null,
+    diagnostics: analysis.diagnostics ?? null,
+    createdAt: analysis.createdAt.toISOString(),
+    updatedAt: analysis.updatedAt.toISOString(),
+    startedAt: analysis.startedAt?.toISOString() ?? null,
+    completedAt: analysis.completedAt?.toISOString() ?? null,
+  };
+}
+
+function stageProgress(stage: ComputeStage): {
+  readonly stage: AnalysisStage;
+  readonly progress: number;
+} {
+  const mapped = stage as AnalysisStage;
+  return { stage: mapped, progress: STAGE_PROGRESS[mapped] };
+}
+
+/**
+ * The single analysis service: it owns creating and transitioning `analyses`
+ * rows, writes every stage through {@link reportStage}, and drives the
+ * `pg-boss` consumer plus the warm compute worker.
+ */
+class AnalysisServiceImpl implements AnalysisService {
+  readonly #database: Database;
+  readonly #databaseUrl: string;
+  readonly #repositoryService: RepositoryService;
+  readonly #logger: Logger;
+  readonly #hmacSecret: string;
+  readonly #workerMode: 'inline' | 'off';
+  readonly #tokenEncryptionKey: string | undefined;
+  readonly #now: () => number;
+  readonly #jobTimeoutMs: number | undefined;
+  readonly #parseDeadlineMs: number;
+  readonly #queueSizeLimit: number;
+
+  #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
+  #pool: ComputePool | null = null;
+  #started = false;
+
+  constructor(options: AnalysisServiceOptions) {
+    this.#database = options.database;
+    this.#databaseUrl = options.databaseUrl;
+    this.#repositoryService = options.repositoryService;
+    this.#logger = options.logger;
+    this.#hmacSecret = options.hmacSecret;
+    this.#workerMode = options.workerMode;
+    this.#tokenEncryptionKey = options.tokenEncryptionKey;
+    this.#now = options.now ?? (() => Date.now());
+    this.#jobTimeoutMs = options.jobTimeoutMs;
+    this.#parseDeadlineMs = options.parseDeadlineMs ?? DEFAULT_PARSE_DEADLINE_MS;
+    this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
+  }
+
+  async start(): Promise<void> {
+    if (this.#started) return;
+    this.#started = true;
+
+    try {
+      this.#boss = await createAnalysisQueue({
+        connectionString: this.#databaseUrl,
+        logger: this.#logger,
+      });
+      this.#pool = new ComputePool({
+        logger: this.#logger,
+        ...(this.#jobTimeoutMs !== undefined ? { jobTimeoutMs: this.#jobTimeoutMs } : {}),
+      });
+
+      if (this.#workerMode === 'inline') {
+        await this.#pool.start();
+        await this.#boss.work<AnalysisJobData>(
+          ANALYSIS_QUEUE,
+          { batchSize: 1, pollingIntervalSeconds: 0.5 },
+          async (jobs) => {
+            for (const job of jobs) await this.#handleJob(job);
+          },
+        );
+      }
+    } catch (error) {
+      this.#started = false;
+      throw error;
+    }
+  }
+
+  async stop(): Promise<void> {
+    const pool = this.#pool;
+    this.#pool = null;
+    if (pool !== null) await pool.stop();
+
+    const boss = this.#boss;
+    this.#boss = null;
+    if (boss !== null) await boss.stop({ graceful: true, timeout: 30_000 });
+
+    this.#started = false;
+  }
+
+  async requestAnalysis(input: RequestAnalysisInput): Promise<RequestAnalysisResult> {
+    const token = normalizeToken(input.token);
+    const resolution = await this.#repositoryService.resolveRepository({
+      owner: input.owner,
+      repo: input.repo,
+      ...(input.ref !== undefined ? { ref: input.ref } : {}),
+      ...(token !== null ? { token } : {}),
+    });
+
+    const sha = resolution.revision.sha;
+    if (sha === null) {
+      throw new ApiProblemError(422, 'The repository has no commits to analyze.');
+    }
+
+    const owner = resolution.repository.owner.toLowerCase();
+    const repo = resolution.repository.repo.toLowerCase();
+    const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+    const encryptedToken =
+      token !== null && resolution.repository.private ? this.#encryptToken(token) : undefined;
+    const metadata = toMetadataJson({
+      fullName: resolution.repository.fullName,
+      url: resolution.repository.url,
+      description: resolution.repository.description,
+      defaultBranch: resolution.repository.defaultBranch,
+      stars: resolution.repository.stars,
+      forks: resolution.repository.forks,
+      language: resolution.repository.language,
+      topics: resolution.repository.topics,
+      license: resolution.repository.license,
+      createdAt: resolution.repository.createdAt,
+      updatedAt: resolution.repository.updatedAt,
+    });
+
+    let outcome: IdentityOutcome;
+    try {
+      outcome = await this.#createOrJoin({
+        owner,
+        repo,
+        sha,
+        ref: resolution.revision.ref,
+        scope,
+        metadata,
+        isPrivate: resolution.repository.private,
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const existing = await this.#findExisting(owner, repo, sha, scope);
+      if (existing === null) throw error;
+      outcome =
+        existing.analysis.status === 'completed'
+          ? { kind: 'completed', row: existing.analysis }
+          : { kind: 'accepted', row: existing.analysis };
+    }
+
+    if (outcome.kind === 'created') {
+      await this.#enqueue(outcome.row, {
+        owner,
+        repo,
+        sha,
+        scope,
+        ...(encryptedToken !== undefined ? { encryptedToken } : {}),
+      });
+    }
+
+    if (outcome.kind === 'completed') {
+      return {
+        kind: 'completed',
+        analysis: toView(outcome.row, await this.#repositoryRow(outcome.row)),
+      };
+    }
+
+    return { kind: 'accepted', analysisId: outcome.row.id, status: outcome.row.status };
+  }
+
+  async getAnalysis(id: string, query: AnalysisReadQuery = {}): Promise<AnalysisView> {
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    if (row === undefined) throw analysisNotFound();
+
+    const token = normalizeToken(query.token);
+    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
+      throw repositoryNotFound();
+    }
+
+    return toView(row.analysis, row.repository);
+  }
+
+  async getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView> {
+    const token = normalizeToken(query.token);
+    const resolution = await this.#repositoryService.resolveRepository({
+      owner: query.owner,
+      repo: query.repo,
+      ...(query.ref !== undefined ? { ref: query.ref } : {}),
+      ...(token !== null ? { token } : {}),
+    });
+
+    const sha = resolution.revision.sha;
+    if (sha === null) throw analysisNotFound();
+
+    const owner = resolution.repository.owner.toLowerCase();
+    const repo = resolution.repository.repo.toLowerCase();
+    const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
+      .where(
+        and(
+          eq(repositories.owner, owner),
+          eq(repositories.name, repo),
+          eq(analyses.commitSha, sha),
+          eq(analyses.scope, scope),
+          eq(analyses.analyzerVersion, ANALYZER_VERSION),
+          eq(analyses.status, 'completed'),
+        ),
+      )
+      .limit(1);
+
+    if (row === undefined) throw analysisNotFound();
+    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
+      throw repositoryNotFound();
+    }
+
+    return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
+  }
+
+  #encryptToken(token: string): string {
+    if (this.#tokenEncryptionKey === undefined) {
+      throw new ApiProblemError(
+        503,
+        'Private-repository analysis is not configured on this server.',
+      );
+    }
+    return encryptToken(this.#tokenEncryptionKey, token);
+  }
+
+  #decryptToken(payload: string): string {
+    if (this.#tokenEncryptionKey === undefined) {
+      throw new ApiProblemError(
+        503,
+        'Private-repository analysis is not configured on this server.',
+      );
+    }
+    return decryptToken(this.#tokenEncryptionKey, payload);
+  }
+
+  async #createOrJoin(input: {
+    readonly owner: string;
+    readonly repo: string;
+    readonly sha: string;
+    readonly ref: string;
+    readonly scope: string;
+    readonly metadata: RepositoryMetadataJson;
+    readonly isPrivate: boolean;
+  }): Promise<IdentityOutcome> {
+    const now = new Date(this.#now());
+
+    return this.#database.db.transaction(async (tx) => {
+      const [repository] = await tx
+        .insert(repositories)
+        .values({
+          owner: input.owner,
+          name: input.repo,
+          fullName: input.metadata.fullName,
+          private: input.isPrivate,
+          metadata: input.metadata,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [repositories.owner, repositories.name],
+          set: {
+            fullName: input.metadata.fullName,
+            private: input.isPrivate,
+            metadata: input.metadata,
+            updatedAt: now,
+          },
+        })
+        .returning();
+
+      if (repository === undefined) {
+        throw new Error('Repository upsert returned no row.');
+      }
+
+      const [existing] = await tx
+        .select()
+        .from(analyses)
+        .where(
+          and(
+            eq(analyses.repositoryId, repository.id),
+            eq(analyses.commitSha, input.sha),
+            eq(analyses.scope, input.scope),
+            eq(analyses.analyzerVersion, ANALYZER_VERSION),
+            inArray(analyses.status, ['queued', 'running', 'completed']),
+          ),
+        )
+        .orderBy(asc(analyses.createdAt))
+        .limit(1);
+
+      if (existing !== undefined) {
+        return existing.status === 'completed'
+          ? { kind: 'completed', row: existing }
+          : { kind: 'accepted', row: existing };
+      }
+
+      const [queued] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(analyses)
+        .where(eq(analyses.status, 'queued'));
+      if ((queued?.count ?? 0) >= this.#queueSizeLimit) {
+        throw new ApiProblemError(503, 'The analysis queue is full. Try again shortly.', {
+          headers: { 'retry-after': String(QUEUE_FULL_RETRY_AFTER_SECONDS) },
+        });
+      }
+
+      const [created] = await tx
+        .insert(analyses)
+        .values({
+          repositoryId: repository.id,
+          commitSha: input.sha,
+          ref: input.ref,
+          scope: input.scope,
+          analyzerVersion: ANALYZER_VERSION,
+          status: 'queued',
+          stage: 'analysis.queued',
+          progress: STAGE_PROGRESS['analysis.queued'],
+          updatedAt: now,
+        })
+        .returning();
+
+      if (created === undefined) {
+        throw new Error('Analysis insert returned no row.');
+      }
+
+      await reportStage(tx, {
+        analysisId: created.id,
+        stage: 'analysis.queued',
+        progress: STAGE_PROGRESS['analysis.queued'],
+      });
+
+      return { kind: 'created', row: created };
+    });
+  }
+
+  async #findExisting(
+    owner: string,
+    repo: string,
+    sha: string,
+    scope: string,
+  ): Promise<AnalysisWithRepository | null> {
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .where(
+        and(
+          eq(repositories.owner, owner),
+          eq(repositories.name, repo),
+          eq(analyses.commitSha, sha),
+          eq(analyses.scope, scope),
+          eq(analyses.analyzerVersion, ANALYZER_VERSION),
+          inArray(analyses.status, ['queued', 'running', 'completed']),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  }
+
+  async #repositoryRow(analysis: AnalysisRow): Promise<RepositoryRow> {
+    const [repository] = await this.#database.db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.id, analysis.repositoryId))
+      .limit(1);
+    if (repository === undefined) throw analysisNotFound();
+    return repository;
+  }
+
+  async #enqueue(
+    analysis: AnalysisRow,
+    input: {
+      readonly owner: string;
+      readonly repo: string;
+      readonly sha: string;
+      readonly scope: string;
+      readonly encryptedToken?: string;
+    },
+  ): Promise<void> {
+    if (this.#boss === null) return;
+    const jobData: AnalysisJobData = {
+      analysisId: analysis.id,
+      owner: input.owner,
+      repo: input.repo,
+      commitSha: input.sha,
+      ...(input.encryptedToken !== undefined ? { encryptedToken: input.encryptedToken } : {}),
+    };
+    const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
+
+    try {
+      const jobId = await this.#boss.send(ANALYSIS_QUEUE, jobData, { singletonKey });
+      if (jobId !== null) {
+        await this.#database.db
+          .update(analyses)
+          .set({ jobId, updatedAt: new Date(this.#now()) })
+          .where(eq(analyses.id, analysis.id));
+      }
+    } catch (error) {
+      this.#logger.error(
+        { err: serializeErrorForLog(error), analysisId: analysis.id },
+        'failed to enqueue analysis job',
+      );
+    }
+  }
+
+  async #handleJob(job: Job<AnalysisJobData>): Promise<void> {
+    const { analysisId, commitSha } = job.data;
+    const started = await this.#startJob(analysisId, job.signal);
+    if (!started) {
+      await this.#deleteJob(job.id);
+      return;
+    }
+
+    let stageChain = Promise.resolve();
+    const onStage = (stage: ComputeStage): void => {
+      const mapped = stageProgress(stage);
+      stageChain = stageChain
+        .then(() =>
+          reportStage(this.#database.db, {
+            analysisId,
+            stage: mapped.stage,
+            progress: mapped.progress,
+          }),
+        )
+        .catch((error: unknown) => {
+          this.#logger.error(
+            { err: serializeErrorForLog(error), analysisId },
+            'failed to report analysis stage',
+          );
+        });
+    };
+
+    try {
+      const token =
+        job.data.encryptedToken !== undefined
+          ? this.#decryptToken(job.data.encryptedToken)
+          : undefined;
+      if (this.#pool === null) {
+        throw new ComputeError('ANALYSIS_FAILED', 'The compute worker is unavailable.', true);
+      }
+
+      const result = await this.#pool.run(
+        {
+          analysisId,
+          owner: job.data.owner,
+          repo: job.data.repo,
+          commitSha,
+          parseDeadlineMs: this.#parseDeadlineMs,
+          ...(token !== undefined ? { token } : {}),
+        },
+        { onStage, signal: job.signal },
+      );
+
+      await stageChain;
+      await this.#complete(analysisId, commitSha, result);
+      await this.#deleteJob(job.id);
+    } catch (error) {
+      await stageChain.catch(() => undefined);
+      const computeError =
+        error instanceof ComputeError
+          ? error
+          : new ComputeError('ANALYSIS_FAILED', 'The analysis failed.', true);
+
+      if (computeError.code === 'ANALYSIS_CANCELLED') {
+        await this.#cancel(analysisId);
+        await this.#deleteJob(job.id);
+        return;
+      }
+
+      if (computeError.transient) {
+        this.#logger.warn(
+          { analysisId, code: computeError.code },
+          'transient analysis failure; pg-boss will retry',
+        );
+        throw error;
+      }
+
+      this.#logger.error({ analysisId, code: computeError.code }, 'analysis failed permanently');
+      await this.#fail(analysisId, computeError.code);
+      await this.#deleteJob(job.id);
+    }
+  }
+
+  async #startJob(analysisId: string, _signal: AbortSignal): Promise<boolean> {
+    const now = new Date(this.#now());
+
+    return this.#database.db.transaction(async (tx) => {
+      const [row] = await tx.select().from(analyses).where(eq(analyses.id, analysisId)).limit(1);
+
+      if (row === undefined) return false;
+      if (row.status !== 'queued' && row.status !== 'running') return false;
+
+      const wasQueued = row.status === 'queued';
+      await tx
+        .update(analyses)
+        .set({
+          status: 'running',
+          stage: 'analysis.started',
+          progress: STAGE_PROGRESS['analysis.started'],
+          startedAt: row.startedAt ?? now,
+          updatedAt: now,
+        })
+        .where(eq(analyses.id, analysisId));
+
+      if (wasQueued) {
+        await reportStage(tx, {
+          analysisId,
+          stage: 'analysis.started',
+          progress: STAGE_PROGRESS['analysis.started'],
+        });
+      }
+
+      return true;
+    });
+  }
+
+  async #complete(analysisId: string, sha: string, result: ComputeResult): Promise<void> {
+    const now = new Date(this.#now());
+
+    await this.#database.db.transaction(async (tx) => {
+      await tx
+        .insert(graphSnapshots)
+        .values({ analysisId, sha, bytes: result.body })
+        .onConflictDoUpdate({
+          target: graphSnapshots.analysisId,
+          set: { sha, bytes: result.body },
+        });
+
+      await tx
+        .update(analyses)
+        .set({
+          status: 'completed',
+          stage: 'analysis.completed',
+          progress: STAGE_PROGRESS['analysis.completed'],
+          truncated: result.truncated,
+          counts: result.counts,
+          packages: result.packages,
+          dependencies: result.dependencies,
+          diagnostics: result.diagnostics,
+          errorCode: null,
+          completedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(analyses.id, analysisId));
+
+      await reportStage(tx, {
+        analysisId,
+        stage: 'analysis.completed',
+        progress: STAGE_PROGRESS['analysis.completed'],
+      });
+    });
+  }
+
+  async #fail(analysisId: string, code: string): Promise<void> {
+    const now = new Date(this.#now());
+    await this.#database.db.transaction(async (tx) => {
+      await tx
+        .update(analyses)
+        .set({
+          status: 'failed',
+          stage: 'analysis.failed',
+          progress: STAGE_PROGRESS['analysis.failed'],
+          errorCode: code,
+          completedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(analyses.id, analysisId));
+      await reportStage(tx, {
+        analysisId,
+        stage: 'analysis.failed',
+        progress: STAGE_PROGRESS['analysis.failed'],
+      });
+    });
+  }
+
+  async #cancel(analysisId: string): Promise<void> {
+    const now = new Date(this.#now());
+    await this.#database.db.transaction(async (tx) => {
+      await tx
+        .update(analyses)
+        .set({
+          status: 'cancelled',
+          stage: 'analysis.cancelled',
+          progress: STAGE_PROGRESS['analysis.cancelled'],
+          completedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(analyses.id, analysisId));
+      await reportStage(tx, {
+        analysisId,
+        stage: 'analysis.cancelled',
+        progress: STAGE_PROGRESS['analysis.cancelled'],
+      });
+    });
+  }
+
+  async #deleteJob(jobId: string): Promise<void> {
+    try {
+      await this.#boss?.deleteJob(ANALYSIS_QUEUE, jobId);
+    } catch (error) {
+      this.#logger.warn(
+        { err: serializeErrorForLog(error), jobId },
+        'failed to delete analysis job row',
+      );
+    }
+  }
+}
+
+export function createAnalysisService(options: AnalysisServiceOptions): AnalysisService {
+  return new AnalysisServiceImpl(options);
+}
