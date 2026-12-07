@@ -1,5 +1,6 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
 import type { RawImport, SourceExtraction } from './imports';
+import { MAX_IMPORTS_PER_FILE } from './run';
 
 const STATEMENT_CAPTURES: ReadonlySet<string> = new Set(['import', 'from']);
 
@@ -7,13 +8,15 @@ const STATEMENT_CAPTURES: ReadonlySet<string> = new Set(['import', 'from']);
  * Python has no type-only imports, so every statement is a plain import. For a
  * bare relative module (`from . import x`) the imported names may themselves be
  * submodules, so each becomes its own specifier (`.x`); an explicit module part
- * (`from .pkg import x`) stays one specifier for that module.
+ * (`from .pkg import x`) stays one specifier for that module. Collection stops
+ * just past the per-file cap, including inside one statement's name list.
  */
 export function extractPython(tree: Tree, query: Query): SourceExtraction {
   const imports: RawImport[] = [];
   const seen = new Set<number>();
 
   for (const match of query.matches(tree.rootNode)) {
+    if (imports.length > MAX_IMPORTS_PER_FILE) break;
     const capture = match.captures[0];
     if (capture === undefined || !STATEMENT_CAPTURES.has(capture.name)) continue;
 
@@ -24,12 +27,14 @@ export function extractPython(tree: Tree, query: Query): SourceExtraction {
     const line = statement.startPosition.row + 1;
     if (capture.name === 'import') {
       for (const name of importedNames(statement)) {
+        if (imports.length > MAX_IMPORTS_PER_FILE) break;
         imports.push({ specifier: name.text, line, typeOnly: false, dynamicExpression: false });
       }
       continue;
     }
 
     for (const specifier of fromSpecifiers(statement)) {
+      if (imports.length > MAX_IMPORTS_PER_FILE) break;
       imports.push({ specifier, line, typeOnly: false, dynamicExpression: false });
     }
   }

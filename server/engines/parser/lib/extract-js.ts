@@ -1,5 +1,6 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
 import type { RawImport, SourceExtraction } from './imports';
+import { MAX_IMPORTS_PER_FILE } from './run';
 
 const STATEMENT_CAPTURES: ReadonlySet<string> = new Set([
   'import',
@@ -22,11 +23,16 @@ const TYPE_SIDE_EXPRESSIONS: ReadonlySet<string> = new Set([
   'satisfies_expression',
 ]);
 
+/**
+ * Extracts JS/TS imports, stopping collection just past the per-file cap so a
+ * dense file never materializes tens of thousands of raw imports.
+ */
 export function extractJsLike(tree: Tree, query: Query): SourceExtraction {
   const seen = new Set<string>();
   const imports: RawImport[] = [];
 
   for (const match of query.matches(tree.rootNode)) {
+    if (imports.length > MAX_IMPORTS_PER_FILE) break;
     const statementCapture = match.captures.find((capture) => STATEMENT_CAPTURES.has(capture.name));
     if (statementCapture === undefined) continue;
 
