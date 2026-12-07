@@ -43,6 +43,14 @@ export interface GraphRepositoryIdentity {
   readonly name: string;
 }
 
+/** The manifest facts of one `Package` carried by a `package` node or the `repo` node. */
+export interface GraphPackageDescriptor {
+  readonly ecosystem: string;
+  readonly manager: string;
+  readonly name?: string;
+  readonly manifestPath: string;
+}
+
 /** Everything a graph build needs: the file list plus the deterministic parse facts. */
 export interface GraphBuildInput {
   readonly repository: GraphRepositoryIdentity;
@@ -69,7 +77,10 @@ export interface GraphNodeAttributes extends Record<string, unknown> {
   readonly importsOut?: number;
   readonly externalImports?: number;
   readonly unresolvedImports?: number;
+  readonly packages?: readonly GraphPackageDescriptor[];
   readonly dependencyCount?: number;
+  readonly prodDependencyCount?: number;
+  readonly devDependencyCount?: number;
   readonly community?: number;
 }
 
