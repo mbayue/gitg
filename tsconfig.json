@@ -24,6 +24,12 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["shared/**/*.ts", "server/**/*.ts", "src/**/*.ts", "drizzle.config.ts"],
+  "include": [
+    "shared/**/*.ts",
+    "server/**/*.ts",
+    "src/**/*.ts",
+    "scripts/**/*.ts",
+    "drizzle.config.ts"
+  ],
   "exclude": ["node_modules", "dist", "dist-server"]
 }
