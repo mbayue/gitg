@@ -90,7 +90,11 @@ function resolveExported(
     const suffix = key.slice(star + 1);
     if (subpath.length < prefix.length + suffix.length) continue;
     if (!subpath.startsWith(prefix) || !subpath.endsWith(suffix)) continue;
-    if (best === undefined || prefix.length > best.prefix.length) {
+    if (
+      best === undefined ||
+      prefix.length > best.prefix.length ||
+      (prefix.length === best.prefix.length && key.length > best.key.length)
+    ) {
       best = { key, prefix, suffix };
     }
   }

@@ -428,6 +428,24 @@ describe('workspace bare-import resolution', () => {
     ]);
   });
 
+  it('breaks equal-prefix pattern ties with the longer exports key, like Node', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file(
+        'libs/pkg/package.json',
+        JSON.stringify({ name: 'pkg', exports: { './*': './src/*', './*.js': './lib/*.ts' } }),
+      ),
+      file('libs/pkg/src/foo.js', ''),
+      file('libs/pkg/lib/foo.ts', ''),
+      file('apps/x.ts', "import 'pkg/foo.js';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'libs/pkg', targetPath: 'libs/pkg/lib/foo.ts' },
+    ]);
+  });
+
   it('resolves to the package root without a target when exports blocks the subpath', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
