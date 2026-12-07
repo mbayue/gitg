@@ -55,6 +55,7 @@ interface SeededAnalysis {
   readonly completedAt?: Date;
   readonly commitSha?: string;
   readonly ref?: string;
+  readonly scope?: string;
 }
 
 interface SeededRepository {
@@ -106,7 +107,7 @@ async function seedRepository(
     const result = await database.pool.query<{ id: string }>(
       `INSERT INTO analyses
          (repository_id, commit_sha, ref, scope, analyzer_version, status, stage, progress, completed_at)
-       VALUES ($1, $2, $3, 'public', 1, $4, $5, $6, $7)
+       VALUES ($1, $2, $3, $8, 1, $4, $5, $6, $7)
        RETURNING id`,
       [
         repositoryId,
@@ -116,6 +117,7 @@ async function seedRepository(
         `analysis.${analysis.status}`,
         analysis.status === 'completed' ? 100 : 0,
         completedAt,
+        analysis.scope ?? 'public',
       ],
     );
     const id = result.rows[0]?.id;
@@ -265,6 +267,41 @@ describe('GET /repositories', () => {
     expect(body.data[0]?.name).toBe('repo');
     expect(body.data[0]?.latestAnalysis.id).toBe(active.analysisIds[3] ?? '');
     expect(body.data[0]?.latestAnalysis.completedAt).toBe(latest.toISOString());
+  }, 30_000);
+
+  it('never lists an analysis from a private scope, even after the repository turns public', async () => {
+    const hmacScope = 'deadbeef-private-scope';
+    await seedRepository('leaked', 'only-private', [
+      {
+        status: 'completed',
+        completedAt: new Date('2026-08-08T00:00:00.000Z'),
+        scope: hmacScope,
+      },
+    ]);
+
+    const publicCompletedAt = new Date('2026-07-07T00:00:00.000Z');
+    const mixed = await seedRepository('mixed', 'scopes', [
+      {
+        status: 'completed',
+        completedAt: publicCompletedAt,
+        commitSha: 'c'.repeat(40),
+      },
+      {
+        status: 'completed',
+        completedAt: new Date('2026-09-09T00:00:00.000Z'),
+        commitSha: 'd'.repeat(40),
+        scope: hmacScope,
+      },
+    ]);
+
+    const response = await listRepositories();
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as ListBody;
+
+    expect(body.data.map((item) => `${item.owner}/${item.name}`)).toEqual(['mixed/scopes']);
+    expect(body.data[0]?.latestAnalysis.id).toBe(mixed.analysisIds[0] ?? '');
+    expect(body.data[0]?.latestAnalysis.commitSha).toBe('c'.repeat(40));
+    expect(body.data[0]?.latestAnalysis.completedAt).toBe(publicCompletedAt.toISOString());
   }, 30_000);
 
   it('walks every item exactly once with cursor pagination', async () => {

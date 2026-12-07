@@ -27,7 +27,7 @@ import type {
   RepositoryListItem,
   RepositoryListResult,
 } from './repository-model';
-import { canReadAnalysis, resolveAnalysisScope } from './scope';
+import { canReadAnalysis, PUBLIC_SCOPE, resolveAnalysisScope } from './scope';
 import { decryptToken, encryptToken } from './token-crypto';
 
 export interface RequestAnalysisInput {
@@ -481,7 +481,9 @@ class AnalysisServiceImpl implements AnalysisService {
           commit_sha,
           completed_at
         FROM analyses
-        WHERE status = 'completed' AND completed_at IS NOT NULL
+        WHERE status = 'completed'
+          AND completed_at IS NOT NULL
+          AND scope = ${PUBLIC_SCOPE}
         ORDER BY repository_id, completed_at DESC, id DESC
       ) a
       INNER JOIN repositories r ON r.id = a.repository_id
