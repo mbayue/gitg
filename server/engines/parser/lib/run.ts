@@ -73,6 +73,25 @@ export interface GoWorkspaceMember {
   readonly workPath: string;
 }
 
+/** A `go.work` `replace` directive, applied to every member module it overrides. */
+export interface GoWorkspaceReplace {
+  readonly workPath: string;
+  readonly from: string;
+  readonly fromVersion?: string;
+  readonly to: string;
+  readonly toVersion?: string;
+}
+
+/** A `path` dependency declared by a `Cargo.toml`, kept to index aliases and membership. */
+export interface CargoPathDependency {
+  /** The dependency table key, which is the name Rust code uses. */
+  readonly alias: string;
+  /** The `package` rename, when the real package has a different name. */
+  readonly packageName?: string;
+  /** The `path` value; absent when the dependency is renamed but not a path dependency. */
+  readonly path?: string;
+}
+
 /** A parsed `Cargo.toml`, kept so `[workspace]` membership can be finalized after all manifests. */
 export interface CargoManifestInfo {
   readonly directory: string;
@@ -86,6 +105,8 @@ export interface CargoManifestInfo {
   readonly members: readonly string[];
   /** `[workspace]` `exclude` globs, already sanitized and capped. */
   readonly exclude: readonly string[];
+  /** Declared `path`/renamed dependencies, already capped. */
+  readonly pathDependencies: readonly CargoPathDependency[];
 }
 
 /** A Python manifest at the repository root; the root `Package` is finalized after all manifests. */
@@ -170,9 +191,12 @@ export class ParseRun {
   readonly diagnostics: ParseDiagnostic[] = [];
   readonly goModules: GoModuleInfo[] = [];
   readonly goWorkspaceMembers: GoWorkspaceMember[] = [];
+  readonly goWorkspaceReplaces: GoWorkspaceReplace[] = [];
   readonly cargoManifests: CargoManifestInfo[] = [];
   /** Cargo crate name to package root path, filled by `finalizeManifests`. */
   readonly cargoWorkspaceCrates = new Map<string, string>();
+  /** Cargo dependency aliases declared by each manifest directory, for its own crate only. */
+  readonly cargoAliases = new Map<string, ReadonlyMap<string, string>>();
   /** Root Python manifests; nested manifests never become `Package`s. */
   readonly pythonRootManifests: PythonRootManifest[] = [];
   /** Maven `<module>` entries, finalized after every pom is parsed. */
@@ -196,6 +220,7 @@ export class ParseRun {
   readonly #cappedOnce = new Set<string>();
   readonly #mavenModulePaths = new Set<string>();
   readonly #mavenManifestPaths = new Set<string>();
+  readonly #goWorkspaceMemberDirectories = new Set<string>();
   #stopped = false;
   #stopCode: StopCode | undefined;
   #diagnosticsCapped = false;
@@ -315,10 +340,13 @@ export class ParseRun {
   }
 
   addGoWorkspaceMember(member: GoWorkspaceMember): void {
-    if (this.goWorkspaceMembers.some((existing) => existing.directory === member.directory)) {
-      return;
-    }
+    if (this.#goWorkspaceMemberDirectories.has(member.directory)) return;
+    this.#goWorkspaceMemberDirectories.add(member.directory);
     this.goWorkspaceMembers.push(member);
+  }
+
+  addGoWorkspaceReplace(replacement: GoWorkspaceReplace): void {
+    this.goWorkspaceReplaces.push(replacement);
   }
 
   addCargoManifest(info: CargoManifestInfo): void {

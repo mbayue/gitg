@@ -1,25 +1,50 @@
 import type { RawImport } from './imports';
 import { baseName, directorySegments, joinPath, normalizeRepoPath } from './paths';
-import type { ParseRun } from './run';
+import { MAX_SPECIFIER_LENGTH, type ParseRun } from './run';
 import type { ImportResolution } from './types';
 
 const CRATE_ROOT_FILES: ReadonlySet<string> = new Set(['mod.rs', 'lib.rs', 'main.rs']);
+const TARGET_ROOT_DIRECTORIES: ReadonlySet<string> = new Set(['examples', 'tests', 'benches']);
+
+/**
+ * Cargo gives every target entry file its own crate root: `src/bin/*.rs` and
+ * the `.rs` files directly under `examples/`, `tests/`, and `benches/`. Those
+ * directories only hold targets at a package root, the directory with the
+ * `Cargo.toml`; elsewhere (`src/tests/foo.rs`) they are ordinary modules.
+ */
+function isTargetRootFile(path: string, run: ParseRun): boolean {
+  if (!path.endsWith('.rs')) return false;
+  const segments = directorySegments(path);
+  const parent = segments[segments.length - 1];
+  if (parent === undefined) return false;
+  if (parent === 'bin' && segments[segments.length - 2] === 'src') {
+    return holdsCargoManifest(segments.slice(0, -2), run);
+  }
+  if (!TARGET_ROOT_DIRECTORIES.has(parent)) return false;
+  return holdsCargoManifest(segments.slice(0, -1), run);
+}
+
+function holdsCargoManifest(segments: readonly string[], run: ParseRun): boolean {
+  return run.hasFile(joinPath(segments.join('/'), 'Cargo.toml'));
+}
 
 /**
  * Rust resolution (#21): `mod foo;` names a file relative to the declaring
  * module (2018 path rules: `foo.rs` then `foo/mod.rs`). In `mod.rs`, `lib.rs`,
  * and `main.rs` the module directory is the file's folder; elsewhere it is the
- * folder plus the file's stem. A `use` path starting with `crate` walks from the
- * crate root, `self` from the current module, and `super` from each parent
- * module; a glob or bare `self` resolves to the base module file itself. A
- * first segment naming a workspace member crate is `workspace`; anything else
- * is `external`.
+ * folder plus the file's stem. An inline `mod x { … }` moves the module
+ * directory down by each enclosing module name. A `use` path starting with
+ * `crate` walks from the crate root, `self` from the current module, and
+ * `super` from each parent module; a glob or bare `self` resolves to the base
+ * module file itself. A first segment naming a workspace member crate (or its
+ * dependency alias) is `workspace`; anything else is `external`.
  */
 export function createRustResolver(
   run: ParseRun,
 ): (fromPath: string, specifier: string, raw?: RawImport) => ImportResolution {
   const crateRoots = new Map<string, string>();
-  const moduleDirectories = new Map<string, string>();
+  const baseModuleDirectories = new Map<string, string>();
+  const declaringManifests = new Map<string, string | null>();
 
   const crateRootFor = (fromPath: string): string => {
     let root = crateRoots.get(fromPath);
@@ -30,22 +55,51 @@ export function createRustResolver(
     return root;
   };
 
-  const moduleDirectoryFor = (fromPath: string): string => {
-    let directory = moduleDirectories.get(fromPath);
+  const moduleDirectoryFor = (fromPath: string, raw: RawImport | undefined): string => {
+    let directory = baseModuleDirectories.get(fromPath);
     if (directory === undefined) {
-      directory = moduleDirectoryOf(fromPath);
-      moduleDirectories.set(fromPath, directory);
+      directory = moduleDirectoryOf(fromPath, run);
+      baseModuleDirectories.set(fromPath, directory);
+    }
+    for (const inlineModule of raw?.inlineModules ?? []) {
+      directory = joinPath(directory, inlineModule);
     }
     return directory;
   };
 
+  /** Dependency aliases belong to the crate whose `Cargo.toml` encloses the importing file. */
+  const aliasesFor = (fromPath: string): ReadonlyMap<string, string> | undefined => {
+    if (declaringManifests.has(fromPath)) {
+      const directory = declaringManifests.get(fromPath);
+      return directory === null || directory === undefined
+        ? undefined
+        : run.cargoAliases.get(directory);
+    }
+    const segments = directorySegments(fromPath);
+    for (let depth = segments.length; depth >= 0; depth -= 1) {
+      const directory = segments.slice(0, depth).join('/');
+      if (!run.cargoManifestDirectories.has(directory)) continue;
+      declaringManifests.set(fromPath, directory);
+      return run.cargoAliases.get(directory);
+    }
+    declaringManifests.set(fromPath, null);
+    return undefined;
+  };
+
   return (fromPath, specifier, raw) =>
     raw?.moduleRelative === true
-      ? resolveModuleDeclaration(moduleDirectoryFor(fromPath), specifier, run)
-      : resolveUsePath(specifier, crateRootFor(fromPath), moduleDirectoryFor(fromPath), run);
+      ? resolveModuleDeclaration(moduleDirectoryFor(fromPath, raw), specifier, fromPath, raw, run)
+      : resolveUsePath(
+          specifier,
+          crateRootFor(fromPath),
+          moduleDirectoryFor(fromPath, raw),
+          run,
+          aliasesFor(fromPath),
+        );
 }
 
 function crateRootOf(fromPath: string, run: ParseRun): string {
+  if (isTargetRootFile(fromPath, run)) return directorySegments(fromPath).join('/');
   const segments = directorySegments(fromPath);
   for (let depth = segments.length; depth >= 0; depth -= 1) {
     const directory = segments.slice(0, depth).join('/');
@@ -59,20 +113,44 @@ function isCrateRoot(directory: string, run: ParseRun): boolean {
 }
 
 /** The directory whose children are this file's child modules. */
-function moduleDirectoryOf(fromPath: string): string {
+function moduleDirectoryOf(fromPath: string, run: ParseRun): string {
   const segments = directorySegments(fromPath);
   const name = baseName(fromPath);
-  if (CRATE_ROOT_FILES.has(name)) return segments.join('/');
+  if (CRATE_ROOT_FILES.has(name) || isTargetRootFile(fromPath, run)) return segments.join('/');
   const stem = name.endsWith('.rs') ? name.slice(0, -'.rs'.length) : name;
   return [...segments, stem].join('/');
+}
+
+function directoryParts(directory: string): string[] {
+  return directory === '' ? [] : directory.split('/');
 }
 
 function resolveModuleDeclaration(
   moduleDirectory: string,
   name: string,
+  fromPath: string,
+  raw: RawImport,
   run: ParseRun,
 ): ImportResolution {
-  const base = moduleDirectory === '' ? [] : moduleDirectory.split('/');
+  const pathAttribute = raw.pathAttribute;
+  if (pathAttribute !== undefined) {
+    if (pathAttribute === '' || pathAttribute.length > MAX_SPECIFIER_LENGTH) {
+      return { kind: 'unresolved' };
+    }
+    // Rust resolves #[path] against the source file's directory for a module
+    // outside inline blocks, and against the inline module directory (each
+    // enclosing module name appended) when it is declared inside one.
+    const base =
+      (raw.inlineModules?.length ?? 0) > 0
+        ? directoryParts(moduleDirectory)
+        : directorySegments(fromPath);
+    const target = normalizeRepoPath([...base, ...pathAttribute.split('/')]);
+    return target !== null && run.hasFile(target)
+      ? { kind: 'file', targetPath: target }
+      : { kind: 'unresolved' };
+  }
+
+  const base = directoryParts(moduleDirectory);
   const asFile = normalizeRepoPath([...base, `${name}.rs`]);
   if (asFile !== null && run.hasFile(asFile)) return { kind: 'file', targetPath: asFile };
 
@@ -87,6 +165,7 @@ function resolveUsePath(
   crateRoot: string,
   moduleDirectory: string,
   run: ParseRun,
+  aliases: ReadonlyMap<string, string> | undefined,
 ): ImportResolution {
   const segments = specifier.split('::').filter((segment) => segment !== '');
   const [first, ...rest] = segments;
@@ -96,8 +175,10 @@ function resolveUsePath(
   if (first === 'self') return resolveModulePath(rest, moduleDirectory, run);
   if (first === 'super') return resolveSuperPath(rest, moduleDirectory, crateRoot, run);
 
-  // Cargo packages with dashes in their names are referenced with underscores.
-  const packageRootPath = run.cargoWorkspaceCrates.get(first.replaceAll('-', '_'));
+  // Cargo packages with dashes in their names are referenced with underscores,
+  // and a dependency alias is another name for the crate its manifest declares.
+  const normalized = first.replaceAll('-', '_');
+  const packageRootPath = aliases?.get(normalized) ?? run.cargoWorkspaceCrates.get(normalized);
   if (packageRootPath !== undefined) {
     const entryFile = entryFileOf(packageRootPath, run);
     return entryFile === undefined

@@ -5,6 +5,7 @@ import { addUniqueDependency, parseRequirement, type Requirement } from './pep50
 const OPTION_PREFIX = /^-{1,2}/;
 const OPTION_LINE = /^(--?[A-Za-z][A-Za-z0-9-]*)(?:\s+|=)?(.*)$/;
 const EGG_NAME = /#egg=([A-Za-z0-9._-]+)/;
+const VCS_PREFIX = /^(?:git|hg|svn|bzr)\+/i;
 
 export function isRequirementsPath(path: string): boolean {
   return baseName(path).toLowerCase() === 'requirements.txt';
@@ -25,7 +26,13 @@ export function parseRequirements(path: string, content: string, run: ParseRun):
       recordOptionLine(line, path, packageRoot, run, seen);
       continue;
     }
-    if (isReference(line)) continue;
+    if (isReference(line)) {
+      const requirement = vcsRequirement(line);
+      if (requirement !== undefined) {
+        addUniqueDependency(run, seen, path, packageRoot, requirement, 'prod');
+      }
+      continue;
+    }
 
     const requirement = parseRequirement(line);
     if (requirement === undefined) {
@@ -103,11 +110,18 @@ function editableRequirement(target: string): Requirement {
   return { name: target };
 }
 
+/** A plain (non-editable) VCS line names its distribution only through `#egg=`. */
+function vcsRequirement(line: string): Requirement | undefined {
+  if (!VCS_PREFIX.test(line)) return undefined;
+  const egg = EGG_NAME.exec(line);
+  return egg?.[1] === undefined ? undefined : { name: egg[1] };
+}
+
 function isReference(line: string): boolean {
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?\s*@/.test(line)) return false;
   if (line.startsWith('.') || line.startsWith('/')) return true;
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(line)) return true;
-  if (line.startsWith('git+')) return true;
+  if (/^git\+/i.test(line)) return true;
   return /\.(?:whl|zip|tar\.gz|tgz)$/i.test(line);
 }
 

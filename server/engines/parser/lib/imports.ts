@@ -13,6 +13,10 @@ export interface RawImport {
   readonly javaKind?: RawImportKind;
   /** Rust `mod foo;`: the specifier names a module relative to the declaring file. */
   readonly moduleRelative?: boolean;
+  /** Rust: names of the enclosing inline `mod x { … }` items, outermost first. */
+  readonly inlineModules?: readonly string[];
+  /** Rust `#[path = "…"] mod foo;`: the attribute's file path. */
+  readonly pathAttribute?: string;
   /** Python `from . import name`: the name may be a submodule or an `__init__.py` export. */
   readonly pythonImplicitModule?: boolean;
 }

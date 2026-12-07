@@ -443,3 +443,52 @@ describe('requirements.txt dependencies', () => {
     expect(rows(result.dependencies)).toEqual([['django', '>=4.2', 'prod', 'requirements.txt']]);
   });
 });
+
+describe('requirements.txt VCS lines', () => {
+  it('records the #egg name for a plain non-editable VCS line', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'requirements.txt',
+        [
+          'git+https://github.com/x/SomeProject.git#egg=SomeProject',
+          '-e git+https://example.com/repo.git#egg=Other',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([
+      ['Other', null, 'prod', 'requirements.txt'],
+      ['SomeProject', null, 'prod', 'requirements.txt'],
+    ]);
+    expect(result.dependencies.map((dep) => [dep.name, dep.reference ?? null])).toEqual([
+      ['Other', 'editable'],
+      ['SomeProject', null],
+    ]);
+  });
+
+  it('records the #egg name when the VCS scheme is not lower case', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'requirements.txt',
+        [
+          'GIT+HTTPS://example.com/x/One.git#egg=One',
+          'Git+https://example.com/x/Two.git#egg=Two',
+          'git+ssh://git@example.com/x/Three.git#egg=Three',
+          'GIT+git@example.com:x/Four.git#egg=Four',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([
+      ['Four', null, 'prod', 'requirements.txt'],
+      ['One', null, 'prod', 'requirements.txt'],
+      ['Three', null, 'prod', 'requirements.txt'],
+      ['Two', null, 'prod', 'requirements.txt'],
+    ]);
+    expect(result.diagnostics).toEqual([]);
+  });
+});

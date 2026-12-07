@@ -1,7 +1,10 @@
 import { compileWorkspaceGlobs } from '../globs';
-import { baseName, directorySegments } from '../paths';
+import { baseName, directorySegments, normalizeRepoPath } from '../paths';
 import {
   type CargoManifestInfo,
+  type CargoPathDependency,
+  MAX_DEPENDENCIES_PER_MANIFEST,
+  MAX_NAME_LENGTH,
   MAX_WORKSPACE_GLOB_LENGTH,
   MAX_WORKSPACE_GLOBS,
   type ParseRun,
@@ -51,10 +54,13 @@ export function parseCargoToml(path: string, content: string, run: ParseRun): vo
   }
 
   let malformed = false;
+  const pathDependencies: CargoPathDependency[] = [];
   for (const [table, kind] of DEPENDENCY_TABLE_KINDS) {
-    if (!recordDependencyTable(doc, table, kind, path, directory, run)) malformed = true;
+    if (!recordDependencyTable(doc, table, kind, path, directory, run, pathDependencies)) {
+      malformed = true;
+    }
   }
-  if (!recordTargetDependencies(doc, path, directory, run)) malformed = true;
+  if (!recordTargetDependencies(doc, path, directory, run, pathDependencies)) malformed = true;
 
   let packageName: string | undefined;
   let hasPackageTable = false;
@@ -81,6 +87,7 @@ export function parseCargoToml(path: string, content: string, run: ParseRun): vo
     hasPackageTable,
     members: workspace.members,
     exclude: workspace.exclude,
+    pathDependencies,
   });
 }
 
@@ -116,10 +123,17 @@ export function finalizeCargoManifests(run: ParseRun): void {
   // A member whose Cargo.toml failed to parse gets no Package; the declaring
   // workspace manifest is diagnosed instead, the same way Go and Maven report
   // a member that could not be read.
+  const memberships = new Map<string, WorkspaceMembership>();
+  for (const info of run.cargoManifests) {
+    if (!info.hasWorkspaceTable) continue;
+    memberships.set(info.directory, workspaceMembership(info, run.cargoManifestDirectories, run));
+  }
+
   const brokenDeclarers = new Set<string>();
   for (const info of run.cargoManifests) {
-    if (info.members.length === 0) continue;
-    for (const memberDirectory of matchMemberDirectories(info, run.cargoManifestDirectories, run)) {
+    const membership = memberships.get(info.directory);
+    if (membership === undefined) continue;
+    for (const memberDirectory of membership.members) {
       if (memberDirectory === info.directory) continue;
       const member = byDirectory.get(memberDirectory);
       if (member === undefined) {
@@ -139,12 +153,98 @@ export function finalizeCargoManifests(run: ParseRun): void {
     run.diagnose(manifestPath, 'manifest_malformed');
   }
 
+  // Cargo's find_members: a path dependency is a member only when the
+  // workspace root or an already-established member declares it, and each
+  // newly added member is searched in turn. A path dependency declared by a
+  // non-member never promotes its target.
+  for (const info of run.cargoManifests) {
+    const membership = memberships.get(info.directory);
+    if (membership === undefined) continue;
+    const established = new Set<string>([info.directory, ...membership.members]);
+    const queue = [...established];
+    while (queue.length > 0) {
+      const directory = queue.pop();
+      if (directory === undefined) continue;
+      const manifest = byDirectory.get(directory);
+      if (manifest === undefined) continue;
+      for (const dependency of manifest.pathDependencies) {
+        if (dependency.path === undefined) continue;
+        const target = pathDependencyTarget(directory, dependency.path);
+        if (target === null || target === directory) continue;
+        if (!isWithinWorkspace(target, info.directory)) continue;
+        if (membership.excluded.has(target) || established.has(target)) continue;
+        const member = byDirectory.get(target);
+        if (member === undefined) continue;
+        established.add(target);
+        queue.push(target);
+        run.addPackage({
+          ecosystem: 'cargo',
+          manager: 'cargo',
+          ...(member.packageName === undefined ? {} : { name: member.packageName }),
+          rootPath: member.directory,
+          manifestPath: member.manifestPath,
+        });
+      }
+    }
+  }
+
   for (const pkg of run.packages) {
     if (pkg.ecosystem !== 'cargo' || pkg.name === undefined) continue;
     // Cargo package names may use dashes; in Rust code the crate is the name with
     // dashes replaced by underscores (`gitg-util` is used as `gitg_util`).
     run.cargoWorkspaceCrates.set(pkg.name.replaceAll('-', '_'), pkg.rootPath);
   }
+
+  const cargoRoots = new Set<string>();
+  for (const pkg of run.packages) {
+    if (pkg.ecosystem === 'cargo') cargoRoots.add(pkg.rootPath);
+  }
+
+  // A renamed dependency's alias is another name for the same workspace crate,
+  // but only for the manifest that declares it.
+  for (const info of run.cargoManifests) {
+    let aliases: Map<string, string> | undefined;
+    for (const dependency of info.pathDependencies) {
+      const alias = dependency.alias.replaceAll('-', '_');
+      if (aliases?.has(alias) === true) continue;
+      let target: string | undefined;
+      if (dependency.path !== undefined) {
+        const directory = pathDependencyTarget(info.directory, dependency.path);
+        if (directory !== null && cargoRoots.has(directory)) target = directory;
+      }
+      if (target === undefined && dependency.packageName !== undefined) {
+        target = run.cargoWorkspaceCrates.get(dependency.packageName.replaceAll('-', '_'));
+      }
+      if (target === undefined) continue;
+      aliases ??= new Map<string, string>();
+      aliases.set(alias, target);
+    }
+    if (aliases !== undefined) run.cargoAliases.set(info.directory, aliases);
+  }
+}
+
+interface WorkspaceMembership {
+  /** Manifest directories selected by `members` minus `exclude`. */
+  readonly members: readonly string[];
+  /** Manifest directories matched by `exclude`. */
+  readonly excluded: ReadonlySet<string>;
+}
+
+function pathDependencyTarget(directory: string, path: string): string | null {
+  const normalized = path.replace(/\\/g, '/');
+  // A Cargo `path` may be absolute, including a Windows drive letter; an
+  // absolute path never names a repository directory.
+  if (isAbsolutePath(normalized)) return null;
+  const base = directory === '' ? [] : directory.split('/');
+  return normalizeRepoPath([...base, ...normalized.split('/')]);
+}
+
+function isAbsolutePath(path: string): boolean {
+  return path.startsWith('/') || /^[A-Za-z]:\//.test(path);
+}
+
+function isWithinWorkspace(target: string, workspaceRoot: string): boolean {
+  return workspaceRoot === '' || target === workspaceRoot || target.startsWith(`${workspaceRoot}/`);
 }
 
 function recordDependencyTable(
@@ -154,6 +254,7 @@ function recordDependencyTable(
   manifestPath: string,
   packageRootPath: string,
   run: ParseRun,
+  pathDependencies: CargoPathDependency[],
 ): boolean {
   if (!Object.hasOwn(container, table)) return true;
   const entries = container[table];
@@ -174,8 +275,35 @@ function recordDependencyTable(
       manifestPath,
       packageRootPath,
     });
+    recordPathDependency(name, value, manifestPath, run, pathDependencies);
   }
   return wellFormed;
+}
+
+/** Keeps a `path` or renamed dependency so its alias and membership can be finalized. */
+function recordPathDependency(
+  alias: string,
+  value: unknown,
+  manifestPath: string,
+  run: ParseRun,
+  pathDependencies: CargoPathDependency[],
+): void {
+  if (!isRecord(value)) return;
+  const packageName = typeof value.package === 'string' ? value.package : undefined;
+  const path = typeof value.path === 'string' ? value.path : undefined;
+  if (packageName === undefined && path === undefined) return;
+  if (alias.length > MAX_NAME_LENGTH) return;
+  if (path !== undefined && path.length > MAX_NAME_LENGTH) return;
+
+  if (pathDependencies.length >= MAX_DEPENDENCIES_PER_MANIFEST) {
+    run.cap(manifestPath, 'dependencies_capped');
+    return;
+  }
+  pathDependencies.push({
+    alias,
+    ...(packageName === undefined ? {} : { packageName }),
+    ...(path === undefined ? {} : { path }),
+  });
 }
 
 /**
@@ -195,6 +323,7 @@ function recordTargetDependencies(
   manifestPath: string,
   packageRootPath: string,
   run: ParseRun,
+  pathDependencies: CargoPathDependency[],
 ): boolean {
   if (!Object.hasOwn(doc, 'target')) return true;
   const targets = doc.target;
@@ -207,7 +336,17 @@ function recordTargetDependencies(
       continue;
     }
     for (const [table, kind] of DEPENDENCY_TABLE_KINDS) {
-      if (!recordDependencyTable(value, table, kind, manifestPath, packageRootPath, run)) {
+      if (
+        !recordDependencyTable(
+          value,
+          table,
+          kind,
+          manifestPath,
+          packageRootPath,
+          run,
+          pathDependencies,
+        )
+      ) {
         wellFormed = false;
       }
     }
@@ -296,11 +435,11 @@ function sanitizeGlob(pattern: string): string {
  * Both lists compile through the same helper npm uses, so `!` and bad globs
  * behave identically.
  */
-function matchMemberDirectories(
+function workspaceMembership(
   info: CargoManifestInfo,
   manifestDirectories: ReadonlySet<string>,
   run: ParseRun,
-): readonly string[] {
+): WorkspaceMembership {
   const base = info.directory === '' ? [] : info.directory.split('/');
   const relativeToBase = (directory: string): string | undefined => {
     const segments = directory === '' ? [] : directory.split('/');
@@ -340,5 +479,5 @@ function matchMemberDirectories(
       if (glob.match(relative)) members.add(directory);
     }
   }
-  return [...members].sort();
+  return { members: [...members].sort(), excluded };
 }

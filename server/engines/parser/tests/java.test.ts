@@ -362,6 +362,61 @@ describe('Java source roots', () => {
   });
 });
 
+describe('Java nested types and type-on-demand imports', () => {
+  it('falls back to the class file for a type-on-demand import with no package directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'src/main/java/pkg/App.java',
+        'package pkg;\n\nimport pkg.Outer.*;\n\npublic final class App {}\n',
+      ),
+      file(
+        'src/main/java/pkg/Outer.java',
+        'package pkg;\n\npublic final class Outer { public static final class Inner {} }\n',
+      ),
+    ]);
+
+    const reference = result.importReferences.find(
+      (ref) => ref.fromPath === 'src/main/java/pkg/App.java' && ref.specifier === 'pkg.Outer',
+    );
+    expect(reference?.resolution).toEqual({
+      kind: 'file',
+      targetPath: 'src/main/java/pkg/Outer.java',
+    });
+  });
+
+  it('resolves nested types by the longest matching class-file prefix', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'src/main/java/pkg/App.java',
+        [
+          'package pkg;',
+          '',
+          'import pkg.Outer.Inner;',
+          'import static pkg.Outer.Inner.X;',
+          '',
+          'public final class App {}',
+          '',
+        ].join('\n'),
+      ),
+      file(
+        'src/main/java/pkg/Outer.java',
+        'package pkg;\n\npublic final class Outer { public static final class Inner { public static int X; } }\n',
+      ),
+    ]);
+
+    expect(
+      resolutions(
+        result.importReferences.filter((ref) => ref.fromPath === 'src/main/java/pkg/App.java'),
+      ),
+    ).toEqual([
+      ['pkg.Outer.Inner', 3, 'src/main/java/pkg/Outer.java', 'file'],
+      ['pkg.Outer.Inner.X', 4, 'src/main/java/pkg/Outer.java', 'file'],
+    ]);
+  });
+});
+
 describe('Java import resolution', () => {
   it('resolves single-type and static imports to class files, wildcards to directories, and others external', async () => {
     const engine = await loadTestEngine();
