@@ -251,4 +251,13 @@ describe('Dockerfile manifest', () => {
 
     expect(result.dependencies.map((dep) => dep.name)).toEqual(['node']);
   });
+
+  it('records a base image whose name equals its own stage alias', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Dockerfile', 'FROM ubuntu AS ubuntu\nFROM ubuntu AS final\n'),
+    ]);
+
+    expect(result.dependencies.map((dep) => dep.name)).toEqual(['ubuntu']);
+  });
 });
