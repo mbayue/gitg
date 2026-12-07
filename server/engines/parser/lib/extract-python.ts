@@ -33,31 +33,44 @@ export function extractPython(tree: Tree, query: Query): SourceExtraction {
       continue;
     }
 
-    for (const specifier of fromSpecifiers(statement)) {
+    for (const { specifier, implicit } of fromSpecifiers(statement)) {
       if (imports.length > MAX_IMPORTS_PER_FILE) break;
-      imports.push({ specifier, line, typeOnly: false, dynamicExpression: false });
+      imports.push({
+        specifier,
+        line,
+        typeOnly: false,
+        dynamicExpression: false,
+        ...(implicit ? { pythonImplicitModule: true } : {}),
+      });
     }
   }
 
   return { imports, exportCount: 0 };
 }
 
-function fromSpecifiers(statement: Node): string[] {
+interface FromSpecifier {
+  readonly specifier: string;
+  /** `from . import name`: the name may be an `__init__.py` export, not only a submodule. */
+  readonly implicit: boolean;
+}
+
+function fromSpecifiers(statement: Node): FromSpecifier[] {
   const module = statement.childForFieldName('module_name');
   if (module === null) return [];
 
-  if (module.type !== 'relative_import') return [module.text];
+  if (module.type !== 'relative_import') return [{ specifier: module.text, implicit: false }];
 
   const prefix = module.namedChildren.find((child) => child.type === 'import_prefix');
   const dots = prefix?.text ?? '.';
   const rest = module.text.slice(dots.length);
-  if (rest !== '') return [`${dots}${rest}`];
+  if (rest !== '') return [{ specifier: `${dots}${rest}`, implicit: false }];
 
   const wildcard = statement.namedChildren.some((child) => child.type === 'wildcard_import');
-  if (wildcard) return [dots];
+  if (wildcard) return [{ specifier: dots, implicit: true }];
 
   const names = importedNames(statement);
-  return names.length === 0 ? [dots] : names.map((name) => `${dots}${name.text}`);
+  if (names.length === 0) return [{ specifier: dots, implicit: true }];
+  return names.map((name) => ({ specifier: `${dots}${name.text}`, implicit: true }));
 }
 
 function importedNames(statement: Node): Node[] {
