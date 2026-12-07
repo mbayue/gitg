@@ -8,10 +8,15 @@ import { success } from '@server/lib/http/envelope';
 import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
 import {
   createRateLimiter,
+  MemoryRateLimitStore,
   type RateLimitStore,
   rateLimitHook,
 } from '@server/middleware/rate-limit';
-import { type AnalysisService, registerAnalysisRoutes } from '@server/modules/analyses';
+import {
+  type AnalysisService,
+  createAnalyzeQuotaGate,
+  registerAnalysisRoutes,
+} from '@server/modules/analyses';
 import { healthRoutes } from '@server/modules/health';
 import {
   createRepositoryService,
@@ -87,12 +92,25 @@ function isDirectory(path: string): boolean {
  * the app is bound with `listen`, Elysia reloads the server when it settles.
  */
 export function createApp(deps: AppDependencies) {
+  // One store per app, shared by the global limiter and the stricter analyze
+  // quota so both honour the same bounded-overflow policy and can be reset
+  // together. Their keys are namespaced separately.
+  const rateLimitStore = deps.rateLimitStore ?? new MemoryRateLimitStore();
   const limiter = createRateLimiter({
     max: deps.env.RATE_LIMIT_MAX,
     windowMs: deps.env.RATE_LIMIT_WINDOW_MS,
     now: deps.now,
-    store: deps.rateLimitStore,
+    store: rateLimitStore,
     trustProxy: deps.trustProxy,
+  });
+  const analyzeQuota = createAnalyzeQuotaGate({
+    limiter: createRateLimiter({
+      max: deps.env.ANALYZE_RATE_LIMIT_MAX,
+      windowMs: deps.env.ANALYZE_RATE_LIMIT_WINDOW_MS,
+      now: deps.now,
+      store: rateLimitStore,
+      trustProxy: deps.trustProxy,
+    }),
   });
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
@@ -150,7 +168,13 @@ export function createApp(deps: AppDependencies) {
 
         if (analysisService === undefined) return core;
 
-        return core.use((scoped) => registerAnalysisRoutes(scoped, { analysisService }));
+        return core.use((scoped) =>
+          registerAnalysisRoutes(scoped, {
+            analysisService,
+            analyzeQuota,
+            ...(deps.trustProxy !== undefined ? { trustProxy: deps.trustProxy } : {}),
+          }),
+        );
       })
       .use(
         openapi({

@@ -97,6 +97,25 @@ const rateLimitWindowMsSchema = z.coerce
   .positive('RATE_LIMIT_WINDOW_MS must be a positive integer')
   .default(60_000);
 
+function positiveIntSchema(name: string, defaultValue: number) {
+  return z.coerce
+    .number()
+    .int(`${name} must be a positive integer`)
+    .positive(`${name} must be a positive integer`)
+    .default(defaultValue);
+}
+
+/** Stricter per-IP quota for `POST analyze`, separate from the global limiter. */
+const analyzeRateLimitMaxSchema = positiveIntSchema('ANALYZE_RATE_LIMIT_MAX', 10);
+const analyzeRateLimitWindowMsSchema = positiveIntSchema('ANALYZE_RATE_LIMIT_WINDOW_MS', 3_600_000);
+
+/** Maximum queued `Analysis` rows allowed before new analyses get `503`. */
+const analysisQueueMaxSchema = positiveIntSchema('ANALYSIS_QUEUE_MAX', 50);
+
+/** Maximum concurrent SSE event streams per client IP and per process. */
+const maxEventStreamsPerIpSchema = positiveIntSchema('MAX_EVENT_STREAMS_PER_IP', 6);
+const maxEventStreamsPerProcessSchema = positiveIntSchema('MAX_EVENT_STREAMS_PER_PROCESS', 500);
+
 const githubTokenSchema = z
   .string()
   .optional()
@@ -154,6 +173,11 @@ const envSchema = z
     LOG_LEVEL: logLevelSchema,
     RATE_LIMIT_MAX: rateLimitMaxSchema,
     RATE_LIMIT_WINDOW_MS: rateLimitWindowMsSchema,
+    ANALYZE_RATE_LIMIT_MAX: analyzeRateLimitMaxSchema,
+    ANALYZE_RATE_LIMIT_WINDOW_MS: analyzeRateLimitWindowMsSchema,
+    ANALYSIS_QUEUE_MAX: analysisQueueMaxSchema,
+    MAX_EVENT_STREAMS_PER_IP: maxEventStreamsPerIpSchema,
+    MAX_EVENT_STREAMS_PER_PROCESS: maxEventStreamsPerProcessSchema,
     GITHUB_TOKEN: githubTokenSchema,
     TOKEN_HMAC_SECRET: tokenHmacSecretSchema,
     WORKER_MODE: workerModeSchema,

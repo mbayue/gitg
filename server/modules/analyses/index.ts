@@ -5,6 +5,7 @@
  * production wasm loader, and token encryption.
  */
 
+export { type AnalyzeQuotaGate, createAnalyzeQuotaGate } from './lib/analyze-quota';
 export type {
   AnalysisEventChunk,
   AnalysisEventsQuery,

@@ -1,5 +1,41 @@
 import { ApiProblemError } from '@server/lib/http/problem';
 
+export const ANALYZE_QUOTA_EXCEEDED_TYPE = 'https://gitg.xyz/problems/analyze-quota-exceeded';
+export const ANALYSIS_QUEUE_FULL_TYPE = 'https://gitg.xyz/problems/analysis-queue-full';
+export const EVENT_STREAM_LIMIT_EXCEEDED_TYPE =
+  'https://gitg.xyz/problems/event-stream-limit-exceeded';
+
+/** The `429` returned when one client IP has spent its `analyze` quota. */
+export function analyzeQuotaExceeded(retryAfterSeconds: number): ApiProblemError {
+  return new ApiProblemError(
+    429,
+    'The analyze quota for this client has been reached. Retry after the quota window resets.',
+    {
+      type: ANALYZE_QUOTA_EXCEEDED_TYPE,
+      title: 'Analyze Quota Exceeded',
+      headers: { 'retry-after': String(Math.max(1, retryAfterSeconds)) },
+    },
+  );
+}
+
+/** The `503` returned when the number of queued analyses is at the cap. */
+export function analysisQueueFull(retryAfterSeconds: number): ApiProblemError {
+  return new ApiProblemError(503, 'The analysis queue is full. Try again shortly.', {
+    type: ANALYSIS_QUEUE_FULL_TYPE,
+    title: 'Analysis Queue Full',
+    headers: { 'retry-after': String(Math.max(1, retryAfterSeconds)) },
+  });
+}
+
+/** The `429` returned when a client or the process already holds too many streams. */
+export function eventStreamLimitExceeded(retryAfterSeconds: number): ApiProblemError {
+  return new ApiProblemError(429, 'Too many event streams are open. Retry after a stream closes.', {
+    type: EVENT_STREAM_LIMIT_EXCEEDED_TYPE,
+    title: 'Too Many Event Streams',
+    headers: { 'retry-after': String(Math.max(1, retryAfterSeconds)) },
+  });
+}
+
 /** The `404` used when an analysis id is unknown or outside the caller's scope. */
 export function analysisNotFound(): ApiProblemError {
   return new ApiProblemError(

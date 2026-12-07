@@ -22,6 +22,8 @@ const TEST_ENV = {
   CORS_ORIGINS: 'http://allowed.test',
   LOG_LEVEL: 'error',
   RATE_LIMIT_MAX: '10000',
+  ANALYZE_RATE_LIMIT_MAX: '10000',
+  ANALYZE_RATE_LIMIT_WINDOW_MS: '3600000',
   WORKER_MODE: 'inline',
   TOKEN_HMAC_SECRET: SECRET,
 } as const;

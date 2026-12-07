@@ -1,3 +1,4 @@
+import { rateLimitKey } from '@server/middleware/rate-limit';
 import { GITHUB_TOKEN_HEADER } from '@server/modules/repositories';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { sse } from 'elysia';
@@ -8,6 +9,7 @@ import { problem } from './responses';
 
 export interface AnalysisEventsRouteOptions {
   readonly analysisService: AnalysisService;
+  readonly trustProxy?: boolean;
 }
 
 const eventsParamsSchema = z.object({ id: z.uuid() });
@@ -33,6 +35,9 @@ const eventsResponses: DocumentDecoration['responses'] = {
   404: problem(
     'RFC 9457 problem returned when the analysis does not exist or belongs to a different scope. Sent before the first event, so it arrives as application/problem+json.',
   ),
+  429: problem(
+    'RFC 9457 problem returned when this client IP or the process already has too many open streams; `Retry-After` is set and no stream is opened.',
+  ),
   503: problem('RFC 9457 problem returned when the event stream service is unavailable.'),
 };
 
@@ -51,7 +56,7 @@ export function registerAnalysisEventsRoute<const App extends AnyElysia>(
 ) {
   return app.get(
     '/analyses/:id/events',
-    async function* ({ params, request, set }) {
+    async function* ({ params, request, server, set }) {
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
 
@@ -61,12 +66,14 @@ export function registerAnalysisEventsRoute<const App extends AnyElysia>(
       set.headers['content-type'] = 'text/event-stream';
 
       const lastEventId = parseLastEventId(request.headers.get('last-event-id'));
+      const clientKey = rateLimitKey(request, server, options.trustProxy ?? false);
 
       try {
         let first = true;
         for await (const chunk of options.analysisService.subscribeEvents(params.id, {
           ...(token !== undefined ? { token } : {}),
           ...(lastEventId !== undefined ? { lastEventId } : {}),
+          clientKey,
           signal: request.signal,
         })) {
           if (chunk.type === 'heartbeat') {

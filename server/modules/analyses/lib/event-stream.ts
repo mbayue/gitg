@@ -26,6 +26,8 @@ export interface AnalysisEventsQuery {
   readonly lastEventId?: number;
   /** The request signal: every wait also resolves on abort. */
   readonly signal: AbortSignal;
+  /** Stable client identity (IP) used to bound open streams per client. */
+  readonly clientKey?: string;
 }
 
 export interface StreamAnalysisEventsOptions {

@@ -1,4 +1,5 @@
 import { success } from '@server/lib/http/envelope';
+import { rateLimitKey } from '@server/middleware/rate-limit';
 import {
   GITHUB_TOKEN_HEADER,
   ownerSchema,
@@ -7,6 +8,7 @@ import {
 } from '@server/modules/repositories';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
+import type { AnalyzeQuotaGate } from '../analyze-quota';
 import type { AnalysisService } from '../service';
 import { rethrowWithIsolation } from './isolation';
 import { json, problem } from './responses';
@@ -14,6 +16,8 @@ import { analysisResponseSchema, analyzeAcceptedSchema } from './schemas';
 
 export interface AnalyzeRouteOptions {
   readonly analysisService: AnalysisService;
+  readonly analyzeQuota?: AnalyzeQuotaGate;
+  readonly trustProxy?: boolean;
 }
 
 const analyzeParamsSchema = z.object({ owner: ownerSchema, repo: repoNameSchema });
@@ -34,9 +38,13 @@ const analyzeResponses: DocumentDecoration['responses'] = {
   404: problem('RFC 9457 problem returned when the repository or ref was not found.'),
   413: problem('RFC 9457 problem returned when the repository archive is too large.'),
   422: problem('RFC 9457 problem returned when the archive is unreadable or unsafe.'),
-  429: problem('RFC 9457 problem returned when the GitHub rate limit was reached.'),
+  429: problem(
+    'RFC 9457 problem returned when either the per-IP analyze quota or the upstream GitHub rate limit is exhausted; `Retry-After` is set.',
+  ),
   502: problem('RFC 9457 problem returned when GitHub is unreachable.'),
-  503: problem('RFC 9457 problem returned when the analysis queue is full.'),
+  503: problem(
+    'RFC 9457 problem returned when the analysis queue is full; `Retry-After` is set and no analysis is created.',
+  ),
   504: problem('RFC 9457 problem returned when GitHub does not respond in time.'),
 };
 
@@ -47,11 +55,19 @@ export function registerAnalyzeRoute<const App extends AnyElysia>(
 ) {
   return app.post(
     '/repositories/:owner/:repo/analyze',
-    async ({ params, body, request, requestId, set }) => {
+    async ({ params, body, request, server, requestId, set }) => {
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
       set.headers.vary = GITHUB_TOKEN_HEADER;
       if (hasToken) set.headers['cache-control'] = 'private, no-store';
+
+      const authorize =
+        options.analyzeQuota === undefined
+          ? undefined
+          : (): void => {
+              const clientKey = rateLimitKey(request, server, options.trustProxy ?? false);
+              options.analyzeQuota?.consume(clientKey);
+            };
 
       let result: Awaited<ReturnType<AnalysisService['requestAnalysis']>>;
       try {
@@ -60,6 +76,7 @@ export function registerAnalyzeRoute<const App extends AnyElysia>(
           repo: params.repo,
           ...(body?.ref !== undefined ? { ref: body.ref } : {}),
           ...(token !== undefined ? { token } : {}),
+          ...(authorize !== undefined ? { authorize } : {}),
         });
       } catch (error) {
         rethrowWithIsolation(error, hasToken);
