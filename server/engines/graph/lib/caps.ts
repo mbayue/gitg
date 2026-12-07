@@ -1,5 +1,6 @@
-import { collectDirectories, compareStrings } from './paths';
+import { ancestorDirectories, compareStrings } from './paths';
 import type {
+  Graph,
   GraphDiagnostic,
   GraphDiagnosticCode,
   GraphEngineInputFile,
@@ -18,8 +19,7 @@ const MESSAGES: Record<GraphDiagnosticCode, string> = {
 
 /**
  * The one place a graph build records a cap: it accumulates omitted counts,
- * flips `truncated`, and records each diagnostic code once. Later graph tickets
- * reuse it for import edges and any other bounded collection.
+ * flips `truncated`, and records each diagnostic code once.
  */
 export class GraphCapTracker {
   readonly limits: GraphLimits;
@@ -49,6 +49,13 @@ export class GraphCapTracker {
     this.#mark('graph_edges_capped');
   }
 
+  /** Record the cap outcome on the graph attributes, before serialization. */
+  report(graph: Graph): void {
+    graph.setAttribute('truncated', this.truncated);
+    graph.setAttribute('omittedNodes', this.omittedNodes);
+    graph.setAttribute('omittedEdges', this.omittedEdges);
+  }
+
   #mark(code: GraphDiagnosticCode): void {
     this.truncated = true;
     if (this.#reported.has(code)) return;
@@ -57,21 +64,29 @@ export class GraphCapTracker {
   }
 }
 
+/**
+ * Keep priority for file classes: lower numbers survive a node cap. Generated
+ * and vendored code (`other`), assets, docs and tests go before source and
+ * manifests, so the architectural skeleton is what remains.
+ */
 const FILE_CLASS_PRIORITY: Record<GraphFileClass, number> = {
   entry: 0,
-  source: 0,
-  test: 1,
+  source: 1,
   config: 1,
-  doc: 2,
-  asset: 3,
-  other: 4,
+  test: 2,
+  doc: 3,
+  asset: 4,
+  other: 5,
 };
 
-/** Positive when `a` should be dropped before `b`: worst class first, then largest path. */
-function compareDropOrder(a: GraphEngineInputFile, b: GraphEngineInputFile): number {
-  const byPriority = FILE_CLASS_PRIORITY[a.fileClass] - FILE_CLASS_PRIORITY[b.fileClass];
+/**
+ * Negative when `a` is dropped before `b`: lower keep priority first, then the
+ * lexicographically greater path, so the survivors keep path order.
+ */
+function compareDropFirst(a: GraphEngineInputFile, b: GraphEngineInputFile): number {
+  const byPriority = FILE_CLASS_PRIORITY[b.fileClass] - FILE_CLASS_PRIORITY[a.fileClass];
   if (byPriority !== 0) return byPriority;
-  return compareStrings(a.path, b.path);
+  return compareStrings(b.path, a.path);
 }
 
 export interface NodeCapResult {
@@ -79,43 +94,102 @@ export interface NodeCapResult {
   readonly omittedNodes: number;
 }
 
+interface FileWithAncestors {
+  readonly file: GraphEngineInputFile;
+  readonly ancestors: readonly string[];
+}
+
 /**
- * Apply the node cap while collecting: drop the lowest-priority files (then the
- * lexicographically greatest path) until the repo, folder and file nodes fit.
- * Folders emptied by the drop disappear with their files.
+ * Apply the node cap while collecting. Node count is `1 + directories + files`,
+ * so dropping the lowest-priority files (then greatest paths) and any folders
+ * they empty is a single sorted pass: O(n log n) instead of rescanning the
+ * directory set once per dropped file.
  */
 export function applyNodeCap(
   files: readonly GraphEngineInputFile[],
   maxNodes: number,
 ): NodeCapResult {
-  const totalNodes = 1 + collectDirectories(files.map((file) => file.path)).length + files.length;
-  if (totalNodes <= maxNodes || files.length === 0) {
-    return { files, omittedNodes: 0 };
-  }
+  if (files.length === 0) return { files: [], omittedNodes: 0 };
 
-  const kept = [...files].sort((a, b) => compareStrings(a.path, b.path));
-  while (kept.length > 0) {
-    const directoryCount = collectDirectories(kept.map((file) => file.path)).length;
-    if (1 + directoryCount + kept.length <= maxNodes) break;
+  const sorted = [...files].sort((a, b) => compareStrings(a.path, b.path));
+  const directoryFileCounts = new Map<string, number>();
+  let directoryCount = 0;
 
-    let worstIndex = 0;
-    for (let index = 1; index < kept.length; index += 1) {
-      const candidate = kept[index];
-      const worst = kept[worstIndex];
-      if (
-        candidate !== undefined &&
-        worst !== undefined &&
-        compareDropOrder(candidate, worst) > 0
-      ) {
-        worstIndex = index;
+  const candidates: FileWithAncestors[] = sorted.map((file) => {
+    const ancestors = ancestorDirectories(file.path);
+    for (const directory of ancestors) {
+      const count = directoryFileCounts.get(directory);
+      if (count === undefined) {
+        directoryFileCounts.set(directory, 1);
+        directoryCount += 1;
+      } else {
+        directoryFileCounts.set(directory, count + 1);
       }
     }
-    kept.splice(worstIndex, 1);
+    return { file, ancestors };
+  });
+
+  const initialNodes = 1 + directoryCount + sorted.length;
+  if (initialNodes <= maxNodes) return { files: sorted, omittedNodes: 0 };
+
+  const dropOrder = [...candidates].sort((a, b) => compareDropFirst(a.file, b.file));
+  const dropped = new Set<string>();
+  let keptFiles = sorted.length;
+  let totalNodes = initialNodes;
+
+  for (const candidate of dropOrder) {
+    if (totalNodes <= maxNodes) break;
+
+    dropped.add(candidate.file.path);
+    keptFiles -= 1;
+    for (const directory of candidate.ancestors) {
+      const remaining = (directoryFileCounts.get(directory) ?? 0) - 1;
+      if (remaining <= 0) {
+        directoryFileCounts.delete(directory);
+        directoryCount -= 1;
+      } else {
+        directoryFileCounts.set(directory, remaining);
+      }
+    }
+    totalNodes = 1 + directoryCount + keptFiles;
   }
 
-  const finalDirectories = collectDirectories(kept.map((file) => file.path)).length;
   return {
-    files: kept.sort((a, b) => compareStrings(a.path, b.path)),
-    omittedNodes: totalNodes - (1 + finalDirectories + kept.length),
+    files: sorted.filter((file) => !dropped.has(file.path)),
+    omittedNodes: initialNodes - totalNodes,
   };
+}
+
+export interface WeightedEdge {
+  readonly key: string;
+  readonly weight: number;
+}
+
+export interface EdgeSelection<T extends WeightedEdge> {
+  readonly kept: readonly T[];
+  readonly omitted: number;
+}
+
+/**
+ * Keep the heaviest edges up to `limit`; ties keep the lexicographically
+ * smallest keys. The survivors are returned in key order so insertion stays
+ * deterministic. Select before the edges enter the graph, never afterwards.
+ */
+export function selectHeaviestEdges<T extends WeightedEdge>(
+  edges: readonly T[],
+  limit: number,
+): EdgeSelection<T> {
+  const bounded = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 0;
+
+  if (edges.length <= bounded) {
+    return {
+      kept: [...edges].sort((a, b) => compareStrings(a.key, b.key)),
+      omitted: 0,
+    };
+  }
+
+  const ranked = [...edges].sort((a, b) => b.weight - a.weight || compareStrings(a.key, b.key));
+  const kept = ranked.slice(0, bounded).sort((a, b) => compareStrings(a.key, b.key));
+
+  return { kept, omitted: edges.length - kept.length };
 }

@@ -6,6 +6,8 @@ import { ANALYSIS_QUEUE } from './model';
 export interface CreateAnalysisQueueOptions {
   readonly connectionString: string;
   readonly logger: Logger;
+  /** Queue name override; tests use a unique name so shared databases never cross-consume. */
+  readonly queueName?: string;
 }
 
 /**
@@ -28,7 +30,7 @@ export async function createAnalysisQueue(options: CreateAnalysisQueueOptions): 
   });
 
   await boss.start();
-  await boss.createQueue(ANALYSIS_QUEUE, {
+  await boss.createQueue(options.queueName ?? ANALYSIS_QUEUE, {
     policy: 'exclusive',
     expireInSeconds: 120,
     heartbeatSeconds: 10,

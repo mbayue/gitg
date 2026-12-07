@@ -1,5 +1,6 @@
 import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db';
 import { analyses, graphSnapshots, repositories } from '@server/db';
+import type { GraphLimits } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
@@ -90,6 +91,10 @@ export interface AnalysisServiceOptions {
   readonly jobTimeoutMs?: number;
   readonly parseDeadlineMs?: number;
   readonly queueSizeLimit?: number;
+  /** Lowered graph caps for tests; production omits them and uses the named defaults. */
+  readonly graphLimits?: Partial<GraphLimits>;
+  /** Queue name override; tests use a unique name so shared databases never cross-consume. */
+  readonly queueName?: string;
   /** Heartbeat comment interval for live event streams. Defaults to 15 s. */
   readonly eventHeartbeatMs?: number;
   /** Maximum concurrent SSE streams per client IP. Defaults to 6. */
@@ -254,6 +259,8 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #jobTimeoutMs: number | undefined;
   readonly #parseDeadlineMs: number;
   readonly #queueSizeLimit: number;
+  readonly #graphLimits: Partial<GraphLimits> | undefined;
+  readonly #queueName: string;
   readonly #eventHeartbeatMs: number;
   readonly #streamLimiter: StreamLimiter;
 
@@ -274,6 +281,8 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#jobTimeoutMs = options.jobTimeoutMs;
     this.#parseDeadlineMs = options.parseDeadlineMs ?? DEFAULT_PARSE_DEADLINE_MS;
     this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
+    this.#graphLimits = options.graphLimits;
+    this.#queueName = options.queueName ?? ANALYSIS_QUEUE;
     this.#eventHeartbeatMs = options.eventHeartbeatMs ?? DEFAULT_EVENT_HEARTBEAT_MS;
     this.#streamLimiter = new StreamLimiter({
       maxPerIp: options.maxEventStreamsPerIp ?? DEFAULT_MAX_EVENT_STREAMS_PER_IP,
@@ -289,6 +298,7 @@ class AnalysisServiceImpl implements AnalysisService {
       this.#boss = await createAnalysisQueue({
         connectionString: this.#databaseUrl,
         logger: this.#logger,
+        queueName: this.#queueName,
       });
       this.#eventHub = new AnalysisEventHub({
         connectionString: this.#databaseUrl,
@@ -303,7 +313,7 @@ class AnalysisServiceImpl implements AnalysisService {
       if (this.#workerMode === 'inline') {
         await this.#pool.start();
         await this.#boss.work<AnalysisJobData>(
-          ANALYSIS_QUEUE,
+          this.#queueName,
           { batchSize: 1, pollingIntervalSeconds: 0.5 },
           async (jobs) => {
             for (const job of jobs) await this.#handleJob(job);
@@ -798,7 +808,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
 
     try {
-      const jobId = await this.#boss.send(ANALYSIS_QUEUE, jobData, { singletonKey });
+      const jobId = await this.#boss.send(this.#queueName, jobData, { singletonKey });
       if (jobId !== null) {
         await this.#database.db
           .update(analyses)
@@ -858,6 +868,7 @@ class AnalysisServiceImpl implements AnalysisService {
           repo: job.data.repo,
           commitSha,
           parseDeadlineMs: this.#parseDeadlineMs,
+          ...(this.#graphLimits !== undefined ? { graphLimits: this.#graphLimits } : {}),
           ...(token !== undefined ? { token } : {}),
         },
         { onStage, signal: job.signal },
@@ -1008,7 +1019,7 @@ class AnalysisServiceImpl implements AnalysisService {
 
   async #deleteJob(jobId: string): Promise<void> {
     try {
-      await this.#boss?.deleteJob(ANALYSIS_QUEUE, jobId);
+      await this.#boss?.deleteJob(this.#queueName, jobId);
     } catch (error) {
       this.#logger.warn(
         { err: serializeErrorForLog(error), jobId },
