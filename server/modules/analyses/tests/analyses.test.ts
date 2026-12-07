@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
 import {
-  ANALYSIS_QUEUE,
   type AnalysisService,
   createAnalysisService,
   decryptToken,
@@ -23,6 +23,8 @@ import type { Logger } from 'pino';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'analyses-integration-hmac-secret-at-least-32-chars';
+/** One queue per test file, so another process on the shared database never consumes these jobs. */
+const QUEUE_NAME = `analysis_integration_${randomUUID()}`;
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -81,6 +83,7 @@ beforeAll(async () => {
     workerMode: 'inline',
     jobTimeoutMs: 60_000,
     parseDeadlineMs: 45_000,
+    queueName: QUEUE_NAME,
   });
   await analysisService.start();
 
@@ -332,7 +335,7 @@ describe('pg-boss and compute isolation', () => {
 
     const queue = await database.pool.query<{ name: string }>(
       'SELECT name FROM pgboss.queue WHERE name = $1',
-      [ANALYSIS_QUEUE],
+      [QUEUE_NAME],
     );
     expect(queue.rows).toHaveLength(1);
   });

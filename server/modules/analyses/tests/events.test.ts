@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
@@ -17,6 +18,8 @@ const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'analyses-events-hmac-secret-at-least-32-chars';
 const HEARTBEAT_MS = 60;
 const LISTENER_APPLICATION_NAME = 'gitg-analysis-events';
+/** One queue per test file, so another process on the shared database never consumes these jobs. */
+const QUEUE_NAME = `analysis_events_${randomUUID()}`;
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -231,6 +234,7 @@ async function startRunner(): Promise<void> {
     workerMode: 'inline',
     jobTimeoutMs: 60_000,
     parseDeadlineMs: 45_000,
+    queueName: QUEUE_NAME,
   });
   await runner.start();
 }
@@ -298,6 +302,7 @@ beforeAll(async () => {
     hmacSecret: SECRET,
     workerMode: 'off',
     eventHeartbeatMs: HEARTBEAT_MS,
+    queueName: QUEUE_NAME,
   });
   await appService.start();
 
@@ -470,6 +475,7 @@ describe('GET /analyses/:id/events', () => {
       hmacSecret: SECRET,
       workerMode: 'off',
       eventHeartbeatMs: HEARTBEAT_MS,
+      queueName: QUEUE_NAME,
     });
     await service.start();
     const scopedApp = createApp({
