@@ -23,6 +23,7 @@ describe('parseEnv', () => {
     expect(env.MAX_EVENT_STREAMS_PER_PROCESS).toBe(500);
     expect(env.ANALYSIS_QUEUE_NAME).toBe('analysis');
     expect(env.GITHUB_TOKEN).toBeUndefined();
+    expect(env.TOKEN_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('parses explicit overrides and coerces numeric values', () => {
@@ -224,6 +225,29 @@ describe('parseEnv TOKEN_HMAC_SECRET', () => {
       expect(String(error)).toContain('TOKEN_HMAC_SECRET');
       expect(String(error)).not.toContain(secret);
     }
+  });
+});
+
+describe('parseEnv TOKEN_ENCRYPTION_KEY', () => {
+  it('generates a fresh ephemeral key when omitted in inline development or test', () => {
+    const first = parseEnv(BASE_ENV);
+    const second = parseEnv({ ...BASE_ENV, NODE_ENV: 'test' });
+
+    expect(first.TOKEN_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
+    expect(second.TOKEN_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
+    expect(first.TOKEN_ENCRYPTION_KEY).not.toBe(second.TOKEN_ENCRYPTION_KEY);
+  });
+
+  it('treats a blank key as absent and generates one in inline development', () => {
+    const env = parseEnv({ ...BASE_ENV, TOKEN_ENCRYPTION_KEY: '   ' });
+
+    expect(env.TOKEN_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('keeps an explicit key of at least 32 characters', () => {
+    const key = 'e'.repeat(32);
+
+    expect(parseEnv({ ...BASE_ENV, TOKEN_ENCRYPTION_KEY: key }).TOKEN_ENCRYPTION_KEY).toBe(key);
   });
 });
 

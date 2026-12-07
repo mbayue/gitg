@@ -59,7 +59,7 @@ updates produced by the worker.
 Both processes need the same `TOKEN_HMAC_SECRET` and `TOKEN_ENCRYPTION_KEY`
 (each at least 32 characters). They are required whenever `NODE_ENV=production`
 or `WORKER_MODE=off`, and by the worker; only inline development may omit them
-and use a per-boot random HMAC secret. Startup fails with the variable name (not
+and generate per-boot random values. Startup fails with the variable name (not
 its value) when a required secret is missing.
 
 ## Next Step

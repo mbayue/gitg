@@ -143,9 +143,10 @@ const analysisQueueNameSchema = z
   .default('analysis');
 
 /**
- * AES-256-GCM key for private-repository tokens in `AnalysisJob` payloads.
- * Optional until private analyses land; a blank `.env` placeholder is treated
- * as absent. Values are never included in validation errors.
+ * AES-256-GCM key for private-repository tokens in `AnalysisJob` payloads. A
+ * blank `.env` placeholder is treated as absent; inline development and tests
+ * generate a fresh per-boot key, while every other mode requires it. Values are
+ * never included in validation errors.
  */
 const tokenEncryptionKeySchema = z.preprocess(
   (value) => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
@@ -170,6 +171,10 @@ const tokenHmacSecretSchema = z.preprocess(
 );
 
 function generateTokenHmacSecret(): string {
+  return randomBytes(32).toString('hex');
+}
+
+function generateTokenEncryptionKey(): string {
   return randomBytes(32).toString('hex');
 }
 
@@ -236,6 +241,7 @@ function buildEnvSchema(options: ParseEnvOptions) {
       return {
         ...env,
         TOKEN_HMAC_SECRET: env.TOKEN_HMAC_SECRET ?? generateTokenHmacSecret(),
+        TOKEN_ENCRYPTION_KEY: env.TOKEN_ENCRYPTION_KEY ?? generateTokenEncryptionKey(),
       };
     });
 }

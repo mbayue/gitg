@@ -137,9 +137,7 @@ export function startServer(options: StartServerOptions): ServerLifecycle {
     queueSizeLimit: options.env.ANALYSIS_QUEUE_MAX,
     maxEventStreamsPerIp: options.env.MAX_EVENT_STREAMS_PER_IP,
     maxEventStreamsPerProcess: options.env.MAX_EVENT_STREAMS_PER_PROCESS,
-    ...(options.env.TOKEN_ENCRYPTION_KEY !== undefined
-      ? { tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY }
-      : {}),
+    tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY,
   });
   const app = createApp({
     env: options.env,
@@ -236,9 +234,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<WorkerLi
       role: 'worker',
       queueName: options.env.ANALYSIS_QUEUE_NAME,
       queueSizeLimit: options.env.ANALYSIS_QUEUE_MAX,
-      ...(options.env.TOKEN_ENCRYPTION_KEY !== undefined
-        ? { tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY }
-        : {}),
+      tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY,
     });
 
     await analysisService.start();
