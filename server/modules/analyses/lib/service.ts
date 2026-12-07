@@ -2,7 +2,7 @@ import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db
 import { analyses, graphSnapshots, repositories } from '@server/db';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
-import type { RepositoryService } from '@server/modules/repositories';
+import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Job } from 'pg-boss';
 import type { Logger } from 'pino';
@@ -20,6 +20,13 @@ import {
   STAGE_PROGRESS,
 } from './model';
 import { createAnalysisQueue } from './queue';
+import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
+import type {
+  RepositoryAnalysisSummary,
+  RepositoryDetailView,
+  RepositoryListItem,
+  RepositoryListResult,
+} from './repository-model';
 import { canReadAnalysis, resolveAnalysisScope } from './scope';
 import { decryptToken, encryptToken } from './token-crypto';
 
@@ -45,6 +52,17 @@ export interface AnalysisGraphQuery {
   readonly token?: string;
 }
 
+export interface RepositoryListQuery {
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+export interface RepositoryDetailQuery {
+  readonly owner: string;
+  readonly repo: string;
+  readonly token?: string;
+}
+
 export interface AnalysisServiceOptions {
   readonly database: Database;
   readonly databaseUrl: string;
@@ -65,11 +83,15 @@ export interface AnalysisService {
   requestAnalysis(input: RequestAnalysisInput): Promise<RequestAnalysisResult>;
   getAnalysis(id: string, query?: AnalysisReadQuery): Promise<AnalysisView>;
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
+  listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
+  getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
 }
 
 const DEFAULT_PARSE_DEADLINE_MS = 90_000;
 const DEFAULT_QUEUE_SIZE_LIMIT = 50;
 const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
+const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
+const MAX_REPOSITORY_PAGE_SIZE = 100;
 
 type IdentityOutcome =
   | { readonly kind: 'completed'; readonly row: AnalysisRow }
@@ -149,6 +171,64 @@ function stageProgress(stage: ComputeStage): {
 } {
   const mapped = stage as AnalysisStage;
   return { stage: mapped, progress: STAGE_PROGRESS[mapped] };
+}
+
+interface RepositoryListRow extends Record<string, unknown> {
+  readonly owner: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly language: string | null;
+  readonly stars: number;
+  readonly analysis_id: string;
+  readonly commit_sha: string;
+  /** ISO-8601 UTC, formatted by Postgres because raw `execute` yields text timestamps. */
+  readonly completed_at: string;
+}
+
+interface RepositoryAnalysisRow extends Record<string, unknown> {
+  readonly id: string;
+  readonly commit_sha: string;
+  readonly completed_at: string;
+}
+
+const COMPLETED_AT_ISO_SQL = sql`to_char(a.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+function toAnalysisSummary(row: {
+  readonly id: string;
+  readonly commit_sha: string;
+  readonly completed_at: string;
+}): RepositoryAnalysisSummary {
+  return {
+    id: row.id,
+    commitSha: row.commit_sha,
+    completedAt: row.completed_at,
+  };
+}
+
+function toRepositoryListItem(row: RepositoryListRow): RepositoryListItem {
+  return {
+    owner: row.owner,
+    name: row.name,
+    description: row.description,
+    language: row.language,
+    stars: row.stars,
+    latestAnalysis: toAnalysisSummary({
+      id: row.analysis_id,
+      commit_sha: row.commit_sha,
+      completed_at: row.completed_at,
+    }),
+  };
+}
+
+function invalidRepositoryLimit(): ApiProblemError {
+  return new ApiProblemError(
+    400,
+    `limit must be an integer between 1 and ${MAX_REPOSITORY_PAGE_SIZE}.`,
+    {
+      type: 'https://gitg.xyz/problems/invalid-limit',
+      title: 'Invalid Limit',
+    },
+  );
 }
 
 /**
@@ -360,6 +440,110 @@ class AnalysisServiceImpl implements AnalysisService {
     }
 
     return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
+  }
+
+  async listRepositories(query: RepositoryListQuery = {}): Promise<RepositoryListResult> {
+    const limit = query.limit ?? DEFAULT_REPOSITORY_PAGE_SIZE;
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_REPOSITORY_PAGE_SIZE) {
+      throw invalidRepositoryLimit();
+    }
+
+    const cursor =
+      query.cursor !== undefined && query.cursor.length > 0
+        ? decodeRepositoryListCursor(query.cursor, this.#hmacSecret)
+        : null;
+
+    const cursorPredicate =
+      cursor === null
+        ? sql``
+        : sql`AND (
+            date_trunc('milliseconds', a.completed_at) < ${cursor.completedAt}
+            OR (
+              date_trunc('milliseconds', a.completed_at) = ${cursor.completedAt}
+              AND a.id::text < ${cursor.analysisId}
+            )
+          )`;
+
+    const result = await this.#database.db.execute<RepositoryListRow>(sql`
+      SELECT
+        r.owner,
+        r.name,
+        r.metadata->>'description' AS description,
+        r.metadata->>'language' AS language,
+        COALESCE((r.metadata->>'stars')::int, 0) AS stars,
+        a.id AS analysis_id,
+        a.commit_sha,
+        ${COMPLETED_AT_ISO_SQL} AS completed_at
+      FROM (
+        SELECT DISTINCT ON (repository_id)
+          id,
+          repository_id,
+          commit_sha,
+          completed_at
+        FROM analyses
+        WHERE status = 'completed' AND completed_at IS NOT NULL
+        ORDER BY repository_id, completed_at DESC, id DESC
+      ) a
+      INNER JOIN repositories r ON r.id = a.repository_id
+      WHERE r.private = FALSE
+      ${cursorPredicate}
+      ORDER BY date_trunc('milliseconds', a.completed_at) DESC, a.id DESC
+      LIMIT ${limit + 1}
+    `);
+
+    const rows = result.rows;
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const last = page[page.length - 1];
+    const nextCursor =
+      hasMore && last !== undefined
+        ? encodeRepositoryListCursor(
+            { completedAt: new Date(last.completed_at), analysisId: last.analysis_id },
+            this.#hmacSecret,
+          )
+        : null;
+
+    return { items: page.map(toRepositoryListItem), nextCursor };
+  }
+
+  async getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView> {
+    const token = normalizeToken(query.token);
+
+    let resolution: RepositoryResolution;
+    try {
+      resolution = await this.#repositoryService.resolveRepository({
+        owner: query.owner,
+        repo: query.repo,
+        ...(token !== null ? { token } : {}),
+      });
+    } catch (error) {
+      if (error instanceof ApiProblemError && error.status === 404) throw repositoryNotFound();
+      throw error;
+    }
+
+    const owner = resolution.repository.owner.toLowerCase();
+    const repo = resolution.repository.repo.toLowerCase();
+    const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+
+    const result = await this.#database.db.execute<RepositoryAnalysisRow>(sql`
+      SELECT a.id, a.commit_sha, ${COMPLETED_AT_ISO_SQL} AS completed_at
+      FROM analyses a
+      INNER JOIN repositories r ON r.id = a.repository_id
+      WHERE r.owner = ${owner}
+        AND r.name = ${repo}
+        AND a.status = 'completed'
+        AND a.scope = ${scope}
+        AND a.ref = ${resolution.repository.defaultBranch}
+        AND a.completed_at IS NOT NULL
+      ORDER BY a.completed_at DESC, a.id DESC
+      LIMIT 1
+    `);
+
+    const latest = result.rows[0];
+    return {
+      repository: resolution.repository,
+      latestAnalysis: latest === undefined ? null : toAnalysisSummary(latest),
+    };
   }
 
   #encryptToken(token: string): string {

@@ -2,7 +2,9 @@ import type { AnyElysia } from 'elysia';
 import type { AnalysisService } from '../service';
 import { registerAnalyzeRoute } from './analyze-route';
 import { registerGetAnalysisRoute } from './get-analysis-route';
+import { registerGetRepositoryRoute } from './get-repository-route';
 import { registerGraphRoute } from './graph-route';
+import { registerListRepositoriesRoute } from './list-repositories-route';
 
 export interface AnalysisRoutesOptions {
   readonly analysisService: AnalysisService;
@@ -18,6 +20,8 @@ export const ANALYSIS_ROUTE_REGISTRATIONS: readonly AnalysisRouteRegistrar[] = [
   registerAnalyzeRoute,
   registerGetAnalysisRoute,
   registerGraphRoute,
+  registerListRepositoriesRoute,
+  registerGetRepositoryRoute,
 ];
 
 export function registerAnalysisRoutes<const App extends AnyElysia>(
