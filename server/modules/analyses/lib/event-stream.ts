@@ -35,6 +35,8 @@ export interface StreamAnalysisEventsOptions {
   readonly hub: AnalysisEventHub;
   readonly hmacSecret: string;
   readonly heartbeatMs: number;
+  /** Injected clock used to reject an expired private analysis before streaming. */
+  readonly now: () => number;
 }
 
 const TERMINAL_STATUSES: ReadonlySet<AnalysisStatus> = new Set([
@@ -152,6 +154,7 @@ export async function* streamAnalysisEvents(
     .select({
       status: analyses.status,
       scope: analyses.scope,
+      expiresAt: analyses.expiresAt,
       repositoryPrivate: repositories.private,
     })
     .from(analyses)
@@ -163,6 +166,9 @@ export async function* streamAnalysisEvents(
 
   const token = normalizeToken(query.token);
   if (!canReadAnalysis(row.scope, row.repositoryPrivate, token, options.hmacSecret)) {
+    throw repositoryNotFound();
+  }
+  if (row.expiresAt !== null && row.expiresAt.getTime() <= options.now()) {
     throw repositoryNotFound();
   }
 

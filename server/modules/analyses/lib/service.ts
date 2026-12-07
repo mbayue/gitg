@@ -4,7 +4,7 @@ import type { GraphLimits } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { Job, JobResult, JobWithMetadata } from 'pg-boss';
 import type { Logger } from 'pino';
 import { ComputeError, ComputePool } from './compute-pool';
@@ -26,7 +26,7 @@ import {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './model';
-import { analysisNotFound, repositoryNotFound } from './problems';
+import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from './problems';
 import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
@@ -149,6 +149,8 @@ const DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS = 500;
 const ENQUEUE_FAILED_CODE = 'ANALYSIS_ENQUEUE_FAILED';
 const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
 const MAX_REPOSITORY_PAGE_SIZE = 100;
+/** Private analyses are readable for one hour after they finish, then never again. */
+const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 
 type IdentityOutcome =
   | { readonly kind: 'completed'; readonly row: AnalysisRow }
@@ -177,6 +179,15 @@ function analysisAlreadyFinished(status: AnalysisStatus): ApiProblemError {
 
 function isTerminalStatus(status: AnalysisStatus): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled';
+}
+
+function isExpired(expiresAt: Date | null, nowMs: number): boolean {
+  return expiresAt !== null && expiresAt.getTime() <= nowMs;
+}
+
+/** `completed_at + 1 hour` for a private scope, `NULL` for the public scope. */
+function privateExpiry(now: Date): SQL {
+  return sql`CASE WHEN ${analyses.scope} = ${PUBLIC_SCOPE} THEN NULL ELSE ${new Date(now.getTime() + PRIVATE_ANALYSIS_TTL_MS)}::timestamptz END`;
 }
 
 function toMetadataJson(metadata: RepositoryMetadataJson): RepositoryMetadataJson {
@@ -418,6 +429,7 @@ class AnalysisServiceImpl implements AnalysisService {
           hub,
           hmacSecret: this.#hmacSecret,
           heartbeatMs: this.#eventHeartbeatMs,
+          now: this.#now,
         },
         id,
         query,
@@ -448,8 +460,14 @@ class AnalysisServiceImpl implements AnalysisService {
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
-    const encryptedToken =
-      token !== null && resolution.repository.private ? this.#encryptToken(token) : undefined;
+    // A new private analysis carries an encrypted token in its job. Refuse
+    // before the row exists when the key is missing; a cache hit or an
+    // in-flight join needs no token and may still succeed.
+    if (resolution.repository.private && this.#tokenEncryptionKey === undefined) {
+      const existing = await this.#findExisting(owner, repo, sha, scope);
+      if (existing === null) throw privateAnalysisUnavailable();
+    }
+
     const metadata = toMetadataJson({
       fullName: resolution.repository.fullName,
       url: resolution.repository.url,
@@ -492,7 +510,7 @@ class AnalysisServiceImpl implements AnalysisService {
         repo,
         sha,
         scope,
-        ...(encryptedToken !== undefined ? { encryptedToken } : {}),
+        ...(token !== null && resolution.repository.private ? { token } : {}),
       });
     }
 
@@ -520,6 +538,7 @@ class AnalysisServiceImpl implements AnalysisService {
     if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
       throw repositoryNotFound();
     }
+    if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
 
     return toView(row.analysis, row.repository);
   }
@@ -538,6 +557,7 @@ class AnalysisServiceImpl implements AnalysisService {
     if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
       throw repositoryNotFound();
     }
+    if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
     if (isTerminalStatus(row.analysis.status)) {
       throw analysisAlreadyFinished(row.analysis.status);
     }
@@ -596,6 +616,7 @@ class AnalysisServiceImpl implements AnalysisService {
           eq(analyses.scope, scope),
           eq(analyses.analyzerVersion, ANALYZER_VERSION),
           eq(analyses.status, 'completed'),
+          or(isNull(analyses.expiresAt), gt(analyses.expiresAt, new Date(this.#now()))),
         ),
       )
       .limit(1);
@@ -703,6 +724,7 @@ class AnalysisServiceImpl implements AnalysisService {
         AND a.scope = ${scope}
         AND a.ref = ${resolution.repository.defaultBranch}
         AND a.completed_at IS NOT NULL
+        AND (a.expires_at IS NULL OR a.expires_at > ${new Date(this.#now())})
       ORDER BY a.completed_at DESC, a.id DESC
       LIMIT 1
     `);
@@ -714,24 +736,14 @@ class AnalysisServiceImpl implements AnalysisService {
     };
   }
 
-  #encryptToken(token: string): string {
-    if (this.#tokenEncryptionKey === undefined) {
-      throw new ApiProblemError(
-        503,
-        'Private-repository analysis is not configured on this server.',
-      );
-    }
-    return encryptToken(this.#tokenEncryptionKey, token);
+  #encryptToken(token: string, analysisId: string): string {
+    if (this.#tokenEncryptionKey === undefined) throw privateAnalysisUnavailable();
+    return encryptToken(this.#tokenEncryptionKey, token, analysisId);
   }
 
-  #decryptToken(payload: string): string {
-    if (this.#tokenEncryptionKey === undefined) {
-      throw new ApiProblemError(
-        503,
-        'Private-repository analysis is not configured on this server.',
-      );
-    }
-    return decryptToken(this.#tokenEncryptionKey, payload);
+  #decryptToken(payload: string, analysisId: string): string {
+    if (this.#tokenEncryptionKey === undefined) throw privateAnalysisUnavailable();
+    return decryptToken(this.#tokenEncryptionKey, payload, analysisId);
   }
 
   async #createOrJoin(input: {
@@ -791,8 +803,10 @@ class AnalysisServiceImpl implements AnalysisService {
       };
 
       // A cache hit still spends quota; joining an in-flight analysis never does.
+      // An expired private analysis is treated as absent so it is never served.
       const classify = (row: AnalysisRow | undefined): IdentityOutcome | null => {
         if (row === undefined) return null;
+        if (isExpired(row.expiresAt, now.getTime())) return null;
         if (row.status === 'completed') {
           input.authorize?.();
           return { kind: 'completed', row };
@@ -808,8 +822,14 @@ class AnalysisServiceImpl implements AnalysisService {
       // concurrent transaction for the same key may have committed meanwhile.
       await tx.execute(ACQUIRE_CREATION_LOCK);
 
-      const rechecked = classify(await findActive());
+      const recheckedRow = await findActive();
+      const rechecked = classify(recheckedRow);
       if (rechecked !== null) return rechecked;
+      if (recheckedRow !== undefined) {
+        // Only an expired private analysis remains for this identity; delete it
+        // (events and graph cascade) so the same commit can be analyzed again.
+        await tx.delete(analyses).where(eq(analyses.id, recheckedRow.id));
+      }
 
       const [queued] = await tx
         .select({ count: sql<number>`count(*)::int` })
@@ -866,6 +886,7 @@ class AnalysisServiceImpl implements AnalysisService {
           eq(analyses.scope, scope),
           eq(analyses.analyzerVersion, ANALYZER_VERSION),
           inArray(analyses.status, ['queued', 'running', 'completed']),
+          or(isNull(analyses.expiresAt), gt(analyses.expiresAt, new Date(this.#now()))),
         ),
       )
       .limit(1);
@@ -889,7 +910,8 @@ class AnalysisServiceImpl implements AnalysisService {
       readonly repo: string;
       readonly sha: string;
       readonly scope: string;
-      readonly encryptedToken?: string;
+      /** Plaintext token for a private repository; encrypted here, never stored. */
+      readonly token?: string;
     },
   ): Promise<void> {
     const boss = this.#boss;
@@ -897,16 +919,22 @@ class AnalysisServiceImpl implements AnalysisService {
       await this.#failEnqueue(analysis.id);
       return;
     }
-    const jobData: AnalysisJobData = {
-      analysisId: analysis.id,
-      owner: input.owner,
-      repo: input.repo,
-      commitSha: input.sha,
-      ...(input.encryptedToken !== undefined ? { encryptedToken: input.encryptedToken } : {}),
-    };
     const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
 
     try {
+      // The analysis id is the AAD, so it must exist before encryption; only
+      // the ciphertext enters the job payload. Any throw here (missing key
+      // included) fails the row instead of leaving it queued.
+      const encryptedToken =
+        input.token !== undefined ? this.#encryptToken(input.token, analysis.id) : undefined;
+      const jobData: AnalysisJobData = {
+        analysisId: analysis.id,
+        owner: input.owner,
+        repo: input.repo,
+        commitSha: input.sha,
+        ...(encryptedToken !== undefined ? { encryptedToken } : {}),
+      };
+
       const jobId = await boss.send(this.#queueName, jobData, { singletonKey });
       if (jobId !== null) {
         await this.#recordJob(analysis.id, jobId);
@@ -1015,7 +1043,7 @@ class AnalysisServiceImpl implements AnalysisService {
     try {
       const token =
         job.data.encryptedToken !== undefined
-          ? this.#decryptToken(job.data.encryptedToken)
+          ? this.#decryptToken(job.data.encryptedToken, analysisId)
           : undefined;
       if (this.#pool === null) {
         throw new ComputeError('ANALYSIS_FAILED', 'The compute worker is unavailable.', true);
@@ -1144,6 +1172,7 @@ class AnalysisServiceImpl implements AnalysisService {
           dependencies: result.dependencies,
           diagnostics: result.diagnostics,
           errorCode: null,
+          expiresAt: privateExpiry(now),
           completedAt: now,
           updatedAt: now,
         })
@@ -1180,6 +1209,7 @@ class AnalysisServiceImpl implements AnalysisService {
           stage: 'analysis.failed',
           progress: STAGE_PROGRESS['analysis.failed'],
           errorCode: code,
+          expiresAt: privateExpiry(now),
           completedAt: now,
           updatedAt: now,
         })
@@ -1206,6 +1236,7 @@ class AnalysisServiceImpl implements AnalysisService {
           status: 'cancelled',
           stage: 'analysis.cancelled',
           progress: STAGE_PROGRESS['analysis.cancelled'],
+          expiresAt: privateExpiry(now),
           completedAt: now,
           updatedAt: now,
         })

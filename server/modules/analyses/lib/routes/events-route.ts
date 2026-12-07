@@ -61,7 +61,9 @@ export function registerAnalysisEventsRoute<const App extends AnyElysia>(
       const hasToken = token !== undefined && token.trim().length > 0;
 
       set.headers.vary = GITHUB_TOKEN_HEADER;
-      set.headers['cache-control'] = 'no-cache, no-transform';
+      set.headers['cache-control'] = hasToken
+        ? 'private, no-store, no-transform'
+        : 'no-cache, no-transform';
       set.headers['x-accel-buffering'] = 'no';
       set.headers['content-type'] = 'text/event-stream';
 
