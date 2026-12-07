@@ -111,7 +111,7 @@ export function finalizeNpmManifests(run: ParseRun): void {
     (a, b) => compareStrings(a.directory, b.directory) || compareStrings(a.path, b.path),
   );
 
-  const manager = workspaceManager(run);
+  const manager = workspaceManager(run, memberDirectories);
   for (const manifest of members) {
     run.addPackage({
       ecosystem: 'npm',
@@ -223,8 +223,10 @@ function managerOf(value: unknown): string | undefined {
   return MANAGERS.has(name) ? name : undefined;
 }
 
-function workspaceManager(run: ParseRun): string {
-  if (run.pnpmWorkspaces.length > 0) return 'pnpm';
+function workspaceManager(run: ParseRun, members: ReadonlySet<string>): string {
+  // Only a root-level or active pnpm-workspace.yaml means pnpm; one inside an
+  // undeclared nested directory does not describe this workspace.
+  if (run.pnpmWorkspaces.some((workspace) => members.has(workspace.directory))) return 'pnpm';
 
   const root = run.npmManifests.find((manifest) => manifest.directory === '');
   if (root?.manager !== undefined) return root.manager;

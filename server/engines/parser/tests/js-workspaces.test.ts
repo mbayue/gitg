@@ -176,6 +176,30 @@ describe('workspace Package detection', () => {
     expect(packageRows(result).map((row) => (row as unknown[])[3])).toEqual(['', 'packages/a']);
   });
 
+  it('does not infer pnpm from an undeclared nested pnpm-workspace.yaml', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('tools/fixtures/pnpm-workspace.yaml', 'packages:\n  - fixtures/*\n'),
+      file('tools/fixtures/fixtures/x/package.json', memberManifest('x')),
+      file('packages/a/package.json', memberManifest('a')),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.manager)).toEqual(['npm', 'npm']);
+  });
+
+  it('infers pnpm from a pnpm-workspace.yaml in an active member directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/a/package.json', memberManifest('a')),
+      file('packages/a/pnpm-workspace.yaml', 'packages:\n  - libs/*\n'),
+      file('packages/a/libs/b/package.json', memberManifest('b')),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.manager)).toEqual(['pnpm', 'pnpm', 'pnpm']);
+  });
+
   it('resolves a deep declared chain once even with thousands of undeclared manifests', async () => {
     const engine = await loadTestEngine();
     const depth = 300;
