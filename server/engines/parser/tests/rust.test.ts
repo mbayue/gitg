@@ -657,6 +657,20 @@ describe('Cargo path dependencies as workspace members', () => {
     });
   });
 
+  it('promotes path dependencies only from workspace members, transitively', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[workspace]\nmembers = ["a"]\n'),
+      file('a/Cargo.toml', '[package]\nname = "a"\n\n[dependencies]\nb = { path = "../b" }\n'),
+      file('b/Cargo.toml', '[package]\nname = "b"\n\n[dependencies]\nc = { path = "../c" }\n'),
+      file('c/Cargo.toml', '[package]\nname = "c"\n'),
+      file('x/Cargo.toml', '[package]\nname = "x"\n\n[dependencies]\ny = { path = "../y" }\n'),
+      file('y/Cargo.toml', '[package]\nname = "y"\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['', 'a', 'b', 'c']);
+  });
+
   it('does not add a path dependency as a Package without a [workspace]', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([

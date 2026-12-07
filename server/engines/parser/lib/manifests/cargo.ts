@@ -123,10 +123,17 @@ export function finalizeCargoManifests(run: ParseRun): void {
   // A member whose Cargo.toml failed to parse gets no Package; the declaring
   // workspace manifest is diagnosed instead, the same way Go and Maven report
   // a member that could not be read.
+  const memberships = new Map<string, WorkspaceMembership>();
+  for (const info of run.cargoManifests) {
+    if (!info.hasWorkspaceTable) continue;
+    memberships.set(info.directory, workspaceMembership(info, run.cargoManifestDirectories, run));
+  }
+
   const brokenDeclarers = new Set<string>();
   for (const info of run.cargoManifests) {
-    if (info.members.length === 0) continue;
-    for (const memberDirectory of matchMemberDirectories(info, run.cargoManifestDirectories, run)) {
+    const membership = memberships.get(info.directory);
+    if (membership === undefined) continue;
+    for (const memberDirectory of membership.members) {
       if (memberDirectory === info.directory) continue;
       const member = byDirectory.get(memberDirectory);
       if (member === undefined) {
@@ -146,31 +153,38 @@ export function finalizeCargoManifests(run: ParseRun): void {
     run.diagnose(manifestPath, 'manifest_malformed');
   }
 
-  const workspaceRoots = new Set<string>();
+  // Cargo's find_members: a path dependency is a member only when the
+  // workspace root or an already-established member declares it, and each
+  // newly added member is searched in turn. A path dependency declared by a
+  // non-member never promotes its target.
   for (const info of run.cargoManifests) {
-    if (info.hasWorkspaceTable) workspaceRoots.add(info.directory);
-  }
-
-  // Cargo makes every path dependency inside an actual workspace a member,
-  // even when no `members` glob matches it. Without a `[workspace]` the path
-  // dependency is not a Package, matching npm's undeclared-nested-package rule.
-  for (const info of run.cargoManifests) {
-    const workspaceRoot = nearestWorkspaceRoot(info.directory, workspaceRoots);
-    if (workspaceRoot === undefined) continue;
-    for (const dependency of info.pathDependencies) {
-      if (dependency.path === undefined) continue;
-      const target = pathDependencyTarget(info.directory, dependency.path);
-      if (target === null || target === info.directory) continue;
-      if (!isWithinWorkspace(target, workspaceRoot)) continue;
-      const member = byDirectory.get(target);
-      if (member === undefined) continue;
-      run.addPackage({
-        ecosystem: 'cargo',
-        manager: 'cargo',
-        ...(member.packageName === undefined ? {} : { name: member.packageName }),
-        rootPath: member.directory,
-        manifestPath: member.manifestPath,
-      });
+    const membership = memberships.get(info.directory);
+    if (membership === undefined) continue;
+    const established = new Set<string>([info.directory, ...membership.members]);
+    const queue = [...established];
+    while (queue.length > 0) {
+      const directory = queue.pop();
+      if (directory === undefined) continue;
+      const manifest = byDirectory.get(directory);
+      if (manifest === undefined) continue;
+      for (const dependency of manifest.pathDependencies) {
+        if (dependency.path === undefined) continue;
+        const target = pathDependencyTarget(directory, dependency.path);
+        if (target === null || target === directory) continue;
+        if (!isWithinWorkspace(target, info.directory)) continue;
+        if (membership.excluded.has(target) || established.has(target)) continue;
+        const member = byDirectory.get(target);
+        if (member === undefined) continue;
+        established.add(target);
+        queue.push(target);
+        run.addPackage({
+          ecosystem: 'cargo',
+          manager: 'cargo',
+          ...(member.packageName === undefined ? {} : { name: member.packageName }),
+          rootPath: member.directory,
+          manifestPath: member.manifestPath,
+        });
+      }
     }
   }
 
@@ -209,17 +223,11 @@ export function finalizeCargoManifests(run: ParseRun): void {
   }
 }
 
-/** The nearest ancestor `[workspace]` directory, or `undefined` when none encloses the manifest. */
-function nearestWorkspaceRoot(
-  directory: string,
-  workspaceRoots: ReadonlySet<string>,
-): string | undefined {
-  const segments = directory === '' ? [] : directory.split('/');
-  for (let depth = segments.length; depth >= 0; depth -= 1) {
-    const root = segments.slice(0, depth).join('/');
-    if (workspaceRoots.has(root)) return root;
-  }
-  return undefined;
+interface WorkspaceMembership {
+  /** Manifest directories selected by `members` minus `exclude`. */
+  readonly members: readonly string[];
+  /** Manifest directories matched by `exclude`. */
+  readonly excluded: ReadonlySet<string>;
 }
 
 function pathDependencyTarget(directory: string, path: string): string | null {
@@ -427,11 +435,11 @@ function sanitizeGlob(pattern: string): string {
  * Both lists compile through the same helper npm uses, so `!` and bad globs
  * behave identically.
  */
-function matchMemberDirectories(
+function workspaceMembership(
   info: CargoManifestInfo,
   manifestDirectories: ReadonlySet<string>,
   run: ParseRun,
-): readonly string[] {
+): WorkspaceMembership {
   const base = info.directory === '' ? [] : info.directory.split('/');
   const relativeToBase = (directory: string): string | undefined => {
     const segments = directory === '' ? [] : directory.split('/');
@@ -471,5 +479,5 @@ function matchMemberDirectories(
       if (glob.match(relative)) members.add(directory);
     }
   }
-  return [...members].sort();
+  return { members: [...members].sort(), excluded };
 }
