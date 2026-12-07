@@ -2,6 +2,9 @@ import type { Node, Query, Tree } from 'web-tree-sitter';
 import type { RawImport, SourceExtraction } from './imports';
 import { MAX_IMPORTS_PER_FILE } from './run';
 
+/** Inline `mod` nesting deeper than this is not carried into resolution. */
+const MAX_INLINE_MODULE_DEPTH = 64;
+
 /**
  * One `ImportReference` per `mod foo;` declaration, per flattened leaf of a
  * `use` tree (nested braces, `self`, globs), and per `extern crate`. Inline
@@ -21,12 +24,16 @@ export function extractRustImports(tree: Tree, query: Query): SourceExtraction {
     if (modDeclaration !== undefined) {
       const name = match.captures.find((capture) => capture.name === 'mod')?.node;
       if (name === undefined) continue;
+      const inlineModules = inlineModuleChain(modDeclaration);
+      const pathAttribute = pathAttributeOf(modDeclaration);
       push(imports, seen, {
         specifier: name.text,
         line: modDeclaration.startPosition.row + 1,
         typeOnly: false,
         dynamicExpression: false,
         moduleRelative: true,
+        ...(inlineModules.length === 0 ? {} : { inlineModules }),
+        ...(pathAttribute === undefined ? {} : { pathAttribute }),
       });
       continue;
     }
@@ -35,9 +42,16 @@ export function extractRustImports(tree: Tree, query: Query): SourceExtraction {
       const useTree = match.captures.find((capture) => capture.name === 'use_tree')?.node;
       if (useTree === undefined) continue;
       const line = useDeclaration.startPosition.row + 1;
+      const inlineModules = inlineModuleChain(useDeclaration);
       for (const specifier of flattenUseTree(useTree, MAX_IMPORTS_PER_FILE + 1)) {
         if (imports.length > MAX_IMPORTS_PER_FILE) break;
-        push(imports, seen, { specifier, line, typeOnly: false, dynamicExpression: false });
+        push(imports, seen, {
+          specifier,
+          line,
+          typeOnly: false,
+          dynamicExpression: false,
+          ...(inlineModules.length === 0 ? {} : { inlineModules }),
+        });
       }
       continue;
     }
@@ -62,6 +76,37 @@ function push(imports: RawImport[], seen: Set<string>, raw: RawImport): void {
   if (seen.has(key)) return;
   seen.add(key);
   imports.push(raw);
+}
+
+/**
+ * The names of the inline `mod x { … }` items that enclose a node, outermost
+ * first. The walk stops after a bounded number of ancestors.
+ */
+function inlineModuleChain(node: Node): string[] {
+  const chain: string[] = [];
+  let current = node.parent;
+  while (current !== null && chain.length < MAX_INLINE_MODULE_DEPTH) {
+    if (current.type === 'mod_item' && current.childForFieldName('body') !== null) {
+      const name = current.childForFieldName('name');
+      if (name !== null) chain.push(name.text);
+    }
+    current = current.parent;
+  }
+  chain.reverse();
+  return chain;
+}
+
+const PATH_ATTRIBUTE = /^\s*#\s*\[\s*path\s*=\s*"([^"]*)"\s*\]/;
+
+/** The value of a `#[path = "…"]` attribute on a `mod` item, when present. */
+function pathAttributeOf(node: Node): string | undefined {
+  let current = node.previousNamedSibling;
+  while (current !== null && current.type === 'attribute_item') {
+    const match = PATH_ATTRIBUTE.exec(current.text);
+    if (match?.[1] !== undefined) return match[1];
+    current = current.previousNamedSibling;
+  }
+  return undefined;
 }
 
 /** Flattens a Rust `use` tree into one `::`-joined path per imported name. */

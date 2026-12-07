@@ -441,6 +441,130 @@ describe('Rust module path rules (2018)', () => {
   });
 });
 
+describe('Rust inline modules', () => {
+  it('resolves a mod declaration inside an inline module to the inline module directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/lib.rs', 'mod a {\n    mod b;\n    use self::b::Item;\n}\n'),
+      file('src/a/b.rs', 'pub struct Item;\n'),
+      file('src/b.rs', 'pub fn wrong() {}\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences.map((ref) => [ref.specifier, ref.resolution] as const),
+    );
+    expect(resolutions.get('b')).toEqual({ kind: 'file', targetPath: 'src/a/b.rs' });
+    expect(resolutions.get('self::b::Item')).toEqual({
+      kind: 'file',
+      targetPath: 'src/a/b.rs',
+    });
+  });
+
+  it('resolves a #[path] module attribute relative to the declaring file directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/lib.rs', '#[path = "custom.rs"]\nmod foo;\n'),
+      file('src/custom.rs', 'pub fn custom() {}\n'),
+    ]);
+
+    const reference = result.importReferences.find((ref) => ref.specifier === 'foo');
+    expect(reference?.resolution).toEqual({ kind: 'file', targetPath: 'src/custom.rs' });
+  });
+});
+
+describe('Cargo dependency aliases', () => {
+  it('resolves a renamed path dependency through its declared alias', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[workspace]\nmembers = ["a", "b"]\n'),
+      file(
+        'a/Cargo.toml',
+        '[package]\nname = "a"\n\n[dependencies]\nalias = { package = "b", path = "../b" }\n',
+      ),
+      file('b/Cargo.toml', '[package]\nname = "b"\n'),
+      file('a/src/lib.rs', 'pub fn a() {}\n\nuse alias::thing;\nuse b::thing;\n'),
+      file('b/src/lib.rs', 'pub fn thing() {}\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences.map((ref) => [ref.specifier, ref.resolution] as const),
+    );
+    expect(resolutions.get('b::thing')).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'b',
+      targetPath: 'b/src/lib.rs',
+    });
+    expect(resolutions.get('alias::thing')).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'b',
+      targetPath: 'b/src/lib.rs',
+    });
+  });
+});
+
+describe('Cargo target roots', () => {
+  it('treats src/bin, examples, tests, and benches entry files as crate roots', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/lib.rs', 'pub fn lib() {}\n'),
+      file('src/bin/cli.rs', 'mod foo;\n'),
+      file('src/bin/foo.rs', 'pub fn foo() {}\n'),
+      file('examples/demo.rs', 'mod helper;\n'),
+      file('examples/helper.rs', 'pub fn helper() {}\n'),
+      file('tests/integration.rs', 'mod support;\n'),
+      file('tests/support.rs', 'pub fn support() {}\n'),
+      file('benches/bench.rs', 'mod util;\n'),
+      file('benches/util.rs', 'pub fn util() {}\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences.map(
+        (ref) => [`${ref.fromPath}:${ref.specifier}`, ref.resolution] as const,
+      ),
+    );
+    expect(resolutions.get('src/bin/cli.rs:foo')).toEqual({
+      kind: 'file',
+      targetPath: 'src/bin/foo.rs',
+    });
+    expect(resolutions.get('examples/demo.rs:helper')).toEqual({
+      kind: 'file',
+      targetPath: 'examples/helper.rs',
+    });
+    expect(resolutions.get('tests/integration.rs:support')).toEqual({
+      kind: 'file',
+      targetPath: 'tests/support.rs',
+    });
+    expect(resolutions.get('benches/bench.rs:util')).toEqual({
+      kind: 'file',
+      targetPath: 'benches/util.rs',
+    });
+  });
+});
+
+describe('Cargo path dependencies as workspace members', () => {
+  it('adds a Package for a path dependency outside the members globs', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[workspace]\nmembers = ["a"]\n'),
+      file('a/Cargo.toml', '[package]\nname = "a"\n\n[dependencies]\nc = { path = "../c" }\n'),
+      file('a/src/lib.rs', 'pub fn a() {}\n\nuse c::x;\n'),
+      file('c/Cargo.toml', '[package]\nname = "c"\n'),
+      file('c/src/lib.rs', 'pub fn x() {}\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => [pkg.name ?? null, pkg.rootPath])).toEqual([
+      [null, ''],
+      ['a', 'a'],
+      ['c', 'c'],
+    ]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'c',
+      targetPath: 'c/src/lib.rs',
+    });
+  });
+});
+
 describe('Cargo manifest safety', () => {
   it('round-trips prototype-like crate and dependency names as ordinary names', async () => {
     const engine = await loadTestEngine();

@@ -1,25 +1,40 @@
 import type { RawImport } from './imports';
 import { baseName, directorySegments, joinPath, normalizeRepoPath } from './paths';
-import type { ParseRun } from './run';
+import { MAX_SPECIFIER_LENGTH, type ParseRun } from './run';
 import type { ImportResolution } from './types';
 
 const CRATE_ROOT_FILES: ReadonlySet<string> = new Set(['mod.rs', 'lib.rs', 'main.rs']);
+const TARGET_ROOT_DIRECTORIES: ReadonlySet<string> = new Set(['examples', 'tests', 'benches']);
+
+/**
+ * Cargo gives every target entry file its own crate root: `src/bin/*.rs` and
+ * the `.rs` files directly under `examples/`, `tests/`, and `benches/`.
+ */
+function isTargetRootFile(path: string): boolean {
+  if (!path.endsWith('.rs')) return false;
+  const segments = directorySegments(path);
+  const parent = segments[segments.length - 1];
+  if (parent === undefined) return false;
+  if (parent === 'bin' && segments[segments.length - 2] === 'src') return true;
+  return TARGET_ROOT_DIRECTORIES.has(parent);
+}
 
 /**
  * Rust resolution (#21): `mod foo;` names a file relative to the declaring
  * module (2018 path rules: `foo.rs` then `foo/mod.rs`). In `mod.rs`, `lib.rs`,
  * and `main.rs` the module directory is the file's folder; elsewhere it is the
- * folder plus the file's stem. A `use` path starting with `crate` walks from the
- * crate root, `self` from the current module, and `super` from each parent
- * module; a glob or bare `self` resolves to the base module file itself. A
- * first segment naming a workspace member crate is `workspace`; anything else
- * is `external`.
+ * folder plus the file's stem. An inline `mod x { … }` moves the module
+ * directory down by each enclosing module name. A `use` path starting with
+ * `crate` walks from the crate root, `self` from the current module, and
+ * `super` from each parent module; a glob or bare `self` resolves to the base
+ * module file itself. A first segment naming a workspace member crate (or its
+ * dependency alias) is `workspace`; anything else is `external`.
  */
 export function createRustResolver(
   run: ParseRun,
 ): (fromPath: string, specifier: string, raw?: RawImport) => ImportResolution {
   const crateRoots = new Map<string, string>();
-  const moduleDirectories = new Map<string, string>();
+  const baseModuleDirectories = new Map<string, string>();
 
   const crateRootFor = (fromPath: string): string => {
     let root = crateRoots.get(fromPath);
@@ -30,22 +45,32 @@ export function createRustResolver(
     return root;
   };
 
-  const moduleDirectoryFor = (fromPath: string): string => {
-    let directory = moduleDirectories.get(fromPath);
+  const moduleDirectoryFor = (fromPath: string, raw: RawImport | undefined): string => {
+    let directory = baseModuleDirectories.get(fromPath);
     if (directory === undefined) {
       directory = moduleDirectoryOf(fromPath);
-      moduleDirectories.set(fromPath, directory);
+      baseModuleDirectories.set(fromPath, directory);
+    }
+    for (const inlineModule of raw?.inlineModules ?? []) {
+      directory = joinPath(directory, inlineModule);
     }
     return directory;
   };
 
   return (fromPath, specifier, raw) =>
     raw?.moduleRelative === true
-      ? resolveModuleDeclaration(moduleDirectoryFor(fromPath), specifier, run)
-      : resolveUsePath(specifier, crateRootFor(fromPath), moduleDirectoryFor(fromPath), run);
+      ? resolveModuleDeclaration(
+          moduleDirectoryFor(fromPath, raw),
+          specifier,
+          fromPath,
+          raw.pathAttribute,
+          run,
+        )
+      : resolveUsePath(specifier, crateRootFor(fromPath), moduleDirectoryFor(fromPath, raw), run);
 }
 
 function crateRootOf(fromPath: string, run: ParseRun): string {
+  if (isTargetRootFile(fromPath)) return directorySegments(fromPath).join('/');
   const segments = directorySegments(fromPath);
   for (let depth = segments.length; depth >= 0; depth -= 1) {
     const directory = segments.slice(0, depth).join('/');
@@ -62,7 +87,7 @@ function isCrateRoot(directory: string, run: ParseRun): boolean {
 function moduleDirectoryOf(fromPath: string): string {
   const segments = directorySegments(fromPath);
   const name = baseName(fromPath);
-  if (CRATE_ROOT_FILES.has(name)) return segments.join('/');
+  if (CRATE_ROOT_FILES.has(name) || isTargetRootFile(fromPath)) return segments.join('/');
   const stem = name.endsWith('.rs') ? name.slice(0, -'.rs'.length) : name;
   return [...segments, stem].join('/');
 }
@@ -70,8 +95,20 @@ function moduleDirectoryOf(fromPath: string): string {
 function resolveModuleDeclaration(
   moduleDirectory: string,
   name: string,
+  fromPath: string,
+  pathAttribute: string | undefined,
   run: ParseRun,
 ): ImportResolution {
+  if (pathAttribute !== undefined) {
+    if (pathAttribute === '' || pathAttribute.length > MAX_SPECIFIER_LENGTH) {
+      return { kind: 'unresolved' };
+    }
+    const target = normalizeRepoPath([...directorySegments(fromPath), ...pathAttribute.split('/')]);
+    return target !== null && run.hasFile(target)
+      ? { kind: 'file', targetPath: target }
+      : { kind: 'unresolved' };
+  }
+
   const base = moduleDirectory === '' ? [] : moduleDirectory.split('/');
   const asFile = normalizeRepoPath([...base, `${name}.rs`]);
   if (asFile !== null && run.hasFile(asFile)) return { kind: 'file', targetPath: asFile };
