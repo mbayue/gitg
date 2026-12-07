@@ -45,7 +45,9 @@ function errorCode(status: number): string {
       return 'REPO_INVALID';
     case 429:
       return 'GITHUB_RATE_LIMITED';
+    case 500:
     case 502:
+    case 503:
       return 'GITHUB_UNAVAILABLE';
     case 504:
       return 'GITHUB_TIMEOUT';
@@ -99,7 +101,7 @@ async function runJob(job: ComputeJobInput): Promise<void> {
   const files = [...snapshot.files.values()];
   const parsed = await engine.parseSnapshot(
     files.map((file) => ({ path: file.path, content: file.content })),
-    { deadline: Date.now() + job.parseDeadlineMs },
+    { deadline: job.jobStartedAt + job.parseDeadlineMs },
   );
 
   scope.postMessage({

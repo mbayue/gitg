@@ -81,6 +81,14 @@ export const analyzeAcceptedSchema = z.object({
   meta: z.object({ requestId: z.string().min(1) }),
 });
 
+export const cancelAnalysisResponseSchema = z.object({
+  data: z.object({
+    analysisId: z.uuid(),
+    status: analysisStatusSchema,
+  }),
+  meta: z.object({ requestId: z.string().min(1) }),
+});
+
 export const graphExportSchema = z.object({
   options: z.record(z.string(), z.unknown()),
   attributes: z.record(z.string(), z.unknown()),

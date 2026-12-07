@@ -4,7 +4,7 @@ import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryService } from '@server/modules/repositories';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { Job } from 'pg-boss';
+import type { Job, JobResult } from 'pg-boss';
 import type { Logger } from 'pino';
 import { ComputeError, ComputePool } from './compute-pool';
 import type { ComputeResult, ComputeStage } from './compute-protocol';
@@ -19,7 +19,7 @@ import {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './model';
-import { createAnalysisQueue } from './queue';
+import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { canReadAnalysis, resolveAnalysisScope } from './scope';
 import { decryptToken, encryptToken } from './token-crypto';
 
@@ -36,6 +36,15 @@ export type RequestAnalysisResult =
 
 export interface AnalysisReadQuery {
   readonly token?: string;
+}
+
+export interface AnalysisCancelQuery {
+  readonly token?: string;
+}
+
+export interface CancelAnalysisResult {
+  readonly analysisId: string;
+  readonly status: AnalysisStatus;
 }
 
 export interface AnalysisGraphQuery {
@@ -57,6 +66,10 @@ export interface AnalysisServiceOptions {
   readonly jobTimeoutMs?: number;
   readonly parseDeadlineMs?: number;
   readonly queueSizeLimit?: number;
+  /** Queue name; defaults to the single `analysis` queue. */
+  readonly queueName?: string;
+  /** Queue expiry, retry and heartbeat tunables (injectable for fast tests). */
+  readonly queue?: AnalysisQueueSettings;
 }
 
 export interface AnalysisService {
@@ -64,12 +77,15 @@ export interface AnalysisService {
   stop(): Promise<void>;
   requestAnalysis(input: RequestAnalysisInput): Promise<RequestAnalysisResult>;
   getAnalysis(id: string, query?: AnalysisReadQuery): Promise<AnalysisView>;
+  cancelAnalysis(id: string, query?: AnalysisCancelQuery): Promise<CancelAnalysisResult>;
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
 }
 
 const DEFAULT_PARSE_DEADLINE_MS = 90_000;
 const DEFAULT_QUEUE_SIZE_LIMIT = 50;
 const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
+/** Heartbeat refresh; cancellation then reaches the handler well under one heartbeat. */
+const HEARTBEAT_REFRESH_SECONDS = 1;
 
 type IdentityOutcome =
   | { readonly kind: 'completed'; readonly row: AnalysisRow }
@@ -111,6 +127,17 @@ function repositoryNotFound(): ApiProblemError {
     type: 'https://gitg.xyz/problems/repository-not-found',
     title: 'Repository Not Found',
   });
+}
+
+function analysisAlreadyFinished(status: AnalysisStatus): ApiProblemError {
+  return new ApiProblemError(409, `The analysis is already ${status}.`, {
+    type: 'https://gitg.xyz/problems/analysis-already-finished',
+    title: 'Analysis Already Finished',
+  });
+}
+
+function isTerminalStatus(status: AnalysisStatus): boolean {
+  return status === 'completed' || status === 'failed' || status === 'cancelled';
 }
 
 function toMetadataJson(metadata: RepositoryMetadataJson): RepositoryMetadataJson {
@@ -168,10 +195,14 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #jobTimeoutMs: number | undefined;
   readonly #parseDeadlineMs: number;
   readonly #queueSizeLimit: number;
+  readonly #queueName: string;
+  readonly #queueSettings: AnalysisQueueSettings;
+  readonly #retryLimit: number;
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
   #started = false;
+  #stopping = false;
 
   constructor(options: AnalysisServiceOptions) {
     this.#database = options.database;
@@ -185,16 +216,22 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#jobTimeoutMs = options.jobTimeoutMs;
     this.#parseDeadlineMs = options.parseDeadlineMs ?? DEFAULT_PARSE_DEADLINE_MS;
     this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
+    this.#queueName = options.queueName ?? ANALYSIS_QUEUE;
+    this.#queueSettings = options.queue ?? {};
+    this.#retryLimit = this.#queueSettings.retryLimit ?? DEFAULT_QUEUE_SETTINGS.retryLimit;
   }
 
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
+    this.#stopping = false;
 
     try {
       this.#boss = await createAnalysisQueue({
         connectionString: this.#databaseUrl,
         logger: this.#logger,
+        queueName: this.#queueName,
+        ...this.#queueSettings,
       });
       this.#pool = new ComputePool({
         logger: this.#logger,
@@ -204,10 +241,17 @@ class AnalysisServiceImpl implements AnalysisService {
       if (this.#workerMode === 'inline') {
         await this.#pool.start();
         await this.#boss.work<AnalysisJobData>(
-          ANALYSIS_QUEUE,
-          { batchSize: 1, pollingIntervalSeconds: 0.5 },
+          this.#queueName,
+          {
+            batchSize: 1,
+            pollingIntervalSeconds: 0.5,
+            heartbeatRefreshSeconds: HEARTBEAT_REFRESH_SECONDS,
+            perJobResults: true,
+          },
           async (jobs) => {
-            for (const job of jobs) await this.#handleJob(job);
+            const results: JobResult[] = [];
+            for (const job of jobs) results.push(await this.#handleJob(job));
+            return results;
           },
         );
       }
@@ -218,6 +262,10 @@ class AnalysisServiceImpl implements AnalysisService {
   }
 
   async stop(): Promise<void> {
+    // Signal abort from a graceful stop must not be recorded as a hard timeout:
+    // pg-boss will retry the attempt once the worker comes back.
+    this.#stopping = true;
+
     const pool = this.#pool;
     this.#pool = null;
     if (pool !== null) await pool.stop();
@@ -319,6 +367,49 @@ class AnalysisServiceImpl implements AnalysisService {
     }
 
     return toView(row.analysis, row.repository);
+  }
+
+  async cancelAnalysis(id: string, query: AnalysisCancelQuery = {}): Promise<CancelAnalysisResult> {
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    if (row === undefined) throw analysisNotFound();
+
+    const token = normalizeToken(query.token);
+    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
+      throw repositoryNotFound();
+    }
+    if (isTerminalStatus(row.analysis.status)) {
+      throw analysisAlreadyFinished(row.analysis.status);
+    }
+
+    const cancelled = await this.#cancelIfActive(id);
+    if (!cancelled) {
+      throw analysisAlreadyFinished(await this.#statusOf(id));
+    }
+
+    // Queued work is deleted outright; a running handler is aborted through
+    // `job.signal` by the heartbeat, then deletes its own job row.
+    if (row.analysis.jobId !== null) {
+      try {
+        if (row.analysis.status === 'queued') {
+          await this.#boss?.deleteJob(this.#queueName, row.analysis.jobId);
+        } else {
+          await this.#boss?.cancel(this.#queueName, row.analysis.jobId);
+        }
+      } catch (error) {
+        this.#logger.warn(
+          { err: serializeErrorForLog(error), analysisId: id },
+          'failed to cancel the analysis job',
+        );
+      }
+    }
+
+    return { analysisId: id, status: 'cancelled' };
   }
 
   async getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView> {
@@ -534,7 +625,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
 
     try {
-      const jobId = await this.#boss.send(ANALYSIS_QUEUE, jobData, { singletonKey });
+      const jobId = await this.#boss.send(this.#queueName, jobData, { singletonKey });
       if (jobId !== null) {
         await this.#database.db
           .update(analyses)
@@ -549,14 +640,15 @@ class AnalysisServiceImpl implements AnalysisService {
     }
   }
 
-  async #handleJob(job: Job<AnalysisJobData>): Promise<void> {
+  async #handleJob(job: Job<AnalysisJobData>): Promise<JobResult> {
     const { analysisId, commitSha } = job.data;
-    const started = await this.#startJob(analysisId, job.signal);
+    const started = await this.#startJob(analysisId);
     if (!started) {
       await this.#deleteJob(job.id);
-      return;
+      return { id: job.id, status: 'completed' };
     }
 
+    const jobStartedAt = Date.now();
     let stageChain = Promise.resolve();
     const onStage = (stage: ComputeStage): void => {
       const mapped = stageProgress(stage);
@@ -591,6 +683,7 @@ class AnalysisServiceImpl implements AnalysisService {
           owner: job.data.owner,
           repo: job.data.repo,
           commitSha,
+          jobStartedAt,
           parseDeadlineMs: this.#parseDeadlineMs,
           ...(token !== undefined ? { token } : {}),
         },
@@ -600,6 +693,7 @@ class AnalysisServiceImpl implements AnalysisService {
       await stageChain;
       await this.#complete(analysisId, commitSha, result);
       await this.#deleteJob(job.id);
+      return { id: job.id, status: 'completed' };
     } catch (error) {
       await stageChain.catch(() => undefined);
       const computeError =
@@ -607,27 +701,42 @@ class AnalysisServiceImpl implements AnalysisService {
           ? error
           : new ComputeError('ANALYSIS_FAILED', 'The analysis failed.', true);
 
-      if (computeError.code === 'ANALYSIS_CANCELLED') {
-        await this.#cancel(analysisId);
-        await this.#deleteJob(job.id);
-        return;
+      if (this.#stopping) {
+        return { id: job.id, status: 'failed' };
       }
 
-      if (computeError.transient) {
+      if (computeError.code === 'ANALYSIS_CANCELLED') {
+        const status = await this.#statusOf(analysisId);
+        if (isTerminalStatus(status)) {
+          await this.#deleteJob(job.id);
+          return { id: job.id, status: 'completed' };
+        }
+
+        // No cancel request reached the row: `pg-boss` aborted the signal at
+        // its hard expiry. The pool already terminated the thread, so fail the
+        // analysis once, terminally, and never retry it.
+        this.#logger.error({ analysisId, code: 'ANALYSIS_TIMEOUT' }, 'analysis failed permanently');
+        await this.#fail(analysisId, 'ANALYSIS_TIMEOUT');
+        await this.#deleteJob(job.id);
+        return { id: job.id, status: 'deadletter' };
+      }
+
+      if (computeError.transient && job.retryCount < this.#retryLimit) {
         this.#logger.warn(
-          { analysisId, code: computeError.code },
+          { analysisId, code: computeError.code, retryCount: job.retryCount },
           'transient analysis failure; pg-boss will retry',
         );
-        throw error;
+        return { id: job.id, status: 'failed' };
       }
 
       this.#logger.error({ analysisId, code: computeError.code }, 'analysis failed permanently');
       await this.#fail(analysisId, computeError.code);
       await this.#deleteJob(job.id);
+      return { id: job.id, status: 'deadletter' };
     }
   }
 
-  async #startJob(analysisId: string, _signal: AbortSignal): Promise<boolean> {
+  async #startJob(analysisId: string): Promise<boolean> {
     const now = new Date(this.#now());
 
     return this.#database.db.transaction(async (tx) => {
@@ -636,8 +745,7 @@ class AnalysisServiceImpl implements AnalysisService {
       if (row === undefined) return false;
       if (row.status !== 'queued' && row.status !== 'running') return false;
 
-      const wasQueued = row.status === 'queued';
-      await tx
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'running',
@@ -646,9 +754,12 @@ class AnalysisServiceImpl implements AnalysisService {
           startedAt: row.startedAt ?? now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
 
-      if (wasQueued) {
+      if (updated === undefined) return false;
+
+      if (row.status === 'queued') {
         await reportStage(tx, {
           analysisId,
           stage: 'analysis.started',
@@ -660,19 +771,22 @@ class AnalysisServiceImpl implements AnalysisService {
     });
   }
 
-  async #complete(analysisId: string, sha: string, result: ComputeResult): Promise<void> {
+  async #statusOf(analysisId: string): Promise<AnalysisStatus> {
+    const [row] = await this.#database.db
+      .select({ status: analyses.status })
+      .from(analyses)
+      .where(eq(analyses.id, analysisId))
+      .limit(1);
+    if (row === undefined) throw analysisNotFound();
+    return row.status;
+  }
+
+  async #complete(analysisId: string, sha: string, result: ComputeResult): Promise<boolean> {
     const now = new Date(this.#now());
 
-    await this.#database.db.transaction(async (tx) => {
-      await tx
-        .insert(graphSnapshots)
-        .values({ analysisId, sha, bytes: result.body })
-        .onConflictDoUpdate({
-          target: graphSnapshots.analysisId,
-          set: { sha, bytes: result.body },
-        });
-
-      await tx
+    return this.#database.db.transaction(async (tx) => {
+      // Never overwrite a row that a cancel or another attempt already settled.
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'completed',
@@ -687,20 +801,33 @@ class AnalysisServiceImpl implements AnalysisService {
           completedAt: now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
+
+      if (updated === undefined) return false;
+
+      await tx
+        .insert(graphSnapshots)
+        .values({ analysisId, sha, bytes: result.body })
+        .onConflictDoUpdate({
+          target: graphSnapshots.analysisId,
+          set: { sha, bytes: result.body },
+        });
 
       await reportStage(tx, {
         analysisId,
         stage: 'analysis.completed',
         progress: STAGE_PROGRESS['analysis.completed'],
       });
+
+      return true;
     });
   }
 
-  async #fail(analysisId: string, code: string): Promise<void> {
+  async #fail(analysisId: string, code: string): Promise<boolean> {
     const now = new Date(this.#now());
-    await this.#database.db.transaction(async (tx) => {
-      await tx
+    return this.#database.db.transaction(async (tx) => {
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'failed',
@@ -710,19 +837,24 @@ class AnalysisServiceImpl implements AnalysisService {
           completedAt: now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
+
+      if (updated === undefined) return false;
+
       await reportStage(tx, {
         analysisId,
         stage: 'analysis.failed',
         progress: STAGE_PROGRESS['analysis.failed'],
       });
+      return true;
     });
   }
 
-  async #cancel(analysisId: string): Promise<void> {
+  async #cancelIfActive(analysisId: string): Promise<boolean> {
     const now = new Date(this.#now());
-    await this.#database.db.transaction(async (tx) => {
-      await tx
+    return this.#database.db.transaction(async (tx) => {
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'cancelled',
@@ -731,18 +863,23 @@ class AnalysisServiceImpl implements AnalysisService {
           completedAt: now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
+
+      if (updated === undefined) return false;
+
       await reportStage(tx, {
         analysisId,
         stage: 'analysis.cancelled',
         progress: STAGE_PROGRESS['analysis.cancelled'],
       });
+      return true;
     });
   }
 
   async #deleteJob(jobId: string): Promise<void> {
     try {
-      await this.#boss?.deleteJob(ANALYSIS_QUEUE, jobId);
+      await this.#boss?.deleteJob(this.#queueName, jobId);
     } catch (error) {
       this.#logger.warn(
         { err: serializeErrorForLog(error), jobId },

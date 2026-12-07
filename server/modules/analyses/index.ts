@@ -15,6 +15,7 @@ export {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './lib/model';
+export { type AnalysisQueueSettings, DEFAULT_QUEUE_SETTINGS } from './lib/queue';
 export { type AnalysisRoutesOptions, registerAnalysisRoutes } from './lib/routes';
 export {
   canReadAnalysis,
@@ -22,10 +23,12 @@ export {
   resolveAnalysisScope,
 } from './lib/scope';
 export {
+  type AnalysisCancelQuery,
   type AnalysisGraphQuery,
   type AnalysisReadQuery,
   type AnalysisService,
   type AnalysisServiceOptions,
+  type CancelAnalysisResult,
   createAnalysisService,
   type RequestAnalysisInput,
   type RequestAnalysisResult,
