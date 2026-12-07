@@ -195,6 +195,8 @@ export class ParseRun {
   readonly cargoManifests: CargoManifestInfo[] = [];
   /** Cargo crate name to package root path, filled by `finalizeManifests`. */
   readonly cargoWorkspaceCrates = new Map<string, string>();
+  /** Cargo dependency aliases declared by each manifest directory, for its own crate only. */
+  readonly cargoAliases = new Map<string, ReadonlyMap<string, string>>();
   /** Root Python manifests; nested manifests never become `Package`s. */
   readonly pythonRootManifests: PythonRootManifest[] = [];
   /** Maven `<module>` entries, finalized after every pom is parsed. */

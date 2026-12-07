@@ -151,10 +151,12 @@ export function finalizeCargoManifests(run: ParseRun): void {
     if (info.hasWorkspaceTable) workspaceRoots.add(info.directory);
   }
 
-  // Cargo makes every path dependency inside its workspace a member, even when
-  // no `members` glob matches it.
+  // Cargo makes every path dependency inside an actual workspace a member,
+  // even when no `members` glob matches it. Without a `[workspace]` the path
+  // dependency is not a Package, matching npm's undeclared-nested-package rule.
   for (const info of run.cargoManifests) {
     const workspaceRoot = nearestWorkspaceRoot(info.directory, workspaceRoots);
+    if (workspaceRoot === undefined) continue;
     for (const dependency of info.pathDependencies) {
       if (dependency.path === undefined) continue;
       const target = pathDependencyTarget(info.directory, dependency.path);
@@ -184,11 +186,13 @@ export function finalizeCargoManifests(run: ParseRun): void {
     if (pkg.ecosystem === 'cargo') cargoRoots.add(pkg.rootPath);
   }
 
-  // A renamed dependency's alias is another name for the same workspace crate.
+  // A renamed dependency's alias is another name for the same workspace crate,
+  // but only for the manifest that declares it.
   for (const info of run.cargoManifests) {
+    let aliases: Map<string, string> | undefined;
     for (const dependency of info.pathDependencies) {
       const alias = dependency.alias.replaceAll('-', '_');
-      if (run.cargoWorkspaceCrates.has(alias)) continue;
+      if (aliases?.has(alias) === true) continue;
       let target: string | undefined;
       if (dependency.path !== undefined) {
         const directory = pathDependencyTarget(info.directory, dependency.path);
@@ -197,19 +201,25 @@ export function finalizeCargoManifests(run: ParseRun): void {
       if (target === undefined && dependency.packageName !== undefined) {
         target = run.cargoWorkspaceCrates.get(dependency.packageName.replaceAll('-', '_'));
       }
-      if (target !== undefined) run.cargoWorkspaceCrates.set(alias, target);
+      if (target === undefined) continue;
+      aliases ??= new Map<string, string>();
+      aliases.set(alias, target);
     }
+    if (aliases !== undefined) run.cargoAliases.set(info.directory, aliases);
   }
 }
 
-/** The nearest ancestor `[workspace]` directory, or the manifest's own directory alone. */
-function nearestWorkspaceRoot(directory: string, workspaceRoots: ReadonlySet<string>): string {
+/** The nearest ancestor `[workspace]` directory, or `undefined` when none encloses the manifest. */
+function nearestWorkspaceRoot(
+  directory: string,
+  workspaceRoots: ReadonlySet<string>,
+): string | undefined {
   const segments = directory === '' ? [] : directory.split('/');
   for (let depth = segments.length; depth >= 0; depth -= 1) {
     const root = segments.slice(0, depth).join('/');
     if (workspaceRoots.has(root)) return root;
   }
-  return directory;
+  return undefined;
 }
 
 function pathDependencyTarget(directory: string, path: string): string | null {

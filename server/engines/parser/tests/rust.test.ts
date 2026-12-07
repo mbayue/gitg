@@ -500,6 +500,43 @@ describe('Cargo dependency aliases', () => {
       targetPath: 'b/src/lib.rs',
     });
   });
+
+  it('resolves an alias from the importing crate only', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[workspace]\nmembers = ["a", "b", "c", "d"]\n'),
+      file(
+        'a/Cargo.toml',
+        '[package]\nname = "a"\n\n[dependencies]\nx = { package = "b", path = "../b" }\n',
+      ),
+      file(
+        'c/Cargo.toml',
+        '[package]\nname = "c"\n\n[dependencies]\nx = { package = "d", path = "../d" }\n',
+      ),
+      file('b/Cargo.toml', '[package]\nname = "b"\n'),
+      file('d/Cargo.toml', '[package]\nname = "d"\n'),
+      file('a/src/lib.rs', 'use x::t;\n'),
+      file('b/src/lib.rs', 'pub fn t() {}\n'),
+      file('c/src/lib.rs', 'use x::t;\n'),
+      file('d/src/lib.rs', 'pub fn t() {}\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences.map(
+        (ref) => [`${ref.fromPath}:${ref.specifier}`, ref.resolution] as const,
+      ),
+    );
+    expect(resolutions.get('a/src/lib.rs:x::t')).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'b',
+      targetPath: 'b/src/lib.rs',
+    });
+    expect(resolutions.get('c/src/lib.rs:x::t')).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'd',
+      targetPath: 'd/src/lib.rs',
+    });
+  });
 });
 
 describe('Cargo target roots', () => {
@@ -561,6 +598,25 @@ describe('Cargo path dependencies as workspace members', () => {
       kind: 'workspace',
       packageRootPath: 'c',
       targetPath: 'c/src/lib.rs',
+    });
+  });
+
+  it('does not add a path dependency as a Package without a [workspace]', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'Cargo.toml',
+        '[package]\nname = "app"\n\n[dependencies]\nlib2 = { path = "vendor/lib2" }\n',
+      ),
+      file('src/lib.rs', 'pub fn app() {}\n\nuse lib2::x;\n'),
+      file('vendor/lib2/Cargo.toml', '[package]\nname = "lib2"\n'),
+      file('vendor/lib2/src/lib.rs', 'pub fn x() {}\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => [pkg.name ?? null, pkg.rootPath])).toEqual([['app', '']]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'external',
+      packageName: 'lib2',
     });
   });
 });

@@ -35,6 +35,7 @@ export function createRustResolver(
 ): (fromPath: string, specifier: string, raw?: RawImport) => ImportResolution {
   const crateRoots = new Map<string, string>();
   const baseModuleDirectories = new Map<string, string>();
+  const declaringManifests = new Map<string, string | null>();
 
   const crateRootFor = (fromPath: string): string => {
     let root = crateRoots.get(fromPath);
@@ -57,6 +58,25 @@ export function createRustResolver(
     return directory;
   };
 
+  /** Dependency aliases belong to the crate whose `Cargo.toml` encloses the importing file. */
+  const aliasesFor = (fromPath: string): ReadonlyMap<string, string> | undefined => {
+    if (declaringManifests.has(fromPath)) {
+      const directory = declaringManifests.get(fromPath);
+      return directory === null || directory === undefined
+        ? undefined
+        : run.cargoAliases.get(directory);
+    }
+    const segments = directorySegments(fromPath);
+    for (let depth = segments.length; depth >= 0; depth -= 1) {
+      const directory = segments.slice(0, depth).join('/');
+      if (!run.cargoManifestDirectories.has(directory)) continue;
+      declaringManifests.set(fromPath, directory);
+      return run.cargoAliases.get(directory);
+    }
+    declaringManifests.set(fromPath, null);
+    return undefined;
+  };
+
   return (fromPath, specifier, raw) =>
     raw?.moduleRelative === true
       ? resolveModuleDeclaration(
@@ -66,7 +86,13 @@ export function createRustResolver(
           raw.pathAttribute,
           run,
         )
-      : resolveUsePath(specifier, crateRootFor(fromPath), moduleDirectoryFor(fromPath, raw), run);
+      : resolveUsePath(
+          specifier,
+          crateRootFor(fromPath),
+          moduleDirectoryFor(fromPath, raw),
+          run,
+          aliasesFor(fromPath),
+        );
 }
 
 function crateRootOf(fromPath: string, run: ParseRun): string {
@@ -124,6 +150,7 @@ function resolveUsePath(
   crateRoot: string,
   moduleDirectory: string,
   run: ParseRun,
+  aliases: ReadonlyMap<string, string> | undefined,
 ): ImportResolution {
   const segments = specifier.split('::').filter((segment) => segment !== '');
   const [first, ...rest] = segments;
@@ -133,8 +160,10 @@ function resolveUsePath(
   if (first === 'self') return resolveModulePath(rest, moduleDirectory, run);
   if (first === 'super') return resolveSuperPath(rest, moduleDirectory, crateRoot, run);
 
-  // Cargo packages with dashes in their names are referenced with underscores.
-  const packageRootPath = run.cargoWorkspaceCrates.get(first.replaceAll('-', '_'));
+  // Cargo packages with dashes in their names are referenced with underscores,
+  // and a dependency alias is another name for the crate its manifest declares.
+  const normalized = first.replaceAll('-', '_');
+  const packageRootPath = aliases?.get(normalized) ?? run.cargoWorkspaceCrates.get(normalized);
   if (packageRootPath !== undefined) {
     const entryFile = entryFileOf(packageRootPath, run);
     return entryFile === undefined
