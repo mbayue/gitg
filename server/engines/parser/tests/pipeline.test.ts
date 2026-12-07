@@ -211,12 +211,16 @@ describe('robustness', () => {
     }
 
     const before = process.memoryUsage().heapUsed;
+    const beforeRss = process.memoryUsage().rss;
     for (let index = 0; index < 500; index += 1) {
       await engine.parseSnapshot([bad]);
     }
-    const growth = process.memoryUsage().heapUsed - before;
+    const { heapUsed, rss } = process.memoryUsage();
+    const growth = heapUsed - before;
+    const rssGrowth = rss - beforeRss;
 
     expect(growth).toBeLessThan(64 * 1024 * 1024);
+    expect(rssGrowth).toBeLessThan(128 * 1024 * 1024);
   });
 });
 

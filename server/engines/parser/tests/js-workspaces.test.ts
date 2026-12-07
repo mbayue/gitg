@@ -222,6 +222,7 @@ describe('workspace Package detection', () => {
     for (let index = 0; index < 3_000; index += 1) {
       files.push(file(`loose/u${index}/package.json`, JSON.stringify({ name: `u${index}` })));
     }
+    files.push(file('dir200/x/package.json', JSON.stringify({ name: 'x' })));
 
     const start = performance.now();
     const result = await engine.parseSnapshot(files);
@@ -229,6 +230,7 @@ describe('workspace Package detection', () => {
 
     expect(result.packages.filter((pkg) => pkg.rootPath.startsWith('chain/'))).toHaveLength(depth);
     expect(result.packages.some((pkg) => pkg.rootPath.startsWith('loose/'))).toBe(false);
+    expect(result.packages.some((pkg) => pkg.rootPath === 'dir200/x')).toBe(false);
     expect(elapsed).toBeLessThan(1_000);
   });
 
