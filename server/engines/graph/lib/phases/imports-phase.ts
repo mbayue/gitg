@@ -1,14 +1,11 @@
 import type { ImportReference } from '../../../parser/index';
+import { selectHeaviestEdges } from '../caps';
 import type { GraphBuildContext } from '../context';
-import {
-  compareStrings,
-  directoryNodeKey,
-  fileNodeKey,
-  importsEdgeKey,
-  packageNodeKey,
-} from '../paths';
+import { directoryNodeKey, fileNodeKey, importsEdgeKey, packageNodeKey } from '../paths';
+import { collectDependsOnEdges } from './depends-on-phase';
 
 interface PendingImportEdge {
+  readonly key: string;
   readonly source: string;
   readonly target: string;
   weight: number;
@@ -58,6 +55,10 @@ function resolveImportTarget(
  * weighted by the number of references and type-only only when every reference
  * is type-only. External and unresolved references produce no edge (their
  * counts live on the file node); self-imports are skipped.
+ *
+ * The edge cap is applied to the collected candidates before any of them enter
+ * the graph: containment edges are always kept, `depends_on` edges reserve
+ * their budget, and the lightest imports fall first.
  */
 export function buildImportsPhase(context: GraphBuildContext): void {
   const { graph, input } = context;
@@ -74,17 +75,20 @@ export function buildImportsPhase(context: GraphBuildContext): void {
     const key = importsEdgeKey(source, target);
     const existing = pending.get(key);
     if (existing === undefined) {
-      pending.set(key, { source, target, weight: 1, typeOnly: reference.typeOnly });
+      pending.set(key, { key, source, target, weight: 1, typeOnly: reference.typeOnly });
     } else {
       existing.weight += 1;
       existing.typeOnly = existing.typeOnly && reference.typeOnly;
     }
   }
 
-  for (const key of [...pending.keys()].sort(compareStrings)) {
-    const edge = pending.get(key);
-    if (edge === undefined) continue;
-    graph.addEdgeWithKey(key, edge.source, edge.target, {
+  const dependsOnBudget = collectDependsOnEdges(context).length;
+  const importBudget = context.caps.limits.maxEdges - graph.size - dependsOnBudget;
+  const selection = selectHeaviestEdges([...pending.values()], importBudget);
+  context.caps.omitEdges(selection.omitted);
+
+  for (const edge of selection.kept) {
+    graph.addEdgeWithKey(edge.key, edge.source, edge.target, {
       type: 'imports',
       weight: edge.weight,
       typeOnly: edge.typeOnly,
