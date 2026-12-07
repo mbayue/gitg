@@ -6,6 +6,8 @@ import type { ImportResolution } from './types';
  * An import path under a module path names a package directory in that module,
  * but only when the snapshot really holds Go files there; anything else
  * (standard library, third-party modules, missing directories) is not an Import.
+ * Segments after the module path that are `.`, `..`, or empty would escape or
+ * move within the module tree, so they are never resolved.
  */
 export function resolveGoImport(
   specifier: string,
@@ -17,7 +19,11 @@ export function resolveGoImport(
 
   const relative =
     specifier === owner.modulePath ? '' : specifier.slice(owner.modulePath.length + 1);
-  const targetPath = normalizeRepoPath([owner.directory, ...relative.split('/')]);
+  const segments = relative === '' ? [] : relative.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    return { kind: 'unresolved' };
+  }
+  const targetPath = normalizeRepoPath([owner.directory, ...segments]);
   if (targetPath === null || !packageDirectories.has(targetPath)) {
     return { kind: 'unresolved' };
   }

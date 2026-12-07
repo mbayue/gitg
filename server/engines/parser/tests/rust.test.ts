@@ -123,6 +123,25 @@ describe('Cargo workspace packages', () => {
     ]);
   });
 
+  it('adds no Package for a member whose Cargo.toml failed to parse and diagnoses the declarer', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n'),
+      file('crates/broken/Cargo.toml', '[dependencies\nserde = "1"\n'),
+      file('crates/good/Cargo.toml', '[package]\nname = "good"\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['', 'crates/good']);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'Cargo.toml',
+      'manifest_malformed',
+    ]);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'crates/broken/Cargo.toml',
+      'manifest_malformed',
+    ]);
+  });
+
   it('honours a leading ! in members as an exclusion, like npm workspaces', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
@@ -153,6 +172,41 @@ describe('Cargo workspace packages', () => {
         manifestPath: 'rust/crates/a/Cargo.toml',
       },
     ]);
+  });
+
+  it('adds a Package for a nested manifest with both [workspace] and [package]', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'rust/Cargo.toml',
+        '[workspace]\nmembers = ["crates/*"]\n\n[package]\nname = "umbrella"\n',
+      ),
+      file('rust/crates/cli/Cargo.toml', '[package]\nname = "cli"\n'),
+      file('rust/src/lib.rs', 'pub fn root() {}\n'),
+      file('rust/crates/cli/src/main.rs', 'use umbrella::root;\n'),
+    ]);
+
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'cargo',
+        manager: 'cargo',
+        name: 'umbrella',
+        rootPath: 'rust',
+        manifestPath: 'rust/Cargo.toml',
+      },
+      {
+        ecosystem: 'cargo',
+        manager: 'cargo',
+        name: 'cli',
+        rootPath: 'rust/crates/cli',
+        manifestPath: 'rust/crates/cli/Cargo.toml',
+      },
+    ]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'rust',
+      targetPath: 'rust/src/lib.rs',
+    });
   });
 });
 
@@ -353,6 +407,39 @@ describe('Rust module path rules (2018)', () => {
     expect(resolutions.get('super::c::W')).toEqual({ kind: 'file', targetPath: 'src/a/c.rs' });
     expect(resolutions.get('super::super::d::Z')).toEqual({ kind: 'file', targetPath: 'src/d.rs' });
     expect(resolutions.get('self::e::V')).toEqual({ kind: 'file', targetPath: 'src/a/deep/e.rs' });
+  });
+
+  it('resolves crate, self, and super glob uses to the base module file', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/lib.rs', 'mod a;\nmod b;\n'),
+      file('src/a.rs', 'use super::*;\nuse self::*;\n'),
+      file('src/b/mod.rs', 'use super::*;\n'),
+      file('src/b/inner.rs', 'use super::*;\nuse crate::*;\n'),
+    ]);
+
+    const resolutions = new Map(
+      result.importReferences.map(
+        (ref) => [`${ref.fromPath}:${ref.specifier}`, ref.resolution] as const,
+      ),
+    );
+    expect(resolutions.get('src/a.rs:super::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/lib.rs',
+    });
+    expect(resolutions.get('src/a.rs:self::*')).toEqual({ kind: 'file', targetPath: 'src/a.rs' });
+    expect(resolutions.get('src/b/mod.rs:super::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/lib.rs',
+    });
+    expect(resolutions.get('src/b/inner.rs:super::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/b/mod.rs',
+    });
+    expect(resolutions.get('src/b/inner.rs:crate::*')).toEqual({
+      kind: 'file',
+      targetPath: 'src/lib.rs',
+    });
   });
 });
 

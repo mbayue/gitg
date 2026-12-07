@@ -12,7 +12,8 @@ The parser engine extracts imports and exports for TypeScript, TSX, JavaScript, 
 
 ## Consequences
 
-- Parsing is the slowest stage: about 2.7 MB/s single-threaded (9,144 real files, 94 MB, 35-40 s). The engine enforces a total parsed-bytes budget and a run deadline, marks the result `truncated` when either is reached, and checks for cancellation between files. Callers should run it off the HTTP event loop (in the `pg-boss` worker or a Bun Worker).
+- Parsing is the slowest stage: about 2.7 MB/s single-threaded (9,144 real and realistic files, including 705 synthetic ones, 94 MB, 35-40 s). The engine enforces a total parsed-bytes budget and a run deadline, marks the result `truncated` when either is reached, and checks for cancellation between files. Callers should run it off the HTTP event loop (in the `pg-boss` worker or a Bun Worker).
+- Export counts are extracted for JS/TS only; the Python, Go, Rust, and Java grammars report 0 exports.
 - Grammar packages are pinned exact versions, loaded from their shipped `.wasm`, with install scripts left blocked. `tree-sitter-wasms` is not used (its grammars fail to load in current `web-tree-sitter`).
 - Each grammar needs its own query (TS and TSX share one; JS has its own).
 - `pom.xml` uses the runtime's `Bun.XML.parse()` rather than an XML library, following the built-ins-first rule.

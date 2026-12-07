@@ -141,6 +141,42 @@ describe('relative resolution', () => {
     expect(refs[0]?.specifier.length).toBe(1024);
     expect(refs[0]?.resolution).toEqual({ kind: 'unresolved' });
   });
+
+  it('decodes JS string escapes in specifiers and falls back to raw text on a bad escape', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'src/a.ts',
+        [
+          "import './\\u0061pp';",
+          "import './\\x62ase';",
+          "import './esc\\\\aped';",
+          "import './br\\u{41}ced';",
+          "import './ba\\u12';",
+          "import './oct\\1al';",
+        ].join('\n'),
+      ),
+      file('src/app.ts', ''),
+      file('src/base.ts', ''),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.specifier)).toEqual([
+      './app',
+      './base',
+      './esc\\aped',
+      './brAced',
+      './ba\\u12',
+      './oct\\1al',
+    ]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'file',
+      targetPath: 'src/app.ts',
+    });
+    expect(result.importReferences[1]?.resolution).toEqual({
+      kind: 'file',
+      targetPath: 'src/base.ts',
+    });
+  });
 });
 
 describe('FileMetrics', () => {
@@ -184,5 +220,35 @@ describe('Dockerfile manifest', () => {
       ['oven/bun', '1.4'],
     ]);
     expect(result.dependencies.every((dep) => dep.ecosystem === 'docker')).toBe(true);
+  });
+
+  it('ignores FROM lines inside a heredoc body', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'Dockerfile',
+        [
+          'FROM alpine:3.20',
+          'RUN <<EOF',
+          'FROM attacker:9',
+          'EOF',
+          'RUN <<-"END"',
+          '\tFROM evil:1',
+          '\tEND',
+          'FROM node:22',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(result.dependencies.map((dep) => dep.name)).toEqual(['alpine', 'node']);
+  });
+
+  it('honours a leading # escape directive for line continuation', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Dockerfile', '# escape=`\nFROM node:22 `\n  AS build\nFROM build\n'),
+    ]);
+
+    expect(result.dependencies.map((dep) => dep.name)).toEqual(['node']);
   });
 });

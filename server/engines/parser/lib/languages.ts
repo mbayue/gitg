@@ -52,8 +52,8 @@ const jsResolver = (context: LanguageResolverContext): SourceResolver => {
 
 const pythonResolver =
   (context: LanguageResolverContext): SourceResolver =>
-  (fromPath, specifier) =>
-    resolvePythonImport(fromPath, specifier, context.python);
+  (fromPath, specifier, raw) =>
+    resolvePythonImport(fromPath, specifier, context.python, raw?.pythonImplicitModule === true);
 
 const goResolver =
   (context: LanguageResolverContext): SourceResolver =>

@@ -200,6 +200,75 @@ describe('Go ImportReferences', () => {
     });
   });
 
+  it('marks an import whose path after the module path has ., .., or empty segments unresolved', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('mods/sub/go.mod', 'module example.com/sub\n'),
+      file(
+        'mods/sub/main.go',
+        [
+          'package main',
+          '',
+          'import (',
+          '\t"example.com/sub/../secret"',
+          '\t"example.com/sub/./pkg"',
+          '\t"example.com/sub//pkg"',
+          '\t"example.com/sub/pkg"',
+          ')',
+          '',
+        ].join('\n'),
+      ),
+      file('mods/secret/x.go', 'package secret\n'),
+      file('mods/sub/pkg/x.go', 'package pkg\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'unresolved' },
+      { kind: 'unresolved' },
+      { kind: 'unresolved' },
+      { kind: 'directory', targetPath: 'mods/sub/pkg' },
+    ]);
+  });
+
+  it('captures the whole Go string literal and unquotes its escapes', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/m\n'),
+      file(
+        'main.go',
+        [
+          'package main',
+          '',
+          'import (',
+          '\t"example.com/m/pkg\\x2fsub"',
+          '\t"example.com/m/esc\\u0061ped"',
+          '\t"example.com/m/back\\\\slash"',
+          '\t"example.com/m/q\\"uote"',
+          '\t`example.com/m/raw`',
+          '\t"example.com/m/plain"',
+          ')',
+          '',
+        ].join('\n'),
+      ),
+      file('pkg/sub/x.go', 'package sub\n'),
+      file('esc/ped/x.go', 'package ped\n'),
+      file('plain/x.go', 'package plain\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.specifier)).toEqual([
+      'example.com/m/pkg/sub',
+      'example.com/m/escaped',
+      'example.com/m/back\\slash',
+      'example.com/m/q"uote',
+      'example.com/m/raw',
+      'example.com/m/plain',
+    ]);
+    expect(result.importReferences[0]?.resolution).toEqual({
+      kind: 'directory',
+      targetPath: 'pkg/sub',
+    });
+  });
+
   it('marks an import of a module directory with no Go files unresolved', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
@@ -277,6 +346,38 @@ describe('Go manifest edge cases', () => {
     ).toEqual([
       ['example.com/kept', 'v1.0.0', '../kept'],
       ['example.com/orphan', null, 'example.com/fork v2.0.0'],
+    ]);
+  });
+
+  it('matches a version-qualified replace only to the required version', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'go.mod',
+        [
+          'module example.com/m',
+          '',
+          'require example.com/direct v1.2.3',
+          'require example.com/other v2.0.0',
+          'require example.com/mismatch v3.0.0',
+          '',
+          'replace example.com/direct v9.9.9 => ../wrong',
+          'replace example.com/direct v1.2.3 => ../exact',
+          'replace example.com/other => ../unversioned',
+          'replace example.com/mismatch v1.0.0 => ../nope',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(
+      result.dependencies.map(
+        (dep) => [dep.name, dep.versionSpec ?? null, dep.replacedBy ?? null] as const,
+      ),
+    ).toEqual([
+      ['example.com/direct', 'v1.2.3', '../exact'],
+      ['example.com/mismatch', 'v3.0.0', null],
+      ['example.com/other', 'v2.0.0', '../unversioned'],
     ]);
   });
 

@@ -92,6 +92,18 @@ describe('Python ImportReference extraction', () => {
       ['.missing', 1, 'unresolved', 'unresolved'],
     ]);
   });
+
+  it('does not fall back to __init__.py for an explicit from .missing import', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('pkg/mod.py', 'from .missing import value\n'),
+      file('pkg/__init__.py', ''),
+    ]);
+
+    expect(resolutions(result.importReferences)).toEqual([
+      ['.missing', 1, 'unresolved', 'unresolved'],
+    ]);
+  });
 });
 
 describe('Python absolute import resolution', () => {

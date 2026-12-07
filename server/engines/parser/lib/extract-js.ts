@@ -1,5 +1,6 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
 import type { RawImport, SourceExtraction } from './imports';
+import { MAX_IMPORTS_PER_FILE } from './run';
 
 const STATEMENT_CAPTURES: ReadonlySet<string> = new Set([
   'import',
@@ -22,11 +23,16 @@ const TYPE_SIDE_EXPRESSIONS: ReadonlySet<string> = new Set([
   'satisfies_expression',
 ]);
 
+/**
+ * Extracts JS/TS imports, stopping collection just past the per-file cap so a
+ * dense file never materializes tens of thousands of raw imports.
+ */
 export function extractJsLike(tree: Tree, query: Query): SourceExtraction {
   const seen = new Set<string>();
   const imports: RawImport[] = [];
 
   for (const match of query.matches(tree.rootNode)) {
+    if (imports.length > MAX_IMPORTS_PER_FILE) break;
     const statementCapture = match.captures.find((capture) => STATEMENT_CAPTURES.has(capture.name));
     if (statementCapture === undefined) continue;
 
@@ -73,8 +79,92 @@ export function extractJsLike(tree: Tree, query: Query): SourceExtraction {
 }
 
 function unquote(text: string): string {
-  return text.length >= 2 ? text.slice(1, -1) : '';
+  if (text.length < 2) return '';
+  const inner = text.slice(1, -1);
+  const quote = text[0] ?? '';
+  if (quote !== "'" && quote !== '"') return inner;
+  return decodeJsString(inner) ?? inner;
 }
+
+/**
+ * Decodes the escape sequences of a JS `'…'` or `"…'` string. Returns
+ * `undefined` when the text holds a malformed escape, so the caller can fall
+ * back to the raw text.
+ */
+function decodeJsString(text: string): string | undefined {
+  if (!text.includes('\\')) return text;
+
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index] ?? '';
+    if (char !== '\\') {
+      out += char;
+      index += 1;
+      continue;
+    }
+
+    const escaped = text[index + 1];
+    if (escaped === undefined) return undefined;
+    index += 2;
+
+    if (escaped === 'u') {
+      const decoded = decodeUnicodeEscape(text, index);
+      if (decoded === undefined) return undefined;
+      out += decoded.value;
+      index = decoded.next;
+      continue;
+    }
+    if (escaped === 'x') {
+      const digits = text.slice(index, index + 2);
+      if (!/^[0-9a-fA-F]{2}$/.test(digits)) return undefined;
+      out += String.fromCodePoint(Number.parseInt(digits, 16));
+      index += 2;
+      continue;
+    }
+
+    const mapped = SIMPLE_ESCAPES.get(escaped);
+    if (mapped !== undefined) {
+      out += mapped;
+      continue;
+    }
+    if (escaped >= '0' && escaped <= '9') return undefined;
+    out += escaped;
+  }
+  return out;
+}
+
+/** `\u0061` and `\u{1F600}`; returns the decoded character and the next index. */
+function decodeUnicodeEscape(
+  text: string,
+  index: number,
+): { readonly value: string; readonly next: number } | undefined {
+  if (text[index] === '{') {
+    const close = text.indexOf('}', index + 1);
+    if (close < 0) return undefined;
+    const digits = text.slice(index + 1, close);
+    if (!/^[0-9a-fA-F]+$/.test(digits)) return undefined;
+    const code = Number.parseInt(digits, 16);
+    if (!Number.isInteger(code) || code > 0x10_ffff) return undefined;
+    return { value: String.fromCodePoint(code), next: close + 1 };
+  }
+
+  const digits = text.slice(index, index + 4);
+  if (!/^[0-9a-fA-F]{4}$/.test(digits)) return undefined;
+  return { value: String.fromCharCode(Number.parseInt(digits, 16)), next: index + 4 };
+}
+
+const SIMPLE_ESCAPES: ReadonlyMap<string, string> = new Map([
+  ['n', '\n'],
+  ['t', '\t'],
+  ['r', '\r'],
+  ['b', '\b'],
+  ['f', '\f'],
+  ['v', '\v'],
+  ['0', '\0'],
+  ['\n', ''],
+  ['\r', ''],
+]);
 
 function hasTypeKeyword(node: Node): boolean {
   return node.children.some((child) => child.type === 'type' && !child.isNamed);

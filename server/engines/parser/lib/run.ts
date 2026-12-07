@@ -14,6 +14,7 @@ import type {
 export const DEFAULT_PARSED_BYTES_BUDGET = 150 * 1024 * 1024;
 export const MAX_DIAGNOSTICS = 10_000;
 export const MAX_IMPORTS_PER_FILE = 5_000;
+export const MAX_IMPORT_REFERENCES_PER_RUN = 250_000;
 export const MAX_DEPENDENCIES_PER_MANIFEST = 2_000;
 export const MAX_SPECIFIER_LENGTH = 1_024;
 export const MAX_NAME_LENGTH = 1_024;
@@ -26,7 +27,7 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   source_parse_failed: 'Source file contains syntax the grammar could not read.',
   source_parse_partial:
     'Source file was only partially parsed; the imports that were found are recorded.',
-  imports_capped: 'File exceeded the import reference limit; extra imports were dropped.',
+  imports_capped: 'An import reference limit was exceeded; extra imports were dropped.',
   dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
   parse_budget_exhausted:
     'Parsing stopped at the aggregate byte budget before this file; it only has a line count.',
@@ -75,6 +76,10 @@ export interface CargoManifestInfo {
   readonly directory: string;
   readonly manifestPath: string;
   readonly packageName?: string;
+  /** The `[workspace]` table is present and well-formed enough to declare members. */
+  readonly hasWorkspaceTable: boolean;
+  /** The `[package]` table is present: this manifest is itself a crate. */
+  readonly hasPackageTable: boolean;
   /** `[workspace]` `members` globs, already sanitized and capped. */
   readonly members: readonly string[];
   /** `[workspace]` `exclude` globs, already sanitized and capped. */
@@ -349,13 +354,29 @@ export class ParseRun {
   }
 
   addWorkspace(manifestPath: string, name: string, entry: WorkspaceEntry): void {
-    const cappedName = this.capName(manifestPath, name);
-    if (!this.workspaces.has(cappedName)) this.workspaces.set(cappedName, entry);
+    // An overlong name is still reported and its Package keeps the cut-off name,
+    // but it never enters the lookup, so the truncation cannot alias a real name.
+    if (name.length > MAX_NAME_LENGTH) {
+      this.cap(manifestPath, 'name_too_long');
+      return;
+    }
+    if (!this.workspaces.has(name)) this.workspaces.set(name, entry);
   }
 
   addImports(path: string, references: readonly ImportReference[]): readonly ImportReference[] {
     if (references.length > MAX_IMPORTS_PER_FILE) this.cap(path, 'imports_capped');
     const kept = references.slice(0, MAX_IMPORTS_PER_FILE);
+    const room = MAX_IMPORT_REFERENCES_PER_RUN - this.importReferences.length;
+    if (room <= 0) {
+      this.cap(null, 'imports_capped');
+      return [];
+    }
+    if (kept.length > room) {
+      this.cap(null, 'imports_capped');
+      const fit = kept.slice(0, room);
+      this.importReferences.push(...fit);
+      return fit;
+    }
     this.importReferences.push(...kept);
     return kept;
   }

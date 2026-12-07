@@ -31,7 +31,7 @@ export function parseRequirement(text: string): Requirement | undefined {
   }
 
   const versionSpec = versionSpecifier(rest);
-  if (versionSpec === undefined && rest !== '' && !rest.startsWith(';') && !rest.startsWith('@')) {
+  if (versionSpec === undefined && rest !== '' && !rest.startsWith(';')) {
     return undefined;
   }
 
@@ -42,7 +42,8 @@ function versionSpecifier(rest: string): string | undefined {
   if (rest === '' || rest.startsWith(';')) return undefined;
 
   if (rest.startsWith('@')) {
-    const url = rest.slice(1).split(';')[0]?.trim() ?? '';
+    // Markers follow a URL only after whitespace + `;`, so a `;` inside the URL survives.
+    const url = rest.slice(1).split(/\s;/, 1)[0]?.trim() ?? '';
     return url === '' ? undefined : url;
   }
 
@@ -64,6 +65,11 @@ function normalizeSpecifier(specifier: string): string {
   return specifier.replace(/\s+/g, '');
 }
 
+/** PEP 503 normalization, so `Foo_Bar`, `foo-bar`, and `foo.bar` are one distribution. */
+function normalizeName(name: string): string {
+  return name.toLowerCase().replace(/[-_.]+/g, '-');
+}
+
 export function addUniqueDependency(
   run: ParseRun,
   seen: Set<string>,
@@ -76,7 +82,7 @@ export function addUniqueDependency(
   const key = JSON.stringify([
     manifestPath,
     packageRootPath,
-    requirement.name,
+    normalizeName(requirement.name),
     kind,
     requirement.versionSpec ?? null,
     reference ?? null,

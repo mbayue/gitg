@@ -22,12 +22,38 @@ import type {
 } from './types';
 
 let runtimeReady: Promise<void> | undefined;
+let runtimeBytes: Uint8Array | undefined;
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
+/**
+ * The tree-sitter runtime is initialized once per process. A later engine must
+ * pass the same runtime bytes (by content, not by array identity); anything
+ * else is rejected so two engines never share a runtime they disagree on.
+ */
 function initRuntime(runtimeWasm: Uint8Array): Promise<void> {
-  runtimeReady ??= Parser.init({ wasmBinary: runtimeWasm }).catch((error: unknown) => {
-    runtimeReady = undefined;
-    throw error;
-  });
+  if (runtimeReady === undefined) {
+    const bytes = runtimeWasm.slice();
+    runtimeBytes = bytes;
+    runtimeReady = Parser.init({ wasmBinary: bytes }).catch((error: unknown) => {
+      runtimeReady = undefined;
+      runtimeBytes = undefined;
+      throw error;
+    });
+    return runtimeReady;
+  }
+  if (runtimeBytes !== undefined && !sameBytes(runtimeBytes, runtimeWasm)) {
+    return Promise.reject(
+      new Error('Parser runtime was already initialized with different runtimeWasm bytes'),
+    );
+  }
   return runtimeReady;
 }
 
@@ -166,11 +192,15 @@ function parseFiles(
   reportLeftoverSourceFiles(run, textFiles, attempted, resolvers);
 
   const referencesByPath = new Map<string, ImportReference[]>();
-  for (const pendingReference of pending) {
+  let unresolvedFrom = -1;
+  for (let index = 0; index < pending.length; index += 1) {
     if (run.isCancelled()) {
+      unresolvedFrom = index;
       run.stopIfCancelled();
       break;
     }
+    const pendingReference = pending[index];
+    if (pendingReference === undefined) break;
     const reference = toReference(
       pendingReference.fromPath,
       pendingReference.raw,
@@ -181,6 +211,7 @@ function parseFiles(
     references.push(reference);
     referencesByPath.set(pendingReference.fromPath, references);
   }
+  if (unresolvedFrom >= 0) reportUnresolvedPending(run, pending, unresolvedFrom);
   for (const [path, references] of referencesByPath) {
     const kept = run.addImports(path, references);
     const specifiers = new Set<string>();
@@ -216,6 +247,26 @@ function reportLeftoverSourceFiles(
     if (attempted.has(entry.path)) continue;
     if (!languages.has(extensionOf(entry.path))) continue;
     run.diagnose(entry.path, code);
+  }
+}
+
+/**
+ * The deadline or abort stopped resolution: every file that still had pending
+ * references gets one diagnostic, so a stopped run never silently drops them.
+ */
+function reportUnresolvedPending(
+  run: ParseRun,
+  pending: readonly PendingReference[],
+  from: number,
+): void {
+  const code = run.stopCode;
+  if (code !== 'deadline_exceeded' && code !== 'aborted') return;
+  const diagnosed = new Set<string>();
+  for (let index = from; index < pending.length; index += 1) {
+    const reference = pending[index];
+    if (reference === undefined || diagnosed.has(reference.fromPath)) continue;
+    diagnosed.add(reference.fromPath);
+    run.diagnose(reference.fromPath, code);
   }
 }
 

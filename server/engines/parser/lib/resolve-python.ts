@@ -63,8 +63,11 @@ export function resolvePythonImport(
   fromPath: string,
   specifier: string,
   context: PythonResolutionContext,
+  implicitModule = false,
 ): ImportResolution {
-  if (specifier.startsWith('.')) return resolveRelative(fromPath, specifier, context);
+  if (specifier.startsWith('.')) {
+    return resolveRelative(fromPath, specifier, context, implicitModule);
+  }
 
   const cached = context.absoluteCache.get(specifier);
   if (cached !== undefined) return cached;
@@ -123,6 +126,7 @@ function resolveRelative(
   fromPath: string,
   specifier: string,
   context: PythonResolutionContext,
+  implicitModule: boolean,
 ): ImportResolution {
   let dots = 0;
   while (specifier[dots] === '.') dots += 1;
@@ -137,10 +141,12 @@ function resolveRelative(
     base.pop();
   }
 
-  // `from . import name`: the name may be a submodule (pkg/name.py) or a
-  // name the package's own `__init__.py` exports, so fall back to it.
+  // `from . import name`: the name may be a submodule (pkg/name.py) or a name
+  // the package's own `__init__.py` exports, so fall back to it. An explicit
+  // `from .missing import value` names a module, so it never falls back.
   return (
-    moduleFile(base, segments, context) ?? moduleFile(base, [], context) ?? { kind: 'unresolved' }
+    moduleFile(base, segments, context) ??
+    (implicitModule ? moduleFile(base, [], context) : undefined) ?? { kind: 'unresolved' }
   );
 }
 

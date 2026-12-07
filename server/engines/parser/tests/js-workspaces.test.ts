@@ -108,6 +108,21 @@ describe('workspace Package detection', () => {
     expect(packageRows(result).map((row) => (row as unknown[])[2])).toEqual(['root', 'ui']);
   });
 
+  it('treats a pattern with leading whitespace before ! as an exclusion', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'package.json',
+        JSON.stringify({ name: 'root', workspaces: ['packages/*', ' !packages/old'] }),
+      ),
+      file('packages/ui/package.json', memberManifest('ui')),
+      file('packages/old/package.json', memberManifest('old')),
+      file('loose/x/package.json', memberManifest('loose-x')),
+    ]);
+
+    expect(packageRows(result).map((row) => (row as unknown[])[2])).toEqual(['root', 'ui']);
+  });
+
   it('reports only the declared members when a pnpm workspace has no root package.json', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
@@ -161,6 +176,30 @@ describe('workspace Package detection', () => {
     expect(packageRows(result).map((row) => (row as unknown[])[3])).toEqual(['', 'packages/a']);
   });
 
+  it('does not infer pnpm from an undeclared nested pnpm-workspace.yaml', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('tools/fixtures/pnpm-workspace.yaml', 'packages:\n  - fixtures/*\n'),
+      file('tools/fixtures/fixtures/x/package.json', memberManifest('x')),
+      file('packages/a/package.json', memberManifest('a')),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.manager)).toEqual(['npm', 'npm']);
+  });
+
+  it('infers pnpm from a pnpm-workspace.yaml in an active member directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/a/package.json', memberManifest('a')),
+      file('packages/a/pnpm-workspace.yaml', 'packages:\n  - libs/*\n'),
+      file('packages/a/libs/b/package.json', memberManifest('b')),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.manager)).toEqual(['pnpm', 'pnpm', 'pnpm']);
+  });
+
   it('resolves a deep declared chain once even with thousands of undeclared manifests', async () => {
     const engine = await loadTestEngine();
     const depth = 300;
@@ -183,6 +222,7 @@ describe('workspace Package detection', () => {
     for (let index = 0; index < 3_000; index += 1) {
       files.push(file(`loose/u${index}/package.json`, JSON.stringify({ name: `u${index}` })));
     }
+    files.push(file('dir200/x/package.json', JSON.stringify({ name: 'x' })));
 
     const start = performance.now();
     const result = await engine.parseSnapshot(files);
@@ -190,7 +230,63 @@ describe('workspace Package detection', () => {
 
     expect(result.packages.filter((pkg) => pkg.rootPath.startsWith('chain/'))).toHaveLength(depth);
     expect(result.packages.some((pkg) => pkg.rootPath.startsWith('loose/'))).toBe(false);
+    expect(result.packages.some((pkg) => pkg.rootPath === 'dir200/x')).toBe(false);
     expect(elapsed).toBeLessThan(1_000);
+  });
+
+  it('declares 10,000 members that all use ** once, not once per member', async () => {
+    const engine = await loadTestEngine();
+    const files = [file('package.json', JSON.stringify({ name: 'root', workspaces: ['**'] }))];
+    for (let index = 0; index < 10_000; index += 1) {
+      files.push(
+        file(`m${index}/package.json`, JSON.stringify({ name: `m${index}`, workspaces: ['**'] })),
+      );
+    }
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot(files);
+    const elapsed = performance.now() - start;
+
+    expect(result.packages).toHaveLength(10_001);
+    expect(elapsed).toBeLessThan(1_500);
+  });
+
+  it('stops the workspace membership walk when the deadline passes inside it', async () => {
+    const engine = await loadTestEngine();
+    const realNow = Date.now;
+    let armed = false;
+    Date.now = (): number => {
+      if (armed) return realNow() + 60_000;
+      const stack = new Error().stack ?? '';
+      if (stack.includes('activeWorkspaceMemberDirectories')) {
+        armed = true;
+        return realNow() + 60_000;
+      }
+      return realNow();
+    };
+
+    const files = [file('package.json', JSON.stringify({ name: 'root', workspaces: ['**'] }))];
+    for (let index = 0; index < 100; index += 1) {
+      files.push(file(`m${index}/package.json`, JSON.stringify({ name: `m${index}` })));
+    }
+
+    let result: ParsedSnapshot;
+    try {
+      result = await engine.parseSnapshot(files, { deadline: realNow() + 30_000 });
+    } finally {
+      Date.now = realNow;
+    }
+
+    expect(result.truncated).toBe(true);
+    expect(result.packages).toEqual([
+      {
+        ecosystem: 'npm',
+        manager: 'npm',
+        name: 'root',
+        rootPath: '',
+        manifestPath: 'package.json',
+      },
+    ]);
   });
 
   it('caps workspace globs at 200 patterns and sets truncated with a diagnostic', async () => {
@@ -361,6 +457,24 @@ describe('workspace bare-import resolution', () => {
     ]);
   });
 
+  it('breaks equal-prefix pattern ties with the longer exports key, like Node', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file(
+        'libs/pkg/package.json',
+        JSON.stringify({ name: 'pkg', exports: { './*': './src/*', './*.js': './lib/*.ts' } }),
+      ),
+      file('libs/pkg/src/foo.js', ''),
+      file('libs/pkg/lib/foo.ts', ''),
+      file('apps/x.ts', "import 'pkg/foo.js';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'libs/pkg', targetPath: 'libs/pkg/lib/foo.ts' },
+    ]);
+  });
+
   it('resolves to the package root without a target when exports blocks the subpath', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
@@ -372,6 +486,38 @@ describe('workspace bare-import resolution', () => {
       { kind: 'workspace', packageRootPath: 'packages/ui' },
       { kind: 'workspace', packageRootPath: 'packages/ui' },
     ]);
+  });
+
+  it('stays at the package root when exports exists but does not list the subpath', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file('libs/ui/package.json', JSON.stringify({ name: 'ui', exports: { '.': './index.js' } })),
+      file('libs/ui/index.js', ''),
+      file('libs/ui/private.ts', ''),
+      file('apps/x.ts', "import 'ui/private';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'libs/ui' },
+    ]);
+  });
+
+  it('reports an overlong workspace name without adding it to the bare-import lookup', async () => {
+    const engine = await loadTestEngine();
+    const long = 'p'.repeat(2_000);
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file('libs/pkg/package.json', JSON.stringify({ name: long })),
+      file('libs/pkg/index.ts', ''),
+      // The 1,024-character truncation must not masquerade as a real workspace name.
+      file('apps/x.ts', `import '${long.slice(0, 1_024)}';\n`),
+    ]);
+
+    expect(result.packages.some((pkg) => pkg.rootPath === 'libs/pkg')).toBe(true);
+    expect(result.diagnostics.some((diag) => diag.code === 'name_too_long')).toBe(true);
+    const reference = result.importReferences.find((ref) => ref.fromPath === 'apps/x.ts');
+    expect(reference?.resolution.kind).not.toBe('workspace');
   });
 
   it('falls back to module, main, and types when there is no exports field', async () => {

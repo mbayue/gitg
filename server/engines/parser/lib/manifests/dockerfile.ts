@@ -13,7 +13,7 @@ export function parseDockerfile(path: string, content: string, run: ParseRun): v
   }
   const stages = new Set<string>();
 
-  for (const instruction of logicalLines(content)) {
+  for (const instruction of logicalLines(content, escapeDirective(content))) {
     const tokens = instruction.split(/\s+/).filter((token) => token !== '');
     if (tokens[0]?.toUpperCase() !== 'FROM') continue;
 
@@ -40,18 +40,61 @@ export function parseDockerfile(path: string, content: string, run: ParseRun): v
   }
 }
 
-function logicalLines(content: string): string[] {
+interface Heredoc {
+  readonly word: string;
+  readonly stripTabs: boolean;
+}
+
+/** A leading `# escape=<char>` parser directive sets the continuation character. */
+function escapeDirective(content: string): string {
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trimEnd();
+    if (line === '') break;
+    const match = /^#\s*escape\s*=\s*(.)\s*$/i.exec(line);
+    if (match) {
+      const char = match[1];
+      if (char === '\\' || char === '`') return char;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    break;
+  }
+  return '\\';
+}
+
+/** The heredoc terminators a single instruction opens, in the order they are read. */
+function heredocOpeners(instruction: string): Heredoc[] {
+  const openers: Heredoc[] = [];
+  for (const match of instruction.matchAll(/<<(-?)(?:"([^"]*)"|'([^']*)'|([^\s]+))/g)) {
+    const word = match[2] ?? match[3] ?? match[4];
+    if (word === undefined || word === '') continue;
+    openers.push({ word, stripTabs: match[1] === '-' });
+  }
+  return openers;
+}
+
+function logicalLines(content: string, continuation: string): string[] {
   const lines: string[] = [];
   let pending = '';
+  const heredocs: Heredoc[] = [];
   for (const rawLine of content.split(/\r?\n/)) {
+    const heredoc = heredocs[0];
+    if (heredoc !== undefined) {
+      // Heredoc bodies are literal: skip everything up to the terminator line.
+      const candidate = heredoc.stripTabs ? rawLine.replace(/^\t+/, '') : rawLine;
+      if (candidate === heredoc.word) heredocs.shift();
+      continue;
+    }
     const line = rawLine.trim();
     if (line === '' || line.startsWith('#')) continue;
-    if (line.endsWith('\\')) {
+    if (line.endsWith(continuation)) {
       pending += `${line.slice(0, -1)} `;
       continue;
     }
-    lines.push(pending + line);
+    const instruction = pending + line;
     pending = '';
+    lines.push(instruction);
+    heredocs.push(...heredocOpeners(instruction));
   }
   if (pending !== '') lines.push(pending);
   return lines;

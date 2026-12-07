@@ -157,6 +157,38 @@ describe('safety limits', () => {
     expect(result.truncated).toBe(true);
   });
 
+  it('stops collecting raw imports just past the per-file cap in a dense file', async () => {
+    const engine = await loadTestEngine();
+    const content = Array.from(
+      { length: 50_000 },
+      (_unused, index) => `import './m${index}';\n`,
+    ).join('');
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot([file('dense.ts', content)]);
+    const elapsed = performance.now() - start;
+
+    expect(result.importReferences).toHaveLength(5_000);
+    expect(result.importReferences[0]?.specifier).toBe('./m0');
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('imports_capped');
+    expect(elapsed).toBeLessThan(1_000);
+  });
+
+  it('caps ImportReferences per run at 250,000 with one run-level imports_capped', async () => {
+    const engine = await loadTestEngine();
+    const dense = Array.from({ length: 5_000 }, () => `import 'zzz';\n`).join('');
+    const files = Array.from({ length: 51 }, (_unused, index) => file(`m${index}.ts`, dense));
+
+    const result = await engine.parseSnapshot(files);
+
+    expect(result.importReferences).toHaveLength(250_000);
+    expect(result.importReferences[0]?.specifier).toBe('zzz');
+    expect(result.diagnostics.filter((diag) => diag.code === 'imports_capped')).toEqual([
+      expect.objectContaining({ path: null, code: 'imports_capped' }),
+    ]);
+    expect(result.truncated).toBe(true);
+  }, 30_000);
+
   it('cuts overlong specifiers to 1,024 characters and marks the run truncated', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([file('a.ts', `import '${LONG_SPECIFIER}';\n`)]);

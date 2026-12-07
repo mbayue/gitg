@@ -26,8 +26,8 @@ export const PYTHON_QUERY = `
 export const GO_QUERY = `
 (import_spec
   name: (_)? @alias
-  path: [(interpreted_string_literal (interpreted_string_literal_content) @path)
-         (raw_string_literal (raw_string_literal_content) @path)]) @import
+  path: [(interpreted_string_literal) @path
+         (raw_string_literal) @path]) @import
 `;
 
 /**

@@ -111,7 +111,7 @@ export function finalizeNpmManifests(run: ParseRun): void {
     (a, b) => compareStrings(a.directory, b.directory) || compareStrings(a.path, b.path),
   );
 
-  const manager = workspaceManager(run);
+  const manager = workspaceManager(run, memberDirectories);
   for (const manifest of members) {
     run.addPackage({
       ecosystem: 'npm',
@@ -223,8 +223,10 @@ function managerOf(value: unknown): string | undefined {
   return MANAGERS.has(name) ? name : undefined;
 }
 
-function workspaceManager(run: ParseRun): string {
-  if (run.pnpmWorkspaces.length > 0) return 'pnpm';
+function workspaceManager(run: ParseRun, members: ReadonlySet<string>): string {
+  // Only a root-level or active pnpm-workspace.yaml means pnpm; one inside an
+  // undeclared nested directory does not describe this workspace.
+  if (run.pnpmWorkspaces.some((workspace) => members.has(workspace.directory))) return 'pnpm';
 
   const root = run.npmManifests.find((manifest) => manifest.directory === '');
   if (root?.manager !== undefined) return root.manager;
@@ -239,8 +241,9 @@ function workspaceManager(run: ParseRun): string {
  * Workspace declarations whose base directory is the repo root or a directory
  * that is itself declared. A nested manifest that no declaration reaches cannot
  * pull more directories into the workspace. A worklist processes each active
- * directory once, so a deep declared chain stays linear even when thousands of
- * undeclared manifests sit beside it.
+ * directory once, and a declaration returns as soon as every manifest
+ * directory is already a member, so thousands of members that all declare `**`
+ * stay linear instead of one full candidate walk per member.
  */
 function activeWorkspaceMemberDirectories(run: ParseRun): ReadonlySet<string> {
   const npmByDirectory = new Map<string, NpmManifest[]>();
@@ -256,21 +259,32 @@ function activeWorkspaceMemberDirectories(run: ParseRun): ReadonlySet<string> {
     pnpmByDirectory.set(workspace.directory, list);
   }
 
+  // The manifest directories are indexed once; `remaining` counts the ones no
+  // declaration has claimed yet, so a declaration that cannot add anything
+  // (every member already claimed) returns without walking the index again.
   const manifestDirectories = [...npmByDirectory.keys()];
   const memberDirectories = new Set<string>(['']);
+  let remaining = 0;
+  for (const directory of manifestDirectories) {
+    if (!memberDirectories.has(directory)) remaining += 1;
+  }
   const pending: string[] = [''];
   const processed = new Set<string>();
 
   const declareMembers = (declaration: WorkspaceGlobs): void => {
+    if (remaining === 0 || run.stopIfCancelled()) return;
     for (const directory of manifestDirectories) {
       if (memberDirectories.has(directory)) continue;
       if (!matchesDeclaration(directory, declaration)) continue;
       memberDirectories.add(directory);
       pending.push(directory);
+      remaining -= 1;
+      if (remaining === 0) return;
     }
   };
 
   while (pending.length > 0) {
+    if (run.stopIfCancelled()) break;
     const directory = pending.pop();
     if (directory === undefined || processed.has(directory)) continue;
     processed.add(directory);
