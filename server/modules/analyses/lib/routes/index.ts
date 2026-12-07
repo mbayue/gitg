@@ -1,4 +1,5 @@
 import type { AnyElysia } from 'elysia';
+import type { AnalyzeQuotaGate } from '../analyze-quota';
 import type { AnalysisService } from '../service';
 import { registerAnalyzeRoute } from './analyze-route';
 import { registerAnalysisEventsRoute } from './events-route';
@@ -7,6 +8,10 @@ import { registerGraphRoute } from './graph-route';
 
 export interface AnalysisRoutesOptions {
   readonly analysisService: AnalysisService;
+  /** Stricter per-IP analyze quota, sharing the global rate-limit store. */
+  readonly analyzeQuota?: AnalyzeQuotaGate;
+  /** Trust forwarded client-IP headers for quota and stream identity. */
+  readonly trustProxy?: boolean;
 }
 
 type AnalysisRouteRegistrar = (app: AnyElysia, options: AnalysisRoutesOptions) => AnyElysia;

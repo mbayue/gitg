@@ -27,7 +27,9 @@ import {
 } from './model';
 import { analysisNotFound, repositoryNotFound } from './problems';
 import { createAnalysisQueue } from './queue';
+import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { canReadAnalysis, normalizeToken, resolveAnalysisScope } from './scope';
+import { StreamLimiter } from './stream-limiter';
 import { decryptToken, encryptToken } from './token-crypto';
 
 export interface RequestAnalysisInput {
@@ -35,6 +37,12 @@ export interface RequestAnalysisInput {
   readonly repo: string;
   readonly ref?: string;
   readonly token?: string;
+  /**
+   * Spends the caller's analyze quota at the moment the service knows whether
+   * the request is a cache hit or a new analysis (never for an in-flight join),
+   * and throws a `429` problem when the quota is exhausted.
+   */
+  readonly authorize?: () => void;
 }
 
 export type RequestAnalysisResult =
@@ -66,6 +74,10 @@ export interface AnalysisServiceOptions {
   readonly queueSizeLimit?: number;
   /** Heartbeat comment interval for live event streams. Defaults to 15 s. */
   readonly eventHeartbeatMs?: number;
+  /** Maximum concurrent SSE streams per client IP. Defaults to 6. */
+  readonly maxEventStreamsPerIp?: number;
+  /** Maximum concurrent SSE streams per process. Defaults to 500. */
+  readonly maxEventStreamsPerProcess?: number;
 }
 
 export interface AnalysisService {
@@ -86,7 +98,8 @@ export interface AnalysisService {
 const DEFAULT_PARSE_DEADLINE_MS = 90_000;
 const DEFAULT_QUEUE_SIZE_LIMIT = 50;
 const DEFAULT_EVENT_HEARTBEAT_MS = 15_000;
-const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
+const DEFAULT_MAX_EVENT_STREAMS_PER_IP = 6;
+const DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS = 500;
 
 type IdentityOutcome =
   | { readonly kind: 'completed'; readonly row: AnalysisRow }
@@ -162,6 +175,7 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #parseDeadlineMs: number;
   readonly #queueSizeLimit: number;
   readonly #eventHeartbeatMs: number;
+  readonly #streamLimiter: StreamLimiter;
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
@@ -181,6 +195,10 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#parseDeadlineMs = options.parseDeadlineMs ?? DEFAULT_PARSE_DEADLINE_MS;
     this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
     this.#eventHeartbeatMs = options.eventHeartbeatMs ?? DEFAULT_EVENT_HEARTBEAT_MS;
+    this.#streamLimiter = new StreamLimiter({
+      maxPerIp: options.maxEventStreamsPerIp ?? DEFAULT_MAX_EVENT_STREAMS_PER_IP,
+      maxPerProcess: options.maxEventStreamsPerProcess ?? DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS,
+    });
   }
 
   async start(): Promise<void> {
@@ -247,16 +265,24 @@ class AnalysisServiceImpl implements AnalysisService {
     if (hub === null) {
       throw new ApiProblemError(503, 'The analysis event stream is unavailable.');
     }
-    yield* streamAnalysisEvents(
-      {
-        database: this.#database,
-        hub,
-        hmacSecret: this.#hmacSecret,
-        heartbeatMs: this.#eventHeartbeatMs,
-      },
-      id,
-      query,
-    );
+
+    // Acquire before the stream starts so a rejected client never receives a
+    // frame; the slot is released when the stream closes or the client aborts.
+    const release = this.#streamLimiter.acquire(query.clientKey ?? 'unknown');
+    try {
+      yield* streamAnalysisEvents(
+        {
+          database: this.#database,
+          hub,
+          hmacSecret: this.#hmacSecret,
+          heartbeatMs: this.#eventHeartbeatMs,
+        },
+        id,
+        query,
+      );
+    } finally {
+      release();
+    }
   }
 
   activeEventSubscribers(): number {
@@ -306,6 +332,7 @@ class AnalysisServiceImpl implements AnalysisService {
         scope,
         metadata,
         isPrivate: resolution.repository.private,
+        ...(input.authorize !== undefined ? { authorize: input.authorize } : {}),
       });
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
@@ -424,6 +451,7 @@ class AnalysisServiceImpl implements AnalysisService {
     readonly scope: string;
     readonly metadata: RepositoryMetadataJson;
     readonly isPrivate: boolean;
+    readonly authorize?: () => void;
   }): Promise<IdentityOutcome> {
     const now = new Date(this.#now());
 
@@ -453,36 +481,52 @@ class AnalysisServiceImpl implements AnalysisService {
         throw new Error('Repository upsert returned no row.');
       }
 
-      const [existing] = await tx
-        .select()
-        .from(analyses)
-        .where(
-          and(
-            eq(analyses.repositoryId, repository.id),
-            eq(analyses.commitSha, input.sha),
-            eq(analyses.scope, input.scope),
-            eq(analyses.analyzerVersion, ANALYZER_VERSION),
-            inArray(analyses.status, ['queued', 'running', 'completed']),
-          ),
-        )
-        .orderBy(asc(analyses.createdAt))
-        .limit(1);
+      const findActive = async (): Promise<AnalysisRow | undefined> => {
+        const [row] = await tx
+          .select()
+          .from(analyses)
+          .where(
+            and(
+              eq(analyses.repositoryId, repository.id),
+              eq(analyses.commitSha, input.sha),
+              eq(analyses.scope, input.scope),
+              eq(analyses.analyzerVersion, ANALYZER_VERSION),
+              inArray(analyses.status, ['queued', 'running', 'completed']),
+            ),
+          )
+          .orderBy(asc(analyses.createdAt))
+          .limit(1);
+        return row;
+      };
 
-      if (existing !== undefined) {
-        return existing.status === 'completed'
-          ? { kind: 'completed', row: existing }
-          : { kind: 'accepted', row: existing };
-      }
+      // A cache hit still spends quota; joining an in-flight analysis never does.
+      const classify = (row: AnalysisRow | undefined): IdentityOutcome | null => {
+        if (row === undefined) return null;
+        if (row.status === 'completed') {
+          input.authorize?.();
+          return { kind: 'completed', row };
+        }
+        return { kind: 'accepted', row };
+      };
+
+      const fast = classify(await findActive());
+      if (fast !== null) return fast;
+
+      // Serialise the queued-count check and the insert so concurrent creates
+      // cannot jointly exceed the cap. Re-read after taking the lock: a
+      // concurrent transaction for the same key may have committed meanwhile.
+      await tx.execute(ACQUIRE_CREATION_LOCK);
+
+      const rechecked = classify(await findActive());
+      if (rechecked !== null) return rechecked;
 
       const [queued] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(analyses)
         .where(eq(analyses.status, 'queued'));
-      if ((queued?.count ?? 0) >= this.#queueSizeLimit) {
-        throw new ApiProblemError(503, 'The analysis queue is full. Try again shortly.', {
-          headers: { 'retry-after': String(QUEUE_FULL_RETRY_AFTER_SECONDS) },
-        });
-      }
+      assertQueueCapacity(queued?.count ?? 0, this.#queueSizeLimit);
+
+      input.authorize?.();
 
       const [created] = await tx
         .insert(analyses)

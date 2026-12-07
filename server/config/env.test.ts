@@ -16,6 +16,11 @@ describe('parseEnv', () => {
     expect(env.LOG_LEVEL).toBe('info');
     expect(env.RATE_LIMIT_MAX).toBe(100);
     expect(env.RATE_LIMIT_WINDOW_MS).toBe(60_000);
+    expect(env.ANALYZE_RATE_LIMIT_MAX).toBe(10);
+    expect(env.ANALYZE_RATE_LIMIT_WINDOW_MS).toBe(3_600_000);
+    expect(env.ANALYSIS_QUEUE_MAX).toBe(50);
+    expect(env.MAX_EVENT_STREAMS_PER_IP).toBe(6);
+    expect(env.MAX_EVENT_STREAMS_PER_PROCESS).toBe(500);
     expect(env.GITHUB_TOKEN).toBeUndefined();
   });
 
@@ -40,6 +45,11 @@ describe('parseEnv', () => {
       LOG_LEVEL: 'debug',
       RATE_LIMIT_MAX: 250,
       RATE_LIMIT_WINDOW_MS: 15_000,
+      ANALYZE_RATE_LIMIT_MAX: 10,
+      ANALYZE_RATE_LIMIT_WINDOW_MS: 3_600_000,
+      ANALYSIS_QUEUE_MAX: 50,
+      MAX_EVENT_STREAMS_PER_IP: 6,
+      MAX_EVENT_STREAMS_PER_PROCESS: 500,
       GITHUB_TOKEN: 'ghp_example_token',
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
       WORKER_MODE: 'inline',
@@ -103,6 +113,11 @@ describe('parseEnv', () => {
         LOG_LEVEL: 'verbose',
         RATE_LIMIT_MAX: '0',
         RATE_LIMIT_WINDOW_MS: '-1',
+        ANALYZE_RATE_LIMIT_MAX: '0',
+        ANALYZE_RATE_LIMIT_WINDOW_MS: '-1',
+        ANALYSIS_QUEUE_MAX: '0',
+        MAX_EVENT_STREAMS_PER_IP: '0',
+        MAX_EVENT_STREAMS_PER_PROCESS: '0',
       }),
     ).toThrow(EnvValidationError);
 
@@ -115,6 +130,11 @@ describe('parseEnv', () => {
         LOG_LEVEL: 'verbose',
         RATE_LIMIT_MAX: '0',
         RATE_LIMIT_WINDOW_MS: '-1',
+        ANALYZE_RATE_LIMIT_MAX: '0',
+        ANALYZE_RATE_LIMIT_WINDOW_MS: '-1',
+        ANALYSIS_QUEUE_MAX: '0',
+        MAX_EVENT_STREAMS_PER_IP: '0',
+        MAX_EVENT_STREAMS_PER_PROCESS: '0',
       });
       throw new Error('expected parseEnv to throw');
     } catch (error) {
@@ -131,6 +151,11 @@ describe('parseEnv', () => {
       expect(keys).toContain('LOG_LEVEL');
       expect(keys).toContain('RATE_LIMIT_MAX');
       expect(keys).toContain('RATE_LIMIT_WINDOW_MS');
+      expect(keys).toContain('ANALYZE_RATE_LIMIT_MAX');
+      expect(keys).toContain('ANALYZE_RATE_LIMIT_WINDOW_MS');
+      expect(keys).toContain('ANALYSIS_QUEUE_MAX');
+      expect(keys).toContain('MAX_EVENT_STREAMS_PER_IP');
+      expect(keys).toContain('MAX_EVENT_STREAMS_PER_PROCESS');
     }
   });
 
