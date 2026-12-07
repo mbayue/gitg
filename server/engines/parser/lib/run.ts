@@ -14,6 +14,7 @@ import type {
 export const DEFAULT_PARSED_BYTES_BUDGET = 150 * 1024 * 1024;
 export const MAX_DIAGNOSTICS = 10_000;
 export const MAX_IMPORTS_PER_FILE = 5_000;
+export const MAX_IMPORT_REFERENCES_PER_RUN = 250_000;
 export const MAX_DEPENDENCIES_PER_MANIFEST = 2_000;
 export const MAX_SPECIFIER_LENGTH = 1_024;
 export const MAX_NAME_LENGTH = 1_024;
@@ -26,7 +27,8 @@ const MESSAGES: Record<DiagnosticCode, string> = {
   source_parse_failed: 'Source file contains syntax the grammar could not read.',
   source_parse_partial:
     'Source file was only partially parsed; the imports that were found are recorded.',
-  imports_capped: 'File exceeded the import reference limit; extra imports were dropped.',
+  imports_capped:
+    'An import reference limit was exceeded; extra imports were dropped.',
   dependencies_capped: 'Manifest exceeded the dependency limit; extra dependencies were dropped.',
   parse_budget_exhausted:
     'Parsing stopped at the aggregate byte budget before this file; it only has a line count.',
@@ -356,6 +358,17 @@ export class ParseRun {
   addImports(path: string, references: readonly ImportReference[]): readonly ImportReference[] {
     if (references.length > MAX_IMPORTS_PER_FILE) this.cap(path, 'imports_capped');
     const kept = references.slice(0, MAX_IMPORTS_PER_FILE);
+    const room = MAX_IMPORT_REFERENCES_PER_RUN - this.importReferences.length;
+    if (room <= 0) {
+      this.cap(null, 'imports_capped');
+      return [];
+    }
+    if (kept.length > room) {
+      this.cap(null, 'imports_capped');
+      const fit = kept.slice(0, room);
+      this.importReferences.push(...fit);
+      return fit;
+    }
     this.importReferences.push(...kept);
     return kept;
   }
