@@ -70,12 +70,23 @@ describe('Python ImportReference extraction', () => {
     ]);
   });
 
-  it('keeps a missing relative module unresolved', async () => {
+  it('falls back to the package __init__.py when a from . import name is not a module', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
-      file('pkg/mod.py', 'from . import missing\n'),
+      file('pkg/mod.py', 'from . import helper\nfrom . import name_from_init\n'),
+      file('pkg/helper.py', ''),
       file('pkg/__init__.py', ''),
     ]);
+
+    expect(resolutions(result.importReferences)).toEqual([
+      ['.helper', 1, 'pkg/helper.py', 'file'],
+      ['.name_from_init', 2, 'pkg/__init__.py', 'file'],
+    ]);
+  });
+
+  it('keeps a relative import with no module and no package __init__.py unresolved', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([file('pkg/mod.py', 'from . import missing\n')]);
 
     expect(resolutions(result.importReferences)).toEqual([
       ['.missing', 1, 'unresolved', 'unresolved'],
@@ -154,6 +165,25 @@ describe('Python absolute import resolution', () => {
     ]);
   });
 
+  it('resolves a 500 KB file of 64-segment imports across 100 roots in under 2 s', async () => {
+    const engine = await loadTestEngine();
+    const files = [];
+    for (let index = 0; index < 98; index += 1) {
+      const project = `projects/p${String(index).padStart(3, '0')}`;
+      files.push(file(`${project}/pyproject.toml`, '[project]\nname = "x"\n'));
+    }
+    const tail = Array.from({ length: 63 }, () => 'a').join('.');
+    const lines = Array.from({ length: 3_800 }, (_unused, index) => `import s${index}.${tail}`);
+    files.push(file('main.py', lines.join('\n')));
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot(files);
+    const elapsed = performance.now() - start;
+
+    expect(result.importReferences).toHaveLength(3_800);
+    expect(elapsed).toBeLessThan(2_000);
+  });
+
   it('cuts an overlong Python specifier to 1,024 characters and resolves it as unresolved', async () => {
     const engine = await loadTestEngine();
     const long = `pkg.${'a'.repeat(1100)}`;
@@ -162,5 +192,18 @@ describe('Python absolute import resolution', () => {
     expect(result.importReferences[0]?.specifier.length).toBe(1024);
     expect(result.importReferences[0]?.resolution).toEqual({ kind: 'unresolved' });
     expect(result.diagnostics.map((diag) => diag.code)).toContain('specifier_too_long');
+  });
+
+  it('does not search more than 64 dotted segments for an absolute import', async () => {
+    const engine = await loadTestEngine();
+    const longSegments = Array.from({ length: 512 }, () => 'a');
+    const prefix = longSegments.slice(0, 64).join('/');
+
+    const result = await engine.parseSnapshot([
+      file('main.py', `import ${longSegments.join('.')}\n`),
+      file(`${prefix}.py`, ''),
+    ]);
+
+    expect(result.importReferences[0]?.resolution).toEqual({ kind: 'unresolved' });
   });
 });

@@ -22,6 +22,30 @@ describe('TS/JS ImportReference extraction', () => {
     ]);
   });
 
+  it('keeps a value default binding even when every named specifier is type-only', async () => {
+    const refs = await importsOf(
+      'src/a.ts',
+      "import React, { type FC } from 'react';\nconst y = value as import('./c').T;\n",
+    );
+
+    expect(refs.map((ref) => [ref.specifier, ref.typeOnly])).toEqual([
+      ['react', false],
+      ['./c', true],
+    ]);
+  });
+
+  it('treats an import with only type specifiers as typeOnly', async () => {
+    const refs = await importsOf('src/a.ts', "import { type A, type B } from './types';\n");
+
+    expect(refs.map((ref) => [ref.specifier, ref.typeOnly])).toEqual([['./types', true]]);
+  });
+
+  it('keeps a runtime dynamic import on the value side of a cast', async () => {
+    const refs = await importsOf('src/a.ts', "const p = import('./lazy') as Promise<unknown>;\n");
+
+    expect(refs.map((ref) => [ref.specifier, ref.typeOnly])).toEqual([['./lazy', false]]);
+  });
+
   it('records require and export-star and named re-exports with line numbers', async () => {
     const refs = await importsOf(
       'src/index.js',

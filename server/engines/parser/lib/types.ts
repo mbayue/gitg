@@ -60,6 +60,9 @@ export interface Package {
 
 export type DependencyKind = 'prod' | 'dev' | 'peer' | 'optional' | 'build';
 
+/** A requirements.txt line that is recorded but not followed. */
+export type DependencyReference = 'requirements' | 'editable' | 'option';
+
 export interface Dependency {
   readonly ecosystem: Ecosystem;
   readonly name: string;
@@ -71,6 +74,10 @@ export interface Dependency {
   readonly indirect?: boolean;
   /** Go: the replacement expression from a `replace` directive, as `path[ version]`. */
   readonly replacedBy?: string;
+  /** requirements.txt: the line is a reference to another file, an editable install, or an option. */
+  readonly reference?: DependencyReference;
+  /** Maven: the dependency's declared scope, when it has one. */
+  readonly scope?: string;
 }
 
 export interface FileMetrics {
@@ -83,10 +90,14 @@ export interface FileMetrics {
 
 export type DiagnosticCode =
   | 'manifest_malformed'
+  | 'config_malformed'
   | 'source_parse_failed'
+  | 'source_parse_partial'
   | 'imports_capped'
   | 'dependencies_capped'
   | 'parse_budget_exhausted'
+  | 'deadline_exceeded'
+  | 'name_too_long'
   | 'specifier_too_long'
   | 'tsconfig_extends_unsupported'
   | 'tsconfig_extends_cycle'

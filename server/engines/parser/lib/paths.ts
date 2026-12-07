@@ -25,6 +25,11 @@ export function directorySegments(path: string): string[] {
   return parts;
 }
 
+/** Joins a repo-relative directory with a relative name; the repo root is `''`. */
+export function joinPath(directory: string, name: string): string {
+  return directory === '' ? name : `${directory}/${name}`;
+}
+
 export function extensionOf(path: string): string {
   const base = path.slice(path.lastIndexOf('/') + 1);
   const dot = base.lastIndexOf('.');

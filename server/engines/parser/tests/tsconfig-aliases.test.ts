@@ -249,7 +249,7 @@ describe('tsconfig extends', () => {
 
     expect(result.diagnostics).toContainEqual({
       path: 'base.json',
-      code: 'manifest_malformed',
+      code: 'config_malformed',
       message: expect.any(String),
     });
     expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({
@@ -332,13 +332,52 @@ describe('paths matching and targets', () => {
     });
   });
 
-  it('treats an alias whose targets do not exist as unresolved', async () => {
+  it('keeps a paths alias after the byte budget stops source parsing', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [
+        file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '@/*': ['./src/*'] } } })),
+        file('src/a.ts', "import '@/x';\n"),
+        file('src/x.ts', ''),
+        file('z-big.ts', 'x'.repeat(200)),
+      ],
+      { parsedBytesBudget: 30 },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.importReferences.map((ref) => ref.resolution)).toContainEqual({
+      kind: 'file',
+      targetPath: 'src/x.ts',
+    });
+  });
+
+  it('keeps a paths alias with no target and a non-package specifier unresolved', async () => {
     const result = await parse([
       file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '@/*': ['./src/*'] } } })),
       file('main.ts', "import '@/nope';\n"),
     ]);
 
     expect(resolutionOf(result, 'main.ts', '@/nope')).toEqual({ kind: 'unresolved' });
+  });
+
+  it('falls back to workspace and external resolution when a wildcard paths pattern has no target', async () => {
+    const result = await parse([
+      file('tsconfig.json', tsconfig({ compilerOptions: { paths: { '*': ['./types/*'] } } })),
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/ui/package.json', JSON.stringify({ name: '@acme/ui' })),
+      file('packages/ui/src/index.ts', ''),
+      file('main.ts', "import 'react';\nimport '@acme/ui';\n"),
+    ]);
+
+    expect(resolutionOf(result, 'main.ts', 'react')).toEqual({
+      kind: 'external',
+      packageName: 'react',
+    });
+    expect(resolutionOf(result, 'main.ts', '@acme/ui')).toEqual({
+      kind: 'workspace',
+      packageRootPath: 'packages/ui',
+      targetPath: 'packages/ui/src/index.ts',
+    });
   });
 
   it('treats a __proto__ or constructor paths key like any other key', async () => {
@@ -396,7 +435,7 @@ describe('paths caps and malformed configs', () => {
     expect(codesOf(result)).toContain('paths_capped');
   });
 
-  it('reports a malformed tsconfig.json as manifest_malformed without throwing', async () => {
+  it('reports a malformed tsconfig.json as config_malformed without throwing', async () => {
     const result = await parse([
       file('tsconfig.json', '{"compilerOptions": {'),
       file('main.ts', "import '@/x';\nimport './y';\n"),
@@ -405,13 +444,10 @@ describe('paths caps and malformed configs', () => {
 
     expect(result.diagnostics).toContainEqual({
       path: 'tsconfig.json',
-      code: 'manifest_malformed',
+      code: 'config_malformed',
       message: expect.any(String),
     });
-    expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({
-      kind: 'external',
-      packageName: '@/x',
-    });
+    expect(resolutionOf(result, 'main.ts', '@/x')).toEqual({ kind: 'unresolved' });
     expect(resolutionOf(result, 'main.ts', './y')).toEqual({ kind: 'file', targetPath: 'y.ts' });
   });
 

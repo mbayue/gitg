@@ -1,6 +1,7 @@
 import { baseName, directorySegments } from '../paths';
 import type { ParseRun } from '../run';
 import type { DependencyKind } from '../types';
+import { isRecord } from '../values';
 import { addUniqueDependency, parseRequirement, readStringList } from './pep508';
 
 const MAX_INCLUDE_DEPTH = 32;
@@ -21,11 +22,11 @@ export function parsePyproject(path: string, content: string, run: ParseRun): vo
     return;
   }
 
-  const root = asTable(document);
-  if (root === undefined) {
+  if (!isRecord(document)) {
     run.diagnose(path, 'manifest_malformed');
     return;
   }
+  const root = document;
 
   if (packageRoot === '') {
     const name = projectName(root);
@@ -52,19 +53,18 @@ function collectPep621(
   seen: Set<string>,
 ): boolean {
   if (project === undefined) return false;
-  const table = asTable(project);
-  if (table === undefined) return true;
+  if (!isRecord(project)) return true;
+  const table = project;
 
   let malformed = false;
   malformed = !addSpecifiers(table.dependencies, 'prod', path, packageRoot, run, seen) || malformed;
 
   const optional = table['optional-dependencies'];
   if (optional !== undefined) {
-    const extras = asTable(optional);
-    if (extras === undefined) {
+    if (!isRecord(optional)) {
       malformed = true;
     } else {
-      for (const value of Object.values(extras)) {
+      for (const value of Object.values(optional)) {
         malformed = !addSpecifiers(value, 'optional', path, packageRoot, run, seen) || malformed;
       }
     }
@@ -81,8 +81,8 @@ function collectDependencyGroups(
   seen: Set<string>,
 ): boolean {
   if (groups === undefined) return false;
-  const table = asTable(groups);
-  if (table === undefined) return true;
+  if (!isRecord(groups)) return true;
+  const table = groups;
 
   const definitions = new Map(Object.entries(table));
   let malformed = false;
@@ -107,7 +107,7 @@ function collectDependencyGroups(
         return;
       }
       for (const entry of entries) {
-        const inner = asTable(entry);
+        const inner = isRecord(entry) ? entry : undefined;
         const include = inner?.['include-group'];
         if (typeof include === 'string') {
           visit(include, new Set([...stack, group]));
@@ -139,12 +139,11 @@ function collectPoetry(
   seen: Set<string>,
 ): boolean {
   if (tool === undefined) return false;
-  const toolTable = asTable(tool);
-  if (toolTable === undefined) return false;
-  const poetry = toolTable.poetry;
+  if (!isRecord(tool)) return false;
+  const poetry = tool.poetry;
   if (poetry === undefined) return false;
-  const table = asTable(poetry);
-  if (table === undefined) return true;
+  if (!isRecord(poetry)) return true;
+  const table = poetry;
 
   let malformed = false;
   malformed =
@@ -154,16 +153,15 @@ function collectPoetry(
 
   const groups = table.group;
   if (groups !== undefined) {
-    const groupTable = asTable(groups);
-    if (groupTable === undefined) {
+    if (!isRecord(groups)) {
       malformed = true;
     } else {
-      for (const group of Object.values(groupTable)) {
-        const groupValue = asTable(group);
-        if (groupValue === undefined) {
+      for (const group of Object.values(groups)) {
+        if (!isRecord(group)) {
           malformed = true;
           continue;
         }
+        const groupValue = group;
         malformed =
           !addPoetryTable(groupValue.dependencies, 'dev', path, packageRoot, run, seen) ||
           malformed;
@@ -183,8 +181,8 @@ function addPoetryTable(
   seen: Set<string>,
 ): boolean {
   if (table === undefined) return true;
-  const entries = asTable(table);
-  if (entries === undefined) return false;
+  if (!isRecord(table)) return false;
+  const entries = table;
 
   for (const [name, value] of Object.entries(entries)) {
     if (name === 'python') continue;
@@ -204,13 +202,13 @@ function addPoetryTable(
 
 function poetryVersion(value: unknown): string | undefined {
   if (typeof value === 'string') return value;
-  const table = asTable(value);
+  const table = isRecord(value) ? value : undefined;
   const version = table?.version;
   return typeof version === 'string' ? version : undefined;
 }
 
 function poetryOptional(value: unknown): boolean {
-  return asTable(value)?.optional === true;
+  return isRecord(value) && value.optional === true;
 }
 
 function addSpecifiers(
@@ -244,16 +242,12 @@ function addRequirement(
   return true;
 }
 
-function asTable(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
-}
-
 function projectName(root: Record<string, unknown>): string | undefined {
-  const project = asTable(root.project);
+  const project = isRecord(root.project) ? root.project : undefined;
   if (typeof project?.name === 'string') return project.name;
 
-  const poetry = asTable(asTable(root.tool)?.poetry);
+  const tool = isRecord(root.tool) ? root.tool : undefined;
+  const poetry = tool !== undefined && isRecord(tool.poetry) ? tool.poetry : undefined;
   if (typeof poetry?.name === 'string') return poetry.name;
 
   return undefined;

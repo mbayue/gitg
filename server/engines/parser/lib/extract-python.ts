@@ -1,5 +1,5 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
-import type { JsExtraction, RawImport } from './extract-js';
+import type { RawImport, SourceExtraction } from './imports';
 
 const STATEMENT_CAPTURES: ReadonlySet<string> = new Set(['import', 'from']);
 
@@ -9,7 +9,7 @@ const STATEMENT_CAPTURES: ReadonlySet<string> = new Set(['import', 'from']);
  * submodules, so each becomes its own specifier (`.x`); an explicit module part
  * (`from .pkg import x`) stays one specifier for that module.
  */
-export function extractPython(tree: Tree, query: Query): JsExtraction {
+export function extractPython(tree: Tree, query: Query): SourceExtraction {
   const imports: RawImport[] = [];
   const seen = new Set<number>();
 

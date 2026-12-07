@@ -177,16 +177,22 @@ export function finalizeGoManifests(run: ParseRun): void {
     });
   }
 
+  const missing = new Set<string>();
   for (const member of run.goWorkspaceMembers) {
     const module = run.goModules.find((candidate) => candidate.directory === member.directory);
+    if (module === undefined) {
+      missing.add(member.workPath);
+      continue;
+    }
     run.addPackage({
       ecosystem: 'go',
       manager: 'go',
-      ...(module === undefined ? {} : { name: module.modulePath }),
+      name: module.modulePath,
       rootPath: member.directory,
-      manifestPath: module?.manifestPath ?? member.workPath,
+      manifestPath: module.manifestPath,
     });
   }
+  for (const workPath of [...missing].sort()) run.diagnose(workPath, 'manifest_malformed');
 }
 
 function recordUse(

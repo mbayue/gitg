@@ -1,11 +1,13 @@
 import { z } from 'zod';
-import { baseName, compareStrings, directorySegments } from '../paths';
+import { compileWorkspaceGlobs } from '../globs';
+import { baseName, compareStrings, directorySegments, joinPath } from '../paths';
 import {
   MAX_WORKSPACE_GLOB_LENGTH,
   MAX_WORKSPACE_GLOBS,
   type NpmManifest,
   type NpmPackageEntry,
   type ParseRun,
+  type PnpmWorkspaceManifest,
 } from '../run';
 import type { DependencyKind } from '../types';
 import { isRecord } from '../values';
@@ -98,14 +100,13 @@ export function parsePnpmWorkspace(path: string, content: string, run: ParseRun)
 
 /**
  * The root `package.json` is always a `Package`. A nested `package.json` is one
- * only when a workspace declaration matches its directory; either way its
- * `Dependency`s are scoped to that directory once membership is known.
+ * only when a declaration from the root, or from a directory that is itself
+ * declared, matches it. Every manifest's `Dependency`s are recorded under its
+ * own directory, whether or not it becomes a `Package`.
  */
 export function finalizeNpmManifests(run: ParseRun): void {
-  const declarations = workspaceDeclarations(run);
-  const members = run.npmManifests.filter(
-    (manifest) => manifest.directory === '' || isDeclared(manifest, declarations),
-  );
+  const memberDirectories = activeWorkspaceMemberDirectories(run);
+  const members = run.npmManifests.filter((manifest) => memberDirectories.has(manifest.directory));
   members.sort(
     (a, b) => compareStrings(a.directory, b.directory) || compareStrings(a.path, b.path),
   );
@@ -120,11 +121,14 @@ export function finalizeNpmManifests(run: ParseRun): void {
       manifestPath: manifest.path,
     });
     if (manifest.name !== undefined && manifest.name !== '') {
-      run.addWorkspace(manifest.name, { packageRootPath: manifest.directory, ...manifest.entry });
+      run.addWorkspace(manifest.path, manifest.name, {
+        packageRootPath: manifest.directory,
+        ...manifest.entry,
+      });
     }
   }
 
-  for (const manifest of members) {
+  for (const manifest of run.npmManifests) {
     for (const dependency of manifest.dependencies) {
       run.addDependency({
         ecosystem: 'npm',
@@ -231,28 +235,66 @@ function workspaceManager(run: ParseRun): string {
   return 'npm';
 }
 
-function workspaceDeclarations(run: ParseRun): readonly WorkspaceGlobs[] {
-  const declarations: WorkspaceGlobs[] = [];
+/**
+ * Workspace declarations whose base directory is the repo root or a directory
+ * that is itself declared. A nested manifest that no declaration reaches cannot
+ * pull more directories into the workspace. A worklist processes each active
+ * directory once, so a deep declared chain stays linear even when thousands of
+ * undeclared manifests sit beside it.
+ */
+function activeWorkspaceMemberDirectories(run: ParseRun): ReadonlySet<string> {
+  const npmByDirectory = new Map<string, NpmManifest[]>();
   for (const manifest of run.npmManifests) {
-    if (manifest.workspacePatterns !== undefined) {
-      declarations.push(compilePatterns(manifest.directory, manifest.workspacePatterns));
+    const list = npmByDirectory.get(manifest.directory) ?? [];
+    list.push(manifest);
+    npmByDirectory.set(manifest.directory, list);
+  }
+  const pnpmByDirectory = new Map<string, PnpmWorkspaceManifest[]>();
+  for (const workspace of run.pnpmWorkspaces) {
+    const list = pnpmByDirectory.get(workspace.directory) ?? [];
+    list.push(workspace);
+    pnpmByDirectory.set(workspace.directory, list);
+  }
+
+  const manifestDirectories = [...npmByDirectory.keys()];
+  const memberDirectories = new Set<string>(['']);
+  const pending: string[] = [''];
+  const processed = new Set<string>();
+
+  const declareMembers = (declaration: WorkspaceGlobs): void => {
+    for (const directory of manifestDirectories) {
+      if (memberDirectories.has(directory)) continue;
+      if (!matchesDeclaration(directory, declaration)) continue;
+      memberDirectories.add(directory);
+      pending.push(directory);
+    }
+  };
+
+  while (pending.length > 0) {
+    const directory = pending.pop();
+    if (directory === undefined || processed.has(directory)) continue;
+    processed.add(directory);
+
+    for (const manifest of npmByDirectory.get(directory) ?? []) {
+      if (manifest.workspacePatterns === undefined) continue;
+      declareMembers(
+        compilePatterns(manifest.directory, manifest.workspacePatterns, manifest.path, run),
+      );
+    }
+    for (const workspace of pnpmByDirectory.get(directory) ?? []) {
+      declareMembers(compilePatterns(workspace.directory, workspace.patterns, workspace.path, run));
     }
   }
-  for (const workspace of run.pnpmWorkspaces) {
-    declarations.push(compilePatterns(workspace.directory, workspace.patterns));
-  }
-  return declarations;
+
+  return memberDirectories;
 }
 
-function isDeclared(manifest: NpmManifest, declarations: readonly WorkspaceGlobs[]): boolean {
-  for (const declaration of declarations) {
-    const directory = relativeTo(manifest.directory, declaration.base);
-    if (directory === undefined) continue;
-    const packageJson = directory === '' ? 'package.json' : `${directory}/package.json`;
-    if (matchesAny(declaration.exclude, directory, packageJson)) continue;
-    if (matchesAny(declaration.include, directory, packageJson)) return true;
-  }
-  return false;
+function matchesDeclaration(directory: string, declaration: WorkspaceGlobs): boolean {
+  const relative = relativeTo(directory, declaration.base);
+  if (relative === undefined) return false;
+  const packageJson = joinPath(relative, 'package.json');
+  if (matchesAny(declaration.exclude, relative, packageJson)) return false;
+  return matchesAny(declaration.include, relative, packageJson);
 }
 
 function relativeTo(directory: string, base: string): string | undefined {
@@ -266,32 +308,12 @@ function matchesAny(globs: readonly Bun.Glob[], directory: string, packageJson: 
   return globs.some((glob) => glob.match(directory) || glob.match(packageJson));
 }
 
-function compilePatterns(base: string, patterns: readonly string[]): WorkspaceGlobs {
-  const include: Bun.Glob[] = [];
-  const exclude: Bun.Glob[] = [];
-
-  for (const raw of patterns) {
-    const negated = raw.startsWith('!');
-    const pattern = normalizePattern(negated ? raw.slice(1) : raw);
-    if (pattern === '') continue;
-    const glob = compileGlob(pattern);
-    if (glob === undefined) continue;
-    (negated ? exclude : include).push(glob);
-  }
+function compilePatterns(
+  base: string,
+  patterns: readonly string[],
+  manifestPath: string,
+  run: ParseRun,
+): WorkspaceGlobs {
+  const { include, exclude } = compileWorkspaceGlobs(patterns, manifestPath, run);
   return { base, include, exclude };
-}
-
-function normalizePattern(pattern: string): string {
-  let normalized = pattern.replace(/\\/g, '/').trim();
-  while (normalized.startsWith('./')) normalized = normalized.slice(2);
-  while (normalized.length > 1 && normalized.endsWith('/')) normalized = normalized.slice(0, -1);
-  return normalized;
-}
-
-function compileGlob(pattern: string): Bun.Glob | undefined {
-  try {
-    return new Bun.Glob(pattern);
-  } catch {
-    return undefined;
-  }
 }

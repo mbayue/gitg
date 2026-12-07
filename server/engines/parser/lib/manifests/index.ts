@@ -10,7 +10,7 @@ import {
   parsePackageJson,
   parsePnpmWorkspace,
 } from './npm';
-import { isPomPath, parsePom } from './pom';
+import { finalizeMavenManifests, isPomPath, parsePom } from './pom';
 import { isPyprojectPath, parsePyproject } from './pyproject';
 import { finalizePythonManifests } from './python';
 import { isRequirementsPath, parseRequirements } from './requirements';
@@ -22,7 +22,7 @@ export interface ManifestParser {
   readonly parse: (path: string, content: string, run: ParseRun) => void;
 }
 
-/** Manifests run before source files. Later ecosystems register their parsers here. */
+/** The registered manifest parsers, in the order they are applied. */
 export const MANIFEST_PARSERS: readonly ManifestParser[] = [
   { ecosystem: 'docker', manager: 'docker', matches: isDockerfilePath, parse: parseDockerfile },
   { ecosystem: 'go', manager: 'go', matches: isGoModPath, parse: parseGoMod },
@@ -37,8 +37,15 @@ export const MANIFEST_PARSERS: readonly ManifestParser[] = [
 
 /** Adds Packages that depend on facts from more than one manifest (for example `go.work`). */
 export function finalizeManifests(run: ParseRun): void {
-  finalizeGoManifests(run);
-  finalizeCargoManifests(run);
-  finalizePythonManifests(run);
-  finalizeNpmManifests(run);
+  const finalizers = [
+    finalizeGoManifests,
+    finalizeCargoManifests,
+    finalizePythonManifests,
+    finalizeNpmManifests,
+    finalizeMavenManifests,
+  ];
+  for (const finalize of finalizers) {
+    if (run.stopIfCancelled()) return;
+    finalize(run);
+  }
 }

@@ -1,4 +1,4 @@
-import { normalizeRepoPath } from './paths';
+import { joinPath, normalizeRepoPath } from './paths';
 import type { ImportResolution } from './types';
 import { isRecord } from './values';
 
@@ -15,17 +15,36 @@ export type FileFinder = (base: string) => string | undefined;
 
 const CONDITIONS: ReadonlySet<string> = new Set(['types', 'import', 'default']);
 const MAX_NESTING = 16;
+const MAX_TARGETS_PER_KEY = 20;
 
-/** `subpath` is `.` for the bare package name, or `./sub/path` for a subpath. */
+/** Resolved target per package entry and subpath, so repeated imports reuse one search. */
+const RESOLVED_TARGETS = new WeakMap<WorkspaceEntry, Map<string, string | undefined>>();
+
+/**
+ * `subpath` is `.` for the bare package name, or `./sub/path` for a subpath.
+ * When `exports` names an entry that is not in the snapshot (typically a build
+ * output such as `./dist/index.js`), fall back to the package fields and, for
+ * `.`, `src/index.*` and `index.*`, so the source still links.
+ */
 export function resolveWorkspaceImport(
   entry: WorkspaceEntry,
   subpath: string,
   findFile: FileFinder,
 ): ImportResolution {
-  const targetPath =
-    entry.exports === undefined
-      ? resolveUnexported(entry, subpath, findFile)
-      : resolveExported(entry, subpath, findFile);
+  let cache = RESOLVED_TARGETS.get(entry);
+  if (cache === undefined) {
+    cache = new Map<string, string | undefined>();
+    RESOLVED_TARGETS.set(entry, cache);
+  }
+
+  let targetPath = cache.get(subpath);
+  if (!cache.has(subpath)) {
+    const exported =
+      entry.exports === undefined ? undefined : resolveExported(entry, subpath, findFile);
+    targetPath = exported ?? resolveUnexported(entry, subpath, findFile);
+    cache.set(subpath, targetPath);
+  }
+
   return targetPath === undefined
     ? { kind: 'workspace', packageRootPath: entry.packageRootPath }
     : { kind: 'workspace', packageRootPath: entry.packageRootPath, targetPath };
@@ -45,7 +64,7 @@ function resolveUnexported(
     if (found !== undefined) return found;
   }
   for (const folder of ['src/index', 'index']) {
-    const found = findFile(joinRoot(entry.packageRootPath, folder));
+    const found = findFile(joinPath(entry.packageRootPath, folder));
     if (found !== undefined) return found;
   }
   return undefined;
@@ -105,7 +124,7 @@ function resolveTarget(
     return resolveRelative(entry.packageRootPath, target, star, findFile);
   }
   if (Array.isArray(target)) {
-    for (const item of target) {
+    for (const item of target.slice(0, MAX_TARGETS_PER_KEY)) {
       const found = resolveTarget(entry, item, star, findFile, depth + 1);
       if (found !== undefined) return found;
     }
@@ -136,8 +155,4 @@ function resolveRelative(
   const root = packageRootPath === '' ? [] : packageRootPath.split('/');
   const base = normalizeRepoPath([...root, ...segments]);
   return base === null ? undefined : findFile(base);
-}
-
-function joinRoot(packageRootPath: string, relative: string): string {
-  return packageRootPath === '' ? relative : `${packageRootPath}/${relative}`;
 }

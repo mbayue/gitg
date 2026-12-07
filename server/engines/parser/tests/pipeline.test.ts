@@ -1,5 +1,27 @@
 import { describe, expect, it } from 'bun:test';
+import type { ParsedSnapshot } from '../index';
 import { file, loadTestEngine } from './fixtures';
+
+/**
+ * A run is synchronous, so a real timer cannot abort mid-run. This signal arms
+ * itself the first time the deferred resolution loop checks cancellation, which
+ * is the only check that is not inside `stopIfCancelled` or `parseSource`.
+ */
+function abortDuringResolution(): AbortSignal {
+  let armed = false;
+  return {
+    get aborted() {
+      if (armed) return true;
+      const stack = new Error().stack ?? '';
+      const inResolution =
+        stack.includes('isCancelled') &&
+        !stack.includes('stopIfCancelled') &&
+        !stack.includes('parseSource');
+      if (inResolution) armed = true;
+      return inResolution;
+    },
+  } as unknown as AbortSignal;
+}
 
 describe('root Package detection', () => {
   it('reports the root Package when a root Dockerfile exists', async () => {
@@ -8,6 +30,51 @@ describe('root Package detection', () => {
 
     expect(result.packages).toEqual([
       { ecosystem: 'docker', manager: 'docker', rootPath: '', manifestPath: 'Dockerfile' },
+    ]);
+  });
+
+  it('reports one root Package per ecosystem for a polyglot root', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'js-app' })),
+      file('Cargo.toml', '[package]\nname = "rs-app"\n'),
+      file('pyproject.toml', '[project]\nname = "py-app"\n'),
+      file('go.mod', 'module example.com/go-app\n'),
+      file('pom.xml', '<project><artifactId>java-app</artifactId></project>'),
+      file('Dockerfile', 'FROM alpine:3.20\n'),
+    ]);
+
+    expect(
+      result.packages.map((pkg) => [pkg.ecosystem, pkg.name ?? null, pkg.manifestPath]),
+    ).toEqual([
+      ['cargo', 'rs-app', 'Cargo.toml'],
+      ['docker', null, 'Dockerfile'],
+      ['go', 'example.com/go-app', 'go.mod'],
+      ['npm', 'js-app', 'package.json'],
+      ['maven', 'java-app', 'pom.xml'],
+      ['pip', 'py-app', 'pyproject.toml'],
+    ]);
+  });
+
+  it('reports one Package per ecosystem for a nested directory with several manifests', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file(
+        'pom.xml',
+        '<project><artifactId>root-maven</artifactId><modules><module>packages/a</module></modules></project>',
+      ),
+      file('packages/a/package.json', JSON.stringify({ name: 'a-npm' })),
+      file('packages/a/pom.xml', '<project><artifactId>a-maven</artifactId></project>'),
+    ]);
+
+    expect(
+      result.packages
+        .filter((pkg) => pkg.rootPath === 'packages/a')
+        .map((pkg) => [pkg.ecosystem, pkg.manifestPath]),
+    ).toEqual([
+      ['npm', 'packages/a/package.json'],
+      ['maven', 'packages/a/pom.xml'],
     ]);
   });
 
@@ -20,7 +87,7 @@ describe('root Package detection', () => {
 });
 
 describe('robustness', () => {
-  it('turns an unparseable source file into source_parse_failed and continues', async () => {
+  it('turns a tree with syntax errors into source_parse_partial and keeps its imports', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('bad.ts', 'export const = = ;;; ((('),
@@ -29,10 +96,85 @@ describe('robustness', () => {
 
     expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
       'bad.ts',
-      'source_parse_failed',
+      'source_parse_partial',
     ]);
     expect(result.importReferences.some((ref) => ref.fromPath === 'good.ts')).toBe(true);
     expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['bad.ts', 'good.ts']);
+  });
+
+  it('keeps imports from valid TSX the grammar only partially reads', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('src/a.tsx', "import { x } from './x';\nconst el = <div>a & b</div>;\n"),
+      file('src/x.ts', ''),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'src/a.tsx',
+      'source_parse_partial',
+    ]);
+    expect(result.importReferences).toEqual([
+      {
+        fromPath: 'src/a.tsx',
+        specifier: './x',
+        line: 1,
+        typeOnly: false,
+        resolution: { kind: 'file', targetPath: 'src/x.ts' },
+      },
+    ]);
+  });
+
+  it('turns an extractor error into source_parse_failed and continues the run', async () => {
+    const engine = await loadTestEngine();
+    const originalSlice = String.prototype.slice;
+    String.prototype.slice = function (this: string, start?: number, end?: number): string {
+      if (String(this) === "'./explode'") throw new Error('injected extractor failure');
+      return originalSlice.call(this, start, end);
+    } as unknown as typeof String.prototype.slice;
+
+    let result: ParsedSnapshot;
+    try {
+      result = await engine.parseSnapshot([
+        file('bad.ts', "import './explode';\n"),
+        file('good.ts', "import './ok';\n"),
+        file('ok.ts', ''),
+      ]);
+    } finally {
+      String.prototype.slice = originalSlice;
+    }
+
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({ path: 'bad.ts', code: 'source_parse_failed' }),
+    );
+    expect(result.importReferences.some((ref) => ref.fromPath === 'good.ts')).toBe(true);
+  });
+
+  it('sorts diagnostics by path with a null path first, then by code', async () => {
+    const engine = await loadTestEngine();
+    const files = [
+      file('a.ts', 'export const = = ;;; ((('),
+      file(
+        'z.ts',
+        `export const = = ;;;\n${Array.from({ length: 5_001 }, (_, index) => `import './m${index}';`).join('\n')}`,
+      ),
+    ];
+    for (let index = 0; index < 101; index += 1) {
+      files.push(
+        file(
+          `projects/p${String(index).padStart(3, '0')}/pyproject.toml`,
+          '[project]\nname = "x"\n',
+        ),
+      );
+    }
+
+    const result = await engine.parseSnapshot(files);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
+      [null, 'source_roots_capped'],
+      ['a.ts', 'source_parse_partial'],
+      ['z.ts', 'imports_capped'],
+      ['z.ts', 'source_parse_partial'],
+    ]);
   });
 
   it('keeps diagnostics free of file content', async () => {
@@ -103,6 +245,19 @@ describe('budgets, deadlines, and abort', () => {
 
     expect(result.truncated).toBe(true);
     expect(result.diagnostics.map((diag) => diag.code)).toContain('aborted');
+    expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
+  });
+
+  it('aborts during the resolution phase and keeps the run result', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot(
+      [file('a.ts', "import './x1';\nimport './x2';\nimport './x3';\n")],
+      { signal: abortDuringResolution() },
+    );
+
+    expect(result.truncated).toBe(true);
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('aborted');
+    expect(result.importReferences).toEqual([]);
     expect(result.fileMetrics.map((metric) => metric.path)).toEqual(['a.ts']);
   });
 

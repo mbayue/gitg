@@ -1,27 +1,19 @@
 import { Language, Parser, Query, type Tree } from 'web-tree-sitter';
-import type { RawImport } from './extract-js';
-import {
-  GRAMMAR_IDS,
-  GRAMMAR_QUERIES,
-  type GrammarId,
-  SOURCE_EXTRACTORS,
-  type SourceExtraction,
-  type SourceExtractor,
-  sourceLanguageFor,
-} from './languages';
+import type { RawImport, SourceExtraction, SourceExtractor } from './imports';
+import { LANGUAGES, type LanguageDefinition, type SourceResolver } from './languages';
 import { finalizeManifests, MANIFEST_PARSERS } from './manifests';
 import { complexityScore, countLines } from './metrics';
 import { compareStrings, extensionOf } from './paths';
 import { createJavaResolutionContext } from './resolve-java';
 import { createPythonResolutionContext } from './resolve-python';
-import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, ParseRun } from './run';
-import { createSourceResolvers, type SourceResolver } from './source-resolvers';
+import { capSpecifier, DEFAULT_PARSED_BYTES_BUDGET, MAX_IMPORTS_PER_FILE, ParseRun } from './run';
 import { createTsConfigIndex } from './tsconfig';
 import type {
   Dependency,
   FileMetrics,
   ImportReference,
   Package,
+  ParseDiagnostic,
   ParsedSnapshot,
   ParseFileInput,
   ParserEngine,
@@ -39,23 +31,36 @@ function initRuntime(runtimeWasm: Uint8Array): Promise<void> {
   return runtimeReady;
 }
 
+/** A grammar loaded once per engine, with its compiled query. */
+interface PreparedGrammar {
+  readonly definition: LanguageDefinition;
+  readonly language: Language;
+  readonly query: Query;
+}
+
+/** A prepared grammar plus this run's resolver and extractor, keyed by extension. */
+interface PreparedLanguage extends PreparedGrammar {
+  readonly extractor: SourceExtractor;
+  readonly resolver: SourceResolver;
+}
+
 export async function createParserEngine(input: ParserEngineInput): Promise<ParserEngine> {
   await initRuntime(input.runtimeWasm);
 
-  const languages = new Map<GrammarId, Language>();
-  for (const grammar of GRAMMAR_IDS) {
-    languages.set(grammar, await Language.load(input.grammars[grammar]));
-  }
-
-  const queries = new Map<GrammarId, Query>();
-  for (const [grammar, source] of GRAMMAR_QUERIES) {
-    const language = languages.get(grammar);
-    if (language !== undefined) queries.set(grammar, new Query(language, source));
+  const grammars = new Map<string, PreparedGrammar>();
+  for (const definition of LANGUAGES) {
+    const language = await Language.load(input.grammars[definition.grammar]);
+    const prepared: PreparedGrammar = {
+      definition,
+      language,
+      query: new Query(language, definition.query),
+    };
+    for (const extension of definition.extensions) grammars.set(extension, prepared);
   }
 
   const parser = new Parser();
   return {
-    parseSnapshot: async (files, options) => parseFiles(files, options, parser, languages, queries),
+    parseSnapshot: async (files, options) => parseFiles(files, options, parser, grammars),
   };
 }
 
@@ -81,8 +86,7 @@ function parseFiles(
   files: readonly ParseFileInput[],
   options: ParseSnapshotOptions | undefined,
   parser: Parser,
-  languages: ReadonlyMap<GrammarId, Language>,
-  queries: ReadonlyMap<GrammarId, Query>,
+  grammars: ReadonlyMap<string, PreparedGrammar>,
 ): ParsedSnapshot {
   validateOptions(options);
 
@@ -104,14 +108,20 @@ function parseFiles(
   const paths = textFiles.map((entry) => entry.path);
   const tsconfigs = createTsConfigIndex(textFiles, run);
   const python = createPythonResolutionContext(paths, run);
-  const java = createJavaResolutionContext(paths);
-  const resolvers = createSourceResolvers(run, python, java, tsconfigs);
+  const java = createJavaResolutionContext(paths, run);
+  const resolvers = new Map<string, PreparedLanguage>();
+  for (const [extension, prepared] of grammars) {
+    resolvers.set(extension, {
+      ...prepared,
+      extractor: prepared.definition.extractor,
+      resolver: prepared.definition.createResolver({ run, python, java, tsconfigs }),
+    });
+  }
   const pending: PendingReference[] = [];
+  const attempted = new Set<string>();
 
   for (const entry of textFiles) {
-    if (run.isStopped) break;
-    run.stopIfCancelled();
-    if (run.isStopped) break;
+    if (run.stopIfCancelled()) break;
     const manifest = MANIFEST_PARSERS.find((candidate) => candidate.matches(entry.path));
     if (manifest === undefined) continue;
     manifest.parse(entry.path, entry.content, run);
@@ -119,17 +129,9 @@ function parseFiles(
   finalizeManifests(run);
 
   for (const entry of textFiles) {
-    if (run.isStopped) break;
-    run.stopIfCancelled();
-    if (run.isStopped) break;
-    const language = sourceLanguageFor(extensionOf(entry.path));
+    if (run.stopIfCancelled()) break;
+    const language = resolvers.get(extensionOf(entry.path));
     if (language === undefined) continue;
-    const query = queries.get(language.grammar);
-    const grammar = languages.get(language.grammar);
-    const extractor = SOURCE_EXTRACTORS.get(language.grammar);
-    const resolver = resolvers.get(language.grammar);
-    if (query === undefined || grammar === undefined || extractor === undefined) continue;
-    if (resolver === undefined) continue;
 
     const size = Buffer.byteLength(entry.content, 'utf8');
     if (run.bytesUsed + size > run.bytesBudget) {
@@ -137,27 +139,38 @@ function parseFiles(
       break;
     }
     run.bytesUsed += size;
+    attempted.add(entry.path);
 
     const extraction = parseSource(
       parser,
-      grammar,
-      query,
-      extractor,
+      language.language,
+      language.query,
+      language.extractor,
       entry.content,
       run,
       entry.path,
     );
     if (extraction === undefined) continue;
 
-    for (const raw of extraction.imports) pending.push({ fromPath: entry.path, raw, resolver });
+    const rawImports = extraction.imports;
+    if (rawImports.length > MAX_IMPORTS_PER_FILE) run.cap(entry.path, 'imports_capped');
+    for (const raw of rawImports.slice(0, MAX_IMPORTS_PER_FILE)) {
+      pending.push({ fromPath: entry.path, raw, resolver: language.resolver });
+    }
     if (extraction.packageName !== undefined) {
       java.addPackageDeclaration(entry.path, extraction.packageName);
     }
     exportCounts.set(entry.path, extraction.exportCount);
   }
 
+  reportLeftoverSourceFiles(run, textFiles, attempted, resolvers);
+
   const referencesByPath = new Map<string, ImportReference[]>();
   for (const pendingReference of pending) {
+    if (run.isCancelled()) {
+      run.stopIfCancelled();
+      break;
+    }
     const reference = toReference(
       pendingReference.fromPath,
       pendingReference.raw,
@@ -191,6 +204,21 @@ function parseFiles(
   return finalize(run, fileMetrics);
 }
 
+function reportLeftoverSourceFiles(
+  run: ParseRun,
+  textFiles: readonly (ParseFileInput & { content: string })[],
+  attempted: ReadonlySet<string>,
+  languages: ReadonlyMap<string, PreparedLanguage>,
+): void {
+  const code = run.stopCode;
+  if (code !== 'parse_budget_exhausted' && code !== 'deadline_exceeded') return;
+  for (const entry of textFiles) {
+    if (attempted.has(entry.path)) continue;
+    if (!languages.has(extensionOf(entry.path))) continue;
+    run.diagnose(entry.path, code);
+  }
+}
+
 function parseSource(
   parser: Parser,
   grammar: Language,
@@ -207,11 +235,21 @@ function parseSource(
     if (tree === null) {
       parser.reset();
       run.stopIfCancelled();
-      if (!run.isStopped) run.diagnose(path, 'source_parse_failed');
+      const code = run.stopCode;
+      if (code === 'parse_budget_exhausted' || code === 'deadline_exceeded') {
+        run.diagnose(path, code);
+      } else if (!run.isStopped) {
+        run.diagnose(path, 'source_parse_failed');
+      }
       return undefined;
     }
-    if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_failed');
-    return extractor(tree, query);
+    if (tree.rootNode.hasError) run.diagnose(path, 'source_parse_partial');
+    try {
+      return extractor(tree, query);
+    } catch {
+      run.diagnose(path, 'source_parse_failed');
+      return undefined;
+    }
   } finally {
     tree?.delete();
   }
@@ -224,10 +262,7 @@ function toReference(
   resolver: SourceResolver,
 ): ImportReference {
   const capped = capSpecifier(raw.specifier);
-  if (capped.tooLong) {
-    run.truncated = true;
-    run.diagnose(fromPath, 'specifier_too_long');
-  }
+  if (capped.tooLong) run.cap(fromPath, 'specifier_too_long');
   const resolution =
     capped.tooLong || raw.dynamicExpression
       ? ({ kind: 'unresolved' } as const)
@@ -246,14 +281,24 @@ function finalize(run: ParseRun, fileMetrics: readonly FileMetrics[]): ParsedSna
   const packages = [...run.packages].sort(comparePackages);
   const dependencies = [...run.dependencies].sort(compareDependencies);
   const sortedMetrics = [...fileMetrics].sort((a, b) => compareStrings(a.path, b.path));
+  const diagnostics = [...run.diagnostics].sort(compareDiagnostics);
   return {
     importReferences,
     packages,
     dependencies,
     fileMetrics: sortedMetrics,
-    diagnostics: run.diagnostics,
+    diagnostics,
     truncated: run.truncated,
   };
+}
+
+/** Run-level diagnostics (null path) first, then by path, then by code. */
+function compareDiagnostics(a: ParseDiagnostic, b: ParseDiagnostic): number {
+  if (a.path === null || b.path === null) {
+    if (a.path === b.path) return compareStrings(a.code, b.code);
+    return a.path === null ? -1 : 1;
+  }
+  return compareStrings(a.path, b.path) || compareStrings(a.code, b.code);
 }
 
 function compareReferences(a: ImportReference, b: ImportReference): number {

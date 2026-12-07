@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { baseName, directorySegments, normalizeRepoPath } from '../paths';
+import { baseName, directorySegments, joinPath, normalizeRepoPath } from '../paths';
 import type { ParseRun } from '../run';
 import type { DependencyKind } from '../types';
+import { isRecord } from '../values';
 
 const DEPENDENCY_SCHEMA = z.object({
   groupId: z.string().min(1),
@@ -30,14 +31,19 @@ export function parsePom(path: string, content: string, run: ParseRun): void {
     return;
   }
 
-  const documentTable = asTable(document);
-  const project = documentTable === undefined ? undefined : asTable(documentTable.project);
-  if (project === undefined) {
+  if (!isRecord(document) || !isRecord(document.project)) {
     run.diagnose(path, 'manifest_malformed');
     return;
   }
+  const project = document.project;
 
   const packageRoot = directorySegments(path).join('/');
+  run.addMavenManifest({
+    manifestPath: path,
+    ...(typeof project.artifactId === 'string' && project.artifactId !== ''
+      ? { artifactId: project.artifactId }
+      : {}),
+  });
   if (packageRoot === '') {
     const name = projectName(project);
     run.addPackage({
@@ -55,10 +61,35 @@ export function parsePom(path: string, content: string, run: ParseRun): void {
   if (malformed) run.diagnose(path, 'manifest_malformed');
 }
 
+/** Adds the Maven `Package`s that are only known once every pom has been parsed. */
+export function finalizeMavenManifests(run: ParseRun): void {
+  const artifactIds = new Map(
+    run.mavenManifests.map((manifest) => [manifest.manifestPath, manifest.artifactId]),
+  );
+  const missing = new Set<string>();
+
+  for (const module of run.mavenModules) {
+    if (!run.hasFile(module.manifestPath)) {
+      missing.add(module.declaredBy);
+      continue;
+    }
+    const artifactId = artifactIds.get(module.manifestPath);
+    run.addPackage({
+      ecosystem: 'maven',
+      manager: 'maven',
+      ...(artifactId === undefined ? {} : { name: artifactId }),
+      rootPath: module.rootPath,
+      manifestPath: module.manifestPath,
+    });
+  }
+
+  for (const path of [...missing].sort()) run.diagnose(path, 'manifest_malformed');
+}
+
 function recordModules(value: unknown, path: string, run: ParseRun): boolean {
   if (value === undefined) return false;
-  const table = asTable(value);
-  if (table === undefined) return true;
+  if (!isRecord(value)) return true;
+  const table = value;
 
   let malformed = false;
   for (const entry of toArray(table.module)) {
@@ -73,11 +104,10 @@ function recordModules(value: unknown, path: string, run: ParseRun): boolean {
       continue;
     }
 
-    run.addPackage({
-      ecosystem: 'maven',
-      manager: 'maven',
+    run.addMavenModule({
       rootPath,
-      manifestPath: rootPath === '' ? 'pom.xml' : `${rootPath}/pom.xml`,
+      manifestPath: joinPath(rootPath, 'pom.xml'),
+      declaredBy: path,
     });
   }
   return malformed;
@@ -90,8 +120,8 @@ function recordDependencies(
   run: ParseRun,
 ): boolean {
   if (value === undefined) return false;
-  const table = asTable(value);
-  if (table === undefined) return true;
+  if (!isRecord(value)) return true;
+  const table = value;
 
   let malformed = false;
   for (const entry of toArray(table.dependency)) {
@@ -109,6 +139,7 @@ function recordDependencies(
       kind: dependencyKind(scope, optional),
       manifestPath: path,
       packageRootPath: packageRoot,
+      ...(scope === undefined || scope === '' ? {} : { scope }),
     });
   }
   return malformed;
@@ -130,9 +161,4 @@ function projectName(project: Record<string, unknown>): string | undefined {
 function toArray(value: unknown): readonly unknown[] {
   if (value === undefined) return [];
   return Array.isArray(value) ? value : [value];
-}
-
-function asTable(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  return value as Record<string, unknown>;
 }

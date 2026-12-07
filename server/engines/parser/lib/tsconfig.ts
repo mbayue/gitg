@@ -108,8 +108,14 @@ class ConfigResolver implements TsConfigIndex {
 
     const roots = textFiles.filter((file) => isConfigName(file.path)).map((file) => file.path);
     const color = new Map<string, 'grey' | 'black'>();
-    for (const root of roots) this.detectCycles(root, 0, color);
-    for (const root of roots) this.settingsOf(root, 0);
+    for (const root of roots) {
+      if (this.#run.stopIfCancelled()) return;
+      this.detectCycles(root, 0, color);
+    }
+    for (const root of roots) {
+      if (this.#run.stopIfCancelled()) return;
+      this.settingsOf(root, 0);
+    }
   }
 
   forFile(path: string): ProjectConfig | undefined {
@@ -137,6 +143,7 @@ class ConfigResolver implements TsConfigIndex {
 
   /** Marks the extends edge that closes a loop, so later passes never follow it. */
   private detectCycles(path: string, depth: number, color: Map<string, 'grey' | 'black'>): void {
+    if (this.#run.stopIfCancelled()) return;
     color.set(path, 'grey');
     for (const ref of this.refsOf(path)) {
       if (ref.kind !== 'target') continue;
@@ -156,6 +163,7 @@ class ConfigResolver implements TsConfigIndex {
     const key = `${depth}\u0000${path}`;
     const cached = this.#effective.get(key);
     if (cached !== undefined) return cached;
+    if (this.#run.isCancelled()) return NO_SETTINGS;
 
     const own = this.ownConfig(path);
     let settings: Settings = NO_SETTINGS;
@@ -163,8 +171,7 @@ class ConfigResolver implements TsConfigIndex {
       for (const ref of this.refsOf(path)) {
         if (ref.kind !== 'target' || ref.cyclic) continue;
         if (depth >= MAX_EXTENDS_DEPTH) {
-          this.#run.truncated = true;
-          this.report(path, 'tsconfig_extends_too_deep');
+          this.#run.cap(path, 'tsconfig_extends_too_deep');
           continue;
         }
         settings = overlay(settings, this.settingsOf(ref.path, depth + 1));
@@ -178,6 +185,7 @@ class ConfigResolver implements TsConfigIndex {
   private refsOf(path: string): readonly ExtendsRef[] {
     const memoized = this.#refs.get(path);
     if (memoized !== undefined) return memoized;
+    if (this.#run.isCancelled()) return [];
 
     const own = this.ownConfig(path);
     const refs = (own?.extends ?? []).map((reference): ExtendsRef => {
@@ -247,7 +255,7 @@ class ConfigResolver implements TsConfigIndex {
   }
 
   private malformed(path: string): null {
-    this.report(path, 'manifest_malformed');
+    this.report(path, 'config_malformed');
     return null;
   }
 
@@ -272,10 +280,7 @@ class ConfigResolver implements TsConfigIndex {
       entries.set(key, kept.slice(0, MAX_PATHS_TARGETS));
     }
 
-    if (capped) {
-      this.#run.truncated = true;
-      this.report(path, 'paths_capped');
-    }
+    if (capped) this.#run.cap(path, 'paths_capped');
     return entries;
   }
 

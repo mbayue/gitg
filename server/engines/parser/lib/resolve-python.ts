@@ -1,13 +1,18 @@
-import { baseName, compareStrings, directorySegments } from './paths';
+import { baseName, compareStrings, directorySegments, joinPath } from './paths';
 import type { ParseRun } from './run';
 import type { ImportResolution } from './types';
 
 const MAX_SOURCE_ROOTS = 100;
+const MAX_ABSOLUTE_SEGMENTS = 64;
 const INIT_MODULE = '__init__.py';
 
 export interface PythonResolutionContext {
   readonly roots: readonly string[];
   readonly hasFile: (path: string) => boolean;
+  /** Every directory present in the snapshot, so a missing prefix stops a walk at once. */
+  readonly directories: ReadonlySet<string>;
+  /** Absolute specifier to its resolution; absolute results do not depend on the importer. */
+  readonly absoluteCache: Map<string, ImportResolution>;
 }
 
 /**
@@ -20,10 +25,17 @@ export function createPythonResolutionContext(
   run: ParseRun,
 ): PythonResolutionContext {
   const projectRoots = new Set<string>();
+  const directories = new Set<string>(['']);
   for (const path of paths) {
     const name = baseName(path);
     if (name === 'pyproject.toml' || name === 'setup.py') {
       projectRoots.add(directorySegments(path).join('/'));
+    }
+    const segments = path.split('/');
+    let directory = '';
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      directory = joinPath(directory, segments[index] ?? '');
+      directories.add(directory);
     }
   }
 
@@ -32,15 +44,19 @@ export function createPythonResolutionContext(
   for (const root of [...projectRoots].sort(compareStrings)) {
     if (seen.has(root)) continue;
     if (roots.length >= MAX_SOURCE_ROOTS) {
-      run.truncated = true;
-      run.diagnose(null, 'source_roots_capped');
+      run.cap(null, 'source_roots_capped');
       break;
     }
     seen.add(root);
     roots.push(root);
   }
 
-  return { roots, hasFile: (path) => run.hasFile(path) };
+  return {
+    roots,
+    hasFile: (path) => run.hasFile(path),
+    directories,
+    absoluteCache: new Map<string, ImportResolution>(),
+  };
 }
 
 export function resolvePythonImport(
@@ -50,19 +66,57 @@ export function resolvePythonImport(
 ): ImportResolution {
   if (specifier.startsWith('.')) return resolveRelative(fromPath, specifier, context);
 
-  const segments = specifier.split('.');
-  if (segments.some((segment) => segment === '')) return { kind: 'unresolved' };
+  const cached = context.absoluteCache.get(specifier);
+  if (cached !== undefined) return cached;
 
-  // The longest existing module path wins, across every source root.
-  for (let length = segments.length; length >= 1; length -= 1) {
-    const module = segments.slice(0, length);
-    for (const root of context.roots) {
-      const resolution = moduleFile(root === '' ? [] : root.split('/'), module, context);
-      if (resolution !== undefined) return resolution;
+  const segments = specifier.split('.');
+  let resolution: ImportResolution = { kind: 'unresolved' };
+  if (segments.length <= MAX_ABSOLUTE_SEGMENTS && !segments.some((segment) => segment === '')) {
+    resolution = resolveAbsolute(segments, context);
+  }
+  context.absoluteCache.set(specifier, resolution);
+  return resolution;
+}
+
+/**
+ * The longest module path wins across every source root. Each root walks the
+ * segments once and stops at the first missing directory, so a hostile
+ * specifier costs O(roots) directory lookups, not one path probe per prefix.
+ */
+function resolveAbsolute(
+  segments: readonly string[],
+  context: PythonResolutionContext,
+): ImportResolution {
+  let bestDepth = 0;
+  let best: ImportResolution | undefined;
+
+  for (const root of context.roots) {
+    let directory = root;
+    for (let index = 0; index < segments.length; index += 1) {
+      const modulePath = joinPath(directory, segments[index] ?? '');
+      const candidate = moduleFileAt(modulePath, context);
+      if (candidate !== undefined && index + 1 > bestDepth) {
+        bestDepth = index + 1;
+        best = candidate;
+      }
+      if (!context.directories.has(modulePath)) break;
+      directory = modulePath;
     }
   }
 
-  return { kind: 'external', packageName: segments[0] ?? specifier };
+  return best ?? { kind: 'external', packageName: segments[0] ?? '' };
+}
+
+function moduleFileAt(
+  modulePath: string,
+  context: PythonResolutionContext,
+): ImportResolution | undefined {
+  const source = `${modulePath}.py`;
+  if (context.hasFile(source)) return { kind: 'file', targetPath: source };
+
+  const init = joinPath(modulePath, INIT_MODULE);
+  if (context.hasFile(init)) return { kind: 'file', targetPath: init };
+  return undefined;
 }
 
 function resolveRelative(
@@ -83,7 +137,11 @@ function resolveRelative(
     base.pop();
   }
 
-  return moduleFile(base, segments, context) ?? { kind: 'unresolved' };
+  // `from . import name`: the name may be a submodule (pkg/name.py) or a
+  // name the package's own `__init__.py` exports, so fall back to it.
+  return (
+    moduleFile(base, segments, context) ?? moduleFile(base, [], context) ?? { kind: 'unresolved' }
+  );
 }
 
 function moduleFile(
@@ -98,7 +156,7 @@ function moduleFile(
     if (context.hasFile(source)) return { kind: 'file', targetPath: source };
   }
 
-  const init = modulePath === '' ? INIT_MODULE : `${modulePath}/${INIT_MODULE}`;
+  const init = joinPath(modulePath, INIT_MODULE);
   if (context.hasFile(init)) return { kind: 'file', targetPath: init };
 
   return undefined;

@@ -1,24 +1,5 @@
 import type { Node, Query, Tree } from 'web-tree-sitter';
-
-/** What a Java specifier names, so its resolver can pick a class file or a package directory. */
-export type RawImportKind = 'single-type' | 'static' | 'wildcard' | 'static-wildcard' | 'package';
-
-export interface RawImport {
-  readonly specifier: string;
-  readonly line: number;
-  readonly typeOnly: boolean;
-  /** `import(expression)` with a non-literal argument; never resolved. */
-  readonly dynamicExpression: boolean;
-  /** Java: the declaration kind; unset for every other language. */
-  readonly javaKind?: RawImportKind;
-  /** Rust `mod foo;`: the specifier names a module relative to the declaring file. */
-  readonly moduleRelative?: boolean;
-}
-
-export interface JsExtraction {
-  readonly imports: readonly RawImport[];
-  readonly exportCount: number;
-}
+import type { RawImport, SourceExtraction } from './imports';
 
 const STATEMENT_CAPTURES: ReadonlySet<string> = new Set([
   'import',
@@ -35,7 +16,13 @@ const TYPE_CONTEXT_NODES: ReadonlySet<string> = new Set([
   'type_query',
 ]);
 
-export function extractJsLike(tree: Tree, query: Query): JsExtraction {
+/** `x as T` and `x satisfies T` hold a value and a type; only the type side is type context. */
+const TYPE_SIDE_EXPRESSIONS: ReadonlySet<string> = new Set([
+  'as_expression',
+  'satisfies_expression',
+]);
+
+export function extractJsLike(tree: Tree, query: Query): SourceExtraction {
   const seen = new Set<string>();
   const imports: RawImport[] = [];
 
@@ -95,12 +82,30 @@ function hasTypeKeyword(node: Node): boolean {
 
 function onlyTypeSpecifiers(statement: Node): boolean {
   const specifiers = statement.descendantsOfType(['import_specifier', 'export_specifier']);
-  return specifiers.length > 0 && specifiers.every(hasTypeKeyword);
+  if (specifiers.length === 0 || !specifiers.every(hasTypeKeyword)) return false;
+
+  // A default or namespace binding imports a value, whatever the named specifiers say.
+  const clause = statement.namedChildren.find((child) => child.type === 'import_clause');
+  if (clause === undefined) return true;
+  return clause.namedChildren.every((child) => child.type === 'named_imports');
 }
 
 function inTypeContext(node: Node): boolean {
+  let child = node;
   for (let ancestor = node.parent; ancestor !== null; ancestor = ancestor.parent) {
-    if (TYPE_CONTEXT_NODES.has(ancestor.type)) return true;
+    if (TYPE_SIDE_EXPRESSIONS.has(ancestor.type)) {
+      const typeNode = ancestor.namedChildren[1];
+      if (
+        typeNode !== undefined &&
+        child.startIndex === typeNode.startIndex &&
+        child.endIndex === typeNode.endIndex
+      ) {
+        return true;
+      }
+    } else if (TYPE_CONTEXT_NODES.has(ancestor.type)) {
+      return true;
+    }
+    child = ancestor;
   }
   return false;
 }

@@ -7,6 +7,7 @@ export { createParserEngine } from './lib/engine';
 export type {
   Dependency,
   DependencyKind,
+  DependencyReference,
   DiagnosticCode,
   Ecosystem,
   FileMetrics,

@@ -130,7 +130,7 @@ describe('package.json dependencies', () => {
     expect(result.diagnostics.map((diag) => diag.code)).toContain('manifest_malformed');
   });
 
-  it('excludes an undeclared nested manifest from Packages and Dependencies', async () => {
+  it('excludes an undeclared nested manifest from Packages but keeps its Dependencies', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('package.json', JSON.stringify({ name: 'root' })),
@@ -141,6 +141,25 @@ describe('package.json dependencies', () => {
     ]);
 
     expect(packageRows(result)).toEqual([['npm', 'npm', 'root', '', 'package.json']]);
-    expect(result.dependencies).toEqual([]);
+    expect(dependencyRows(result)).toEqual([
+      ['left-pad', 'prod', '1.3.0', 'tools/fixtures/package.json', 'tools/fixtures'],
+    ]);
+  });
+
+  it('records Dependencies of an undeclared nested manifest under a workspace root', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['packages/*'] })),
+      file('packages/a/package.json', JSON.stringify({ name: 'a' })),
+      file(
+        'tools/fixtures/package.json',
+        JSON.stringify({ name: 'fixture', devDependencies: { vitest: '2.0.0' } }),
+      ),
+    ]);
+
+    expect(packageRows(result).map((row) => (row as unknown[])[2])).toEqual(['root', 'a']);
+    expect(dependencyRows(result)).toEqual([
+      ['vitest', 'dev', '2.0.0', 'tools/fixtures/package.json', 'tools/fixtures'],
+    ]);
   });
 });
