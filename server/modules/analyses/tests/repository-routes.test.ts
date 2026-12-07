@@ -352,6 +352,8 @@ describe('GET /repositories', () => {
 
     const tooLarge = await listRepositories('?limit=101');
     expect(tooLarge.status).toBe(400);
+    const tooSmall = await listRepositories('?limit=0');
+    expect(tooSmall.status).toBe(400);
 
     const first = await listRepositories('?limit=1');
     expect(first.status).toBe(200);

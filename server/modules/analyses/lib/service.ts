@@ -30,11 +30,12 @@ import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from
 import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
-import type {
-  RepositoryAnalysisSummary,
-  RepositoryDetailView,
-  RepositoryListItem,
-  RepositoryListResult,
+import {
+  DEFAULT_REPOSITORY_PAGE_SIZE,
+  type RepositoryAnalysisSummary,
+  type RepositoryDetailView,
+  type RepositoryListItem,
+  type RepositoryListResult,
 } from './repository-model';
 import { canReadAnalysis, normalizeToken, PUBLIC_SCOPE, resolveAnalysisScope } from './scope';
 import { StreamLimiter } from './stream-limiter';
@@ -168,8 +169,6 @@ const ENQUEUE_FAILED_CODE = 'ANALYSIS_ENQUEUE_FAILED';
 const ANALYSIS_FAILED_CODE = 'ANALYSIS_FAILED';
 /** Stable code when the job's encrypted token cannot be decrypted. */
 const ANALYSIS_TOKEN_UNREADABLE_CODE = 'ANALYSIS_TOKEN_UNREADABLE';
-const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
-const MAX_REPOSITORY_PAGE_SIZE = 100;
 /** Private analyses are readable for one hour after they finish, then never again. */
 const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 /** How many completed public analyses each repository keeps. */
@@ -212,10 +211,6 @@ function isExpired(expiresAt: Date | null, nowMs: number): boolean {
 /** `completed_at + 1 hour` for a private scope, `NULL` for the public scope. */
 function privateExpiry(now: Date): SQL {
   return sql`CASE WHEN ${analyses.scope} = ${PUBLIC_SCOPE} THEN NULL ELSE ${new Date(now.getTime() + PRIVATE_ANALYSIS_TTL_MS)}::timestamptz END`;
-}
-
-function toMetadataJson(metadata: RepositoryMetadataJson): RepositoryMetadataJson {
-  return metadata;
 }
 
 function toView(analysis: AnalysisRow, repository: RepositoryRow): AnalysisView {
@@ -302,17 +297,6 @@ function toRepositoryListItem(row: RepositoryListRow): RepositoryListItem {
       completed_at: row.completed_at,
     }),
   };
-}
-
-function invalidRepositoryLimit(): ApiProblemError {
-  return new ApiProblemError(
-    400,
-    `limit must be an integer between 1 and ${MAX_REPOSITORY_PAGE_SIZE}.`,
-    {
-      type: 'https://gitg.xyz/problems/invalid-limit',
-      title: 'Invalid Limit',
-    },
-  );
 }
 
 /**
@@ -544,7 +528,7 @@ class AnalysisServiceImpl implements AnalysisService {
       if (existing === null) throw privateAnalysisUnavailable();
     }
 
-    const metadata = toMetadataJson({
+    const metadata: RepositoryMetadataJson = {
       fullName: resolution.repository.fullName,
       url: resolution.repository.url,
       description: resolution.repository.description,
@@ -556,7 +540,7 @@ class AnalysisServiceImpl implements AnalysisService {
       license: resolution.repository.license,
       createdAt: resolution.repository.createdAt,
       updatedAt: resolution.repository.updatedAt,
-    });
+    };
 
     let outcome: IdentityOutcome;
     try {
@@ -707,9 +691,6 @@ class AnalysisServiceImpl implements AnalysisService {
 
   async listRepositories(query: RepositoryListQuery = {}): Promise<RepositoryListResult> {
     const limit = query.limit ?? DEFAULT_REPOSITORY_PAGE_SIZE;
-    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_REPOSITORY_PAGE_SIZE) {
-      throw invalidRepositoryLimit();
-    }
 
     const cursor =
       query.cursor !== undefined && query.cursor.length > 0

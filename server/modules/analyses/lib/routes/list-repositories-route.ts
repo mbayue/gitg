@@ -1,5 +1,6 @@
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
+import { DEFAULT_REPOSITORY_PAGE_SIZE, MAX_REPOSITORY_PAGE_SIZE } from '../repository-model';
 import type { AnalysisService } from '../service';
 import { repositoryListResponseSchema } from './repository-schemas';
 import { json, problem } from './responses';
@@ -9,7 +10,12 @@ export interface ListRepositoriesRouteOptions {
 }
 
 const listQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_REPOSITORY_PAGE_SIZE)
+    .default(DEFAULT_REPOSITORY_PAGE_SIZE),
   cursor: z.string().min(1).max(2048).optional(),
 });
 
@@ -45,8 +51,7 @@ export function registerListRepositoriesRoute<const App extends AnyElysia>(
       query: listQuerySchema,
       detail: {
         summary: 'List analyzed public repositories',
-        description:
-          'Lists only public repositories that have at least one completed analysis, newest latest analysis first, with opaque cursor pagination (`limit` defaults to 20, maximum 100).',
+        description: `Lists only public repositories that have at least one completed analysis, newest latest analysis first, with opaque cursor pagination (\`limit\` defaults to ${DEFAULT_REPOSITORY_PAGE_SIZE}, maximum ${MAX_REPOSITORY_PAGE_SIZE}).`,
         tags: ['repositories'],
         responses: listResponses,
       },
