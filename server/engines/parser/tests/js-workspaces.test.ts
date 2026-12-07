@@ -459,6 +459,24 @@ describe('workspace bare-import resolution', () => {
     ]);
   });
 
+  it('stays at the package root when exports exists but does not list the subpath', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('package.json', JSON.stringify({ name: 'root', workspaces: ['libs/*'] })),
+      file(
+        'libs/ui/package.json',
+        JSON.stringify({ name: 'ui', exports: { '.': './index.js' } }),
+      ),
+      file('libs/ui/index.js', ''),
+      file('libs/ui/private.ts', ''),
+      file('apps/x.ts', "import 'ui/private';\n"),
+    ]);
+
+    expect(resolutionsOf(result.importReferences)).toEqual([
+      { kind: 'workspace', packageRootPath: 'libs/ui' },
+    ]);
+  });
+
   it('falls back to module, main, and types when there is no exports field', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([

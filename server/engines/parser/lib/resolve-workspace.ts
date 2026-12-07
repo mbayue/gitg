@@ -39,9 +39,18 @@ export function resolveWorkspaceImport(
 
   let targetPath = cache.get(subpath);
   if (!cache.has(subpath)) {
-    const exported =
-      entry.exports === undefined ? undefined : resolveExported(entry, subpath, findFile);
-    targetPath = exported ?? resolveUnexported(entry, subpath, findFile);
+    if (entry.exports === undefined) {
+      targetPath = resolveUnexported(entry, subpath, findFile);
+    } else {
+      const exported = resolveExported(entry, subpath, findFile);
+      // A listed subpath whose target is absent from the snapshot still links to
+      // the package source; anything else `exports` blocks stays at the root.
+      targetPath =
+        exported.path ??
+        (exported.matched && exported.attempted
+          ? resolveUnexported(entry, subpath, findFile)
+          : undefined);
+    }
     cache.set(subpath, targetPath);
   }
 
@@ -70,16 +79,28 @@ function resolveUnexported(
   return undefined;
 }
 
+interface ExportedResolution {
+  readonly matched: boolean;
+  readonly attempted: boolean;
+  readonly path: string | undefined;
+}
+
+interface TargetResolution {
+  readonly attempted: boolean;
+  readonly path: string | undefined;
+}
+
 function resolveExported(
   entry: WorkspaceEntry,
   subpath: string,
   findFile: FileFinder,
-): string | undefined {
+): ExportedResolution {
   const map = exportsMap(entry.exports);
-  if (map === undefined) return undefined;
+  if (map === undefined) return { matched: false, attempted: false, path: undefined };
 
   if (map.has(subpath)) {
-    return resolveTarget(entry, map.get(subpath), undefined, findFile, 0);
+    const target = resolveTarget(entry, map.get(subpath), undefined, findFile, 0);
+    return { matched: true, attempted: target.attempted, path: target.path };
   }
 
   let best: { key: string; prefix: string; suffix: string } | undefined;
@@ -98,10 +119,11 @@ function resolveExported(
       best = { key, prefix, suffix };
     }
   }
-  if (best === undefined) return undefined;
+  if (best === undefined) return { matched: false, attempted: false, path: undefined };
 
   const star = subpath.slice(best.prefix.length, subpath.length - best.suffix.length);
-  return resolveTarget(entry, map.get(best.key), star, findFile, 0);
+  const target = resolveTarget(entry, map.get(best.key), star, findFile, 0);
+  return { matched: true, attempted: target.attempted, path: target.path };
 }
 
 function exportsMap(exports: unknown): Map<string, unknown> | undefined {
@@ -122,26 +144,34 @@ function resolveTarget(
   star: string | undefined,
   findFile: FileFinder,
   depth: number,
-): string | undefined {
-  if (depth > MAX_NESTING) return undefined;
+): TargetResolution {
+  if (depth > MAX_NESTING) return { attempted: false, path: undefined };
   if (typeof target === 'string') {
-    return resolveRelative(entry.packageRootPath, target, star, findFile);
+    return {
+      attempted: true,
+      path: resolveRelative(entry.packageRootPath, target, star, findFile),
+    };
   }
   if (Array.isArray(target)) {
+    let attempted = false;
     for (const item of target.slice(0, MAX_TARGETS_PER_KEY)) {
       const found = resolveTarget(entry, item, star, findFile, depth + 1);
-      if (found !== undefined) return found;
+      attempted = attempted || found.attempted;
+      if (found.path !== undefined) return { attempted: true, path: found.path };
     }
-    return undefined;
+    return { attempted, path: undefined };
   }
   if (isRecord(target)) {
+    let attempted = false;
     for (const [condition, value] of Object.entries(target)) {
       if (!CONDITIONS.has(condition)) continue;
       const found = resolveTarget(entry, value, star, findFile, depth + 1);
-      if (found !== undefined) return found;
+      attempted = attempted || found.attempted;
+      if (found.path !== undefined) return { attempted: true, path: found.path };
     }
+    return { attempted, path: undefined };
   }
-  return undefined;
+  return { attempted: false, path: undefined };
 }
 
 function resolveRelative(
