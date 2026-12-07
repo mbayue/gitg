@@ -59,3 +59,16 @@ export function packageNodeKey(directory: string): string {
 export function containsEdgeKey(parent: string, child: string): string {
   return `contains:${parent}->${child}`;
 }
+
+export function importsEdgeKey(source: string, target: string): string {
+  return `imports:${source}->${target}`;
+}
+
+export function dependsOnEdgeKey(source: string, target: string): string {
+  return `depends_on:${source}->${target}`;
+}
+
+/** The node key a directory owns: a `package` node when it holds a Package, else a `folder`. */
+export function directoryNodeKey(directory: string, hasPackage: boolean): string {
+  return hasPackage ? packageNodeKey(directory) : folderNodeKey(directory);
+}

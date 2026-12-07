@@ -5,6 +5,12 @@
  * production wasm loader, and token encryption.
  */
 
+export type {
+  AnalysisEventChunk,
+  AnalysisEventsQuery,
+  AnalysisStreamEvent,
+} from './lib/event-stream';
+export { ANALYSIS_EVENTS_CHANNEL } from './lib/events';
 export {
   ANALYSIS_QUEUE,
   ANALYZER_VERSION,

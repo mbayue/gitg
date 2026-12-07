@@ -28,6 +28,10 @@ export function buildGraph(input: GraphBuildInput): GraphBuildResult {
     repoKey: '',
     filePaths: [],
     directoryPaths: [],
+    packages: [],
+    packagesByDirectory: new Map(),
+    repoPackages: [],
+    packageDirectories: new Set(),
     metricsByPath: new Map(),
     serialized: '',
   };

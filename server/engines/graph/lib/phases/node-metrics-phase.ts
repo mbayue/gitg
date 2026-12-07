@@ -1,6 +1,6 @@
-import type { FileMetrics } from '../../../parser/index';
+import type { FileMetrics, Package } from '../../../parser/index';
 import type { GraphBuildContext } from '../context';
-import { fileNodeKey } from '../paths';
+import { compareStrings, fileNodeKey, packageNodeKey } from '../paths';
 
 const EMPTY_METRICS: Omit<FileMetrics, 'path'> = {
   loc: 0,
@@ -9,11 +9,48 @@ const EMPTY_METRICS: Omit<FileMetrics, 'path'> = {
   complexityScore: 0,
 };
 
+interface DependencyCounts {
+  prod: number;
+  dev: number;
+  total: number;
+}
+
+function bump(counts: DependencyCounts, kind: string): void {
+  counts.total += 1;
+  if (kind === 'prod') counts.prod += 1;
+  else if (kind === 'dev') counts.dev += 1;
+}
+
+/** Every named Package as `ecosystem\0name`, so workspace dependencies are not "external". */
+function inRepositoryNames(packages: readonly Package[]): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const pkg of packages) {
+    if (pkg.name !== undefined && pkg.name.length > 0) {
+      names.add(`${pkg.ecosystem}\u0000${pkg.name}`);
+    }
+  }
+  return names;
+}
+
+function emptyCounts(): DependencyCounts {
+  return { prod: 0, dev: 0, total: 0 };
+}
+
+function normalizeDegrees(
+  degrees: Map<string, number>,
+  key: 'importsIn' | 'importsOut',
+  context: GraphBuildContext,
+): void {
+  for (const [node, degree] of degrees) {
+    context.graph.mergeNodeAttributes(node, { [key]: degree });
+  }
+}
+
 /**
  * Phase 3 — node metrics. Attaches `FileMetrics` to every file node (zeros for
- * binary/unparsed files) and counts import in/out degrees plus external and
- * unresolved import references. Later tickets extend this for package
- * dependency counts and folder aggregation.
+ * binary/unparsed files), counts import in/out degrees on every node, and
+ * counts external, unresolved and dependency references. Package and repo
+ * dependency counts exclude in-repo Packages, which are `depends_on` edges.
  */
 export function buildNodeMetricsPhase(context: GraphBuildContext): void {
   const { graph, input } = context;
@@ -38,20 +75,48 @@ export function buildNodeMetricsPhase(context: GraphBuildContext): void {
     const metrics = metricsByPath.get(path) ?? { path, ...EMPTY_METRICS };
     graph.mergeNodeAttributes(key, {
       metrics,
-      importsIn: 0,
-      importsOut: 0,
       externalImports: externalByPath.get(path) ?? 0,
       unresolvedImports: unresolvedByPath.get(path) ?? 0,
     });
   }
 
+  const inDegrees = new Map<string, number>();
+  const outDegrees = new Map<string, number>();
   graph.forEachEdge((_edge, attributes, source, target) => {
     if (attributes.type !== 'imports') return;
-    graph.mergeNodeAttributes(source, {
-      importsOut: (graph.getNodeAttribute(source, 'importsOut') ?? 0) + 1,
+    outDegrees.set(source, (outDegrees.get(source) ?? 0) + 1);
+    inDegrees.set(target, (inDegrees.get(target) ?? 0) + 1);
+  });
+  for (const node of graph.nodes()) {
+    if (!inDegrees.has(node)) inDegrees.set(node, 0);
+    if (!outDegrees.has(node)) outDegrees.set(node, 0);
+  }
+  normalizeDegrees(inDegrees, 'importsIn', context);
+  normalizeDegrees(outDegrees, 'importsOut', context);
+
+  const inRepository = inRepositoryNames(context.packages);
+  const countsByRoot = new Map<string, DependencyCounts>();
+  for (const dependency of input.parsed.dependencies) {
+    if (inRepository.has(`${dependency.ecosystem}\u0000${dependency.name}`)) continue;
+    const counts = countsByRoot.get(dependency.packageRootPath) ?? emptyCounts();
+    bump(counts, dependency.kind);
+    countsByRoot.set(dependency.packageRootPath, counts);
+  }
+
+  const directories = [...context.packageDirectories].sort(compareStrings);
+  for (const directory of directories) {
+    const counts = countsByRoot.get(directory) ?? emptyCounts();
+    graph.mergeNodeAttributes(packageNodeKey(directory), {
+      prodDependencyCount: counts.prod,
+      devDependencyCount: counts.dev,
+      dependencyCount: counts.total,
     });
-    graph.mergeNodeAttributes(target, {
-      importsIn: (graph.getNodeAttribute(target, 'importsIn') ?? 0) + 1,
-    });
+  }
+
+  const repoCounts = countsByRoot.get('') ?? emptyCounts();
+  graph.mergeNodeAttributes(context.repoKey, {
+    prodDependencyCount: repoCounts.prod,
+    devDependencyCount: repoCounts.dev,
+    dependencyCount: repoCounts.total,
   });
 }

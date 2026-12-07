@@ -1,22 +1,24 @@
 import { applyNodeCap } from '../caps';
 import type { GraphBuildContext } from '../context';
+import { describePackages, packageLabel, resolvePackages } from '../packages';
 import {
   basename,
   collectDirectories,
   compareStrings,
   containsEdgeKey,
+  directoryNodeKey,
   dirname,
   fileNodeKey,
-  folderNodeKey,
   repoNodeKey,
 } from '../paths';
 import type { GraphNodeAttributes } from '../types';
 
 /**
- * Phase 1 — containment tree. Inserts one `repo` node, then `folder` nodes,
- * then `file` nodes in sorted key order, and one `contains` edge per child.
- * The node cap is applied here while collecting, so a truncated build never
- * materializes the dropped files.
+ * Phase 1 — containment tree. Inserts one `repo` node, then one node per
+ * directory (`package` when it holds a Package, else `folder`), then `file`
+ * nodes in sorted key order, and one `contains` edge per child. Root Packages
+ * become attributes of the `repo` node. The node cap is applied here while
+ * collecting, so a truncated build never materializes the dropped files.
  */
 export function buildTreePhase(context: GraphBuildContext): void {
   const { input, graph, caps } = context;
@@ -31,6 +33,12 @@ export function buildTreePhase(context: GraphBuildContext): void {
   const directoryPaths = collectDirectories(filePaths);
   context.filePaths = filePaths;
   context.directoryPaths = directoryPaths;
+  context.packages = input.parsed.packages;
+
+  const resolved = resolvePackages(input.parsed.packages, new Set(directoryPaths));
+  context.packagesByDirectory = resolved.byDirectory;
+  context.repoPackages = resolved.root;
+  context.packageDirectories = new Set(resolved.byDirectory.keys());
 
   const filesByPath = new Map(capped.files.map((file) => [file.path, file]));
 
@@ -41,13 +49,27 @@ export function buildTreePhase(context: GraphBuildContext): void {
         kind: 'repo',
         path: '',
         label: `${repository.owner}/${repository.name}`,
+        packages: describePackages(resolved.root),
       },
     },
   ];
 
   for (const directory of directoryPaths) {
+    const packages = context.packagesByDirectory.get(directory);
+    if (packages !== undefined) {
+      nodes.push({
+        key: directoryNodeKey(directory, true),
+        attributes: {
+          kind: 'package',
+          path: directory,
+          label: packageLabel(directory, packages),
+          packages: describePackages(packages),
+        },
+      });
+      continue;
+    }
     nodes.push({
-      key: folderNodeKey(directory),
+      key: directoryNodeKey(directory, false),
       attributes: { kind: 'folder', path: directory, label: basename(directory) },
     });
   }
@@ -72,16 +94,24 @@ export function buildTreePhase(context: GraphBuildContext): void {
     graph.addNode(node.key, node.attributes);
   }
 
+  const hasPackage = (directory: string): boolean => context.packageDirectories.has(directory);
+
   const edges: Array<{ key: string; parent: string; child: string }> = [];
   for (const directory of directoryPaths) {
     const parentDirectory = dirname(directory);
-    const parent = parentDirectory === null ? repoKey : folderNodeKey(parentDirectory);
-    const child = folderNodeKey(directory);
+    const parent =
+      parentDirectory === null
+        ? repoKey
+        : directoryNodeKey(parentDirectory, hasPackage(parentDirectory));
+    const child = directoryNodeKey(directory, hasPackage(directory));
     edges.push({ key: containsEdgeKey(parent, child), parent, child });
   }
   for (const path of filePaths) {
     const parentDirectory = dirname(path);
-    const parent = parentDirectory === null ? repoKey : folderNodeKey(parentDirectory);
+    const parent =
+      parentDirectory === null
+        ? repoKey
+        : directoryNodeKey(parentDirectory, hasPackage(parentDirectory));
     const child = fileNodeKey(path);
     edges.push({ key: containsEdgeKey(parent, child), parent, child });
   }

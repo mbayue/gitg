@@ -8,6 +8,12 @@ import type { Job } from 'pg-boss';
 import type { Logger } from 'pino';
 import { ComputeError, ComputePool } from './compute-pool';
 import type { ComputeResult, ComputeStage } from './compute-protocol';
+import { AnalysisEventHub } from './event-hub';
+import {
+  type AnalysisEventChunk,
+  type AnalysisEventsQuery,
+  streamAnalysisEvents,
+} from './event-stream';
 import { reportStage } from './events';
 import {
   ANALYSIS_QUEUE,
@@ -19,6 +25,7 @@ import {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './model';
+import { analysisNotFound, repositoryNotFound } from './problems';
 import { createAnalysisQueue } from './queue';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
 import type {
@@ -27,7 +34,7 @@ import type {
   RepositoryListItem,
   RepositoryListResult,
 } from './repository-model';
-import { canReadAnalysis, PUBLIC_SCOPE, resolveAnalysisScope } from './scope';
+import { canReadAnalysis, normalizeToken, PUBLIC_SCOPE, resolveAnalysisScope } from './scope';
 import { decryptToken, encryptToken } from './token-crypto';
 
 export interface RequestAnalysisInput {
@@ -75,6 +82,8 @@ export interface AnalysisServiceOptions {
   readonly jobTimeoutMs?: number;
   readonly parseDeadlineMs?: number;
   readonly queueSizeLimit?: number;
+  /** Heartbeat comment interval for live event streams. Defaults to 15 s. */
+  readonly eventHeartbeatMs?: number;
 }
 
 export interface AnalysisService {
@@ -85,10 +94,18 @@ export interface AnalysisService {
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
+  /** Validates scope, then streams one analysis's stage events (SSE route). */
+  subscribeEvents(
+    id: string,
+    query: AnalysisEventsQuery,
+  ): AsyncGenerator<AnalysisEventChunk, void, void>;
+  /** Number of live event streams; drops to zero when a disconnect unsubscribes. */
+  activeEventSubscribers(): number;
 }
 
 const DEFAULT_PARSE_DEADLINE_MS = 90_000;
 const DEFAULT_QUEUE_SIZE_LIMIT = 50;
+const DEFAULT_EVENT_HEARTBEAT_MS = 15_000;
 const QUEUE_FULL_RETRY_AFTER_SECONDS = 30;
 const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
 const MAX_REPOSITORY_PAGE_SIZE = 100;
@@ -105,34 +122,10 @@ interface AnalysisWithRepository {
   readonly repository: RepositoryRow;
 }
 
-function normalizeToken(token: string | undefined): string | null {
-  if (typeof token !== 'string') return null;
-  const trimmed = token.trim();
-  return trimmed.length === 0 ? null : trimmed;
-}
-
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '23505'
   );
-}
-
-function analysisNotFound(): ApiProblemError {
-  return new ApiProblemError(
-    404,
-    'No completed analysis exists for this repository and revision.',
-    {
-      type: 'https://gitg.xyz/problems/analysis-not-found',
-      title: 'Analysis Not Found',
-    },
-  );
-}
-
-function repositoryNotFound(): ApiProblemError {
-  return new ApiProblemError(404, 'The repository was not found.', {
-    type: 'https://gitg.xyz/problems/repository-not-found',
-    title: 'Repository Not Found',
-  });
 }
 
 function toMetadataJson(metadata: RepositoryMetadataJson): RepositoryMetadataJson {
@@ -248,9 +241,11 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #jobTimeoutMs: number | undefined;
   readonly #parseDeadlineMs: number;
   readonly #queueSizeLimit: number;
+  readonly #eventHeartbeatMs: number;
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
+  #eventHub: AnalysisEventHub | null = null;
   #started = false;
 
   constructor(options: AnalysisServiceOptions) {
@@ -265,6 +260,7 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#jobTimeoutMs = options.jobTimeoutMs;
     this.#parseDeadlineMs = options.parseDeadlineMs ?? DEFAULT_PARSE_DEADLINE_MS;
     this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
+    this.#eventHeartbeatMs = options.eventHeartbeatMs ?? DEFAULT_EVENT_HEARTBEAT_MS;
   }
 
   async start(): Promise<void> {
@@ -276,6 +272,11 @@ class AnalysisServiceImpl implements AnalysisService {
         connectionString: this.#databaseUrl,
         logger: this.#logger,
       });
+      this.#eventHub = new AnalysisEventHub({
+        connectionString: this.#databaseUrl,
+        logger: this.#logger,
+      });
+      await this.#eventHub.start();
       this.#pool = new ComputePool({
         logger: this.#logger,
         ...(this.#jobTimeoutMs !== undefined ? { jobTimeoutMs: this.#jobTimeoutMs } : {}),
@@ -292,12 +293,15 @@ class AnalysisServiceImpl implements AnalysisService {
         );
       }
     } catch (error) {
+      await this.#stopEventHub();
       this.#started = false;
       throw error;
     }
   }
 
   async stop(): Promise<void> {
+    await this.#stopEventHub();
+
     const pool = this.#pool;
     this.#pool = null;
     if (pool !== null) await pool.stop();
@@ -307,6 +311,36 @@ class AnalysisServiceImpl implements AnalysisService {
     if (boss !== null) await boss.stop({ graceful: true, timeout: 30_000 });
 
     this.#started = false;
+  }
+
+  async #stopEventHub(): Promise<void> {
+    const hub = this.#eventHub;
+    this.#eventHub = null;
+    if (hub !== null) await hub.stop();
+  }
+
+  async *subscribeEvents(
+    id: string,
+    query: AnalysisEventsQuery,
+  ): AsyncGenerator<AnalysisEventChunk, void, void> {
+    const hub = this.#eventHub;
+    if (hub === null) {
+      throw new ApiProblemError(503, 'The analysis event stream is unavailable.');
+    }
+    yield* streamAnalysisEvents(
+      {
+        database: this.#database,
+        hub,
+        hmacSecret: this.#hmacSecret,
+        heartbeatMs: this.#eventHeartbeatMs,
+      },
+      id,
+      query,
+    );
+  }
+
+  activeEventSubscribers(): number {
+    return this.#eventHub?.subscriberCount() ?? 0;
   }
 
   async requestAnalysis(input: RequestAnalysisInput): Promise<RequestAnalysisResult> {
@@ -748,11 +782,13 @@ class AnalysisServiceImpl implements AnalysisService {
       const mapped = stageProgress(stage);
       stageChain = stageChain
         .then(() =>
-          reportStage(this.#database.db, {
-            analysisId,
-            stage: mapped.stage,
-            progress: mapped.progress,
-          }),
+          this.#database.db.transaction((tx) =>
+            reportStage(tx, {
+              analysisId,
+              stage: mapped.stage,
+              progress: mapped.progress,
+            }),
+          ),
         )
         .catch((error: unknown) => {
           this.#logger.error(
