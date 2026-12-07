@@ -26,6 +26,8 @@ export interface GraphBuildContext {
   packageDirectories: Set<string>;
   /** Deterministic `FileMetrics` keyed by path. */
   metricsByPath: Map<string, FileMetrics>;
+  /** Number of Louvain communities found across the file nodes. */
+  communityCount: number;
   /** Canonical serialized graph, filled by the final phase. */
   serialized: string;
 }
