@@ -5,6 +5,8 @@ import type { ImportResolution } from './types';
 
 const STANDARD_ROOTS = ['src/main/java', 'src/test/java'] as const;
 const MAX_SOURCE_ROOTS = 100;
+/** Nested types deeper than this are not searched, so one import's work stays bounded. */
+const MAX_CLASS_PREFIX_SEGMENTS = 32;
 
 export interface JavaResolutionContext {
   /** Records the source root a file's `package` line implies. */
@@ -87,6 +89,16 @@ export function createJavaResolutionContext(
     );
   };
 
+  /** The longest dotted prefix that names a class file, so nested types find their outer class. */
+  const longestClassFile = (fromPath: string, segments: readonly string[]): string | undefined => {
+    const floor = Math.max(1, segments.length - MAX_CLASS_PREFIX_SEGMENTS + 1);
+    for (let end = segments.length; end >= floor; end -= 1) {
+      const target = classFile(fromPath, segments.slice(0, end));
+      if (target !== undefined) return target;
+    }
+    return undefined;
+  };
+
   const packageDirectory = (fromPath: string, segments: readonly string[]): string | undefined => {
     if (segments.length === 0) return undefined;
     return findUnderRoot(fromPath, segments.join('/'), (candidate) =>
@@ -99,20 +111,22 @@ export function createJavaResolutionContext(
     if (segments === undefined) return { kind: 'unresolved' };
 
     if (kind === 'wildcard') {
-      const targetPath = packageDirectory(fromPath, segments);
+      const directory = packageDirectory(fromPath, segments);
+      if (directory !== undefined) return { kind: 'directory', targetPath: directory };
+      const targetPath = classFile(fromPath, segments);
       return targetPath === undefined
         ? external(specifier, specifier)
-        : { kind: 'directory', targetPath };
+        : { kind: 'file', targetPath };
     }
 
     if (kind === 'static') {
-      const targetPath = classFile(fromPath, segments.slice(0, -1));
+      const targetPath = longestClassFile(fromPath, segments.slice(0, -1));
       return targetPath === undefined
         ? external(segments.slice(0, -2).join('.'), specifier)
         : { kind: 'file', targetPath };
     }
 
-    const targetPath = classFile(fromPath, segments);
+    const targetPath = longestClassFile(fromPath, segments);
     return targetPath === undefined
       ? external(segments.slice(0, -1).join('.'), specifier)
       : { kind: 'file', targetPath };
