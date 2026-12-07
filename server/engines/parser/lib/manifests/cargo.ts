@@ -113,19 +113,30 @@ export function finalizeCargoManifests(run: ParseRun): void {
     });
   }
 
+  // A member whose Cargo.toml failed to parse gets no Package; the declaring
+  // workspace manifest is diagnosed instead, the same way Go and Maven report
+  // a member that could not be read.
+  const brokenDeclarers = new Set<string>();
   for (const info of run.cargoManifests) {
     if (info.members.length === 0) continue;
     for (const memberDirectory of matchMemberDirectories(info, run.cargoManifestDirectories, run)) {
       if (memberDirectory === info.directory) continue;
       const member = byDirectory.get(memberDirectory);
+      if (member === undefined) {
+        brokenDeclarers.add(info.manifestPath);
+        continue;
+      }
       run.addPackage({
         ecosystem: 'cargo',
         manager: 'cargo',
-        ...(member?.packageName === undefined ? {} : { name: member.packageName }),
+        ...(member.packageName === undefined ? {} : { name: member.packageName }),
         rootPath: memberDirectory,
-        manifestPath: member?.manifestPath ?? info.manifestPath,
+        manifestPath: member.manifestPath,
       });
     }
+  }
+  for (const manifestPath of [...brokenDeclarers].sort()) {
+    run.diagnose(manifestPath, 'manifest_malformed');
   }
 
   for (const pkg of run.packages) {

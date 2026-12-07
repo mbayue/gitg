@@ -123,6 +123,25 @@ describe('Cargo workspace packages', () => {
     ]);
   });
 
+  it('adds no Package for a member whose Cargo.toml failed to parse and diagnoses the declarer', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('Cargo.toml', '[workspace]\nmembers = ["crates/*"]\n'),
+      file('crates/broken/Cargo.toml', '[dependencies\nserde = "1"\n'),
+      file('crates/good/Cargo.toml', '[package]\nname = "good"\n'),
+    ]);
+
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['', 'crates/good']);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'Cargo.toml',
+      'manifest_malformed',
+    ]);
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toContainEqual([
+      'crates/broken/Cargo.toml',
+      'manifest_malformed',
+    ]);
+  });
+
   it('honours a leading ! in members as an exclusion, like npm workspaces', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
