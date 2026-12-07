@@ -470,6 +470,21 @@ describe('Rust inline modules', () => {
     const reference = result.importReferences.find((ref) => ref.specifier === 'foo');
     expect(reference?.resolution).toEqual({ kind: 'file', targetPath: 'src/custom.rs' });
   });
+
+  it('resolves a #[path] module inside inline modules against the inline directory', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'src/lib.rs',
+        'mod a {\n    mod b {\n        #[path = "custom.rs"]\n        mod foo;\n    }\n}\n',
+      ),
+      file('src/a/b/custom.rs', 'pub fn custom() {}\n'),
+      file('src/custom.rs', 'pub fn decoy() {}\n'),
+    ]);
+
+    const reference = result.importReferences.find((ref) => ref.specifier === 'foo');
+    expect(reference?.resolution).toEqual({ kind: 'file', targetPath: 'src/a/b/custom.rs' });
+  });
 });
 
 describe('Rust extraction bounds', () => {

@@ -79,13 +79,7 @@ export function createRustResolver(
 
   return (fromPath, specifier, raw) =>
     raw?.moduleRelative === true
-      ? resolveModuleDeclaration(
-          moduleDirectoryFor(fromPath, raw),
-          specifier,
-          fromPath,
-          raw.pathAttribute,
-          run,
-        )
+      ? resolveModuleDeclaration(moduleDirectoryFor(fromPath, raw), specifier, fromPath, raw, run)
       : resolveUsePath(
           specifier,
           crateRootFor(fromPath),
@@ -118,24 +112,36 @@ function moduleDirectoryOf(fromPath: string): string {
   return [...segments, stem].join('/');
 }
 
+function directoryParts(directory: string): string[] {
+  return directory === '' ? [] : directory.split('/');
+}
+
 function resolveModuleDeclaration(
   moduleDirectory: string,
   name: string,
   fromPath: string,
-  pathAttribute: string | undefined,
+  raw: RawImport,
   run: ParseRun,
 ): ImportResolution {
+  const pathAttribute = raw.pathAttribute;
   if (pathAttribute !== undefined) {
     if (pathAttribute === '' || pathAttribute.length > MAX_SPECIFIER_LENGTH) {
       return { kind: 'unresolved' };
     }
-    const target = normalizeRepoPath([...directorySegments(fromPath), ...pathAttribute.split('/')]);
+    // Rust resolves #[path] against the source file's directory for a module
+    // outside inline blocks, and against the inline module directory (each
+    // enclosing module name appended) when it is declared inside one.
+    const base =
+      (raw.inlineModules?.length ?? 0) > 0
+        ? directoryParts(moduleDirectory)
+        : directorySegments(fromPath);
+    const target = normalizeRepoPath([...base, ...pathAttribute.split('/')]);
     return target !== null && run.hasFile(target)
       ? { kind: 'file', targetPath: target }
       : { kind: 'unresolved' };
   }
 
-  const base = moduleDirectory === '' ? [] : moduleDirectory.split('/');
+  const base = directoryParts(moduleDirectory);
   const asFile = normalizeRepoPath([...base, `${name}.rs`]);
   if (asFile !== null && run.hasFile(asFile)) return { kind: 'file', targetPath: asFile };
 
