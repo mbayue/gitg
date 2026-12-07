@@ -200,6 +200,36 @@ describe('Go ImportReferences', () => {
     });
   });
 
+  it('marks an import whose path after the module path has ., .., or empty segments unresolved', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('mods/sub/go.mod', 'module example.com/sub\n'),
+      file(
+        'mods/sub/main.go',
+        [
+          'package main',
+          '',
+          'import (',
+          '\t"example.com/sub/../secret"',
+          '\t"example.com/sub/./pkg"',
+          '\t"example.com/sub//pkg"',
+          '\t"example.com/sub/pkg"',
+          ')',
+          '',
+        ].join('\n'),
+      ),
+      file('mods/secret/x.go', 'package secret\n'),
+      file('mods/sub/pkg/x.go', 'package pkg\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.resolution)).toEqual([
+      { kind: 'unresolved' },
+      { kind: 'unresolved' },
+      { kind: 'unresolved' },
+      { kind: 'directory', targetPath: 'mods/sub/pkg' },
+    ]);
+  });
+
   it('marks an import of a module directory with no Go files unresolved', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
