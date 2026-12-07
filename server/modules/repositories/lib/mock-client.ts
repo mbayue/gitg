@@ -18,9 +18,61 @@ import type {
 export const MOCK_OWNER = 'mock';
 export const MOCK_REPO = 'gitg';
 
-/** Selects the mock `Adapter` for `mock/gitg` (case-insensitive). */
+/**
+ * Deterministic lifecycle scenarios served by the mock adapter. They share the
+ * `mock/gitg` fixture content, so `mock/gitg-slow` resolves and behaves like
+ * the normal repository except for the injected failure or delay.
+ */
+const LIFECYCLE_REPOS: ReadonlySet<string> = new Set([
+  MOCK_REPO,
+  'gitg-flaky',
+  'gitg-fail-3',
+  'gitg-missing',
+  'gitg-slow',
+  'gitg-stuck',
+]);
+
+type MockScenario = 'normal' | 'flaky' | 'fail-3' | 'missing' | 'slow' | 'stuck';
+
+/** Milliseconds `mock/gitg-slow` spends downloading, leaving room for a cancel. */
+export const MOCK_SLOW_DOWNLOAD_MS = 2_500;
+
+/** Upstream detail text the tests assert never reaches a response or a log. */
+export const MOCK_UPSTREAM_MARKER = 'upstream-response-body';
+
+/** Selects the mock `Adapter` for `mock/gitg` and its lifecycle scenarios. */
 export function isMockRepository(owner: string, repo: string): boolean {
-  return owner.toLowerCase() === MOCK_OWNER && repo.toLowerCase() === MOCK_REPO;
+  return owner.toLowerCase() === MOCK_OWNER && LIFECYCLE_REPOS.has(repo.toLowerCase());
+}
+
+function scenarioFor(repo: string): MockScenario {
+  switch (repo.toLowerCase()) {
+    case 'gitg-flaky':
+      return 'flaky';
+    case 'gitg-fail-3':
+      return 'fail-3';
+    case 'gitg-missing':
+      return 'missing';
+    case 'gitg-slow':
+      return 'slow';
+    case 'gitg-stuck':
+      return 'stuck';
+    default:
+      return 'normal';
+  }
+}
+
+/**
+ * Download attempts per repository name, scoped to the module instance. In a
+ * compute worker thread this survives across `pg-boss` retries of the same
+ * job, so `flaky` fails once and `fail-3` fails the first three attempts.
+ */
+const downloadAttempts = new Map<string, number>();
+
+function nextDownloadAttempt(repo: string): number {
+  const attempt = (downloadAttempts.get(repo) ?? 0) + 1;
+  downloadAttempts.set(repo, attempt);
+  return attempt;
 }
 
 const MAIN_SHA = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
@@ -340,15 +392,27 @@ function resolveSha(ref: string): string | null {
   return null;
 }
 
+function metadataFor(repo: string): RepositoryMetadata {
+  const name = repo.toLowerCase();
+  return {
+    ...MOCK_REPOSITORY,
+    repo: name,
+    fullName: `${MOCK_OWNER}/${name}`,
+    url: `https://github.com/${MOCK_OWNER}/${name}`,
+  };
+}
+
 /**
- * Builds the deterministic `mock/gitg` `Adapter`. Known refs (`main`,
- * `develop`, `v1.0.0`, `v0.9.0`, and full commit SHAs) resolve; everything else
- * throws RFC 9457 `404 Not Found`.
+ * Builds the deterministic `mock/gitg` `Adapter` plus its lifecycle scenarios.
+ * Known refs (`main`, `develop`, `v1.0.0`, `v0.9.0`, and full commit SHAs)
+ * resolve; everything else throws RFC 9457 `404 Not Found`. Metadata and ref
+ * resolution always succeed so an enqueued job can reach the injected
+ * download failure (or delay) inside the compute thread.
  */
 export function createMockGitHubClient(): GitHubClient {
   return {
-    getRepository(): Promise<RepositoryMetadata> {
-      return Promise.resolve({ ...MOCK_REPOSITORY });
+    getRepository(_owner: string, repo: string): Promise<RepositoryMetadata> {
+      return Promise.resolve(metadataFor(repo));
     },
 
     resolveRevision(owner: string, repo: string, ref?: string): Promise<ResolvedRevision> {
@@ -368,7 +432,29 @@ export function createMockGitHubClient(): GitHubClient {
         throw new ApiProblemError(404, `Revision "${ref}" was not found in ${owner}/${repo}.`);
       }
 
-      const root = `${MOCK_OWNER}-${MOCK_REPO}-${sha}`;
+      const scenario = scenarioFor(repo);
+      if (scenario === 'missing') {
+        throw new ApiProblemError(
+          404,
+          `${MOCK_UPSTREAM_MARKER}: repository archive is unavailable.`,
+        );
+      }
+      if (scenario === 'stuck') {
+        return new Promise<TarballDownload>(() => undefined);
+      }
+
+      const attempt = nextDownloadAttempt(repo.toLowerCase());
+      if (scenario === 'flaky' && attempt === 1) {
+        throw new ApiProblemError(503, `${MOCK_UPSTREAM_MARKER}: transient archive failure.`);
+      }
+      if (scenario === 'fail-3' && attempt <= 3) {
+        throw new ApiProblemError(503, `${MOCK_UPSTREAM_MARKER}: transient archive failure.`);
+      }
+      if (scenario === 'slow') {
+        await Bun.sleep(MOCK_SLOW_DOWNLOAD_MS);
+      }
+
+      const root = `${MOCK_OWNER}-${repo}-${sha}`;
       const files: Record<string, string> = {};
       for (const [path, content] of Object.entries(fixtureFor(sha))) {
         files[`${root}/${path}`] = content;

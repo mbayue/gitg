@@ -19,7 +19,11 @@ export {
   type ResolvedRevision,
   type TarballDownload,
 } from './lib/github-client';
-export { createMockGitHubClient, isMockRepository } from './lib/mock-client';
+export {
+  createMockGitHubClient,
+  isMockRepository,
+  MOCK_UPSTREAM_MARKER,
+} from './lib/mock-client';
 export {
   createOctokitGitHubClient,
   type OctokitGitHubClientOptions,
