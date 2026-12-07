@@ -1,0 +1,193 @@
+import type { RawImport } from './imports';
+import { baseName, directorySegments, joinPath, normalizeRepoPath } from './paths';
+import type { ParseRun } from './run';
+import type { ImportResolution } from './types';
+
+const CRATE_ROOT_FILES: ReadonlySet<string> = new Set(['mod.rs', 'lib.rs', 'main.rs']);
+
+/**
+ * Rust resolution (#21): `mod foo;` names a file relative to the declaring
+ * module (2018 path rules: `foo.rs` then `foo/mod.rs`). In `mod.rs`, `lib.rs`,
+ * and `main.rs` the module directory is the file's folder; elsewhere it is the
+ * folder plus the file's stem. A `use` path starting with `crate` walks from the
+ * crate root, `self` from the current module, and `super` from each parent
+ * module; a glob or bare `self` resolves to the base module file itself. A
+ * first segment naming a workspace member crate is `workspace`; anything else
+ * is `external`.
+ */
+export function createRustResolver(
+  run: ParseRun,
+): (fromPath: string, specifier: string, raw?: RawImport) => ImportResolution {
+  const crateRoots = new Map<string, string>();
+  const moduleDirectories = new Map<string, string>();
+
+  const crateRootFor = (fromPath: string): string => {
+    let root = crateRoots.get(fromPath);
+    if (root === undefined) {
+      root = crateRootOf(fromPath, run);
+      crateRoots.set(fromPath, root);
+    }
+    return root;
+  };
+
+  const moduleDirectoryFor = (fromPath: string): string => {
+    let directory = moduleDirectories.get(fromPath);
+    if (directory === undefined) {
+      directory = moduleDirectoryOf(fromPath);
+      moduleDirectories.set(fromPath, directory);
+    }
+    return directory;
+  };
+
+  return (fromPath, specifier, raw) =>
+    raw?.moduleRelative === true
+      ? resolveModuleDeclaration(moduleDirectoryFor(fromPath), specifier, run)
+      : resolveUsePath(specifier, crateRootFor(fromPath), moduleDirectoryFor(fromPath), run);
+}
+
+function crateRootOf(fromPath: string, run: ParseRun): string {
+  const segments = directorySegments(fromPath);
+  for (let depth = segments.length; depth >= 0; depth -= 1) {
+    const directory = segments.slice(0, depth).join('/');
+    if (isCrateRoot(directory, run)) return directory;
+  }
+  return segments.join('/');
+}
+
+function isCrateRoot(directory: string, run: ParseRun): boolean {
+  return run.hasFile(joinPath(directory, 'lib.rs')) || run.hasFile(joinPath(directory, 'main.rs'));
+}
+
+/** The directory whose children are this file's child modules. */
+function moduleDirectoryOf(fromPath: string): string {
+  const segments = directorySegments(fromPath);
+  const name = baseName(fromPath);
+  if (CRATE_ROOT_FILES.has(name)) return segments.join('/');
+  const stem = name.endsWith('.rs') ? name.slice(0, -'.rs'.length) : name;
+  return [...segments, stem].join('/');
+}
+
+function resolveModuleDeclaration(
+  moduleDirectory: string,
+  name: string,
+  run: ParseRun,
+): ImportResolution {
+  const base = moduleDirectory === '' ? [] : moduleDirectory.split('/');
+  const asFile = normalizeRepoPath([...base, `${name}.rs`]);
+  if (asFile !== null && run.hasFile(asFile)) return { kind: 'file', targetPath: asFile };
+
+  const asModule = normalizeRepoPath([...base, name, 'mod.rs']);
+  if (asModule !== null && run.hasFile(asModule)) return { kind: 'file', targetPath: asModule };
+
+  return { kind: 'unresolved' };
+}
+
+function resolveUsePath(
+  specifier: string,
+  crateRoot: string,
+  moduleDirectory: string,
+  run: ParseRun,
+): ImportResolution {
+  const segments = specifier.split('::').filter((segment) => segment !== '');
+  const [first, ...rest] = segments;
+  if (first === undefined) return { kind: 'unresolved' };
+
+  if (first === 'crate') return resolveModulePath(rest, crateRoot, run);
+  if (first === 'self') return resolveModulePath(rest, moduleDirectory, run);
+  if (first === 'super') return resolveSuperPath(rest, moduleDirectory, crateRoot, run);
+
+  // Cargo packages with dashes in their names are referenced with underscores.
+  const packageRootPath = run.cargoWorkspaceCrates.get(first.replaceAll('-', '_'));
+  if (packageRootPath !== undefined) {
+    const entryFile = entryFileOf(packageRootPath, run);
+    return entryFile === undefined
+      ? { kind: 'workspace', packageRootPath }
+      : { kind: 'workspace', packageRootPath, targetPath: entryFile };
+  }
+  return { kind: 'external', packageName: first };
+}
+
+/** `super::…` walks to each parent module, never above the crate root. */
+function resolveSuperPath(
+  rest: readonly string[],
+  moduleDirectory: string,
+  crateRoot: string,
+  run: ParseRun,
+): ImportResolution {
+  const base = moduleDirectory === '' ? [] : moduleDirectory.split('/');
+  const floor = crateRoot === '' ? 0 : crateRoot.split('/').length;
+
+  let remaining = rest;
+  let levels = 1;
+  while (remaining[0] === 'super') {
+    remaining = remaining.slice(1);
+    levels += 1;
+  }
+  while (levels > 0 && base.length > floor) {
+    base.pop();
+    levels -= 1;
+  }
+  // `super` above the crate root names no module; Rust rejects it.
+  if (levels > 0) return { kind: 'unresolved' };
+
+  return resolveModulePath(remaining, base.join('/'), run);
+}
+
+/** Longest existing module file for a crate/module-relative path, per ticket #21. */
+function resolveModulePath(
+  segments: readonly string[],
+  root: string,
+  run: ParseRun,
+): ImportResolution {
+  const moduleSegments = segments.filter((segment) => segment !== 'self' && segment !== '*');
+  if (moduleSegments.length === 0) return baseModuleFile(root, run);
+  for (let end = moduleSegments.length; end >= 1; end -= 1) {
+    const target = moduleFileOf(root, moduleSegments.slice(0, end), run);
+    if (target !== undefined) return { kind: 'file', targetPath: target };
+  }
+  return { kind: 'unresolved' };
+}
+
+/**
+ * The file that is the module of a directory: `<dir>.rs`, `<dir>/mod.rs`, or
+ * the crate roots `lib.rs`/`main.rs`. Reached by `use crate::*`, `use self::*`,
+ * and `use super::*`, which import the module itself rather than a child.
+ */
+function baseModuleFile(directory: string, run: ParseRun): ImportResolution {
+  const candidates = [
+    ...(directory === '' ? [] : [`${directory}.rs`]),
+    joinPath(directory, 'mod.rs'),
+    joinPath(directory, 'lib.rs'),
+    joinPath(directory, 'main.rs'),
+  ];
+  for (const candidate of candidates) {
+    if (run.hasFile(candidate)) return { kind: 'file', targetPath: candidate };
+  }
+  return { kind: 'unresolved' };
+}
+
+function moduleFileOf(
+  root: string,
+  segments: readonly string[],
+  run: ParseRun,
+): string | undefined {
+  const baseSegments = root === '' ? [] : root.split('/');
+  const base = normalizeRepoPath([...baseSegments, ...segments]);
+  if (base === null) return undefined;
+
+  const asFile = `${base}.rs`;
+  if (run.hasFile(asFile)) return asFile;
+
+  const asModule = normalizeRepoPath([...baseSegments, ...segments, 'mod.rs']);
+  if (asModule !== null && run.hasFile(asModule)) return asModule;
+  return undefined;
+}
+
+/** The entry file of a workspace member crate, when the snapshot holds one. */
+function entryFileOf(packageRootPath: string, run: ParseRun): string | undefined {
+  for (const name of ['src/lib.rs', 'src/main.rs', 'lib.rs', 'main.rs']) {
+    const candidate: string | null = normalizeRepoPath([packageRootPath, ...name.split('/')]);
+    if (candidate !== null && run.hasFile(candidate)) return candidate;
+  }
+  return undefined;
+}

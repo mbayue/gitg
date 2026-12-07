@@ -1,6 +1,6 @@
 # Octokit tarball snapshot ingestion and AST-based parser adapters
 
-Status: accepted
+Status: accepted (JS/TS extraction via `Bun.Transpiler.scan()` superseded by ADR-0007)
 
 We use **`@octokit/rest`** (with official retry and throttling plugins) to resolve revisions and download repository snapshots via **`downloadTarballArchive`** in a single API call, parsed through a per-language parser adapter interface backed by **`Bun.Transpiler.scan()`** (+ `tsconfig.json` path-alias resolution), **`Bun.TOML.parse()`**, **`JSON.parse()`**, and **`web-tree-sitter`** (Python, Go, Rust, Java).
 

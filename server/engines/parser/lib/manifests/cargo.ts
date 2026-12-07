@@ -1,0 +1,344 @@
+import { compileWorkspaceGlobs } from '../globs';
+import { baseName, directorySegments } from '../paths';
+import {
+  type CargoManifestInfo,
+  MAX_WORKSPACE_GLOB_LENGTH,
+  MAX_WORKSPACE_GLOBS,
+  type ParseRun,
+} from '../run';
+import type { DependencyKind } from '../types';
+import { isRecord } from '../values';
+
+/** Cargo dependency tables and the `DependencyKind` each one declares. */
+const DEPENDENCY_TABLE_KINDS: ReadonlyMap<string, DependencyKind> = new Map<string, DependencyKind>(
+  [
+    ['dependencies', 'prod'],
+    ['dev-dependencies', 'dev'],
+    ['build-dependencies', 'build'],
+  ],
+);
+
+interface WorkspaceGlobs {
+  /** The `[workspace]` table was present and readable. */
+  readonly hasTable: boolean;
+  readonly members: readonly string[];
+  readonly exclude: readonly string[];
+  readonly malformed: boolean;
+}
+
+export function isCargoTomlPath(path: string): boolean {
+  return baseName(path) === 'Cargo.toml';
+}
+
+/**
+ * `Cargo.toml` via `Bun.TOML`: dependency tables (including `target.*`) become
+ * `Dependency`s; `[workspace]` globs are collected for `finalizeCargoManifests`.
+ * Repository content never throws: malformed TOML becomes a diagnostic.
+ */
+export function parseCargoToml(path: string, content: string, run: ParseRun): void {
+  const directory = directorySegments(path).join('/');
+
+  let doc: unknown;
+  try {
+    doc = Bun.TOML.parse(content);
+  } catch {
+    run.diagnose(path, 'manifest_malformed');
+    return;
+  }
+  if (!isRecord(doc)) {
+    run.diagnose(path, 'manifest_malformed');
+    return;
+  }
+
+  let malformed = false;
+  for (const [table, kind] of DEPENDENCY_TABLE_KINDS) {
+    if (!recordDependencyTable(doc, table, kind, path, directory, run)) malformed = true;
+  }
+  if (!recordTargetDependencies(doc, path, directory, run)) malformed = true;
+
+  let packageName: string | undefined;
+  let hasPackageTable = false;
+  if (Object.hasOwn(doc, 'package')) {
+    const pkg = doc.package;
+    if (isRecord(pkg)) {
+      hasPackageTable = true;
+      if (typeof pkg.name === 'string') packageName = pkg.name;
+      else malformed = true;
+    } else {
+      malformed = true;
+    }
+  }
+
+  const workspace = readWorkspaceGlobs(doc, path, run);
+  if (workspace.malformed) malformed = true;
+  if (malformed) run.diagnose(path, 'manifest_malformed');
+
+  run.addCargoManifest({
+    directory,
+    manifestPath: path,
+    ...(packageName === undefined ? {} : { packageName }),
+    hasWorkspaceTable: workspace.hasTable,
+    hasPackageTable,
+    members: workspace.members,
+    exclude: workspace.exclude,
+  });
+}
+
+/** Adds the Cargo `Package`s that are only known once every manifest has been parsed. */
+export function finalizeCargoManifests(run: ParseRun): void {
+  const byDirectory = new Map<string, CargoManifestInfo>();
+  for (const info of run.cargoManifests) byDirectory.set(info.directory, info);
+
+  const root = byDirectory.get('');
+  if (root !== undefined) {
+    run.addPackage({
+      ecosystem: 'cargo',
+      manager: 'cargo',
+      ...(root.packageName === undefined ? {} : { name: root.packageName }),
+      rootPath: '',
+      manifestPath: root.manifestPath,
+    });
+  }
+
+  // A manifest that is both a workspace root and a crate (common for nested
+  // workspaces) is a Package for its own directory, not only for the repo root.
+  for (const info of run.cargoManifests) {
+    if (!info.hasWorkspaceTable || !info.hasPackageTable) continue;
+    run.addPackage({
+      ecosystem: 'cargo',
+      manager: 'cargo',
+      ...(info.packageName === undefined ? {} : { name: info.packageName }),
+      rootPath: info.directory,
+      manifestPath: info.manifestPath,
+    });
+  }
+
+  // A member whose Cargo.toml failed to parse gets no Package; the declaring
+  // workspace manifest is diagnosed instead, the same way Go and Maven report
+  // a member that could not be read.
+  const brokenDeclarers = new Set<string>();
+  for (const info of run.cargoManifests) {
+    if (info.members.length === 0) continue;
+    for (const memberDirectory of matchMemberDirectories(info, run.cargoManifestDirectories, run)) {
+      if (memberDirectory === info.directory) continue;
+      const member = byDirectory.get(memberDirectory);
+      if (member === undefined) {
+        brokenDeclarers.add(info.manifestPath);
+        continue;
+      }
+      run.addPackage({
+        ecosystem: 'cargo',
+        manager: 'cargo',
+        ...(member.packageName === undefined ? {} : { name: member.packageName }),
+        rootPath: memberDirectory,
+        manifestPath: member.manifestPath,
+      });
+    }
+  }
+  for (const manifestPath of [...brokenDeclarers].sort()) {
+    run.diagnose(manifestPath, 'manifest_malformed');
+  }
+
+  for (const pkg of run.packages) {
+    if (pkg.ecosystem !== 'cargo' || pkg.name === undefined) continue;
+    // Cargo package names may use dashes; in Rust code the crate is the name with
+    // dashes replaced by underscores (`gitg-util` is used as `gitg_util`).
+    run.cargoWorkspaceCrates.set(pkg.name.replaceAll('-', '_'), pkg.rootPath);
+  }
+}
+
+function recordDependencyTable(
+  container: Record<string, unknown>,
+  table: string,
+  kind: DependencyKind,
+  manifestPath: string,
+  packageRootPath: string,
+  run: ParseRun,
+): boolean {
+  if (!Object.hasOwn(container, table)) return true;
+  const entries = container[table];
+  if (!isRecord(entries)) return false;
+
+  let wellFormed = true;
+  for (const [name, value] of Object.entries(entries)) {
+    const versionSpec = dependencyVersion(value);
+    if (versionSpec === null) {
+      wellFormed = false;
+      continue;
+    }
+    run.addDependency({
+      ecosystem: 'cargo',
+      name,
+      ...(versionSpec === undefined ? {} : { versionSpec }),
+      kind,
+      manifestPath,
+      packageRootPath,
+    });
+  }
+  return wellFormed;
+}
+
+/**
+ * A string value is the version spec; a table uses its `version` when present
+ * (path, git, and `workspace = true` dependencies carry none). `null` means the
+ * value is not a dependency the engine can record.
+ */
+function dependencyVersion(value: unknown): string | undefined | null {
+  if (typeof value === 'string') return value;
+  if (!isRecord(value)) return null;
+  if (!Object.hasOwn(value, 'version')) return undefined;
+  return typeof value.version === 'string' ? value.version : null;
+}
+
+function recordTargetDependencies(
+  doc: Record<string, unknown>,
+  manifestPath: string,
+  packageRootPath: string,
+  run: ParseRun,
+): boolean {
+  if (!Object.hasOwn(doc, 'target')) return true;
+  const targets = doc.target;
+  if (!isRecord(targets)) return false;
+
+  let wellFormed = true;
+  for (const value of Object.values(targets)) {
+    if (!isRecord(value)) {
+      wellFormed = false;
+      continue;
+    }
+    for (const [table, kind] of DEPENDENCY_TABLE_KINDS) {
+      if (!recordDependencyTable(value, table, kind, manifestPath, packageRootPath, run)) {
+        wellFormed = false;
+      }
+    }
+  }
+  return wellFormed;
+}
+
+function readWorkspaceGlobs(
+  doc: Record<string, unknown>,
+  manifestPath: string,
+  run: ParseRun,
+): WorkspaceGlobs {
+  if (!Object.hasOwn(doc, 'workspace')) {
+    return { hasTable: false, members: [], exclude: [], malformed: false };
+  }
+  const workspace = doc.workspace;
+  if (!isRecord(workspace)) return { hasTable: false, members: [], exclude: [], malformed: true };
+
+  const members = collectPatterns(workspace.members, manifestPath, run);
+  const exclude = collectPatterns(
+    Object.hasOwn(workspace, 'exclude') ? workspace.exclude : undefined,
+    manifestPath,
+    run,
+  );
+
+  const combined = [...members.patterns, ...exclude.patterns];
+  if (combined.length > MAX_WORKSPACE_GLOBS) {
+    run.capWorkspaceGlobs(manifestPath);
+    const kept = combined.slice(0, MAX_WORKSPACE_GLOBS);
+    return {
+      hasTable: true,
+      members: kept.slice(0, members.patterns.length),
+      exclude: kept.slice(members.patterns.length),
+      malformed: members.malformed || exclude.malformed,
+    };
+  }
+
+  return {
+    hasTable: true,
+    members: members.patterns,
+    exclude: exclude.patterns,
+    malformed: members.malformed || exclude.malformed,
+  };
+}
+
+function collectPatterns(
+  source: unknown,
+  manifestPath: string,
+  run: ParseRun,
+): { readonly patterns: string[]; readonly malformed: boolean } {
+  if (source === undefined) return { patterns: [], malformed: false };
+  if (!Array.isArray(source)) return { patterns: [], malformed: true };
+
+  const patterns: string[] = [];
+  let malformed = false;
+  for (const entry of source) {
+    if (typeof entry !== 'string') {
+      malformed = true;
+      continue;
+    }
+    const pattern = sanitizeGlob(entry);
+    if (pattern === '') continue;
+    if (pattern.length > MAX_WORKSPACE_GLOB_LENGTH) {
+      run.capWorkspaceGlobs(manifestPath);
+      continue;
+    }
+    patterns.push(pattern);
+  }
+  return { patterns, malformed };
+}
+
+/**
+ * `Bun.Glob` treats a leading `./` as never matching, so it is stripped to keep
+ * attacker-chosen patterns literal. A leading `!` is kept for the shared
+ * include/exclude compiler.
+ */
+function sanitizeGlob(pattern: string): string {
+  let result = pattern.replace(/\\/g, '/').trim();
+  while (result.startsWith('./')) result = result.slice(2);
+  return result;
+}
+
+/**
+ * Members are manifest directories whose path relative to the workspace
+ * manifest's own directory matches a `members` glob and no `exclude` glob.
+ * Both lists compile through the same helper npm uses, so `!` and bad globs
+ * behave identically.
+ */
+function matchMemberDirectories(
+  info: CargoManifestInfo,
+  manifestDirectories: ReadonlySet<string>,
+  run: ParseRun,
+): readonly string[] {
+  const base = info.directory === '' ? [] : info.directory.split('/');
+  const relativeToBase = (directory: string): string | undefined => {
+    const segments = directory === '' ? [] : directory.split('/');
+    if (segments.length < base.length) return undefined;
+    for (let index = 0; index < base.length; index += 1) {
+      if (segments[index] !== base[index]) return undefined;
+    }
+    return segments.slice(base.length).join('/');
+  };
+
+  // Cargo has no `!` exclusion in `members`: such a pattern is literal and
+  // matches nothing. Exclusion is `[workspace].exclude`, compiled separately.
+  const memberGlobs = compileWorkspaceGlobs(
+    info.members.filter((pattern) => !pattern.startsWith('!')),
+    info.manifestPath,
+    run,
+  );
+  const excludeGlobs = compileWorkspaceGlobs(
+    info.exclude.map((pattern) => `!${pattern.replace(/^!+/, '')}`),
+    info.manifestPath,
+    run,
+  );
+
+  const excluded = new Set<string>();
+  for (const glob of excludeGlobs.exclude) {
+    for (const directory of manifestDirectories) {
+      const relative = relativeToBase(directory);
+      if (relative !== undefined && glob.match(relative)) excluded.add(directory);
+    }
+  }
+
+  const members = new Set<string>();
+  for (const glob of memberGlobs.include) {
+    for (const directory of manifestDirectories) {
+      const relative = relativeToBase(directory);
+      if (relative === undefined || relative === '' || excluded.has(directory)) continue;
+      if (glob.match(relative)) members.add(directory);
+    }
+  }
+  return [...members].sort();
+}

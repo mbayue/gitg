@@ -34,6 +34,9 @@ boundaries, and cycle checks), so they are intentionally not repeated here.
   `gitg_test` default.
 - Local Docker and test DB setup is documented in `README.md` and
   `.env.example`.
+- Wall-clock guards (`expect(elapsed).toBeLessThan(...)`) leave at least 3x
+  headroom over the runtime measured in the full `bun test` suite, and are set
+  just tight enough to catch the complexity regression they guard.
 
 ## Module boundaries
 
@@ -51,10 +54,13 @@ boundaries, and cycle checks), so they are intentionally not repeated here.
   with `Object.hasOwn(...)` whenever indexing by untrusted strings (filenames,
   extensions, headers) so prototype properties (`constructor`, `toString`)
   never leak.
-- **Bounded streaming & error cleanup:** Enforce resource/count caps during
-  stream parsing rather than post-parse; attach `'error'`/`'close'` handlers to
-  entry streams and preserve timeout/abort errors (`504`) separately from
-  corrupt-input (`422`).
+- **Bounded work on untrusted input:** Every loop over attacker-controlled
+  content or collections (archive entries, files, imports, manifest keys,
+  globs, export maps, workspace walks) has a named cap applied *while
+  collecting*, and its per-item work is bounded or cached. A cap applied after
+  the work is done, or a nested scan over two attacker-sized sets, is a
+  finding. Attach `'error'`/`'close'` handlers to entry streams and preserve
+  timeout/abort errors (`504`) separately from corrupt-input (`422`).
 - **Single clock for TTLs:** When injecting a `now` clock for deterministic
   tests, enforce expiry against that clock alone — never pair it with a
   library's internal wall-clock TTL.
