@@ -215,16 +215,30 @@ function recordGoDependencies(
   replaces: readonly GoReplace[],
   run: ParseRun,
 ): void {
-  const byName = new Map<string, GoReplace>();
+  // A version-qualified replace only applies to the require with that exact
+  // version; an unversioned replace is the fallback for every version.
+  const unversioned = new Map<string, GoReplace>();
+  const byVersion = new Map<string, Map<string, GoReplace>>();
   for (const replacement of replaces) {
-    if (!byName.has(replacement.from)) byName.set(replacement.from, replacement);
+    if (replacement.fromVersion === undefined) {
+      if (!unversioned.has(replacement.from)) unversioned.set(replacement.from, replacement);
+      continue;
+    }
+    let versions = byVersion.get(replacement.from);
+    if (versions === undefined) {
+      versions = new Map<string, GoReplace>();
+      byVersion.set(replacement.from, versions);
+    }
+    if (!versions.has(replacement.fromVersion)) versions.set(replacement.fromVersion, replacement);
   }
+  const replaceFor = (name: string, version: string): GoReplace | undefined =>
+    byVersion.get(name)?.get(version) ?? unversioned.get(name);
 
   const requiredNames = new Set<string>();
   for (const requirement of requires) {
     if (requiredNames.has(requirement.path)) continue;
     requiredNames.add(requirement.path);
-    const replacement = byName.get(requirement.path);
+    const replacement = replaceFor(requirement.path, requirement.version);
     run.addDependency({
       ecosystem: 'go',
       name: requirement.path,

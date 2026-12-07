@@ -310,6 +310,38 @@ describe('Go manifest edge cases', () => {
     ]);
   });
 
+  it('matches a version-qualified replace only to the required version', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'go.mod',
+        [
+          'module example.com/m',
+          '',
+          'require example.com/direct v1.2.3',
+          'require example.com/other v2.0.0',
+          'require example.com/mismatch v3.0.0',
+          '',
+          'replace example.com/direct v9.9.9 => ../wrong',
+          'replace example.com/direct v1.2.3 => ../exact',
+          'replace example.com/other => ../unversioned',
+          'replace example.com/mismatch v1.0.0 => ../nope',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(
+      result.dependencies.map(
+        (dep) => [dep.name, dep.versionSpec ?? null, dep.replacedBy ?? null] as const,
+      ),
+    ).toEqual([
+      ['example.com/direct', 'v1.2.3', '../exact'],
+      ['example.com/mismatch', 'v3.0.0', null],
+      ['example.com/other', 'v2.0.0', '../unversioned'],
+    ]);
+  });
+
   it('accepts a quoted module path and a single-line go.work use directive', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
