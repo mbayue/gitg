@@ -86,13 +86,21 @@ function createVisibilityRepositoryService(
   };
 }
 
-async function createHarness(options: { readonly now?: () => number } = {}): Promise<Harness> {
+interface HarnessOptions {
+  readonly now?: () => number;
+  /** `null` boots the service without `TOKEN_ENCRYPTION_KEY`, as an inline dev deployment. */
+  readonly encryptionKey?: string | null;
+}
+
+async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const env = parseEnv(TEST_ENV);
   const logs = captureLogs();
   const logger = createLogger({ level: env.LOG_LEVEL, destination: logs.destination });
   const visibility: Visibility = { private: true, acceptedTokens: new Set([OWNER_TOKEN]) };
   const base = createRepositoryService({ hmacSecret: SECRET, logger, enableMockScenarios: true });
   const repositoryService = createVisibilityRepositoryService(base, visibility);
+  const encryptionKey =
+    options.encryptionKey === null ? undefined : (options.encryptionKey ?? ENCRYPTION_KEY);
 
   const service = createAnalysisService({
     database,
@@ -100,7 +108,7 @@ async function createHarness(options: { readonly now?: () => number } = {}): Pro
     repositoryService,
     logger,
     hmacSecret: SECRET,
-    tokenEncryptionKey: ENCRYPTION_KEY,
+    ...(encryptionKey !== undefined ? { tokenEncryptionKey: encryptionKey } : {}),
     workerMode: 'inline',
     jobTimeoutMs: 30_000,
     parseDeadlineMs: 20_000,
@@ -431,7 +439,57 @@ describe('private repositories', () => {
     expect(status).toBe('failed');
     await waitForNoJob(analysisId);
   }, 60_000);
+
+  it('rejects a new private analysis with a stable 503 and no row when the key is missing', async () => {
+    const harness = await createHarness({ encryptionKey: null });
+
+    const jobsBefore = await jobTotal();
+    const response = await harness.app.handle(analyzeRequest('gitg', OWNER_TOKEN));
+    expect(response.status).toBe(503);
+    expectIsolationHeaders(response);
+
+    const body = (await response.json()) as { type: string; title: string; status: number };
+    expect(body.type).toBe('https://gitg.xyz/problems/private-analysis-unavailable');
+    expect(body.title).toBe('Private Analysis Unavailable');
+    expect(body.status).toBe(503);
+
+    const counts = await database.pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM analyses',
+    );
+    expect(counts.rows[0]?.count).toBe(0);
+    expect(await jobTotal()).toBe(jobsBefore);
+
+    // A public analysis needs no token and still works without the key.
+    harness.visibility.private = false;
+    const publicAnalyze = await harness.app.handle(analyzeRequest('gitg'));
+    expect(publicAnalyze.status).toBe(202);
+    const analysisId = await analysisIdFrom(publicAnalyze);
+    const completed = await waitForAnalysisCompletion(harness.app, analysisId);
+    expect(completed.status).toBe('completed');
+  }, 60_000);
+
+  it('still joins an existing private analysis when the key is missing', async () => {
+    const keyed = await createHarness();
+    const analysisId = await completeAnalysis(keyed.app, 'gitg', OWNER_TOKEN);
+
+    const keyless = await createHarness({ encryptionKey: null });
+    const response = await keyless.app.handle(analyzeRequest('gitg', OWNER_TOKEN));
+    expect(response.status).toBe(200);
+    expect(await analysisIdFrom(response)).toBe(analysisId);
+
+    const counts = await database.pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM analyses',
+    );
+    expect(counts.rows[0]?.count).toBe(1);
+  }, 60_000);
 });
+
+async function jobTotal(): Promise<number> {
+  const rows = await database.pool.query<{ count: number }>(
+    'SELECT count(*)::int AS count FROM pgboss.job',
+  );
+  return rows.rows[0]?.count ?? 0;
+}
 
 async function problemTitle(response: Response): Promise<string> {
   const body = (await response.json()) as { title?: string };

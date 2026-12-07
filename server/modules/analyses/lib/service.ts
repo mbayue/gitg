@@ -26,7 +26,7 @@ import {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './model';
-import { analysisNotFound, repositoryNotFound } from './problems';
+import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from './problems';
 import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
@@ -460,6 +460,14 @@ class AnalysisServiceImpl implements AnalysisService {
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+    // A new private analysis carries an encrypted token in its job. Refuse
+    // before the row exists when the key is missing; a cache hit or an
+    // in-flight join needs no token and may still succeed.
+    if (resolution.repository.private && this.#tokenEncryptionKey === undefined) {
+      const existing = await this.#findExisting(owner, repo, sha, scope);
+      if (existing === null) throw privateAnalysisUnavailable();
+    }
+
     const metadata = toMetadataJson({
       fullName: resolution.repository.fullName,
       url: resolution.repository.url,
@@ -729,22 +737,12 @@ class AnalysisServiceImpl implements AnalysisService {
   }
 
   #encryptToken(token: string, analysisId: string): string {
-    if (this.#tokenEncryptionKey === undefined) {
-      throw new ApiProblemError(
-        503,
-        'Private-repository analysis is not configured on this server.',
-      );
-    }
+    if (this.#tokenEncryptionKey === undefined) throw privateAnalysisUnavailable();
     return encryptToken(this.#tokenEncryptionKey, token, analysisId);
   }
 
   #decryptToken(payload: string, analysisId: string): string {
-    if (this.#tokenEncryptionKey === undefined) {
-      throw new ApiProblemError(
-        503,
-        'Private-repository analysis is not configured on this server.',
-      );
-    }
+    if (this.#tokenEncryptionKey === undefined) throw privateAnalysisUnavailable();
     return decryptToken(this.#tokenEncryptionKey, payload, analysisId);
   }
 
@@ -921,20 +919,22 @@ class AnalysisServiceImpl implements AnalysisService {
       await this.#failEnqueue(analysis.id);
       return;
     }
-    // The analysis id is the AAD, so it must exist before encryption; only the
-    // ciphertext enters the job payload.
-    const encryptedToken =
-      input.token !== undefined ? this.#encryptToken(input.token, analysis.id) : undefined;
-    const jobData: AnalysisJobData = {
-      analysisId: analysis.id,
-      owner: input.owner,
-      repo: input.repo,
-      commitSha: input.sha,
-      ...(encryptedToken !== undefined ? { encryptedToken } : {}),
-    };
     const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
 
     try {
+      // The analysis id is the AAD, so it must exist before encryption; only
+      // the ciphertext enters the job payload. Any throw here (missing key
+      // included) fails the row instead of leaving it queued.
+      const encryptedToken =
+        input.token !== undefined ? this.#encryptToken(input.token, analysis.id) : undefined;
+      const jobData: AnalysisJobData = {
+        analysisId: analysis.id,
+        owner: input.owner,
+        repo: input.repo,
+        commitSha: input.sha,
+        ...(encryptedToken !== undefined ? { encryptedToken } : {}),
+      };
+
       const jobId = await boss.send(this.#queueName, jobData, { singletonKey });
       if (jobId !== null) {
         await this.#recordJob(analysis.id, jobId);

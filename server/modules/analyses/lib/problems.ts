@@ -4,6 +4,8 @@ export const ANALYZE_QUOTA_EXCEEDED_TYPE = 'https://gitg.xyz/problems/analyze-qu
 export const ANALYSIS_QUEUE_FULL_TYPE = 'https://gitg.xyz/problems/analysis-queue-full';
 export const EVENT_STREAM_LIMIT_EXCEEDED_TYPE =
   'https://gitg.xyz/problems/event-stream-limit-exceeded';
+export const PRIVATE_ANALYSIS_UNAVAILABLE_TYPE =
+  'https://gitg.xyz/problems/private-analysis-unavailable';
 
 /** The `429` returned when one client IP has spent its `analyze` quota. */
 export function analyzeQuotaExceeded(retryAfterSeconds: number): ApiProblemError {
@@ -33,6 +35,18 @@ export function eventStreamLimitExceeded(retryAfterSeconds: number): ApiProblemE
     type: EVENT_STREAM_LIMIT_EXCEEDED_TYPE,
     title: 'Too Many Event Streams',
     headers: { 'retry-after': String(Math.max(1, retryAfterSeconds)) },
+  });
+}
+
+/**
+ * The `503` returned when a new private analysis is requested but the server
+ * has no `TOKEN_ENCRYPTION_KEY`. Refusing before the row exists keeps no
+ * analysis queued without an encryptable job.
+ */
+export function privateAnalysisUnavailable(): ApiProblemError {
+  return new ApiProblemError(503, 'Private-repository analysis is not configured on this server.', {
+    type: PRIVATE_ANALYSIS_UNAVAILABLE_TYPE,
+    title: 'Private Analysis Unavailable',
   });
 }
 
