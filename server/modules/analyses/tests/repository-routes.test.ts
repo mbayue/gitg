@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
@@ -366,6 +366,31 @@ describe('GET /repositories', () => {
 
     const garbage = await listRepositories('?cursor=not-a-real-cursor');
     expect(garbage.status).toBe(400);
+  }, 30_000);
+
+  it('signs the cursor with the same HMAC-SHA256 base64url bytes as before', async () => {
+    for (let index = 0; index < 2; index += 1) {
+      await seedRepository(`signed${index}`, 'repo', [
+        {
+          status: 'completed',
+          completedAt: new Date(Date.UTC(2026, 0, 3, 0, 0, index)),
+        },
+      ]);
+    }
+
+    const first = await listRepositories('?limit=1');
+    expect(first.status).toBe(200);
+    const cursor = ((await first.json()) as ListBody).meta.nextCursor;
+    expect(cursor).toBeTruthy();
+
+    const [payload, signature] = (cursor ?? '').split('.');
+    const expected = createHmac('sha256', SECRET)
+      .update(`repository-list-cursor:${payload ?? ''}`)
+      .digest('base64url');
+    expect(signature).toBe(expected);
+
+    const next = await listRepositories(`?limit=1&cursor=${encodeURIComponent(cursor ?? '')}`);
+    expect(next.status).toBe(200);
   }, 30_000);
 });
 

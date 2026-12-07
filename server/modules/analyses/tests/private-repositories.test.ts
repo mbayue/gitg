@@ -22,6 +22,8 @@ const PRIVATE_TTL_MS = 60 * 60 * 1000;
 const DECRYPT_PRODUCER_KEY = 'decrypt-producer-encryption-key-32-chars';
 const DECRYPT_CONSUMER_KEY = 'decrypt-consumer-encryption-key-32-chars';
 const FIXED_SCOPE_TOKEN = 'ghp_fixed_scope_token';
+/** `HMAC-SHA256(SECRET, "ghp_fixed_scope_token")`; pins the bytes across implementations. */
+const FIXED_SCOPE_HEX = '88e5c85c8c4b5fe6f215b73100284f22c0a3aff46da9ad801d0ffc893c534f70';
 
 const TEST_ENV = {
   NODE_ENV: 'test',
@@ -515,6 +517,19 @@ describe('private repositories', () => {
             entry.analysisId === analysisId,
         ),
     ).toBe(false);
+  }, 60_000);
+
+  it('stores the scope as the same HMAC-SHA256 hex as before', async () => {
+    const harness = await createHarness();
+    harness.visibility.acceptedTokens.add(FIXED_SCOPE_TOKEN);
+
+    const analysisId = await completeAnalysis(harness.app, 'gitg', FIXED_SCOPE_TOKEN);
+
+    const row = await database.pool.query<{ scope: string }>(
+      'SELECT scope FROM analyses WHERE id = $1',
+      [analysisId],
+    );
+    expect(row.rows[0]?.scope).toBe(FIXED_SCOPE_HEX);
   }, 60_000);
 
   it('rejects a new private analysis with a stable 503 and no row when the key is missing', async () => {
