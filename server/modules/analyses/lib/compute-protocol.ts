@@ -9,8 +9,12 @@ export interface ComputeJobInput {
   readonly commitSha: string;
   /** Decrypted caller token, only for private repositories. */
   readonly token?: string;
-  /** Parse deadline in milliseconds from the start of the compute run. */
+  /** Epoch milliseconds when the `pg-boss` handler started this attempt. */
+  readonly jobStartedAt: number;
+  /** Parse deadline in milliseconds from the start of the job attempt. */
   readonly parseDeadlineMs: number;
+  /** Test-only: let the thread's repositories service serve mock lifecycle scenarios. */
+  readonly enableMockScenarios?: boolean;
   /** Lowered graph caps for tests; production omits them and uses the named defaults. */
   readonly graphLimits?: Partial<GraphLimits>;
 }

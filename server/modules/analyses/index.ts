@@ -22,6 +22,7 @@ export {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './lib/model';
+export { type AnalysisQueueSettings, DEFAULT_QUEUE_SETTINGS } from './lib/queue';
 export type {
   RepositoryAnalysisSummary,
   RepositoryDetailView,
@@ -36,10 +37,12 @@ export {
   resolveAnalysisScope,
 } from './lib/scope';
 export {
+  type AnalysisCancelQuery,
   type AnalysisGraphQuery,
   type AnalysisReadQuery,
   type AnalysisService,
   type AnalysisServiceOptions,
+  type CancelAnalysisResult,
   createAnalysisService,
   type RepositoryDetailQuery,
   type RepositoryListQuery,

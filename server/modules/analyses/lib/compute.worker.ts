@@ -1,5 +1,6 @@
 import type { ParserEngine } from '@server/engines/parser';
 import { ApiProblemError } from '@server/lib/http/problem';
+import type { RepositoryService } from '@server/modules/repositories';
 import type {
   ComputeDiagnostic,
   ComputeJobInput,
@@ -31,6 +32,28 @@ function getEngine(): Promise<ParserEngine> {
   return enginePromise;
 }
 
+let repositoryServicePromise: Promise<RepositoryService> | undefined;
+
+/**
+ * One repositories service per worker thread, so its client instance (and the
+ * mock scenario attempt counter with it) survives `pg-boss` retries of the
+ * same job instead of resetting per attempt. The service's ticket flag is
+ * constant for a worker because each analysis service owns its own pool.
+ */
+function getRepositoryService(enableMockScenarios: boolean): Promise<RepositoryService> {
+  repositoryServicePromise ??= (async () => {
+    const repositories = await import('@server/modules/repositories');
+    return repositories.createRepositoryService({
+      hmacSecret: 'compute-worker-scope',
+      ...(enableMockScenarios ? { enableMockScenarios: true } : {}),
+    });
+  })().catch((error: unknown) => {
+    repositoryServicePromise = undefined;
+    throw error;
+  });
+  return repositoryServicePromise;
+}
+
 function errorCode(status: number): string {
   switch (status) {
     case 401:
@@ -45,7 +68,9 @@ function errorCode(status: number): string {
       return 'REPO_INVALID';
     case 429:
       return 'GITHUB_RATE_LIMITED';
+    case 500:
     case 502:
+    case 503:
       return 'GITHUB_UNAVAILABLE';
     case 504:
       return 'GITHUB_TIMEOUT';
@@ -66,9 +91,9 @@ function classify(error: unknown): { readonly code: string; readonly transient: 
 }
 
 async function runJob(job: ComputeJobInput): Promise<void> {
-  const [repositories, graphEngine] = await Promise.all([
-    import('@server/modules/repositories'),
+  const [graphEngine, repositoryService] = await Promise.all([
     import('@server/engines/graph'),
+    getRepositoryService(job.enableMockScenarios === true),
   ]);
 
   scope.postMessage({
@@ -77,11 +102,6 @@ async function runJob(job: ComputeJobInput): Promise<void> {
     stage: 'repository.fetching',
   });
 
-  // The worker's scope secret is a constant, never an application secret: its
-  // snapshot cache is per-thread and never shared with the API process.
-  const repositoryService = repositories.createRepositoryService({
-    hmacSecret: 'compute-worker-scope',
-  });
   const snapshot = await repositoryService.getSnapshot({
     owner: job.owner,
     repo: job.repo,
@@ -99,7 +119,7 @@ async function runJob(job: ComputeJobInput): Promise<void> {
   const files = [...snapshot.files.values()];
   const parsed = await engine.parseSnapshot(
     files.map((file) => ({ path: file.path, content: file.content })),
-    { deadline: Date.now() + job.parseDeadlineMs },
+    { deadline: job.jobStartedAt + job.parseDeadlineMs },
   );
 
   scope.postMessage({

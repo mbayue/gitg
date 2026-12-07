@@ -5,7 +5,7 @@ import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { Job } from 'pg-boss';
+import type { Job, JobResult, JobWithMetadata } from 'pg-boss';
 import type { Logger } from 'pino';
 import { ComputeError, ComputePool } from './compute-pool';
 import type { ComputeResult, ComputeStage } from './compute-protocol';
@@ -27,7 +27,7 @@ import {
   STAGE_PROGRESS,
 } from './model';
 import { analysisNotFound, repositoryNotFound } from './problems';
-import { createAnalysisQueue } from './queue';
+import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
 import type {
@@ -59,6 +59,15 @@ export type RequestAnalysisResult =
 
 export interface AnalysisReadQuery {
   readonly token?: string;
+}
+
+export interface AnalysisCancelQuery {
+  readonly token?: string;
+}
+
+export interface CancelAnalysisResult {
+  readonly analysisId: string;
+  readonly status: AnalysisStatus;
 }
 
 export interface AnalysisGraphQuery {
@@ -95,6 +104,14 @@ export interface AnalysisServiceOptions {
   readonly graphLimits?: Partial<GraphLimits>;
   /** Queue name override; tests use a unique name so shared databases never cross-consume. */
   readonly queueName?: string;
+  /** Queue expiry, retry and heartbeat tunables (injectable for fast tests). */
+  readonly queue?: AnalysisQueueSettings;
+  /**
+   * Enable the deterministic `mock/gitg-*` lifecycle scenarios inside the
+   * compute thread. Test-only: production never sets it, so anonymous callers
+   * cannot reach the injected slow/stuck/retry paths.
+   */
+  readonly enableMockScenarios?: boolean;
   /** Heartbeat comment interval for live event streams. Defaults to 15 s. */
   readonly eventHeartbeatMs?: number;
   /** Maximum concurrent SSE streams per client IP. Defaults to 6. */
@@ -108,6 +125,7 @@ export interface AnalysisService {
   stop(): Promise<void>;
   requestAnalysis(input: RequestAnalysisInput): Promise<RequestAnalysisResult>;
   getAnalysis(id: string, query?: AnalysisReadQuery): Promise<AnalysisView>;
+  cancelAnalysis(id: string, query?: AnalysisCancelQuery): Promise<CancelAnalysisResult>;
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
@@ -123,8 +141,12 @@ export interface AnalysisService {
 const DEFAULT_PARSE_DEADLINE_MS = 90_000;
 const DEFAULT_QUEUE_SIZE_LIMIT = 50;
 const DEFAULT_EVENT_HEARTBEAT_MS = 15_000;
+/** Heartbeat refresh; cancellation then reaches the handler well under one heartbeat. */
+const HEARTBEAT_REFRESH_SECONDS = 1;
 const DEFAULT_MAX_EVENT_STREAMS_PER_IP = 6;
 const DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS = 500;
+/** Stable code recorded when the analysis row could not be given a live job. */
+const ENQUEUE_FAILED_CODE = 'ANALYSIS_ENQUEUE_FAILED';
 const DEFAULT_REPOSITORY_PAGE_SIZE = 20;
 const MAX_REPOSITORY_PAGE_SIZE = 100;
 
@@ -144,6 +166,17 @@ function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '23505'
   );
+}
+
+function analysisAlreadyFinished(status: AnalysisStatus): ApiProblemError {
+  return new ApiProblemError(409, `The analysis is already ${status}.`, {
+    type: 'https://gitg.xyz/problems/analysis-already-finished',
+    title: 'Analysis Already Finished',
+  });
+}
+
+function isTerminalStatus(status: AnalysisStatus): boolean {
+  return status === 'completed' || status === 'failed' || status === 'cancelled';
 }
 
 function toMetadataJson(metadata: RepositoryMetadataJson): RepositoryMetadataJson {
@@ -261,6 +294,9 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #queueSizeLimit: number;
   readonly #graphLimits: Partial<GraphLimits> | undefined;
   readonly #queueName: string;
+  readonly #queueSettings: AnalysisQueueSettings;
+  readonly #retryLimit: number;
+  readonly #enableMockScenarios: boolean;
   readonly #eventHeartbeatMs: number;
   readonly #streamLimiter: StreamLimiter;
 
@@ -268,6 +304,7 @@ class AnalysisServiceImpl implements AnalysisService {
   #pool: ComputePool | null = null;
   #eventHub: AnalysisEventHub | null = null;
   #started = false;
+  #stopping = false;
 
   constructor(options: AnalysisServiceOptions) {
     this.#database = options.database;
@@ -283,6 +320,9 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#queueSizeLimit = options.queueSizeLimit ?? DEFAULT_QUEUE_SIZE_LIMIT;
     this.#graphLimits = options.graphLimits;
     this.#queueName = options.queueName ?? ANALYSIS_QUEUE;
+    this.#queueSettings = options.queue ?? {};
+    this.#retryLimit = this.#queueSettings.retryLimit ?? DEFAULT_QUEUE_SETTINGS.retryLimit;
+    this.#enableMockScenarios = options.enableMockScenarios === true;
     this.#eventHeartbeatMs = options.eventHeartbeatMs ?? DEFAULT_EVENT_HEARTBEAT_MS;
     this.#streamLimiter = new StreamLimiter({
       maxPerIp: options.maxEventStreamsPerIp ?? DEFAULT_MAX_EVENT_STREAMS_PER_IP,
@@ -293,12 +333,14 @@ class AnalysisServiceImpl implements AnalysisService {
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
+    this.#stopping = false;
 
     try {
       this.#boss = await createAnalysisQueue({
         connectionString: this.#databaseUrl,
         logger: this.#logger,
         queueName: this.#queueName,
+        ...this.#queueSettings,
       });
       this.#eventHub = new AnalysisEventHub({
         connectionString: this.#databaseUrl,
@@ -314,9 +356,16 @@ class AnalysisServiceImpl implements AnalysisService {
         await this.#pool.start();
         await this.#boss.work<AnalysisJobData>(
           this.#queueName,
-          { batchSize: 1, pollingIntervalSeconds: 0.5 },
+          {
+            batchSize: 1,
+            pollingIntervalSeconds: 0.5,
+            heartbeatRefreshSeconds: HEARTBEAT_REFRESH_SECONDS,
+            perJobResults: true,
+          },
           async (jobs) => {
-            for (const job of jobs) await this.#handleJob(job);
+            const results: JobResult[] = [];
+            for (const job of jobs) results.push(await this.#handleJob(job));
+            return results;
           },
         );
       }
@@ -328,6 +377,9 @@ class AnalysisServiceImpl implements AnalysisService {
   }
 
   async stop(): Promise<void> {
+    // Signal abort from a graceful stop must not be recorded as a hard timeout:
+    // pg-boss will retry the attempt once the worker comes back.
+    this.#stopping = true;
     await this.#stopEventHub();
 
     const pool = this.#pool;
@@ -470,6 +522,49 @@ class AnalysisServiceImpl implements AnalysisService {
     }
 
     return toView(row.analysis, row.repository);
+  }
+
+  async cancelAnalysis(id: string, query: AnalysisCancelQuery = {}): Promise<CancelAnalysisResult> {
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    if (row === undefined) throw analysisNotFound();
+
+    const token = normalizeToken(query.token);
+    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
+      throw repositoryNotFound();
+    }
+    if (isTerminalStatus(row.analysis.status)) {
+      throw analysisAlreadyFinished(row.analysis.status);
+    }
+
+    const cancelled = await this.#cancelIfActive(id);
+    if (!cancelled) {
+      throw analysisAlreadyFinished(await this.#statusOf(id));
+    }
+
+    // Queued work is deleted outright; a running handler is aborted through
+    // `job.signal` by the heartbeat, then deletes its own job row.
+    if (row.analysis.jobId !== null) {
+      try {
+        if (row.analysis.status === 'queued') {
+          await this.#boss?.deleteJob(this.#queueName, row.analysis.jobId);
+        } else {
+          await this.#boss?.cancel(this.#queueName, row.analysis.jobId);
+        }
+      } catch (error) {
+        this.#logger.warn(
+          { err: serializeErrorForLog(error), analysisId: id },
+          'failed to cancel the analysis job',
+        );
+      }
+    }
+
+    return { analysisId: id, status: 'cancelled' };
   }
 
   async getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView> {
@@ -797,7 +892,11 @@ class AnalysisServiceImpl implements AnalysisService {
       readonly encryptedToken?: string;
     },
   ): Promise<void> {
-    if (this.#boss === null) return;
+    const boss = this.#boss;
+    if (boss === null) {
+      await this.#failEnqueue(analysis.id);
+      return;
+    }
     const jobData: AnalysisJobData = {
       analysisId: analysis.id,
       owner: input.owner,
@@ -808,29 +907,90 @@ class AnalysisServiceImpl implements AnalysisService {
     const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
 
     try {
-      const jobId = await this.#boss.send(this.#queueName, jobData, { singletonKey });
+      const jobId = await boss.send(this.#queueName, jobData, { singletonKey });
       if (jobId !== null) {
-        await this.#database.db
-          .update(analyses)
-          .set({ jobId, updatedAt: new Date(this.#now()) })
-          .where(eq(analyses.id, analysis.id));
+        await this.#recordJob(analysis.id, jobId);
+        return;
       }
+
+      // The exclusive policy holds the key while a created/retry/active job
+      // exists. Reuse our own live job if it survived a lost enqueue write;
+      // otherwise the holder is stale (a different or vanished analysis) and
+      // must be discarded before one resend.
+      const holder = await this.#findLiveJob(singletonKey);
+      if (holder !== undefined) {
+        const holderAnalysisId = (holder.data as Partial<AnalysisJobData> | undefined)?.analysisId;
+        if (holderAnalysisId === analysis.id) {
+          await this.#recordJob(analysis.id, holder.id);
+          return;
+        }
+        await this.#discardJob(holder.id);
+      }
+
+      const resent = await boss.send(this.#queueName, jobData, { singletonKey });
+      if (resent !== null) {
+        await this.#recordJob(analysis.id, resent);
+        return;
+      }
+
+      await this.#failEnqueue(analysis.id);
     } catch (error) {
       this.#logger.error(
         { err: serializeErrorForLog(error), analysisId: analysis.id },
         'failed to enqueue analysis job',
       );
+      await this.#failEnqueue(analysis.id);
     }
   }
 
-  async #handleJob(job: Job<AnalysisJobData>): Promise<void> {
+  async #findLiveJob(singletonKey: string): Promise<JobWithMetadata<AnalysisJobData> | undefined> {
+    const boss = this.#boss;
+    if (boss === null) return undefined;
+    const jobs = await boss.findJobs<AnalysisJobData>(this.#queueName, {
+      key: singletonKey,
+      limit: 20,
+    });
+    return jobs.find(
+      (job) => job.state === 'created' || job.state === 'retry' || job.state === 'active',
+    );
+  }
+
+  async #recordJob(analysisId: string, jobId: string): Promise<void> {
+    await this.#database.db
+      .update(analyses)
+      .set({ jobId, updatedAt: new Date(this.#now()) })
+      .where(eq(analyses.id, analysisId));
+  }
+
+  async #discardJob(jobId: string): Promise<void> {
+    try {
+      await this.#boss?.cancel(this.#queueName, jobId);
+    } catch (error) {
+      this.#logger.warn(
+        { err: serializeErrorForLog(error), jobId },
+        'failed to cancel a stale analysis job',
+      );
+    }
+    await this.#deleteJob(jobId);
+  }
+
+  async #failEnqueue(analysisId: string): Promise<void> {
+    this.#logger.error(
+      { analysisId, code: ENQUEUE_FAILED_CODE },
+      'analysis could not be enqueued; failing it',
+    );
+    await this.#fail(analysisId, ENQUEUE_FAILED_CODE);
+  }
+
+  async #handleJob(job: Job<AnalysisJobData>): Promise<JobResult> {
     const { analysisId, commitSha } = job.data;
-    const started = await this.#startJob(analysisId, job.signal);
+    const started = await this.#startJob(analysisId);
     if (!started) {
       await this.#deleteJob(job.id);
-      return;
+      return { id: job.id, status: 'completed' };
     }
 
+    const jobStartedAt = Date.now();
     let stageChain = Promise.resolve();
     const onStage = (stage: ComputeStage): void => {
       const mapped = stageProgress(stage);
@@ -867,7 +1027,9 @@ class AnalysisServiceImpl implements AnalysisService {
           owner: job.data.owner,
           repo: job.data.repo,
           commitSha,
+          jobStartedAt,
           parseDeadlineMs: this.#parseDeadlineMs,
+          ...(this.#enableMockScenarios ? { enableMockScenarios: true } : {}),
           ...(this.#graphLimits !== undefined ? { graphLimits: this.#graphLimits } : {}),
           ...(token !== undefined ? { token } : {}),
         },
@@ -877,6 +1039,7 @@ class AnalysisServiceImpl implements AnalysisService {
       await stageChain;
       await this.#complete(analysisId, commitSha, result);
       await this.#deleteJob(job.id);
+      return { id: job.id, status: 'completed' };
     } catch (error) {
       await stageChain.catch(() => undefined);
       const computeError =
@@ -884,27 +1047,42 @@ class AnalysisServiceImpl implements AnalysisService {
           ? error
           : new ComputeError('ANALYSIS_FAILED', 'The analysis failed.', true);
 
-      if (computeError.code === 'ANALYSIS_CANCELLED') {
-        await this.#cancel(analysisId);
-        await this.#deleteJob(job.id);
-        return;
+      if (this.#stopping) {
+        return { id: job.id, status: 'failed' };
       }
 
-      if (computeError.transient) {
+      if (computeError.code === 'ANALYSIS_CANCELLED') {
+        const status = await this.#statusOf(analysisId);
+        if (isTerminalStatus(status)) {
+          await this.#deleteJob(job.id);
+          return { id: job.id, status: 'completed' };
+        }
+
+        // No cancel request reached the row: `pg-boss` aborted the signal at
+        // its hard expiry. The pool already terminated the thread, so fail the
+        // analysis once, terminally, and never retry it.
+        this.#logger.error({ analysisId, code: 'ANALYSIS_TIMEOUT' }, 'analysis failed permanently');
+        await this.#fail(analysisId, 'ANALYSIS_TIMEOUT');
+        await this.#deleteJob(job.id);
+        return { id: job.id, status: 'deadletter' };
+      }
+
+      if (computeError.transient && job.retryCount < this.#retryLimit) {
         this.#logger.warn(
-          { analysisId, code: computeError.code },
+          { analysisId, code: computeError.code, retryCount: job.retryCount },
           'transient analysis failure; pg-boss will retry',
         );
-        throw error;
+        return { id: job.id, status: 'failed' };
       }
 
       this.#logger.error({ analysisId, code: computeError.code }, 'analysis failed permanently');
       await this.#fail(analysisId, computeError.code);
       await this.#deleteJob(job.id);
+      return { id: job.id, status: 'deadletter' };
     }
   }
 
-  async #startJob(analysisId: string, _signal: AbortSignal): Promise<boolean> {
+  async #startJob(analysisId: string): Promise<boolean> {
     const now = new Date(this.#now());
 
     return this.#database.db.transaction(async (tx) => {
@@ -913,8 +1091,7 @@ class AnalysisServiceImpl implements AnalysisService {
       if (row === undefined) return false;
       if (row.status !== 'queued' && row.status !== 'running') return false;
 
-      const wasQueued = row.status === 'queued';
-      await tx
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'running',
@@ -923,9 +1100,12 @@ class AnalysisServiceImpl implements AnalysisService {
           startedAt: row.startedAt ?? now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
 
-      if (wasQueued) {
+      if (updated === undefined) return false;
+
+      if (row.status === 'queued') {
         await reportStage(tx, {
           analysisId,
           stage: 'analysis.started',
@@ -937,19 +1117,22 @@ class AnalysisServiceImpl implements AnalysisService {
     });
   }
 
-  async #complete(analysisId: string, sha: string, result: ComputeResult): Promise<void> {
+  async #statusOf(analysisId: string): Promise<AnalysisStatus> {
+    const [row] = await this.#database.db
+      .select({ status: analyses.status })
+      .from(analyses)
+      .where(eq(analyses.id, analysisId))
+      .limit(1);
+    if (row === undefined) throw analysisNotFound();
+    return row.status;
+  }
+
+  async #complete(analysisId: string, sha: string, result: ComputeResult): Promise<boolean> {
     const now = new Date(this.#now());
 
-    await this.#database.db.transaction(async (tx) => {
-      await tx
-        .insert(graphSnapshots)
-        .values({ analysisId, sha, bytes: result.body })
-        .onConflictDoUpdate({
-          target: graphSnapshots.analysisId,
-          set: { sha, bytes: result.body },
-        });
-
-      await tx
+    return this.#database.db.transaction(async (tx) => {
+      // Never overwrite a row that a cancel or another attempt already settled.
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'completed',
@@ -964,20 +1147,33 @@ class AnalysisServiceImpl implements AnalysisService {
           completedAt: now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
+
+      if (updated === undefined) return false;
+
+      await tx
+        .insert(graphSnapshots)
+        .values({ analysisId, sha, bytes: result.body })
+        .onConflictDoUpdate({
+          target: graphSnapshots.analysisId,
+          set: { sha, bytes: result.body },
+        });
 
       await reportStage(tx, {
         analysisId,
         stage: 'analysis.completed',
         progress: STAGE_PROGRESS['analysis.completed'],
       });
+
+      return true;
     });
   }
 
-  async #fail(analysisId: string, code: string): Promise<void> {
+  async #fail(analysisId: string, code: string): Promise<boolean> {
     const now = new Date(this.#now());
-    await this.#database.db.transaction(async (tx) => {
-      await tx
+    return this.#database.db.transaction(async (tx) => {
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'failed',
@@ -987,19 +1183,24 @@ class AnalysisServiceImpl implements AnalysisService {
           completedAt: now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
+
+      if (updated === undefined) return false;
+
       await reportStage(tx, {
         analysisId,
         stage: 'analysis.failed',
         progress: STAGE_PROGRESS['analysis.failed'],
       });
+      return true;
     });
   }
 
-  async #cancel(analysisId: string): Promise<void> {
+  async #cancelIfActive(analysisId: string): Promise<boolean> {
     const now = new Date(this.#now());
-    await this.#database.db.transaction(async (tx) => {
-      await tx
+    return this.#database.db.transaction(async (tx) => {
+      const [updated] = await tx
         .update(analyses)
         .set({
           status: 'cancelled',
@@ -1008,12 +1209,17 @@ class AnalysisServiceImpl implements AnalysisService {
           completedAt: now,
           updatedAt: now,
         })
-        .where(eq(analyses.id, analysisId));
+        .where(and(eq(analyses.id, analysisId), inArray(analyses.status, ['queued', 'running'])))
+        .returning({ id: analyses.id });
+
+      if (updated === undefined) return false;
+
       await reportStage(tx, {
         analysisId,
         stage: 'analysis.cancelled',
         progress: STAGE_PROGRESS['analysis.cancelled'],
       });
+      return true;
     });
   }
 

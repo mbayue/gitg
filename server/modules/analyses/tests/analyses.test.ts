@@ -5,20 +5,25 @@ import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
 import {
+  ANALYZER_VERSION,
   type AnalysisService,
+  type AnalysisServiceOptions,
   createAnalysisService,
   decryptToken,
   encryptToken,
   loadProductionParserInput,
 } from '@server/modules/analyses';
-import { createRepositoryService } from '@server/modules/repositories';
+import { createRepositoryService, type RepositoryService } from '@server/modules/repositories';
+import { MOCK_MAIN_SHA, MOCK_UPSTREAM_MARKER } from '@server/modules/repositories/github-client';
 import {
+  type AnalysisPollPayload,
   captureLogs,
   type LogCapture,
   resolveTestDatabaseUrl,
   waitForAnalysisCompletion,
 } from '@server/test-helpers';
 import { MultiDirectedGraph } from 'graphology';
+import { PgBoss } from 'pg-boss';
 import type { Logger } from 'pino';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
@@ -43,17 +48,31 @@ let analysisService: AnalysisService;
 let app: ReturnType<typeof createApp>;
 let logs: LogCapture;
 let logger: Logger;
+let repositoryService: RepositoryService;
+let lifecycleServiceSequence = 0;
 
 function request(path: string, init?: RequestInit): Request {
   return new Request(`http://localhost${path}`, init);
 }
 
-function analyzeRequest(ref?: string, headers: Record<string, string> = {}): Request {
-  return request('/api/v1/repositories/mock/gitg/analyze', {
+function analyzeRepoRequest(
+  repo: string,
+  ref?: string,
+  headers: Record<string, string> = {},
+): Request {
+  return request(`/api/v1/repositories/mock/${repo}/analyze`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(ref === undefined ? {} : { ref }),
   });
+}
+
+function analyzeRequest(ref?: string, headers: Record<string, string> = {}): Request {
+  return analyzeRepoRequest('gitg', ref, headers);
+}
+
+function cancelRequest(id: string): Request {
+  return request(`/api/v1/analyses/${id}/cancel`, { method: 'POST' });
 }
 
 async function analysisIdFrom(response: Response): Promise<string> {
@@ -65,6 +84,161 @@ async function analysisIdFrom(response: Response): Promise<string> {
   return id;
 }
 
+async function readAnalysis(
+  target: { handle(request: Request): Promise<Response> },
+  analysisId: string,
+): Promise<AnalysisPollPayload> {
+  const response = await target.handle(request(`/api/v1/analyses/${analysisId}`));
+  if (response.status !== 200) {
+    throw new Error(
+      `Reading analysis ${analysisId} failed: ${response.status} ${await response.text()}`,
+    );
+  }
+  const body = (await response.json()) as { data: AnalysisPollPayload };
+  return body.data;
+}
+
+async function waitForStatus(
+  target: { handle(request: Request): Promise<Response> },
+  analysisId: string,
+  statuses: readonly string[],
+  timeoutMs = 15_000,
+): Promise<AnalysisPollPayload> {
+  const deadline = Date.now() + timeoutMs;
+  let last: AnalysisPollPayload | undefined;
+  while (Date.now() < deadline) {
+    last = await readAnalysis(target, analysisId);
+    if (statuses.includes(last.status)) return last;
+    await Bun.sleep(25);
+  }
+  throw new Error(
+    `Analysis ${analysisId} did not reach ${statuses.join('/')} within ${timeoutMs}ms (last: ${last?.status ?? 'unknown'}).`,
+  );
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await Bun.sleep(25);
+  }
+  throw new Error(`Condition was not met within ${timeoutMs}ms.`);
+}
+
+async function eventStages(analysisId: string): Promise<string[]> {
+  const rows = await database.pool.query<{ stage: string }>(
+    'SELECT stage FROM analysis_events WHERE analysis_id = $1 ORDER BY seq',
+    [analysisId],
+  );
+  return rows.rows.map((row) => row.stage);
+}
+
+/** Live `pg-boss` jobs (created/retry/active) still carrying this analysis id. */
+async function liveJobCountFor(analysisId: string): Promise<number> {
+  const rows = await database.pool.query<{ count: number }>(
+    `SELECT count(*)::int AS count
+     FROM pgboss.job_common
+     WHERE data->>'analysisId' = $1 AND state IN ('created', 'retry', 'active')`,
+    [analysisId],
+  );
+  return rows.rows[0]?.count ?? 0;
+}
+
+/** Waits for the handler's settlement to remove the analysis's live job. */
+async function expectNoLiveJob(analysisId: string, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  let count = await liveJobCountFor(analysisId);
+  while (count > 0 && Date.now() < deadline) {
+    await Bun.sleep(25);
+    count = await liveJobCountFor(analysisId);
+  }
+  expect(count).toBe(0);
+}
+
+/** Seeds a live job for `mock/gitg`'s key that no analysis row owns. */
+async function seedStaleAnalysisJob(): Promise<string> {
+  const boss = new PgBoss({ connectionString: TEST_DATABASE_URL, schema: 'pgboss' });
+  boss.on('error', () => undefined);
+  await boss.start();
+  try {
+    const jobId = await boss.send(
+      QUEUE_NAME,
+      {
+        analysisId: crypto.randomUUID(),
+        owner: 'mock',
+        repo: 'gitg',
+        commitSha: MOCK_MAIN_SHA,
+      },
+      {
+        singletonKey: `mock/gitg@${MOCK_MAIN_SHA}@public@${ANALYZER_VERSION}`,
+        startAfter: new Date(Date.now() + 60_000),
+      },
+    );
+    if (jobId === null) throw new Error('failed to seed a stale analysis job');
+    return jobId;
+  } finally {
+    await boss.stop({ graceful: true });
+  }
+}
+
+function readyWorkerCount(): number {
+  return logs.entries().filter((entry) => entry.msg === 'compute worker ready').length;
+}
+
+function buildApp(
+  service: AnalysisService,
+  serviceRepository: RepositoryService = repositoryService,
+): ReturnType<typeof createApp> {
+  const env = parseEnv(TEST_ENV);
+  return createApp({
+    env,
+    logger,
+    checkHealth: () => Promise.resolve({ ok: true, database: 'ok', pgvector: true }),
+    repositoryService: serviceRepository,
+    analysisService: service,
+  });
+}
+
+/**
+ * Boots a dedicated service on its own pg-boss queue so lifecycle scenarios
+ * can inject short durations without disturbing the shared inline consumer.
+ * Both the app-side and compute-thread repository services opt into the mock
+ * scenarios; production wiring never sets either flag.
+ */
+async function withLifecycleService(
+  options: Partial<AnalysisServiceOptions>,
+  run: (target: ReturnType<typeof createApp>) => Promise<void>,
+): Promise<void> {
+  lifecycleServiceSequence += 1;
+  const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+  const scenarioRepositoryService = createRepositoryService({
+    hmacSecret: SECRET,
+    logger,
+    enableMockScenarios: true,
+  });
+  const service = createAnalysisService({
+    database,
+    databaseUrl: TEST_DATABASE_URL,
+    repositoryService: scenarioRepositoryService,
+    logger,
+    hmacSecret: SECRET,
+    workerMode: 'inline',
+    jobTimeoutMs: 30_000,
+    parseDeadlineMs: 20_000,
+    queueName: `analysis_lifecycle_${lifecycleServiceSequence}_${suffix}`,
+    queue: { retryLimit: 2, retryDelaySeconds: 0, retryDelayMaxSeconds: 0 },
+    enableMockScenarios: true,
+    ...options,
+  });
+  const target = buildApp(service, scenarioRepositoryService);
+  await service.start();
+  try {
+    await run(target);
+  } finally {
+    await service.stop();
+  }
+}
+
 beforeAll(async () => {
   await runMigrations(TEST_DATABASE_URL);
 
@@ -72,7 +246,7 @@ beforeAll(async () => {
   logs = captureLogs();
   logger = createLogger({ level: env.LOG_LEVEL, destination: logs.destination });
   database = createDatabase(TEST_DATABASE_URL, { logger });
-  const repositoryService = createRepositoryService({ hmacSecret: SECRET, logger });
+  repositoryService = createRepositoryService({ hmacSecret: SECRET, logger });
 
   analysisService = createAnalysisService({
     database,
@@ -87,13 +261,7 @@ beforeAll(async () => {
   });
   await analysisService.start();
 
-  app = createApp({
-    env,
-    logger,
-    checkHealth: () => Promise.resolve({ ok: true, database: 'ok', pgvector: true }),
-    repositoryService,
-    analysisService,
-  });
+  app = buildApp(analysisService);
 }, 60_000);
 
 afterAll(async () => {
@@ -117,6 +285,7 @@ describe('POST /repositories/:owner/:repo/analyze', () => {
     const analysis = await waitForAnalysisCompletion(app, analysisId);
     expect(analysis.status).toBe('completed');
     expect(analysis.commitSha).toBeTypeOf('string');
+    await expectNoLiveJob(analysisId);
 
     const events = await database.pool.query<{ seq: number; stage: string }>(
       'SELECT seq, stage FROM analysis_events WHERE analysis_id = $1 ORDER BY seq',
@@ -382,4 +551,265 @@ describe('token encryption', () => {
     const tampered = [parts[0], parts[1], parts[2], tamperedCiphertext].join('.');
     expect(() => decryptToken(key, tampered)).toThrow();
   });
+});
+
+describe('job lifecycle: mock scenario gate', () => {
+  it('does not route lifecycle scenarios to the mock adapter without the opt-in', async () => {
+    const calls: string[] = [];
+    const notFoundFetch = (async (input: Parameters<typeof fetch>[0]) => {
+      calls.push(String(input));
+      return new Response(JSON.stringify({ message: 'Not Found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const gatedRepositoryService = createRepositoryService({
+      hmacSecret: SECRET,
+      logger,
+      fetch: notFoundFetch,
+    });
+    const service = createAnalysisService({
+      database,
+      databaseUrl: TEST_DATABASE_URL,
+      repositoryService: gatedRepositoryService,
+      logger,
+      hmacSecret: SECRET,
+      workerMode: 'off',
+      queueName: `analysis_gate_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`,
+    });
+    const target = buildApp(service, gatedRepositoryService);
+    await service.start();
+    try {
+      const response = await target.handle(analyzeRepoRequest('gitg-stuck'));
+      expect(response.status).toBe(404);
+      expect(response.headers.get('content-type')).toBe('application/problem+json');
+      // Reached the real GitHub client with the injected fetch, never the mock.
+      expect(calls.length).toBeGreaterThan(0);
+
+      const rows = await database.pool.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM analyses',
+      );
+      expect(rows.rows[0]?.count).toBe(0);
+    } finally {
+      await service.stop();
+    }
+  }, 30_000);
+});
+
+describe('job lifecycle: cancel', () => {
+  it('cancels a queued analysis immediately without starting compute', async () => {
+    await withLifecycleService({ workerMode: 'off' }, async (target) => {
+      const analyze = await target.handle(analyzeRequest());
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      const cancel = await target.handle(cancelRequest(analysisId));
+      expect(cancel.status).toBe(202);
+      const body = (await cancel.json()) as { data: { analysisId: string; status: string } };
+      expect(body.data.analysisId).toBe(analysisId);
+      expect(body.data.status).toBe('cancelled');
+
+      const analysis = await readAnalysis(target, analysisId);
+      expect(analysis.status).toBe('cancelled');
+      await expectNoLiveJob(analysisId);
+
+      const stages = await eventStages(analysisId);
+      expect(stages).not.toContain('analysis.started');
+      expect(stages.at(-1)).toBe('analysis.cancelled');
+    });
+  }, 30_000);
+
+  it('returns 409 when the analysis already finished', async () => {
+    const analyze = await app.handle(analyzeRequest());
+    const analysisId = await analysisIdFrom(analyze);
+    await waitForAnalysisCompletion(app, analysisId);
+
+    const cancel = await app.handle(cancelRequest(analysisId));
+    expect(cancel.status).toBe(409);
+    expect(cancel.headers.get('content-type')).toBe('application/problem+json');
+    const body = (await cancel.json()) as { type: string; status: number };
+    expect(body.status).toBe(409);
+    expect(body.type).toContain('analysis-already-finished');
+  }, 60_000);
+
+  it('cancels a running analysis, replaces its thread, and completes a new attempt', async () => {
+    await withLifecycleService({ jobTimeoutMs: 30_000 }, async (target) => {
+      const readyBefore = readyWorkerCount();
+
+      const analyze = await target.handle(analyzeRepoRequest('gitg-slow'));
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      await waitForStatus(target, analysisId, ['running']);
+
+      const cancelStarted = Date.now();
+      const cancel = await target.handle(cancelRequest(analysisId));
+      expect(cancel.status).toBe(202);
+
+      const cancelled = await waitForStatus(target, analysisId, ['cancelled'], 8_000);
+      expect(cancelled.status).toBe('cancelled');
+      expect(Date.now() - cancelStarted).toBeLessThan(8_000);
+      await expectNoLiveJob(analysisId);
+
+      const stages = await eventStages(analysisId);
+      expect(stages).toContain('analysis.cancelled');
+      expect(stages).not.toContain('analysis.completed');
+
+      // The signal abort terminates the thread and a warm replacement is spawned.
+      await waitFor(() => readyWorkerCount() >= readyBefore + 1, 8_000);
+      expect(readyWorkerCount()).toBe(readyBefore + 1);
+
+      const retry = await target.handle(analyzeRepoRequest('gitg-slow'));
+      expect(retry.status).toBe(202);
+      const retryId = await analysisIdFrom(retry);
+      expect(retryId).not.toBe(analysisId);
+
+      const completed = await waitForStatus(target, retryId, ['completed'], 20_000);
+      expect(completed.status).toBe('completed');
+      // The replacement served the next analysis; a late `close` from the
+      // terminated thread must not have cleared it and forced a third spawn.
+      expect(readyWorkerCount()).toBe(readyBefore + 1);
+    });
+  }, 60_000);
+
+  it('documents the cancel route', async () => {
+    const response = await app.handle(request('/openapi/json'));
+    const spec = (await response.json()) as {
+      paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+    };
+    const operation = spec.paths['/api/v1/analyses/{id}/cancel']?.post;
+    expect(operation).toBeDefined();
+    expect(operation?.responses).toHaveProperty('202');
+    expect(operation?.responses).toHaveProperty('404');
+    expect(operation?.responses).toHaveProperty('409');
+  });
+});
+
+describe('job lifecycle: deadlines and timeouts', () => {
+  it('completes truncated with a deadline_exceeded diagnostic at the parse deadline', async () => {
+    await withLifecycleService({ parseDeadlineMs: -1 }, async (target) => {
+      const analyze = await target.handle(analyzeRequest());
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      const analysis = await waitForAnalysisCompletion(target, analysisId);
+      expect(analysis.status).toBe('completed');
+      expect(analysis.truncated).toBe(true);
+
+      const diagnostics = analysis.diagnostics as Array<{ code: string }>;
+      expect(diagnostics.some((diagnostic) => diagnostic.code === 'deadline_exceeded')).toBe(true);
+    });
+  }, 60_000);
+
+  it('fails a stuck thread with ANALYSIS_TIMEOUT and never retries it', async () => {
+    await withLifecycleService({ jobTimeoutMs: 600 }, async (target) => {
+      const readyBefore = readyWorkerCount();
+
+      const analyze = await target.handle(analyzeRepoRequest('gitg-stuck'));
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      const failed = await waitForStatus(target, analysisId, ['failed'], 10_000);
+      expect(failed.status).toBe('failed');
+      expect(failed.errorCode).toBe('ANALYSIS_TIMEOUT');
+      await expectNoLiveJob(analysisId);
+
+      await waitFor(() => readyWorkerCount() >= readyBefore + 1, 8_000);
+      expect(readyWorkerCount()).toBe(readyBefore + 1);
+
+      // Longer than the injected retry delays: a retry would add another event.
+      await Bun.sleep(700);
+      const stages = await eventStages(analysisId);
+      expect(stages.filter((stage) => stage === 'analysis.failed')).toHaveLength(1);
+
+      const again = await readAnalysis(target, analysisId);
+      expect(again.status).toBe('failed');
+      expect(again.errorCode).toBe('ANALYSIS_TIMEOUT');
+    });
+  }, 30_000);
+});
+
+describe('job lifecycle: retries', () => {
+  it('retries an injected GitHub 503 and then completes', async () => {
+    await withLifecycleService({}, async (target) => {
+      const analyze = await target.handle(analyzeRepoRequest('gitg-flaky'));
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      const analysis = await waitForAnalysisCompletion(target, analysisId);
+      expect(analysis.status).toBe('completed');
+      await expectNoLiveJob(analysisId);
+
+      const retried = logs
+        .entries()
+        .some(
+          (entry) =>
+            entry.msg === 'transient analysis failure; pg-boss will retry' &&
+            entry.analysisId === analysisId,
+        );
+      expect(retried).toBe(true);
+    });
+  }, 30_000);
+
+  it('fails an injected GitHub 404 at once with a stable code and no upstream text', async () => {
+    await withLifecycleService({}, async (target) => {
+      const analyze = await target.handle(analyzeRepoRequest('gitg-missing'));
+      expect(analyze.status).toBe(202);
+      const analysisId = await analysisIdFrom(analyze);
+
+      const failed = await waitForStatus(target, analysisId, ['failed'], 10_000);
+      expect(failed.status).toBe('failed');
+      expect(failed.errorCode).toBe('REPO_NOT_FOUND');
+      await expectNoLiveJob(analysisId);
+
+      await Bun.sleep(500);
+      const stages = await eventStages(analysisId);
+      expect(stages.filter((stage) => stage === 'analysis.failed')).toHaveLength(1);
+
+      expect(JSON.stringify(failed)).not.toContain(MOCK_UPSTREAM_MARKER);
+      expect(JSON.stringify(logs.entries())).not.toContain(MOCK_UPSTREAM_MARKER);
+    });
+  }, 30_000);
+
+  it('lets a new attempt for the same commit start and complete after a failure', async () => {
+    await withLifecycleService({}, async (target) => {
+      const first = await target.handle(analyzeRepoRequest('gitg-fail-3'));
+      expect(first.status).toBe(202);
+      const firstId = await analysisIdFrom(first);
+
+      const failed = await waitForStatus(target, firstId, ['failed'], 15_000);
+      expect(failed.errorCode).toBe('GITHUB_UNAVAILABLE');
+      await expectNoLiveJob(firstId);
+
+      const second = await target.handle(analyzeRepoRequest('gitg-fail-3'));
+      expect(second.status).toBe(202);
+      const secondId = await analysisIdFrom(second);
+      expect(secondId).not.toBe(firstId);
+
+      const completed = await waitForStatus(target, secondId, ['completed'], 20_000);
+      expect(completed.status).toBe('completed');
+      await expectNoLiveJob(secondId);
+    });
+  }, 60_000);
+});
+
+describe('job lifecycle: enqueue recovery', () => {
+  it('discards a stale live job for the same key and completes the analyze', async () => {
+    const staleJobId = await seedStaleAnalysisJob();
+
+    const response = await app.handle(analyzeRequest());
+    expect(response.status).toBe(202);
+    const analysisId = await analysisIdFrom(response);
+
+    const analysis = await waitForAnalysisCompletion(app, analysisId);
+    expect(analysis.status).toBe('completed');
+    await expectNoLiveJob(analysisId);
+
+    const stale = await database.pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM pgboss.job_common WHERE id = $1',
+      [staleJobId],
+    );
+    expect(stale.rows[0]?.count).toBe(0);
+  }, 60_000);
 });

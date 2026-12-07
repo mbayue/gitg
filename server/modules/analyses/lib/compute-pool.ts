@@ -151,6 +151,9 @@ export class ComputePool {
       let ready = false;
 
       worker.onmessage = (event: MessageEvent<ComputeWorkerMessage>) => {
+        // A terminated worker can still deliver queued messages; only the
+        // current worker may settle the active job.
+        if (this.#worker !== worker) return;
         const message = event.data;
         if (message.type === 'ready') {
           if (!ready) {
@@ -164,6 +167,7 @@ export class ComputePool {
       };
 
       worker.addEventListener('error', (event: Event) => {
+        if (this.#worker !== worker) return;
         const error = event instanceof ErrorEvent ? event.error : new Error('Compute worker error');
         if (!ready) {
           ready = true;
@@ -173,6 +177,9 @@ export class ComputePool {
       });
 
       worker.addEventListener('close', () => {
+        // Replacement must not depend on `close`, and a late close from a
+        // terminated worker must never clear the replacement.
+        if (this.#worker !== worker) return;
         if (!ready) {
           ready = true;
           reject(new Error('The compute worker closed before it was ready.'));
