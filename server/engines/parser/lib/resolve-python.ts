@@ -8,6 +8,8 @@ const INIT_MODULE = '__init__.py';
 
 export interface PythonResolutionContext {
   readonly roots: readonly string[];
+  /** The roots as a set, so a relative import can tell whether its directory is a source root. */
+  readonly rootSet: ReadonlySet<string>;
   readonly hasFile: (path: string) => boolean;
   /** Every directory present in the snapshot, so a missing prefix stops a walk at once. */
   readonly directories: ReadonlySet<string>;
@@ -53,6 +55,7 @@ export function createPythonResolutionContext(
 
   return {
     roots,
+    rootSet: new Set(roots),
     hasFile: (path) => run.hasFile(path),
     directories,
     absoluteCache: new Map<string, ImportResolution>(),
@@ -114,11 +117,12 @@ function moduleFileAt(
   modulePath: string,
   context: PythonResolutionContext,
 ): ImportResolution | undefined {
-  const source = `${modulePath}.py`;
-  if (context.hasFile(source)) return { kind: 'file', targetPath: source };
-
+  // A regular package (`foo/__init__.py`) wins over a same-named module (`foo.py`).
   const init = joinPath(modulePath, INIT_MODULE);
   if (context.hasFile(init)) return { kind: 'file', targetPath: init };
+
+  const source = `${modulePath}.py`;
+  if (context.hasFile(source)) return { kind: 'file', targetPath: source };
   return undefined;
 }
 
@@ -128,6 +132,13 @@ function resolveRelative(
   context: PythonResolutionContext,
   implicitModule: boolean,
 ): ImportResolution {
+  const directory = directorySegments(fromPath).join('/');
+  // A file directly at a source root without `__init__.py` is not part of a
+  // package, so a relative import there has no package to resolve against.
+  if (context.rootSet.has(directory) && !context.hasFile(joinPath(directory, INIT_MODULE))) {
+    return { kind: 'unresolved' };
+  }
+
   let dots = 0;
   while (specifier[dots] === '.') dots += 1;
 
@@ -157,13 +168,14 @@ function moduleFile(
 ): ImportResolution | undefined {
   const modulePath = [...base, ...segments].join('/');
 
+  // A regular package (`foo/__init__.py`) wins over a same-named module (`foo.py`).
+  const init = joinPath(modulePath, INIT_MODULE);
+  if (context.hasFile(init)) return { kind: 'file', targetPath: init };
+
   if (segments.length > 0) {
     const source = `${modulePath}.py`;
     if (context.hasFile(source)) return { kind: 'file', targetPath: source };
   }
-
-  const init = joinPath(modulePath, INIT_MODULE);
-  if (context.hasFile(init)) return { kind: 'file', targetPath: init };
 
   return undefined;
 }

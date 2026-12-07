@@ -142,7 +142,7 @@ describe('Cargo workspace packages', () => {
     ]);
   });
 
-  it('honours a leading ! in members as an exclusion, like npm workspaces', async () => {
+  it('treats a !-prefixed member as a literal glob that matches nothing', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
       file('Cargo.toml', '[workspace]\nmembers = ["crates/*", "!crates/legacy"]\n'),
@@ -151,7 +151,8 @@ describe('Cargo workspace packages', () => {
       file('crates/a/src/lib.rs', ''),
     ]);
 
-    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['', 'crates/a']);
+    // Cargo has no `!` exclusion in members, so the legacy crate still matches `crates/*`.
+    expect(result.packages.map((pkg) => pkg.rootPath)).toEqual(['', 'crates/a', 'crates/legacy']);
   });
 
   it('matches a nested workspace members and exclude globs relative to its own directory', async () => {
@@ -310,10 +311,7 @@ describe('Rust ImportReferences', () => {
       kind: 'file',
       targetPath: 'src/net/http.rs',
     });
-    expect(resolutions.get('super::foo::Other')).toEqual({
-      kind: 'file',
-      targetPath: 'src/foo.rs',
-    });
+    expect(resolutions.get('super::foo::Other')).toEqual({ kind: 'unresolved' });
     expect(resolutions.get('self::net::http::Status')).toEqual({
       kind: 'file',
       targetPath: 'src/net/http.rs',

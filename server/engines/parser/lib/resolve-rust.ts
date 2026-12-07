@@ -127,6 +127,8 @@ function resolveSuperPath(
     base.pop();
     levels -= 1;
   }
+  // `super` above the crate root names no module; Rust rejects it.
+  if (levels > 0) return { kind: 'unresolved' };
 
   return resolveModulePath(remaining, base.join('/'), run);
 }

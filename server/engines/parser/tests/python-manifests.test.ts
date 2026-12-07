@@ -125,6 +125,26 @@ describe('pyproject.toml dependencies', () => {
     expect(result.diagnostics).toEqual([]);
   });
 
+  it('parses a triple-quoted string next to an oversized integer', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'pyproject.toml',
+        [
+          '[project]',
+          'dependencies = ["requests>=2.31.0"]',
+          '',
+          '[tool.demo]',
+          'd = """"12345678901234567890"""""',
+          'big = 18446744073709551616',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([['requests', '>=2.31.0', 'prod', 'pyproject.toml']]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
   it('marks a dependency group that includes a missing group as malformed', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([
@@ -143,6 +163,21 @@ describe('pyproject.toml dependencies', () => {
     expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
       ['pyproject.toml', 'manifest_malformed'],
     ]);
+  });
+
+  it('marks an invalid specifier clause as malformed and keeps the valid dependencies', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'pyproject.toml',
+        ['[project]', 'dependencies = ["pkg>=1 invalid", "requests>=2"]'].join('\n'),
+      ),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
+      ['pyproject.toml', 'manifest_malformed'],
+    ]);
+    expect(rows(result.dependencies)).toEqual([['requests', '>=2', 'prod', 'pyproject.toml']]);
   });
 
   it('round-trips prototype-like dependency names as ordinary names', async () => {
@@ -373,5 +408,38 @@ describe('requirements.txt dependencies', () => {
 
     expect(rows(result.dependencies)).toEqual([['numpy', '==2.0.0', 'prod', 'requirements.txt']]);
     expect(result.diagnostics).toEqual([]);
+  });
+
+  it('cuts a requirement line at the first per-requirement pip option', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'requirements.txt',
+        [
+          'pillow==9.0.0 --no-binary=:all:',
+          'foo==1.0 --config-settings status.additional=1',
+          'numpy==2.0.0 -i https://example.com/simple',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(rows(result.dependencies)).toEqual([
+      ['foo', '==1.0', 'prod', 'requirements.txt'],
+      ['numpy', '==2.0.0', 'prod', 'requirements.txt'],
+      ['pillow', '==9.0.0', 'prod', 'requirements.txt'],
+    ]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('rejects a specifier clause that is not operator plus version', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('requirements.txt', 'pkg>=1 invalid\ndjango>=4.2\n'),
+    ]);
+
+    expect(result.diagnostics.map((diag) => [diag.path, diag.code])).toEqual([
+      ['requirements.txt', 'manifest_malformed'],
+    ]);
+    expect(rows(result.dependencies)).toEqual([['django', '>=4.2', 'prod', 'requirements.txt']]);
   });
 });

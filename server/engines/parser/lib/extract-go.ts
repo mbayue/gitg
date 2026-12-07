@@ -83,9 +83,13 @@ function unescapeGoString(text: string): string {
       const width = escaped === 'x' ? 2 : escaped === 'u' ? 4 : 8;
       const digits = text.slice(index + 2, index + 2 + width);
       if (digits.length === width && /^[0-9a-fA-F]+$/.test(digits)) {
-        out += String.fromCodePoint(Number.parseInt(digits, 16));
-        index += 2 + width;
-        continue;
+        const codePoint = Number.parseInt(digits, 16);
+        // `String.fromCodePoint` throws above U+10FFFF; keep such an escape as written.
+        if (codePoint <= 0x10ffff) {
+          out += String.fromCodePoint(codePoint);
+          index += 2 + width;
+          continue;
+        }
       }
     } else if (escaped >= '0' && escaped <= '7') {
       const digits = text.slice(index + 1, index + 4);

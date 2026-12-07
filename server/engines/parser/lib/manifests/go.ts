@@ -22,6 +22,9 @@ const GO_WORK_DIRECTIVES: ReadonlySet<string> = new Set([
   'godebug',
 ]);
 
+/** go.mod directives whose parenthesised form is accepted but its contents skipped. */
+const GO_MOD_SKIP_BLOCKS: ReadonlySet<string> = new Set(['retract', 'tool', 'godebug', 'ignore']);
+
 interface GoRequire {
   readonly path: string;
   readonly version: string;
@@ -35,7 +38,7 @@ interface GoReplace {
   readonly toVersion?: string;
 }
 
-type GoBlock = 'require' | 'replace' | 'exclude' | 'use' | null;
+type GoBlock = 'require' | 'replace' | 'exclude' | 'use' | 'skip' | null;
 
 export function isGoModPath(path: string): boolean {
   return baseName(path) === 'go.mod';
@@ -63,6 +66,7 @@ export function parseGoMod(path: string, content: string, run: ParseRun): void {
         block = null;
         continue;
       }
+      if (block === 'skip') continue;
       const tokens = tokenize(line);
       if (block === 'require') {
         const requirement = parseRequire(tokens, comment);
@@ -101,9 +105,18 @@ export function parseGoMod(path: string, content: string, run: ParseRun): void {
       continue;
     }
 
+    if (GO_MOD_SKIP_BLOCKS.has(directive)) {
+      if (tokens.length === 2 && tokens[1] === '(') block = 'skip';
+      continue;
+    }
+
     if (directive === 'module') {
       const value = tokens[1];
       if (value === undefined) {
+        malformed = true;
+        continue;
+      }
+      if (modulePath !== undefined) {
         malformed = true;
         continue;
       }

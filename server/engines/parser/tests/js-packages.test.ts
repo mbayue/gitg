@@ -162,4 +162,24 @@ describe('package.json dependencies', () => {
       ['vitest', 'dev', '2.0.0', 'tools/fixtures/package.json', 'tools/fixtures'],
     ]);
   });
+
+  it('caps dependency collection while parsing 200 large package.json manifests', async () => {
+    const engine = await loadTestEngine();
+    const dependencies: Record<string, string> = {};
+    for (let index = 0; index < 20_000; index += 1) dependencies[`dep-${index}`] = '1.0.0';
+    const content = JSON.stringify({ name: 'pkg', dependencies });
+    const files = Array.from({ length: 200 }, (_unused, index) =>
+      file(`m${index}/package.json`, content),
+    );
+
+    const start = performance.now();
+    const result = await engine.parseSnapshot(files);
+    const elapsed = performance.now() - start;
+
+    expect(result.dependencies).toHaveLength(400_000);
+    expect(result.diagnostics.filter((diag) => diag.code === 'dependencies_capped')).toHaveLength(
+      200,
+    );
+    expect(elapsed).toBeLessThan(20_000);
+  });
 });

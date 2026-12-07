@@ -285,6 +285,25 @@ describe('Go ImportReferences', () => {
       { kind: 'unresolved' },
     ]);
   });
+
+  it('keeps a \\U escape above U+10FFFF as written instead of dropping the imports', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/m\n'),
+      file(
+        'main.go',
+        'package main\n\nimport (\n\t"example.com/m/x\\U00110000"\n\t"example.com/m/y"\n)\n',
+      ),
+      file('x/x.go', 'package x\n'),
+      file('y/y.go', 'package y\n'),
+    ]);
+
+    expect(result.importReferences.map((ref) => ref.specifier)).toEqual([
+      'example.com/m/x\\U00110000',
+      'example.com/m/y',
+    ]);
+    expect(result.diagnostics.map((diag) => diag.code)).not.toContain('source_parse_failed');
+  });
 });
 
 describe('malformed Go manifests', () => {
@@ -411,6 +430,49 @@ describe('Go manifest edge cases', () => {
       kind: 'directory',
       targetPath: 'app',
     });
+  });
+
+  it('accepts retract, tool, godebug, and ignore blocks and single-line forms', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'go.mod',
+        [
+          'module example.com/m',
+          'go 1.23',
+          'retract (',
+          '\tv1.0.0',
+          '\t[v1.1.0, v1.2.0]',
+          ')',
+          'retract v0.9.0',
+          'tool (',
+          '\texample.com/cmd/foo',
+          ')',
+          'tool example.com/cmd/bar',
+          'godebug (',
+          '\tdefault=go1.21',
+          ')',
+          'godebug old=go1.20',
+          'ignore (',
+          '\t./generated',
+          ')',
+          'ignore ./vendor',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.packages.map((pkg) => pkg.name)).toEqual(['example.com/m']);
+  });
+
+  it('marks a second module line malformed and keeps the first module path', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('go.mod', 'module example.com/first\nmodule example.com/second\n'),
+    ]);
+
+    expect(result.diagnostics.map((diag) => diag.code)).toContain('manifest_malformed');
+    expect(result.packages.map((pkg) => pkg.name)).toEqual(['example.com/first']);
   });
 });
 

@@ -21,10 +21,13 @@ export function parseDockerfile(path: string, content: string, run: ParseRun): v
     const image = args[0];
     if (image === undefined) continue;
 
+    // A stage alias only shadows a later reference; `FROM ubuntu AS ubuntu`
+    // still records the base image because no earlier stage owns the name.
+    const isEarlierStage = stages.has(image.toLowerCase());
     if (args.length >= 3 && args[1]?.toUpperCase() === 'AS' && args[2] !== undefined) {
       stages.add(args[2].toLowerCase());
     }
-    if (stages.has(image.toLowerCase()) || image.toLowerCase() === 'scratch') continue;
+    if (isEarlierStage || image.toLowerCase() === 'scratch') continue;
     if (image.includes('$')) continue;
 
     const reference = splitImageReference(image);

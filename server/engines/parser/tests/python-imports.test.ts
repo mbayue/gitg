@@ -104,6 +104,52 @@ describe('Python ImportReference extraction', () => {
       ['.missing', 1, 'unresolved', 'unresolved'],
     ]);
   });
+
+  it('marks a relative import from a file at a source root with no __init__.py unresolved', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('main.py', 'from . import sibling\n'),
+      file('sibling.py', ''),
+      file('src/nested.py', 'from . import sibling\n'),
+      file('src/sibling.py', ''),
+    ]);
+
+    expect(resolutions(result.importReferences)).toEqual([
+      ['.sibling', 1, 'unresolved', 'unresolved'],
+      ['.sibling', 1, 'unresolved', 'unresolved'],
+    ]);
+  });
+
+  it('prefers foo/__init__.py over foo.py for absolute and relative imports', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('main.py', 'import foo\n'),
+      file('foo.py', ''),
+      file('foo/__init__.py', ''),
+      file('pkg/mod.py', 'from . import bar\n'),
+      file('pkg/__init__.py', ''),
+      file('pkg/bar.py', ''),
+      file('pkg/bar/__init__.py', ''),
+    ]);
+
+    expect(resolutions(result.importReferences)).toEqual([
+      ['foo', 1, 'foo/__init__.py', 'file'],
+      ['.bar', 1, 'pkg/bar/__init__.py', 'file'],
+    ]);
+  });
+
+  it('strips whitespace inside dotted import names', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file('main.py', 'import pkg . sub\nfrom pkg . sub import x\n'),
+      file('pkg/sub.py', ''),
+    ]);
+
+    expect(resolutions(result.importReferences)).toEqual([
+      ['pkg.sub', 1, 'pkg/sub.py', 'file'],
+      ['pkg.sub', 2, 'pkg/sub.py', 'file'],
+    ]);
+  });
 });
 
 describe('Python absolute import resolution', () => {

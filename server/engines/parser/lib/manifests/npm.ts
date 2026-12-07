@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { compileWorkspaceGlobs } from '../globs';
 import { baseName, compareStrings, directorySegments, joinPath } from '../paths';
 import {
+  MAX_DEPENDENCIES_PER_MANIFEST,
+  MAX_EXPORTS_KEYS,
   MAX_WORKSPACE_GLOB_LENGTH,
   MAX_WORKSPACE_GLOBS,
   type NpmManifest,
@@ -64,7 +66,7 @@ export function parsePackageJson(path: string, content: string, run: ParseRun): 
     directory: directorySegments(path).join('/'),
     ...(typeof document.name === 'string' ? { name: document.name } : {}),
     ...(manager === undefined ? {} : { manager }),
-    entry: readEntry(document),
+    entry: readEntry(document, path, run),
     dependencies,
     ...(patterns === undefined
       ? {}
@@ -149,6 +151,7 @@ function readDependencies(
 ): NpmManifest['dependencies'] {
   const dependencies: { name: string; versionSpec?: string; kind: DependencyKind }[] = [];
   let malformed = false;
+  let capped = false;
 
   for (const [field, kind] of DEPENDENCY_TABLES) {
     const table = document[field];
@@ -162,21 +165,48 @@ function readDependencies(
         malformed = true;
         continue;
       }
+      if (dependencies.length >= MAX_DEPENDENCIES_PER_MANIFEST) {
+        capped = true;
+        break;
+      }
       dependencies.push({ name, versionSpec: value, kind });
     }
+    if (capped) break;
   }
 
   if (malformed) run.diagnose(path, 'manifest_malformed');
+  if (capped) run.cap(path, 'dependencies_capped');
   return dependencies;
 }
 
-function readEntry(document: Record<string, unknown>): NpmPackageEntry {
+function readEntry(
+  document: Record<string, unknown>,
+  path: string,
+  run: ParseRun,
+): NpmPackageEntry {
+  const exports = document.exports;
   return {
-    ...(document.exports === undefined ? {} : { exports: document.exports }),
+    ...(exports === undefined ? {} : { exports: capExports(exports, path, run) }),
     ...(document.module === undefined ? {} : { module: document.module }),
     ...(document.main === undefined ? {} : { main: document.main }),
     ...(document.types === undefined ? {} : { types: document.types }),
   };
+}
+
+/**
+ * An `exports` map with tens of thousands of keys costs a scan per import.
+ * Only `.`-prefixed keys name subpaths, so keeping the first 1,000 bounds that
+ * work while the rest stay unreachable at the package root.
+ */
+function capExports(exports: unknown, path: string, run: ParseRun): unknown {
+  if (!isRecord(exports)) return exports;
+  const keys = Object.keys(exports).filter((key) => key.startsWith('.'));
+  if (keys.length <= MAX_EXPORTS_KEYS) return exports;
+
+  run.cap(path, 'exports_capped');
+  const kept: Record<string, unknown> = {};
+  for (const key of keys.slice(0, MAX_EXPORTS_KEYS)) kept[key] = exports[key];
+  return kept;
 }
 
 /**
