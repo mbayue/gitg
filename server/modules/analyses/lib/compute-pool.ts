@@ -30,6 +30,8 @@ export interface ComputePoolOptions {
   readonly logger: Logger;
   /** Hard limit before the thread is terminated. Defaults to the pg-boss 120 s expiry. */
   readonly jobTimeoutMs?: number;
+  /** How long a freshly spawned thread may take to post `ready` before it is terminated. */
+  readonly readinessTimeoutMs?: number;
   /** Test seam: create the thread. Defaults to the warm production compute worker. */
   readonly createWorker?: () => Worker;
 }
@@ -44,7 +46,13 @@ interface ActiveJob {
   readonly reject: (error: Error) => void;
 }
 
+interface PendingSpawn {
+  readonly worker: Worker;
+  reject(error: Error): void;
+}
+
 const DEFAULT_JOB_TIMEOUT_MS = 120_000;
+const DEFAULT_READINESS_TIMEOUT_MS = 30_000;
 
 /**
  * One long-lived warm compute worker. `run` enforces the hard timeout by
@@ -55,15 +63,18 @@ const DEFAULT_JOB_TIMEOUT_MS = 120_000;
 export class ComputePool {
   readonly #logger: Logger;
   readonly #jobTimeoutMs: number;
+  readonly #readinessTimeoutMs: number;
   readonly #createWorker: () => Worker;
   #worker: Worker | null = null;
   #ready: Promise<void> | null = null;
+  #pendingSpawn: PendingSpawn | null = null;
   #active: ActiveJob | null = null;
   #stopped = false;
 
   constructor(options: ComputePoolOptions) {
     this.#logger = options.logger;
     this.#jobTimeoutMs = options.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
+    this.#readinessTimeoutMs = options.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS;
     this.#createWorker =
       options.createWorker ??
       (() => new Worker(new URL('./compute.worker.ts', import.meta.url), { env: {} }));
@@ -150,7 +161,16 @@ export class ComputePool {
       this.#active.reject(new ComputeError('ANALYSIS_CANCELLED', 'The worker is stopping.', false));
       this.#active = null;
     }
+    // A spawn still waiting for `ready` must settle, or its `start()` callers
+    // hang forever after a shutdown.
     const worker = this.#worker;
+    const pending = this.#pendingSpawn;
+    this.#pendingSpawn = null;
+    if (pending !== null) {
+      pending.reject(
+        new ComputeError('ANALYSIS_CANCELLED', 'The compute worker is stopping.', false),
+      );
+    }
     this.#worker = null;
     this.#ready = null;
     if (worker !== null) await worker.terminate();
@@ -161,6 +181,44 @@ export class ComputePool {
       const worker = this.#createWorker();
       this.#worker = worker;
       let ready = false;
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const settle = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        if (this.#pendingSpawn?.worker === worker) this.#pendingSpawn = null;
+        if (error === undefined) {
+          resolve();
+          return;
+        }
+        if (this.#worker === worker) {
+          this.#worker = null;
+          this.#ready = null;
+        }
+        reject(error);
+      };
+
+      this.#pendingSpawn = { worker, reject: (error) => settle(error) };
+
+      // A thread that hangs before posting `ready` would otherwise wedge the
+      // pool forever: terminate it and report a transient failure so the job
+      // is retried on a fresh thread.
+      timer = setTimeout(() => {
+        this.#logger.warn(
+          { readinessTimeoutMs: this.#readinessTimeoutMs },
+          'compute worker did not report ready; terminating',
+        );
+        void worker.terminate();
+        settle(
+          new ComputeError(
+            'ANALYSIS_FAILED',
+            'The compute worker did not become ready in time.',
+            true,
+          ),
+        );
+      }, this.#readinessTimeoutMs);
 
       worker.onmessage = (event: MessageEvent<ComputeWorkerMessage>) => {
         // A terminated worker can still deliver queued messages; only the
@@ -171,7 +229,7 @@ export class ComputePool {
           if (!ready) {
             ready = true;
             this.#logReady(message);
-            resolve();
+            settle();
           }
           return;
         }
@@ -185,10 +243,7 @@ export class ComputePool {
         );
         if (!ready) {
           ready = true;
-          this.#worker = null;
-          this.#ready = null;
-          void worker.terminate();
-          reject(error);
+          settle(error);
           return;
         }
         this.#handleFatal(error);
@@ -201,9 +256,7 @@ export class ComputePool {
         if (this.#worker !== worker) return;
         if (!ready) {
           ready = true;
-          this.#worker = null;
-          this.#ready = null;
-          reject(new Error('The compute worker closed before it was ready.'));
+          settle(new Error('The compute worker closed before it was ready.'));
           return;
         }
         this.#handleFatal(new Error('The compute worker exited unexpectedly.'));

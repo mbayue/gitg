@@ -67,4 +67,48 @@ describe('compute pool failures', () => {
       await pool.stop();
     }
   }, 30_000);
+
+  it('fails a thread that never reports ready and spawns a fresh one for the next job', async () => {
+    let spawns = 0;
+    const pool = new ComputePool({
+      logger,
+      readinessTimeoutMs: 150,
+      createWorker: () => {
+        spawns += 1;
+        return workerFrom(
+          spawns === 1 ? 'compute-not-ready.worker.ts' : 'compute-crash.worker.ts',
+        );
+      },
+    });
+
+    try {
+      const failure = await pool.run(job('ok')).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ComputeError);
+      if (!(failure instanceof ComputeError)) throw new Error('expected a ComputeError');
+      expect(failure.code).toBe('ANALYSIS_FAILED');
+      expect(failure.transient).toBe(true);
+
+      const result = await pool.run(job('ok'));
+      expect(result.body).toEqual(new Uint8Array([1, 2, 3]));
+    } finally {
+      await pool.stop();
+    }
+  }, 30_000);
+
+  it('rejects a pending spawn when stop() is called before ready', async () => {
+    const pool = new ComputePool({
+      logger,
+      readinessTimeoutMs: 5_000,
+      createWorker: () => workerFrom('compute-not-ready.worker.ts'),
+    });
+
+    const starting = pool.start().catch((error: unknown) => error);
+    await Bun.sleep(50);
+    await pool.stop();
+
+    const failure = await starting;
+    expect(failure).toBeInstanceOf(ComputeError);
+    if (!(failure instanceof ComputeError)) throw new Error('expected a ComputeError');
+    expect(failure.code).toBe('ANALYSIS_CANCELLED');
+  }, 30_000);
 });
