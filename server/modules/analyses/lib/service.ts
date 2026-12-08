@@ -611,7 +611,7 @@ class AnalysisServiceImpl implements AnalysisService {
       .where(eq(analyses.id, id))
       .limit(1);
 
-    if (row === undefined) throw analysisNotFound();
+    if (row === undefined) throw repositoryNotFound();
 
     const token = normalizeToken(query.token);
     if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
@@ -630,7 +630,7 @@ class AnalysisServiceImpl implements AnalysisService {
       .where(eq(analyses.id, id))
       .limit(1);
 
-    if (row === undefined) throw analysisNotFound();
+    if (row === undefined) throw repositoryNotFound();
 
     const token = normalizeToken(query.token);
     if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {

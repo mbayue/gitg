@@ -22,7 +22,7 @@ const cancelResponses: DocumentDecoration['responses'] = {
     cancelJsonSchema,
   ),
   404: problem(
-    'RFC 9457 problem returned when the analysis does not exist or belongs to a different scope.',
+    'RFC 9457 problem returned with the shared repository-not-found type when the analysis does not exist or belongs to a different scope, so an unknown id is indistinguishable from an unreadable one.',
   ),
   409: problem(
     'RFC 9457 problem returned when the analysis already completed, failed or cancelled.',

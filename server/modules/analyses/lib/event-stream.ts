@@ -3,7 +3,7 @@ import { analyses, analysisEvents, repositories } from '@server/db';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import type { AnalysisEventHub, AnalysisEventSubscriber } from './event-hub';
 import { type AnalysisStage, type AnalysisStatus, TERMINAL_STAGES } from './model';
-import { analysisNotFound, repositoryNotFound } from './problems';
+import { repositoryNotFound } from './problems';
 import { canReadAnalysis, normalizeToken } from './scope';
 
 export interface AnalysisStreamEvent {
@@ -177,7 +177,9 @@ export async function* streamAnalysisEvents(
   query: AnalysisEventsQuery,
 ): AsyncGenerator<AnalysisEventChunk, void, void> {
   const row = await loadAccess(options.database, analysisId);
-  if (row === undefined) throw analysisNotFound();
+  // An unknown id must be indistinguishable from an unreadable private
+  // analysis, so the caller cannot probe which ids exist.
+  if (row === undefined) throw repositoryNotFound();
 
   const token = normalizeToken(query.token);
   const canAccess = (access: AnalysisAccessRow): boolean =>

@@ -424,9 +424,10 @@ describe('GET /analyses/:id/events', () => {
     expect(response.status).toBe(404);
     expect(response.headers.get('content-type')).toBe('application/problem+json');
     expect(response.headers.get('vary') ?? '').toContain('x-github-token');
-    const body = (await response.json()) as { title: string; status: number };
+    const body = (await response.json()) as { title: string; status: number; type: string };
     expect(body.status).toBe(404);
-    expect(body.title).toBe('Analysis Not Found');
+    expect(body.type).toBe('https://gitg.xyz/problems/repository-not-found');
+    expect(body.title).toBe('Repository Not Found');
   }, 30_000);
 
   it('removes the subscriber when the request is aborted', async () => {

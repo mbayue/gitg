@@ -519,6 +519,22 @@ describe('GET /analyses/:id and OpenAPI', () => {
       expect(notFound?.content?.['application/problem+json']).toBeDefined();
     }
   }, 60_000);
+
+  it('answers an unknown analysis id with the same repository-not-found problem as an unreadable one', async () => {
+    const unknown = crypto.randomUUID();
+
+    const read = await app.handle(request(`/api/v1/analyses/${unknown}`));
+    expect(read.status).toBe(404);
+    const readProblem = (await read.json()) as { type: string; title: string };
+    expect(readProblem.type).toBe('https://gitg.xyz/problems/repository-not-found');
+    expect(readProblem.title).toBe('Repository Not Found');
+
+    const cancel = await app.handle(cancelRequest(unknown));
+    expect(cancel.status).toBe(404);
+    const cancelProblem = (await cancel.json()) as { type: string; title: string };
+    expect(cancelProblem.type).toBe('https://gitg.xyz/problems/repository-not-found');
+    expect(cancelProblem.title).toBe('Repository Not Found');
+  }, 30_000);
 });
 
 describe('pg-boss and compute isolation', () => {
