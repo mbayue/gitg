@@ -37,6 +37,12 @@ function readReturnedSeq(result: unknown): number {
  * subscribers always re-read the row from the table.
  */
 export async function reportStage(executor: StageExecutor, input: ReportStageInput): Promise<void> {
+  // Serialise `MAX(seq) + 1` per analysis: a worker stage and a cancel write in
+  // different transactions and would otherwise pick the same next `seq`.
+  await executor.execute(sql`
+    SELECT 1 FROM analyses WHERE id = ${input.analysisId} FOR UPDATE
+  `);
+
   const inserted = await executor.execute(sql`
     INSERT INTO analysis_events (analysis_id, seq, stage, progress, message)
     VALUES (

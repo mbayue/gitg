@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 
 const VERSION = 'v1';
 const IV_BYTES = 12;
+const AUTH_TAG_BYTES = 16;
 
 function keyBytes(key: string): Buffer {
   return createHash('sha256').update(key, 'utf8').digest();
@@ -42,9 +43,21 @@ export function decryptToken(key: string, payload: string, additionalData: strin
     throw new Error('Encrypted token is malformed.');
   }
 
-  const decipher = createDecipheriv('aes-256-gcm', keyBytes(key), Buffer.from(ivPart, 'base64url'));
+  const tag = Buffer.from(tagPart, 'base64url');
+  if (tag.byteLength !== AUTH_TAG_BYTES) {
+    throw new Error('Encrypted token has an invalid authentication tag.');
+  }
+
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    keyBytes(key),
+    Buffer.from(ivPart, 'base64url'),
+    {
+      authTagLength: AUTH_TAG_BYTES,
+    },
+  );
   decipher.setAAD(aadBytes(additionalData));
-  decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
+  decipher.setAuthTag(tag);
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(ciphertextPart, 'base64url')),
     decipher.final(),
