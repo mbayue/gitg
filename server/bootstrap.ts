@@ -87,6 +87,9 @@ function wireSignalHandlers(options: SignalWiringOptions): () => Promise<void> {
   };
 
   const handleSignal = (signal: NodeJS.Signals): void => {
+    // A signal takes the process down: drop both handlers first so a second
+    // signal cannot start a competing shutdown, whichever one arrived.
+    removeSignalHandlers();
     options.shutdown().then(
       () => options.exit(0),
       (error: unknown) => {

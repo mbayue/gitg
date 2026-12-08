@@ -17,7 +17,8 @@ import type { Logger } from 'pino';
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'analyses-events-hmac-secret-at-least-32-chars';
 const HEARTBEAT_MS = 60;
-const LISTENER_APPLICATION_NAME = 'gitg-analysis-events';
+/** Unique per run so terminating this listener never touches another process's connection. */
+const LISTENER_APPLICATION_NAME = `gitg-analysis-events-${randomUUID()}`;
 /** One queue per test file, so another process on the shared database never consumes these jobs. */
 const QUEUE_NAME = `analysis_events_${randomUUID()}`;
 
@@ -305,6 +306,7 @@ beforeAll(async () => {
     workerMode: 'off',
     eventHeartbeatMs: HEARTBEAT_MS,
     queueName: QUEUE_NAME,
+    applicationName: LISTENER_APPLICATION_NAME,
   });
   await appService.start();
 
@@ -424,9 +426,10 @@ describe('GET /analyses/:id/events', () => {
     expect(response.status).toBe(404);
     expect(response.headers.get('content-type')).toBe('application/problem+json');
     expect(response.headers.get('vary') ?? '').toContain('x-github-token');
-    const body = (await response.json()) as { title: string; status: number };
+    const body = (await response.json()) as { title: string; status: number; type: string };
     expect(body.status).toBe(404);
-    expect(body.title).toBe('Analysis Not Found');
+    expect(body.type).toBe('https://gitg.xyz/problems/repository-not-found');
+    expect(body.title).toBe('Repository Not Found');
   }, 30_000);
 
   it('removes the subscriber when the request is aborted', async () => {

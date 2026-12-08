@@ -93,6 +93,8 @@ export interface RepositoryDetailQuery {
 export interface CleanupResult {
   readonly expiredPrivateAnalyses: number;
   readonly prunedPublicAnalyses: number;
+  /** Public-scope failed/cancelled rows past their one-hour retention. */
+  readonly stalePublicAnalyses: number;
   readonly sweptJobRows: number;
   /** Queued/running analyses whose pg-boss job no longer exists. */
   readonly orphanedAnalyses: number;
@@ -136,6 +138,8 @@ export interface AnalysisServiceOptions {
   readonly maxEventStreamsPerIp?: number;
   /** Maximum concurrent SSE streams per process. Defaults to 500. */
   readonly maxEventStreamsPerProcess?: number;
+  /** pg application name for the event listener; tests use a unique name to target it. */
+  readonly applicationName?: string;
 }
 
 export interface AnalysisService {
@@ -182,6 +186,8 @@ const ORPHAN_GRACE_MS = 60 * 60 * 1000;
 const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 /** How many completed public analyses each repository keeps. */
 const KEEP_COMPLETED_PUBLIC_ANALYSES = 5;
+/** Public failed/cancelled analyses stay readable for one hour, then are removed. */
+const STALE_PUBLIC_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 const DEFAULT_CLEANUP_CRON = '0 * * * *';
 
 type IdentityOutcome =
@@ -277,6 +283,7 @@ interface RepositoryAnalysisRow extends Record<string, unknown> {
 interface CleanupCountsRow extends Record<string, unknown> {
   readonly expired: number;
   readonly pruned: number;
+  readonly stale: number;
 }
 
 interface OrphanRow extends Record<string, unknown> {
@@ -341,6 +348,7 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #enableMockScenarios: boolean;
   readonly #eventHeartbeatMs: number;
   readonly #streamLimiter: StreamLimiter;
+  readonly #applicationName: string | undefined;
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
@@ -371,6 +379,7 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#cronMonitorIntervalSeconds = options.cronMonitorIntervalSeconds;
     this.#enableMockScenarios = options.enableMockScenarios === true;
     this.#eventHeartbeatMs = options.eventHeartbeatMs ?? DEFAULT_EVENT_HEARTBEAT_MS;
+    this.#applicationName = options.applicationName;
     this.#streamLimiter = new StreamLimiter({
       maxPerIp: options.maxEventStreamsPerIp ?? DEFAULT_MAX_EVENT_STREAMS_PER_IP,
       maxPerProcess: options.maxEventStreamsPerProcess ?? DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS,
@@ -398,6 +407,9 @@ class AnalysisServiceImpl implements AnalysisService {
         this.#eventHub = new AnalysisEventHub({
           connectionString: this.#databaseUrl,
           logger: this.#logger,
+          ...(this.#applicationName !== undefined
+            ? { applicationName: this.#applicationName }
+            : {}),
         });
         await this.#eventHub.start();
       }
@@ -606,7 +618,7 @@ class AnalysisServiceImpl implements AnalysisService {
       .where(eq(analyses.id, id))
       .limit(1);
 
-    if (row === undefined) throw analysisNotFound();
+    if (row === undefined) throw repositoryNotFound();
 
     const token = normalizeToken(query.token);
     if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
@@ -625,7 +637,7 @@ class AnalysisServiceImpl implements AnalysisService {
       .where(eq(analyses.id, id))
       .limit(1);
 
-    if (row === undefined) throw analysisNotFound();
+    if (row === undefined) throw repositoryNotFound();
 
     const token = normalizeToken(query.token);
     if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
@@ -810,11 +822,13 @@ class AnalysisServiceImpl implements AnalysisService {
   async runCleanup(): Promise<CleanupResult> {
     const now = new Date(this.#now());
 
-    // One statement so expired private rows and surplus public rows are removed
-    // with the same snapshot. Events and graphs cascade from the analyses rows.
-    // Expired rows are terminal by construction (only terminal analyses set
-    // expires_at), and only completed public rows are ranked, so queued or
-    // running work is never touched.
+    // One statement so expired private rows, surplus public rows and stale
+    // public failures are removed with the same snapshot. Events and graphs
+    // cascade from the analyses rows. Expired rows are terminal by
+    // construction (only terminal analyses set expires_at), only completed
+    // public rows are ranked, and the stale branch is limited to failed and
+    // cancelled rows, so queued or running work is never touched.
+    const staleBefore = new Date(now.getTime() - STALE_PUBLIC_ANALYSIS_TTL_MS);
     const result = await this.#database.db.execute<CleanupCountsRow>(sql`
       WITH expired AS (
         DELETE FROM analyses
@@ -842,10 +856,17 @@ class AnalysisServiceImpl implements AnalysisService {
         ) doomed
         WHERE a.id = doomed.id
         RETURNING a.id
+      ), stale AS (
+        DELETE FROM analyses
+        WHERE scope = ${PUBLIC_SCOPE}
+          AND status IN ('failed', 'cancelled')
+          AND updated_at <= ${staleBefore}
+        RETURNING id
       )
       SELECT
         (SELECT count(*) FROM expired)::int AS expired,
-        (SELECT count(*) FROM pruned)::int AS pruned
+        (SELECT count(*) FROM pruned)::int AS pruned,
+        (SELECT count(*) FROM stale)::int AS stale
     `);
 
     const row = result.rows[0];
@@ -856,6 +877,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const summary: CleanupResult = {
       expiredPrivateAnalyses: row?.expired ?? 0,
       prunedPublicAnalyses: row?.pruned ?? 0,
+      stalePublicAnalyses: row?.stale ?? 0,
       sweptJobRows,
       orphanedAnalyses,
     };
@@ -863,6 +885,7 @@ class AnalysisServiceImpl implements AnalysisService {
     if (
       summary.expiredPrivateAnalyses > 0 ||
       summary.prunedPublicAnalyses > 0 ||
+      summary.stalePublicAnalyses > 0 ||
       summary.sweptJobRows > 0 ||
       summary.orphanedAnalyses > 0
     ) {

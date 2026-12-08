@@ -17,6 +17,15 @@ const MESSAGES: Record<GraphDiagnosticCode, string> = {
   graph_edges_capped: 'The graph exceeded the edge limit; the lightest edges were omitted.',
 };
 
+/** A cap must be a whole number of at least one; anything else cannot bound a graph. */
+function assertPositiveIntegerLimit(name: string, value: number): void {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(
+      `Invalid graph limits: ${name} must be an integer of at least 1 (received ${String(value)}).`,
+    );
+  }
+}
+
 /**
  * The one place a graph build records a cap: it accumulates omitted counts,
  * flips `truncated`, and records each diagnostic code once.
@@ -35,6 +44,9 @@ export class GraphCapTracker {
       maxNodes: limits.maxNodes ?? MAX_GRAPH_NODES,
       maxEdges: limits.maxEdges ?? MAX_GRAPH_EDGES,
     };
+
+    assertPositiveIntegerLimit('maxNodes', this.limits.maxNodes);
+    assertPositiveIntegerLimit('maxEdges', this.limits.maxEdges);
 
     // `contains` edges are bounded by the node cap (`nodes - 1`), not trimmed
     // by the edge cap, so a graph cannot fit its containment tree when

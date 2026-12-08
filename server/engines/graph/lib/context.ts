@@ -24,6 +24,12 @@ export interface GraphBuildContext {
   repoPackages: readonly Package[];
   /** Directories that hold at least one Package and therefore own a `package` node. */
   packageDirectories: Set<string>;
+  /** In-repo `depends_on` edges collected once and shared by the imports and depends-on phases. */
+  dependsOnEdges: ReadonlyArray<{
+    readonly key: string;
+    readonly source: string;
+    readonly target: string;
+  }>;
   /** Deterministic `FileMetrics` keyed by path. */
   metricsByPath: Map<string, FileMetrics>;
   /** Number of Louvain communities found across the file nodes. */

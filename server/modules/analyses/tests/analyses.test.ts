@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
+import { ApiProblemError } from '@server/lib/http/problem';
 import { createLogger } from '@server/lib/logger';
 import {
   ANALYZER_VERSION,
@@ -474,6 +475,22 @@ describe('GET /repositories/:owner/:repo/graph', () => {
     expect(second.headers.get('etag')).toBe(etag);
     expect((await second.arrayBuffer()).byteLength).toBe(0);
   }, 60_000);
+
+  it('sends no-cache for anonymous callers and private, no-store with a token', async () => {
+    await completedAnalysis();
+
+    const anonymous = await app.handle(request('/api/v1/repositories/mock/gitg/graph'));
+    expect(anonymous.status).toBe(200);
+    expect(anonymous.headers.get('cache-control')).toBe('no-cache');
+
+    const credentialed = await app.handle(
+      request('/api/v1/repositories/mock/gitg/graph', {
+        headers: { 'x-github-token': 'ghp_graph_cache_test' },
+      }),
+    );
+    expect(credentialed.status).toBe(200);
+    expect(credentialed.headers.get('cache-control')).toBe('private, no-store');
+  }, 60_000);
 });
 
 describe('GET /analyses/:id and OpenAPI', () => {
@@ -510,6 +527,7 @@ describe('GET /analyses/:id and OpenAPI', () => {
     const analysisOperation = spec.paths['/api/v1/analyses/{id}']?.get;
     expect(analysisOperation).toBeDefined();
     expect(analysisOperation?.responses).toHaveProperty('200');
+    expect(analysisOperation?.responses).toHaveProperty('400');
     expect(analysisOperation?.responses).toHaveProperty('404');
 
     for (const operation of [analyzeOperation, graphOperation, analysisOperation]) {
@@ -519,6 +537,69 @@ describe('GET /analyses/:id and OpenAPI', () => {
       expect(notFound?.content?.['application/problem+json']).toBeDefined();
     }
   }, 60_000);
+
+  it('answers an unknown analysis id with the same repository-not-found problem as an unreadable one', async () => {
+    const unknown = crypto.randomUUID();
+
+    const read = await app.handle(request(`/api/v1/analyses/${unknown}`));
+    expect(read.status).toBe(404);
+    const readProblem = (await read.json()) as { type: string; title: string };
+    expect(readProblem.type).toBe('https://gitg.xyz/problems/repository-not-found');
+    expect(readProblem.title).toBe('Repository Not Found');
+
+    const cancel = await app.handle(cancelRequest(unknown));
+    expect(cancel.status).toBe(404);
+    const cancelProblem = (await cancel.json()) as { type: string; title: string };
+    expect(cancelProblem.type).toBe('https://gitg.xyz/problems/repository-not-found');
+    expect(cancelProblem.title).toBe('Repository Not Found');
+  }, 30_000);
+
+  it('keeps the original stack when isolation headers rebuild a problem', async () => {
+    const stackLogs = captureLogs();
+    const stackLogger = createLogger({ level: 'debug', destination: stackLogs.destination });
+    const failure = new ApiProblemError(500, 'The analysis failed.', {
+      type: 'https://gitg.xyz/problems/analysis-failed',
+      title: 'Analysis Failed',
+    });
+    failure.stack = 'Error: planted-analysis-stack\n    at planted';
+    const unreachable = (): never => {
+      throw new Error('not used by this test');
+    };
+    const failingService: AnalysisService = {
+      start: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+      getAnalysis: async () => {
+        throw failure;
+      },
+      requestAnalysis: unreachable,
+      cancelAnalysis: unreachable,
+      getGraph: unreachable,
+      listRepositories: unreachable,
+      getRepositoryDetail: unreachable,
+      runCleanup: unreachable,
+      activeEventSubscribers: () => 0,
+      subscribeEvents: async function* () {
+        yield { type: 'heartbeat' as const };
+        throw new Error('not used by this test');
+      },
+    };
+    const stackApp = createApp({
+      env: parseEnv(TEST_ENV),
+      logger: stackLogger,
+      checkHealth: () => Promise.resolve({ ok: true, database: 'ok', pgvector: true }),
+      repositoryService,
+      analysisService: failingService,
+    });
+
+    const response = await stackApp.handle(
+      request(`/api/v1/analyses/${crypto.randomUUID()}`, {
+        headers: { 'x-github-token': 'ghp_stack_test' },
+      }),
+    );
+    expect(response.status).toBe(500);
+    const diagnostic = stackLogs.entries().find((entry) => entry.msg === 'request failed');
+    expect(JSON.stringify(diagnostic)).toContain('planted-analysis-stack');
+  }, 30_000);
 });
 
 describe('pg-boss and compute isolation', () => {
@@ -755,6 +836,7 @@ describe('job lifecycle: cancel', () => {
     const operation = spec.paths['/api/v1/analyses/{id}/cancel']?.post;
     expect(operation).toBeDefined();
     expect(operation?.responses).toHaveProperty('202');
+    expect(operation?.responses).toHaveProperty('400');
     expect(operation?.responses).toHaveProperty('404');
     expect(operation?.responses).toHaveProperty('409');
   });

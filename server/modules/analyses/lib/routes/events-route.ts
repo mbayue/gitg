@@ -34,7 +34,7 @@ const eventsResponses: DocumentDecoration['responses'] = {
   },
   400: problem('RFC 9457 problem returned when the analysis id is not a UUID.'),
   404: problem(
-    'RFC 9457 problem returned when the analysis does not exist or belongs to a different scope. Sent before the first event, so it arrives as application/problem+json.',
+    'RFC 9457 problem returned with the shared repository-not-found type when the analysis does not exist or belongs to a different scope. Sent before the first event, so it arrives as application/problem+json.',
   ),
   429: problem(
     'RFC 9457 problem returned when this client IP or the process already has too many open streams; `Retry-After` is set and no stream is opened.',

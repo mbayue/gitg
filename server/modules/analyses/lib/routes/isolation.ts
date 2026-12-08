@@ -13,7 +13,7 @@ export function rethrowWithIsolation(
   vary: string = GITHUB_TOKEN_HEADER,
 ): never {
   if (error instanceof ApiProblemError) {
-    throw new ApiProblemError(error.status, error.detail, {
+    const rebuilt = new ApiProblemError(error.status, error.detail, {
       type: error.type,
       title: error.title,
       errors: error.errors,
@@ -24,6 +24,9 @@ export function rethrowWithIsolation(
         ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
       },
     });
+    // Diagnostics must point at the origin of the failure, not this rebuild.
+    if (error.stack !== undefined) rebuilt.stack = error.stack;
+    throw rebuilt;
   }
   throw error;
 }

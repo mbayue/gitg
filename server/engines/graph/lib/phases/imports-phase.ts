@@ -2,7 +2,6 @@ import type { ImportReference } from '../../../parser/index';
 import { selectHeaviestEdges } from '../caps';
 import type { GraphBuildContext } from '../context';
 import { directoryNodeKey, fileNodeKey, importsEdgeKey, packageNodeKey } from '../paths';
-import { collectDependsOnEdges } from './depends-on-phase';
 
 interface PendingImportEdge {
   readonly key: string;
@@ -82,7 +81,7 @@ export function buildImportsPhase(context: GraphBuildContext): void {
     }
   }
 
-  const dependsOnBudget = collectDependsOnEdges(context).length;
+  const dependsOnBudget = context.dependsOnEdges.length;
   const importBudget = context.caps.limits.maxEdges - graph.size - dependsOnBudget;
   const selection = selectHeaviestEdges([...pending.values()], importBudget);
   context.caps.omitEdges(selection.omitted);

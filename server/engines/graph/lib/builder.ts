@@ -32,6 +32,7 @@ export function buildGraph(input: GraphBuildInput): GraphBuildResult {
     packagesByDirectory: new Map(),
     repoPackages: [],
     packageDirectories: new Set(),
+    dependsOnEdges: [],
     metricsByPath: new Map(),
     communityCount: 0,
     serialized: '',

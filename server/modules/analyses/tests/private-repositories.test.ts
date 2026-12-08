@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
@@ -289,7 +289,6 @@ describe('private repositories', () => {
   }, 60_000);
 
   afterAll(async () => {
-    for (const harness of harnesses) await harness.close();
     const boss = new PgBoss({ connectionString: TEST_DATABASE_URL, schema: 'pgboss' });
     boss.on('error', () => undefined);
     await boss.start();
@@ -303,6 +302,10 @@ describe('private repositories', () => {
       await boss.stop({ graceful: true }).catch(() => undefined);
     }
     await database.close();
+  });
+
+  afterEach(async () => {
+    for (const harness of harnesses.splice(0)) await harness.close();
   });
 
   beforeEach(async () => {

@@ -50,7 +50,7 @@ export function privateAnalysisUnavailable(): ApiProblemError {
   });
 }
 
-/** The `404` used when an analysis id, or the graph for a revision, is unknown. */
+/** The `404` used when the graph for a revision is unknown (Spec story 17). */
 export function analysisNotFound(): ApiProblemError {
   return new ApiProblemError(404, 'The analysis was not found.', {
     type: 'https://gitg.xyz/problems/analysis-not-found',
@@ -60,7 +60,9 @@ export function analysisNotFound(): ApiProblemError {
 
 /**
  * The `404` that hides a private `Repository` (and its analyses) from any
- * caller that does not present the exact token that produced it.
+ * caller that does not present the exact token that produced it. Reads and
+ * cancels also answer an unknown analysis id with this problem, so an id's
+ * existence never leaks.
  */
 export function repositoryNotFound(): ApiProblemError {
   return new ApiProblemError(404, 'The repository was not found.', {

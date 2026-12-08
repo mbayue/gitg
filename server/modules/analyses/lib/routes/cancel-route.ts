@@ -21,8 +21,9 @@ const cancelResponses: DocumentDecoration['responses'] = {
     'Cancellation was requested; a queued analysis is cancelled at once and a running one through its job signal.',
     cancelJsonSchema,
   ),
+  400: problem('RFC 9457 problem returned when the analysis id is not a UUID.'),
   404: problem(
-    'RFC 9457 problem returned when the analysis does not exist or belongs to a different scope.',
+    'RFC 9457 problem returned with the shared repository-not-found type when the analysis does not exist or belongs to a different scope, so an unknown id is indistinguishable from an unreadable one.',
   ),
   409: problem(
     'RFC 9457 problem returned when the analysis already completed, failed or cancelled.',

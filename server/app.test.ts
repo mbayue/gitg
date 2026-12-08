@@ -3,6 +3,7 @@ import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { createLogger } from '@server/lib/logger';
+import type { RepositoryService } from '@server/modules/repositories';
 import { captureLogs } from '@server/test-helpers';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -433,6 +434,42 @@ describe('unexpected errors', () => {
       status: 503,
       detail: 'The database is unavailable.',
     });
+  });
+
+  it('keeps the original stack when the repository adapter adds isolation headers', async () => {
+    const logs = captureLogs();
+    const logger = createLogger({ level: 'debug', destination: logs.destination });
+    const planted = new ApiProblemError(500, 'The repository failed.', {
+      type: 'https://gitg.xyz/problems/repository-failed',
+      title: 'Repository Failed',
+    });
+    planted.stack = 'Error: planted-repositories-stack\n    at planted';
+    const repositoryService = {
+      resolveRepository: async () => {
+        throw planted;
+      },
+      getSnapshot: async () => {
+        throw planted;
+      },
+      getFile: async () => {
+        throw planted;
+      },
+    } as unknown as RepositoryService;
+    const app = createApp({
+      env: parseEnv(BASE_ENV),
+      logger,
+      checkHealth: healthy,
+      repositoryService,
+    });
+
+    const response = await app.handle(
+      new Request('http://localhost/api/v1/repositories/octo/hello/files', {
+        headers: { 'x-github-token': 'ghp_stack_test' },
+      }),
+    );
+    expect(response.status).toBe(500);
+    const diagnostic = logs.entries().find((entry) => entry.msg === 'request failed');
+    expect(JSON.stringify(diagnostic)).toContain('planted-repositories-stack');
   });
 });
 

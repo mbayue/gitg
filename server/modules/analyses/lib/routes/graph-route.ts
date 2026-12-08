@@ -107,7 +107,9 @@ export function registerGraphRoute<const App extends AnyElysia>(
         'x-request-id': requestId,
         vary,
         etag,
-        ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
+        // Anonymous responses stay cacheable but must revalidate through the
+        // ETag; a token-bearing response is never stored by a shared cache.
+        'cache-control': hasToken ? 'private, no-store' : 'no-cache',
       };
 
       if (matchesEtag(request.headers.get('if-none-match'), etag)) {
@@ -137,7 +139,7 @@ export function registerGraphRoute<const App extends AnyElysia>(
       detail: {
         summary: 'Fetch a repository graph',
         description:
-          'Resolves the ref to its current commit live, then serves that commit’s completed graph. The body deliberately omits the `{ data, meta }` envelope so the stored gzip bytes can be served without parsing: with `Accept-Encoding: gzip` the exact stored bytes are returned; otherwise they are gunzipped once. `Vary: Accept-Encoding, x-github-token`, an analysis-derived `ETag` and `If-None-Match`/304 are supported. Returns 404 ANALYSIS_NOT_FOUND without starting work when none exists.',
+          'Resolves the ref to its current commit live, then serves that commit’s completed graph. The body deliberately omits the `{ data, meta }` envelope so the stored gzip bytes can be served without parsing: with `Accept-Encoding: gzip` the exact stored bytes are returned; otherwise they are gunzipped once. `Vary: Accept-Encoding, x-github-token`, an analysis-derived `ETag` and `If-None-Match`/304 are supported. Anonymous responses send `Cache-Control: no-cache`; a token-bearing response sends `private, no-store`. Returns 404 ANALYSIS_NOT_FOUND without starting work when none exists.',
         tags: ['analyses'],
         responses: graphResponses,
       },
