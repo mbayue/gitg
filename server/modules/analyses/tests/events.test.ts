@@ -468,6 +468,24 @@ describe('GET /analyses/:id/events', () => {
     expect(heartbeat?.event).toBeUndefined();
   }, 30_000);
 
+  it('closes a live stream when its repository turns private', async () => {
+    const analysisId = await queuedAnalysis();
+    const stream = await openEvents(analysisId);
+    await stream.nextEvent();
+
+    await database.pool.query(
+      "UPDATE repositories SET private = TRUE WHERE owner = 'mock' AND name = 'gitg'",
+    );
+
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      const frame = await stream.nextFrame(Math.max(1, deadline - Date.now()));
+      if (frame === null) break;
+      if (Date.now() >= deadline)
+        throw new Error('stream kept emitting after the row turned private');
+    }
+  }, 30_000);
+
   it('closes live streams when the service shuts down', async () => {
     const service = createAnalysisService({
       database,
