@@ -138,6 +138,8 @@ export interface AnalysisServiceOptions {
   readonly maxEventStreamsPerIp?: number;
   /** Maximum concurrent SSE streams per process. Defaults to 500. */
   readonly maxEventStreamsPerProcess?: number;
+  /** pg application name for the event listener; tests use a unique name to target it. */
+  readonly applicationName?: string;
 }
 
 export interface AnalysisService {
@@ -346,6 +348,7 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #enableMockScenarios: boolean;
   readonly #eventHeartbeatMs: number;
   readonly #streamLimiter: StreamLimiter;
+  readonly #applicationName: string | undefined;
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
@@ -376,6 +379,7 @@ class AnalysisServiceImpl implements AnalysisService {
     this.#cronMonitorIntervalSeconds = options.cronMonitorIntervalSeconds;
     this.#enableMockScenarios = options.enableMockScenarios === true;
     this.#eventHeartbeatMs = options.eventHeartbeatMs ?? DEFAULT_EVENT_HEARTBEAT_MS;
+    this.#applicationName = options.applicationName;
     this.#streamLimiter = new StreamLimiter({
       maxPerIp: options.maxEventStreamsPerIp ?? DEFAULT_MAX_EVENT_STREAMS_PER_IP,
       maxPerProcess: options.maxEventStreamsPerProcess ?? DEFAULT_MAX_EVENT_STREAMS_PER_PROCESS,
@@ -403,6 +407,9 @@ class AnalysisServiceImpl implements AnalysisService {
         this.#eventHub = new AnalysisEventHub({
           connectionString: this.#databaseUrl,
           logger: this.#logger,
+          ...(this.#applicationName !== undefined
+            ? { applicationName: this.#applicationName }
+            : {}),
         });
         await this.#eventHub.start();
       }

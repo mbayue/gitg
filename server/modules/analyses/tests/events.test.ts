@@ -17,7 +17,8 @@ import type { Logger } from 'pino';
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'analyses-events-hmac-secret-at-least-32-chars';
 const HEARTBEAT_MS = 60;
-const LISTENER_APPLICATION_NAME = 'gitg-analysis-events';
+/** Unique per run so terminating this listener never touches another process's connection. */
+const LISTENER_APPLICATION_NAME = `gitg-analysis-events-${randomUUID()}`;
 /** One queue per test file, so another process on the shared database never consumes these jobs. */
 const QUEUE_NAME = `analysis_events_${randomUUID()}`;
 
@@ -305,6 +306,7 @@ beforeAll(async () => {
     workerMode: 'off',
     eventHeartbeatMs: HEARTBEAT_MS,
     queueName: QUEUE_NAME,
+    applicationName: LISTENER_APPLICATION_NAME,
   });
   await appService.start();
 
