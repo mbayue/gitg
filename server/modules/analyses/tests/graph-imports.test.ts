@@ -135,8 +135,8 @@ describe('graph edges through the API', () => {
     });
     expect(imports.length).toBeGreaterThan(0);
 
-    expect(graph.hasEdge('imports:file:src/App.tsx->file:src/components/Button.tsx')).toBe(true);
-    expect(graph.hasEdge('imports:file:src/App.tsx->file:src/lib/api.ts')).toBe(true);
+    expect(graph.hasEdge('imports:file:src/App.tsx\u0000file:src/components/Button.tsx')).toBe(true);
+    expect(graph.hasEdge('imports:file:src/App.tsx\u0000file:src/lib/api.ts')).toBe(true);
 
     const appNode = graph.getNodeAttributes('file:src/App.tsx');
     expect(appNode.importsOut).toBe(2);
