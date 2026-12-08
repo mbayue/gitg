@@ -303,6 +303,37 @@ describe('analysis cleanup', () => {
     }
   }, 30_000);
 
+  it('deletes public failed and cancelled analyses older than an hour but keeps recent or active ones', async () => {
+    const service = await startService();
+    const repositoryId = await seedRepository('acme', 'stale-public');
+
+    const oldFailed = await seedAnalysis({ repositoryId, status: 'failed' });
+    const oldCancelled = await seedAnalysis({ repositoryId, status: 'cancelled' });
+    await seedArtifacts(oldFailed.id, oldFailed.sha);
+    await seedArtifacts(oldCancelled.id, oldCancelled.sha);
+
+    const recentFailed = await seedAnalysis({ repositoryId, status: 'failed' });
+    const oldQueued = await seedAnalysis({ repositoryId, status: 'queued' });
+    const oldRunning = await seedAnalysis({ repositoryId, status: 'running' });
+
+    await database.pool.query(
+      "UPDATE analyses SET updated_at = now() - interval '2 hours' WHERE id = ANY($1::uuid[])",
+      [[oldFailed.id, oldCancelled.id, oldQueued.id, oldRunning.id]],
+    );
+
+    const result = await service.runCleanup();
+
+    expect(result.stalePublicAnalyses).toBe(2);
+    for (const stale of [oldFailed, oldCancelled]) {
+      expect(await analysisExists(stale.id)).toBe(false);
+      expect(await artifactCount('analysis_events', stale.id)).toBe(0);
+      expect(await artifactCount('graph_snapshots', stale.id)).toBe(0);
+    }
+    expect(await analysisExists(recentFailed.id)).toBe(true);
+    expect(await analysisExists(oldQueued.id)).toBe(true);
+    expect(await analysisExists(oldRunning.id)).toBe(true);
+  }, 30_000);
+
   it('fails old queued or running analyses whose live job is gone', async () => {
     const queueName = uniqueQueue('analysis_cleanup_orphan');
     const service = await startService({ queueName });
