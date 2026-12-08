@@ -167,6 +167,15 @@ async function countAnalyses(): Promise<number> {
   return rows.rows[0]?.count ?? 0;
 }
 
+/** Total stored jobs for one queue, so a rejected request cannot add a hidden job. */
+async function queueJobTotal(queueName: string): Promise<number> {
+  const rows = await database.pool.query<{ count: number }>(
+    'SELECT count(*)::int AS count FROM pgboss.job WHERE name = $1',
+    [queueName],
+  );
+  return rows.rows[0]?.count ?? 0;
+}
+
 async function acceptedStream(
   app: ReturnType<typeof createApp>,
   analysisId: string,
@@ -319,6 +328,7 @@ describe('analysis queue cap', () => {
     const harness = await createHarness({ queueSizeLimit: 2, trustProxy: true });
     try {
       const ip = '198.51.100.40';
+      const jobsBefore = await queueJobTotal(QUEUE_NAME);
       const first = await harness.app.handle(analyzeRequest(`${RUN_ID}-ca`, ip));
       const second = await harness.app.handle(analyzeRequest(`${RUN_ID}-cb`, ip));
       expect(first.status).toBe(202);
@@ -334,18 +344,16 @@ describe('analysis queue cap', () => {
 
       expect(await countAnalyses()).toBe(2);
       const firstId = await analysisIdFrom(first);
-      const secondId = await analysisIdFrom(second);
-      const jobs = await database.pool.query<{ count: number }>(
-        "SELECT count(*)::int AS count FROM pgboss.job WHERE data->>'analysisId' = ANY($1::text[])",
-        [[firstId, secondId]],
-      );
-      expect(jobs.rows[0]?.count).toBe(2);
 
       // Joining an in-flight analysis is always allowed, even at the cap.
       const join = await harness.app.handle(analyzeRequest(`${RUN_ID}-ca`, ip));
       expect(join.status).toBe(202);
       expect(await analysisIdFrom(join)).toBe(firstId);
       expect(await countAnalyses()).toBe(2);
+
+      // Exactly the two accepted analyses added a job; the 503 and the join
+      // added none.
+      expect(await queueJobTotal(QUEUE_NAME)).toBe(jobsBefore + 2);
     } finally {
       await harness.close();
     }
