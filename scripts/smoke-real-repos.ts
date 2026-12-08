@@ -81,15 +81,35 @@ for (const fullName of Bun.argv.slice(2).length > 0 ? Bun.argv.slice(2) : DEFAUL
   const id = data.analysisId ?? data.id;
 
   let analysis: AnalysisBody['data'] | undefined;
+  let pollFailed = false;
   while (performance.now() - started < TIMEOUT_MS) {
-    analysis = ((await (await call(`/analyses/${id}`)).json()) as AnalysisBody).data;
+    try {
+      const response = await call(`/analyses/${id}`);
+      if (response.status !== 200) {
+        process.stdout.write(`${fullName}: analysis poll failed with HTTP ${response.status}\n`);
+        pollFailed = true;
+        break;
+      }
+      analysis = ((await response.json()) as AnalysisBody).data;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      process.stdout.write(`${fullName}: analysis poll failed: ${detail}\n`);
+      pollFailed = true;
+      break;
+    }
     if (['completed', 'failed', 'cancelled'].includes(analysis.status)) break;
     await Bun.sleep(POLL_MS);
   }
+  if (pollFailed) continue;
   const analyzedMs = performance.now() - started;
 
+  // Ask for the commit the analysis ran on, not whatever the branch points at now.
+  const graphPath =
+    analysis?.commitSha !== null && analysis?.commitSha !== undefined
+      ? `/repositories/${fullName}/graph?ref=${encodeURIComponent(analysis.commitSha)}`
+      : `/repositories/${fullName}/graph`;
   const graphStarted = performance.now();
-  const graphResponse = await call(`/repositories/${fullName}/graph`, {
+  const graphResponse = await call(graphPath, {
     headers: { 'accept-encoding': 'gzip' },
   });
   const gzipBytes = new Uint8Array(await graphResponse.arrayBuffer());
