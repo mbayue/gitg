@@ -1,7 +1,7 @@
 import type { GraphBuildPhase } from '../context';
 import { buildCapReportPhase } from './cap-report-phase';
 import { buildCommunityPhase } from './community-phase';
-import { buildDependsOnPhase } from './depends-on-phase';
+import { buildDependsOnPhase, collectDependsOnPhase } from './depends-on-phase';
 import { buildEdgePhase } from './edge-phase';
 import { buildImportsPhase } from './imports-phase';
 import { buildNodeMetricsPhase } from './node-metrics-phase';
@@ -16,6 +16,7 @@ import { buildTreePhase } from './tree-phase';
 export const GRAPH_BUILD_PHASES: readonly GraphBuildPhase[] = [
   buildTreePhase,
   buildEdgePhase,
+  collectDependsOnPhase,
   buildImportsPhase,
   buildDependsOnPhase,
   buildNodeMetricsPhase,

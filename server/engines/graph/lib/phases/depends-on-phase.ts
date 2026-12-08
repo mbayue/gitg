@@ -72,13 +72,22 @@ export function collectDependsOnEdges(context: GraphBuildContext): DependsOnEdge
 }
 
 /**
+ * Phase 2a-0 — collect the `depends_on` candidates once. The imports phase
+ * needs their count for its budget and the depends-on phase inserts them, so
+ * computing here keeps a single sorted collection for both.
+ */
+export function collectDependsOnPhase(context: GraphBuildContext): void {
+  context.dependsOnEdges = collectDependsOnEdges(context);
+}
+
+/**
  * Phase 2b — insert the `depends_on` edges collected above, up to the budget
  * left after the containment tree and imports. The candidates are already
  * sorted by key, so a truncated dependents set is deterministic; every omitted
  * edge is recorded on the cap tracker.
  */
 export function buildDependsOnPhase(context: GraphBuildContext): void {
-  const edges = collectDependsOnEdges(context);
+  const edges = context.dependsOnEdges;
   const budget = Math.max(0, context.caps.limits.maxEdges - context.graph.size);
   const kept = edges.slice(0, budget);
   context.caps.omitEdges(edges.length - kept.length);
