@@ -6,6 +6,13 @@
  */
 
 export { createAnalyzeQuotaGate } from './lib/analyze-quota';
+export {
+  ComputeError,
+  ComputePool,
+  type ComputePoolOptions,
+} from './lib/compute-pool';
+export type { ComputeJobInput } from './lib/compute-protocol';
+export { reportStage } from './lib/events';
 export { ANALYZER_VERSION } from './lib/model';
 export { registerAnalysisRoutes } from './lib/routes';
 export { PUBLIC_SCOPE } from './lib/scope';
