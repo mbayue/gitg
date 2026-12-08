@@ -181,5 +181,5 @@ describe('package.json dependencies', () => {
       200,
     );
     expect(elapsed).toBeLessThan(20_000);
-  });
+  }, 30_000);
 });

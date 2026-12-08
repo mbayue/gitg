@@ -7,6 +7,7 @@ import { createGracefulShutdown, type ServerLifecycle, startServer } from '@serv
 import { parseEnv } from '@server/config/env';
 import { runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
+import type { AnalysisService } from '@server/modules/analyses';
 import { captureLogs, resolveTestDatabaseUrl } from '@server/test-helpers';
 import type { Logger } from 'pino';
 
@@ -18,6 +19,9 @@ const BASE_ENV = {
   CORS_ORIGINS: 'http://allowed.test',
   LOG_LEVEL: 'silent',
   RATE_LIMIT_MAX: '1000',
+  WORKER_MODE: 'off',
+  TOKEN_HMAC_SECRET: 'bootstrap-test-hmac-secret-at-least-32-chars',
+  TOKEN_ENCRYPTION_KEY: 'bootstrap-test-encryption-key-at-least-32-chars',
 } as const;
 
 let logger: Logger;
@@ -61,11 +65,94 @@ describe('createGracefulShutdown', () => {
   });
 });
 
+/** An analysis service whose only used method is `start` (and `stop`). */
+function fakeAnalysisService(start: () => Promise<void>): AnalysisService {
+  const unreachable = (): never => {
+    throw new Error('not used by this test');
+  };
+  return {
+    start,
+    stop: () => Promise.resolve(),
+    requestAnalysis: unreachable,
+    getAnalysis: unreachable,
+    cancelAnalysis: unreachable,
+    getGraph: unreachable,
+    listRepositories: unreachable,
+    getRepositoryDetail: unreachable,
+    runCleanup: unreachable,
+    activeEventSubscribers: () => 0,
+    subscribeEvents: async function* () {
+      yield { type: 'heartbeat' };
+      throw new Error('not used by this test');
+    },
+  };
+}
+
+async function freePort(): Promise<number> {
+  const server = Bun.serve({ port: 0, fetch: () => new Response('ok') });
+  const port = server.port ?? 0;
+  await server.stop(true);
+  return port;
+}
+
 describe('startServer', () => {
+  it('rejects startup and never binds the port when the analysis service cannot start', async () => {
+    const env = parseEnv(BASE_ENV);
+    const port = await freePort();
+    const failure = new Error('analysis service unavailable');
+
+    await expect(
+      startServer({
+        env,
+        logger,
+        staticDir: join(tmpdir(), `gitg-startup-fail-${Date.now()}`),
+        port,
+        registerSignalHandlers: false,
+        analysisService: fakeAnalysisService(() => Promise.reject(failure)),
+      }),
+    ).rejects.toThrow('analysis service unavailable');
+
+    await expect(fetch(`http://localhost:${port}/api/v1/health`)).rejects.toThrow();
+  }, 30_000);
+
+  it('does not bind the port until the analysis service is ready', async () => {
+    const env = parseEnv(BASE_ENV);
+    const port = await freePort();
+    let release: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const starting = startServer({
+      env,
+      logger,
+      staticDir: join(tmpdir(), `gitg-startup-wait-${Date.now()}`),
+      port,
+      registerSignalHandlers: false,
+      analysisService: fakeAnalysisService(() => ready),
+    });
+
+    let lifecycle: ServerLifecycle | undefined;
+    try {
+      await Bun.sleep(50);
+      await expect(fetch(`http://localhost:${port}/api/v1/health`)).rejects.toThrow();
+
+      release();
+      lifecycle = await starting;
+      const health = await fetch(`http://localhost:${port}/api/v1/health`);
+      expect(health.status).toBe(200);
+    } finally {
+      // A failed assertion above must still settle startup and shut it down.
+      release();
+      lifecycle ??= await starting.catch(() => undefined);
+      await lifecycle?.shutdown().catch(() => undefined);
+    }
+  }, 30_000);
+
   it('binds the port, serves the live health check, and shuts down the HTTP server and pool cleanly', async () => {
     const env = parseEnv(BASE_ENV);
     const staticDir = join(tmpdir(), `gitg-bootstrap-missing-${Date.now()}`);
-    const lifecycle = startServer({
+    const lifecycle = await startServer({
       env,
       logger,
       staticDir,
@@ -96,7 +183,7 @@ describe('startServer', () => {
     const dir = await mkdtemp(join(tmpdir(), 'gitg-bootstrap-'));
     const staticDir = join(dir, 'does-not-exist');
     const env = parseEnv(BASE_ENV);
-    const lifecycle = startServer({
+    const lifecycle = await startServer({
       env,
       logger,
       staticDir,
@@ -124,7 +211,7 @@ describe('signal handling', () => {
       const exitCodes: number[] = [];
       const env = parseEnv(BASE_ENV);
       const staticDir = join(tmpdir(), `gitg-signal-${signal}-${Date.now()}`);
-      const lifecycle = startServer({
+      const lifecycle = await startServer({
         env,
         logger,
         staticDir,
@@ -154,11 +241,45 @@ describe('signal handling', () => {
     });
   }
 
+  it('removes the other signal listener when a signal drives shutdown', async () => {
+    const signals = new EventEmitter();
+    const env = parseEnv(BASE_ENV);
+    const staticDir = join(tmpdir(), `gitg-signal-cross-${Date.now()}`);
+    let resolveExit: (code: number) => void = () => undefined;
+    const exited = new Promise<number>((resolve) => {
+      resolveExit = resolve;
+    });
+    const lifecycle = await startServer({
+      env,
+      logger,
+      staticDir,
+      port: 0,
+      registerSignalHandlers: true,
+      signalTarget: signals,
+      exit: (code) => resolveExit(code),
+    });
+
+    try {
+      expect(signals.listenerCount('SIGINT')).toBe(1);
+      expect(signals.listenerCount('SIGTERM')).toBe(1);
+
+      signals.emit('SIGINT');
+      expect(await exited).toBe(0);
+
+      // `once` removes SIGINT itself; the handler must remove SIGTERM too.
+      expect(signals.listenerCount('SIGINT')).toBe(0);
+      expect(signals.listenerCount('SIGTERM')).toBe(0);
+    } finally {
+      signals.removeAllListeners();
+      await lifecycle.shutdown().catch(() => undefined);
+    }
+  }, 30_000);
+
   it('removes both signal listeners when shutdown() is called directly', async () => {
     const signals = new EventEmitter();
     const env = parseEnv(BASE_ENV);
     const staticDir = join(tmpdir(), `gitg-direct-shutdown-${Date.now()}`);
-    const lifecycle = startServer({
+    const lifecycle = await startServer({
       env,
       logger,
       staticDir,
@@ -195,7 +316,7 @@ describe('signal handling', () => {
     process.on('unhandledRejection', onUnhandled);
 
     let lifecycle: ServerLifecycle | undefined;
-    lifecycle = startServer({
+    lifecycle = await startServer({
       env,
       logger: createLogger({ level: 'debug', destination: logs.destination }),
       staticDir,

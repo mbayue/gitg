@@ -32,6 +32,7 @@ export {
   type RepositoryFile,
   type RepositoryFileQuery,
   type RepositoryFileResult,
+  type RepositoryResolution,
   type RepositoryRevision,
   type RepositoryService,
   type RepositoryServiceCacheOptions,

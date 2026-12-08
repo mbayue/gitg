@@ -18,7 +18,7 @@ import {
   type GitHubClientLogger,
   type RepositoryMetadata,
 } from './github-client';
-import { createMockGitHubClient, isMockRepository } from './mock-client';
+import { createMockGitHubClient, isMockRepository, isMockScenarioRepository } from './mock-client';
 import { createOctokitGitHubClient } from './octokit-client';
 import { safeRelativePathSchema } from './schemas';
 import { extractTarballSnapshot, type Snapshot, type SnapshotFileEntry } from './tarball';
@@ -45,6 +45,13 @@ const PUBLIC_SCOPE = 'public';
 export interface RepositoryRevision {
   readonly ref: string;
   readonly sha: string | null;
+}
+
+/** Live repository metadata plus the resolved revision, without downloading a tarball. */
+export interface RepositoryResolution {
+  readonly repository: RepositoryMetadata;
+  readonly revision: RepositoryRevision;
+  readonly empty: boolean;
 }
 
 /** Input for {@link RepositoryService.getSnapshot}. */
@@ -121,12 +128,20 @@ export interface RepositoryServiceOptions {
   readonly timeoutMs?: number;
   /** Cache bounds and TTLs. */
   readonly cache?: RepositoryServiceCacheOptions;
+  /**
+   * Serve the deterministic `mock/gitg-*` lifecycle scenarios in addition to
+   * `mock/gitg`. Test-only: production wiring and the app entrypoint never set
+   * it, so an anonymous caller can never reach the injected slow/stuck paths.
+   */
+  readonly enableMockScenarios?: boolean;
 }
 
 /** The deep repositories `Interface` exposed to HTTP routes and other modules. */
 export interface RepositoryService {
   getSnapshot(query: RepositorySnapshotQuery): Promise<RepositorySnapshotResult>;
   getFile(query: RepositoryFileQuery): Promise<RepositoryFileResult>;
+  /** Live metadata and resolved SHA for cache lookups, without a tarball download. */
+  resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution>;
 }
 
 function normalizeToken(token: string | undefined): string | null {
@@ -244,7 +259,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   const fetchImpl = options.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_GITHUB_TIMEOUT_MS;
   const serverToken = normalizeToken(options.serverToken);
-  const mockClient = createMockGitHubClient();
+  const enableMockScenarios = options.enableMockScenarios === true;
+  const mockClient = createMockGitHubClient({ scenarios: enableMockScenarios });
 
   const cacheOptions = options.cache ?? {};
   const publicTtlMs = cacheOptions.publicTtlMs ?? PUBLIC_SNAPSHOT_TTL_MS;
@@ -267,6 +283,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     hasCallerToken: boolean,
   ): GitHubClient {
     if (isMockRepository(owner, repo)) return mockClient;
+    if (enableMockScenarios && isMockScenarioRepository(owner, repo)) return mockClient;
     return createOctokitGitHubClient({
       ...(effectiveToken !== null ? { token: effectiveToken } : {}),
       hasCallerToken,
@@ -276,13 +293,20 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     });
   }
 
-  async function resolveSnapshot(
+  /** Resolve metadata and SHA through the selected client, enforcing private visibility. */
+  async function resolveIdentity(
     query: RepositorySnapshotQuery,
-  ): Promise<RepositorySnapshotResult> {
+    signal: AbortSignal,
+  ): Promise<{
+    readonly callerToken: string | null;
+    readonly client: GitHubClient;
+    readonly repository: RepositoryMetadata;
+    readonly revision: RepositoryRevision;
+    readonly empty: boolean;
+  }> {
     const callerToken = normalizeToken(query.token);
     const effectiveToken = callerToken ?? serverToken;
     const client = selectClient(query.owner, query.repo, effectiveToken, callerToken !== null);
-    const signal = AbortSignal.timeout(timeoutMs);
 
     const repository = await client.getRepository(query.owner, query.repo, { signal });
 
@@ -300,9 +324,35 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     const revision = await client.resolveRevision(query.owner, query.repo, requestedRef, {
       signal,
     });
-    const resolvedRevision: RepositoryRevision = { ref: revision.ref, sha: revision.sha };
+    return {
+      callerToken,
+      client,
+      repository,
+      revision: { ref: revision.ref, sha: revision.sha },
+      empty: revision.empty,
+    };
+  }
 
-    if (revision.empty) {
+  async function resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution> {
+    const identity = await resolveIdentity(query, AbortSignal.timeout(timeoutMs));
+    return {
+      repository: identity.repository,
+      revision: identity.revision,
+      empty: identity.empty,
+    };
+  }
+
+  async function resolveSnapshot(
+    query: RepositorySnapshotQuery,
+  ): Promise<RepositorySnapshotResult> {
+    // One deadline for the whole snapshot: metadata, ref resolution, tarball
+    // download and extraction together stay within `timeoutMs`.
+    const signal = AbortSignal.timeout(timeoutMs);
+    const identity = await resolveIdentity(query, signal);
+    const { callerToken, client, repository, revision } = identity;
+    const resolvedRevision = revision;
+
+    if (identity.empty) {
       logger?.debug(
         {
           owner: query.owner,
@@ -398,5 +448,5 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
-  return { getSnapshot: resolveSnapshot, getFile };
+  return { getSnapshot: resolveSnapshot, getFile, resolveRepository };
 }

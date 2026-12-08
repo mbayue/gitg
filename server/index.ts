@@ -1,5 +1,5 @@
 import { type Env, parseEnv } from '@server/config/env';
-import { createLogger } from '@server/lib/logger';
+import { createLogger, serializeErrorForLog } from '@server/lib/logger';
 import { startServer } from './bootstrap';
 
 function loadEnv(): Env {
@@ -13,4 +13,12 @@ function loadEnv(): Env {
 
 const env = loadEnv();
 
-startServer({ env, registerSignalHandlers: true });
+try {
+  await startServer({ env, registerSignalHandlers: true });
+} catch (error) {
+  createLogger({ level: env.LOG_LEVEL }).fatal(
+    { err: serializeErrorForLog(error) },
+    'Failed to start the HTTP server',
+  );
+  process.exit(1);
+}

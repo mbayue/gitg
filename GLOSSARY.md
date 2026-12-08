@@ -28,11 +28,27 @@ _Avoid_: Scan, report, repo-data
 An asynchronous background execution that computes an `Analysis` or builds a search index while streaming progress until completed, failed, or cancelled.
 _Avoid_: Task, run, worker-job
 
+**Analysis scope**:
+Who may read an `Analysis`: everyone for a public `Repository`, or only callers presenting the same GitHub token that produced it for a private one.
+_Avoid_: Tenant, owner, visibility
+
+**Analyzer version**:
+The version of the deterministic analysis rules that produced an `Analysis`; an `Analysis` from an older analyzer version is never reused.
+_Avoid_: Engine version, schema version
+
 ### Graph & intelligence
 
 **Graph**:
-The directed node-and-edge projection of an `Analysis`, containing `repo`, `package`, `folder`, and `file` nodes connected by `contains`, `imports`, and `depends_on` edges.
+The directed node-and-edge projection of an `Analysis`, containing `repo`, `package`, `folder`, and `file` nodes connected by `contains`, `imports`, and `depends_on` edges. `contains` forms one tree in which a directory holding a `Package` appears as a `package` node instead of a `folder` node, and a `Package` at the repository root is recorded on the `repo` node instead; `depends_on` links `Package`s of the same `Repository` only.
 _Avoid_: Network, map, diagram
+
+**Community**:
+A cluster of files that import each other more than they import the rest of the `Graph`, found deterministically for one `Analysis`.
+_Avoid_: Group, module, cluster color
+
+**Blast radius**:
+The selected file, or every file inside the selected folder or package, together with the files that directly or transitively import it or them.
+_Avoid_: Impact set, dependents tree
 
 **Diagram**:
 An AI-generated or edited Mermaid architecture visualization tied to a `Repository` and `Revision`.

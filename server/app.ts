@@ -8,9 +8,15 @@ import { success } from '@server/lib/http/envelope';
 import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
 import {
   createRateLimiter,
+  MemoryRateLimitStore,
   type RateLimitStore,
   rateLimitHook,
 } from '@server/middleware/rate-limit';
+import {
+  type AnalysisService,
+  createAnalyzeQuotaGate,
+  registerAnalysisRoutes,
+} from '@server/modules/analyses';
 import { healthRoutes } from '@server/modules/health';
 import {
   createRepositoryService,
@@ -47,6 +53,11 @@ export interface AppDependencies {
    * built from `env.TOKEN_HMAC_SECRET` and `env.GITHUB_TOKEN`.
    */
   readonly repositoryService?: RepositoryService;
+  /**
+   * The analyses module. When absent the analysis routes are not mounted, so
+   * lightweight shell tests need no database or job queue.
+   */
+  readonly analysisService?: AnalysisService;
 }
 
 const DEFAULT_STATIC_DIR = 'dist';
@@ -81,12 +92,33 @@ function isDirectory(path: string): boolean {
  * the app is bound with `listen`, Elysia reloads the server when it settles.
  */
 export function createApp(deps: AppDependencies) {
+  // The analyze quota lives in its own bounded store: its hour-long keys would
+  // otherwise fill the global store and push short-window client keys into the
+  // overflow bucket. Resetting the global limiter resets both.
+  const rateLimitStore = deps.rateLimitStore ?? new MemoryRateLimitStore();
+  const analyzeRateLimitStore = new MemoryRateLimitStore();
+  const globalRateLimitStore: RateLimitStore = {
+    consume: (key, now, windowMs) => rateLimitStore.consume(key, now, windowMs),
+    reset: () => {
+      rateLimitStore.reset();
+      analyzeRateLimitStore.reset();
+    },
+  };
   const limiter = createRateLimiter({
     max: deps.env.RATE_LIMIT_MAX,
     windowMs: deps.env.RATE_LIMIT_WINDOW_MS,
     now: deps.now,
-    store: deps.rateLimitStore,
+    store: globalRateLimitStore,
     trustProxy: deps.trustProxy,
+  });
+  const analyzeQuota = createAnalyzeQuotaGate({
+    limiter: createRateLimiter({
+      max: deps.env.ANALYZE_RATE_LIMIT_MAX,
+      windowMs: deps.env.ANALYZE_RATE_LIMIT_WINDOW_MS,
+      now: deps.now,
+      store: analyzeRateLimitStore,
+      trustProxy: deps.trustProxy,
+    }),
   });
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
@@ -128,8 +160,10 @@ export function createApp(deps: AppDependencies) {
       // receives `access-control-allow-origin` on a 429 and can read `Retry-After`.
       .onRequest(rateLimitHook(limiter))
       .use(errorHandler())
-      .group('/api/v1', (api) =>
-        api
+      .group('/api/v1', (api) => {
+        const analysisService = deps.analysisService;
+
+        const core = api
           .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
             response: { 200: apiRootResponseSchema },
             detail: {
@@ -138,8 +172,18 @@ export function createApp(deps: AppDependencies) {
             },
           })
           .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now }))
-          .use((scoped) => repositoryRoutes(scoped, { repositoryService })),
-      )
+          .use((scoped) => repositoryRoutes(scoped, { repositoryService }));
+
+        if (analysisService === undefined) return core;
+
+        return core.use((scoped) =>
+          registerAnalysisRoutes(scoped, {
+            analysisService,
+            analyzeQuota,
+            ...(deps.trustProxy !== undefined ? { trustProxy: deps.trustProxy } : {}),
+          }),
+        );
+      })
       .use(
         openapi({
           path: '/openapi',

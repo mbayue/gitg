@@ -18,12 +18,63 @@ import type {
 export const MOCK_OWNER = 'mock';
 export const MOCK_REPO = 'gitg';
 
-/** Selects the mock `Adapter` for `mock/gitg` (case-insensitive). */
+/**
+ * Deterministic lifecycle scenarios that are served *only* when the caller
+ * opts in with the test-only `enableMockScenarios` option. They share the
+ * `mock/gitg` fixture content, so `mock/gitg-slow` resolves and behaves like
+ * the normal repository except for the injected failure or delay.
+ */
+const MOCK_SCENARIO_REPOS: ReadonlySet<string> = new Set([
+  'gitg-flaky',
+  'gitg-fail-3',
+  'gitg-missing',
+  'gitg-slow',
+  'gitg-stuck',
+]);
+
+type MockScenario = 'normal' | 'flaky' | 'fail-3' | 'missing' | 'slow' | 'stuck';
+
+/** Milliseconds `mock/gitg-slow` spends downloading, leaving room for a cancel. */
+export const MOCK_SLOW_DOWNLOAD_MS = 2_500;
+
+/** Upstream detail text the tests assert never reaches a response or a log. */
+export const MOCK_UPSTREAM_MARKER = 'upstream-response-body';
+
+/** Selects the mock `Adapter` for `mock/gitg` only, exactly as production always has. */
 export function isMockRepository(owner: string, repo: string): boolean {
   return owner.toLowerCase() === MOCK_OWNER && repo.toLowerCase() === MOCK_REPO;
 }
 
+/** The test-only lifecycle repositories; never selected unless explicitly enabled. */
+export function isMockScenarioRepository(owner: string, repo: string): boolean {
+  return owner.toLowerCase() === MOCK_OWNER && MOCK_SCENARIO_REPOS.has(repo.toLowerCase());
+}
+
+function scenarioFor(repo: string): MockScenario {
+  switch (repo.toLowerCase()) {
+    case 'gitg-flaky':
+      return 'flaky';
+    case 'gitg-fail-3':
+      return 'fail-3';
+    case 'gitg-missing':
+      return 'missing';
+    case 'gitg-slow':
+      return 'slow';
+    case 'gitg-stuck':
+      return 'stuck';
+    default:
+      return 'normal';
+  }
+}
+
+export interface MockGitHubClientOptions {
+  /** Serve the lifecycle scenarios; only the test wiring sets this. */
+  readonly scenarios?: boolean;
+}
+
 const MAIN_SHA = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
+/** The commit SHA `main` resolves to; tests build stale-job keys from it. */
+export const MOCK_MAIN_SHA = MAIN_SHA;
 const DEVELOP_SHA = 'f9e8d7c6b5a4938271605f4e3d2c1b0a99887766';
 
 const BRANCH_SHAS: Readonly<Record<string, string>> = {
@@ -340,15 +391,37 @@ function resolveSha(ref: string): string | null {
   return null;
 }
 
+function metadataFor(repo: string): RepositoryMetadata {
+  const name = repo.toLowerCase();
+  return {
+    ...MOCK_REPOSITORY,
+    repo: name,
+    fullName: `${MOCK_OWNER}/${name}`,
+    url: `https://github.com/${MOCK_OWNER}/${name}`,
+  };
+}
+
 /**
  * Builds the deterministic `mock/gitg` `Adapter`. Known refs (`main`,
- * `develop`, `v1.0.0`, `v0.9.0`, and full commit SHAs) resolve; everything else
- * throws RFC 9457 `404 Not Found`.
+ * `develop`, `v1.0.0`, `v0.9.0`, and full commit SHAs) resolve; everything
+ * else throws RFC 9457 `404 Not Found`. With `scenarios` enabled it also serves
+ * the test-only lifecycle repositories; each client instance owns its own
+ * download-attempt counter so state never leaks between services or processes.
  */
-export function createMockGitHubClient(): GitHubClient {
+export function createMockGitHubClient(options: MockGitHubClientOptions = {}): GitHubClient {
+  const serveScenarios = options.scenarios === true;
+  const downloadAttempts = new Map<string, number>();
+
+  function nextDownloadAttempt(repo: string): number {
+    const key = repo.toLowerCase();
+    const attempt = (downloadAttempts.get(key) ?? 0) + 1;
+    downloadAttempts.set(key, attempt);
+    return attempt;
+  }
+
   return {
-    getRepository(): Promise<RepositoryMetadata> {
-      return Promise.resolve({ ...MOCK_REPOSITORY });
+    getRepository(_owner: string, repo: string): Promise<RepositoryMetadata> {
+      return Promise.resolve(metadataFor(repo));
     },
 
     resolveRevision(owner: string, repo: string, ref?: string): Promise<ResolvedRevision> {
@@ -368,7 +441,29 @@ export function createMockGitHubClient(): GitHubClient {
         throw new ApiProblemError(404, `Revision "${ref}" was not found in ${owner}/${repo}.`);
       }
 
-      const root = `${MOCK_OWNER}-${MOCK_REPO}-${sha}`;
+      const scenario = serveScenarios ? scenarioFor(repo) : 'normal';
+      if (scenario === 'missing') {
+        throw new ApiProblemError(
+          404,
+          `${MOCK_UPSTREAM_MARKER}: repository archive is unavailable.`,
+        );
+      }
+      if (scenario === 'stuck') {
+        return new Promise<TarballDownload>(() => undefined);
+      }
+
+      const attempt = nextDownloadAttempt(repo);
+      if (scenario === 'flaky' && attempt === 1) {
+        throw new ApiProblemError(503, `${MOCK_UPSTREAM_MARKER}: transient archive failure.`);
+      }
+      if (scenario === 'fail-3' && attempt <= 3) {
+        throw new ApiProblemError(503, `${MOCK_UPSTREAM_MARKER}: transient archive failure.`);
+      }
+      if (scenario === 'slow') {
+        await Bun.sleep(MOCK_SLOW_DOWNLOAD_MS);
+      }
+
+      const root = `${MOCK_OWNER}-${repo}-${sha}`;
       const files: Record<string, string> = {};
       for (const [path, content] of Object.entries(fixtureFor(sha))) {
         files[`${root}/${path}`] = content;

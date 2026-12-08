@@ -11,6 +11,7 @@
 
 import { success } from '@server/lib/http/envelope';
 import { ApiProblemError, problemDetailsSchema } from '@server/lib/http/problem';
+import { appendVary } from '@server/lib/http/vary';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
 import { FILE_CLASSES } from './classifier';
@@ -174,19 +175,22 @@ const repositoryFilesQuerySchema = z.object({
   path: safeRelativePathSchema.optional(),
 });
 
-function withIsolationHeaders(error: unknown, hasToken: boolean): never {
+function withIsolationHeaders(error: unknown, hasToken: boolean, vary: string): never {
   if (error instanceof ApiProblemError) {
-    throw new ApiProblemError(error.status, error.detail, {
+    const rebuilt = new ApiProblemError(error.status, error.detail, {
       type: error.type,
       title: error.title,
       errors: error.errors,
       cause: error.cause,
       headers: {
         ...error.headers,
-        vary: GITHUB_TOKEN_HEADER,
+        vary,
         ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
       },
     });
+    // Diagnostics must point at the origin of the failure, not this rebuild.
+    if (error.stack !== undefined) rebuilt.stack = error.stack;
+    throw rebuilt;
   }
   throw error;
 }
@@ -207,9 +211,9 @@ export function repositoryRoutes<const App extends AnyElysia>(
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
       const base = { owner: params.owner, repo: params.repo, ref: query.ref, token };
+      const vary = appendVary(set, GITHUB_TOKEN_HEADER);
 
       const applyIsolationHeaders = (isPrivate: boolean): void => {
-        set.headers.vary = GITHUB_TOKEN_HEADER;
         if (isPrivate || hasToken) {
           set.headers['cache-control'] = 'private, no-store';
         }
@@ -222,7 +226,7 @@ export function repositoryRoutes<const App extends AnyElysia>(
         try {
           snapshot = await options.repositoryService.getSnapshot(base);
         } catch (error) {
-          withIsolationHeaders(error, hasToken);
+          withIsolationHeaders(error, hasToken, vary);
         }
         applyIsolationHeaders(snapshot.repository.private);
 
@@ -245,7 +249,7 @@ export function repositoryRoutes<const App extends AnyElysia>(
       try {
         result = await options.repositoryService.getFile({ ...base, path: query.path });
       } catch (error) {
-        withIsolationHeaders(error, hasToken);
+        withIsolationHeaders(error, hasToken, vary);
       }
       applyIsolationHeaders(result.repository.private);
 

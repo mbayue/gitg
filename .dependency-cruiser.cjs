@@ -70,6 +70,21 @@ module.exports = {
       },
     },
     {
+      name: 'engines-isomorphic',
+      comment:
+        'Engine implementations stay pure and isomorphic: no Node/Bun runtime built-ins (tests may import bun:test).',
+      severity: 'error',
+      from: { path: '^server/engines/', pathNot: '^server/engines/[^/]+/tests/' },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'engines-no-bun-runtime',
+      comment: 'Engine implementations must not import the Bun runtime or its built-in modules.',
+      severity: 'error',
+      from: { path: '^server/engines/', pathNot: '^server/engines/[^/]+/tests/' },
+      to: { path: '^bun' },
+    },
+    {
       name: 'no-circular',
       comment: 'No dependency cycles across server/.',
       severity: 'error',

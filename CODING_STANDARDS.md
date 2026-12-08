@@ -26,6 +26,29 @@ boundaries, and cycle checks), so they are intentionally not repeated here.
   path (direct `shutdown()` included), and catch/log errors instead of a bare
   `void fn()` that drops rejections.
 
+## Lifecycle failure paths
+
+Background work (job queues, worker threads, listeners, timers) fails in ways
+the happy-path tests never reach. Review every new background path for these:
+
+- **Every pending promise settles.** A promise held by a pool, queue, or
+  listener has a settle path on crash, `stop()`, timeout, and abort, and a slot
+  is cleared *after* its promise settles. A spawn or readiness wait has its own
+  timeout.
+- **Every created row reaches a terminal state.** When a row is written before
+  its background job exists, every later failure (enqueue error, `null` send,
+  encryption error, lost or expired job) moves it to a terminal status with a
+  stable code. Preconditions are rejected before the row is created. Library
+  retention never deletes work that is still waiting.
+- **Ready before intake, intake stops first.** A server listens only after the
+  services it hands work to have started, and fails startup if they cannot.
+  Shutdown stops intake first, then workers, then the database, using
+  `finally` so one failed stop cannot strand the rest.
+- **Test-only behaviour stays behind an explicit option.** Fixture adapters
+  and failure scenarios (slow, stuck, flaky repositories) run only when a
+  test sets an option that production wiring never sets, and keep their state
+  on the instance rather than in module state.
+
 ## Tests and shared helpers
 
 - Shared test database and logger helpers live in
@@ -49,7 +72,8 @@ boundaries, and cycle checks), so they are intentionally not repeated here.
 - **Proxy cache isolation on errors too:** Endpoints varying on auth/BYOK
   headers must emit `Vary` (and `Cache-Control: private, no-store` for private
   or credentialed calls) on both success responses and thrown `ApiProblemError`
-  responses.
+  responses. Append to `Vary` through `server/lib/http/vary.ts` so the CORS
+  `Origin` value survives (`bun run lint:patterns` rejects direct assignment).
 - **Untrusted-key dictionary lookups:** Use `Map` or guard plain-object lookups
   with `Object.hasOwn(...)` whenever indexing by untrusted strings (filenames,
   extensions, headers) so prototype properties (`constructor`, `toString`)
