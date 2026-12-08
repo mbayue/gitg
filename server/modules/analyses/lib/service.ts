@@ -94,6 +94,8 @@ export interface CleanupResult {
   readonly expiredPrivateAnalyses: number;
   readonly prunedPublicAnalyses: number;
   readonly sweptJobRows: number;
+  /** Queued/running analyses whose pg-boss job no longer exists. */
+  readonly orphanedAnalyses: number;
 }
 
 export interface AnalysisServiceOptions {
@@ -169,6 +171,13 @@ const ENQUEUE_FAILED_CODE = 'ANALYSIS_ENQUEUE_FAILED';
 const ANALYSIS_FAILED_CODE = 'ANALYSIS_FAILED';
 /** Stable code when the job's encrypted token cannot be decrypted. */
 const ANALYSIS_TOKEN_UNREADABLE_CODE = 'ANALYSIS_TOKEN_UNREADABLE';
+/** Stable code when a queued/running analysis lost its pg-boss job. */
+const ANALYSIS_ORPHANED_CODE = 'ANALYSIS_ORPHANED';
+/**
+ * Grace beyond the queue's job expiry before an analysis with no live job is
+ * failed. It also covers the window between the analysis insert and `send()`.
+ */
+const ORPHAN_GRACE_MS = 60 * 60 * 1000;
 /** Private analyses are readable for one hour after they finish, then never again. */
 const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 /** How many completed public analyses each repository keeps. */
@@ -268,6 +277,10 @@ interface RepositoryAnalysisRow extends Record<string, unknown> {
 interface CleanupCountsRow extends Record<string, unknown> {
   readonly expired: number;
   readonly pruned: number;
+}
+
+interface OrphanRow extends Record<string, unknown> {
+  readonly id: string;
 }
 
 const COMPLETED_AT_ISO_SQL = sql`to_char(a.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
@@ -564,8 +577,9 @@ class AnalysisServiceImpl implements AnalysisService {
           : { kind: 'accepted', row: existing.analysis };
     }
 
+    let status: AnalysisStatus = outcome.row.status;
     if (outcome.kind === 'created') {
-      await this.#enqueue(outcome.row, {
+      status = await this.#enqueue(outcome.row, {
         owner,
         repo,
         sha,
@@ -581,7 +595,7 @@ class AnalysisServiceImpl implements AnalysisService {
       };
     }
 
-    return { kind: 'accepted', analysisId: outcome.row.id, status: outcome.row.status };
+    return { kind: 'accepted', analysisId: outcome.row.id, status };
   }
 
   async getAnalysis(id: string, query: AnalysisReadQuery = {}): Promise<AnalysisView> {
@@ -837,22 +851,57 @@ class AnalysisServiceImpl implements AnalysisService {
     const row = result.rows[0];
     const sweptJobRows =
       this.#boss === null ? 0 : await this.#boss.deleteStoredJobs(this.#queueName);
+    const orphanedAnalyses = await this.#reconcileOrphanedAnalyses(now);
 
     const summary: CleanupResult = {
       expiredPrivateAnalyses: row?.expired ?? 0,
       prunedPublicAnalyses: row?.pruned ?? 0,
       sweptJobRows,
+      orphanedAnalyses,
     };
 
     if (
       summary.expiredPrivateAnalyses > 0 ||
       summary.prunedPublicAnalyses > 0 ||
-      summary.sweptJobRows > 0
+      summary.sweptJobRows > 0 ||
+      summary.orphanedAnalyses > 0
     ) {
       this.#logger.info(summary, 'analysis cleanup removed stored data');
     }
 
     return summary;
+  }
+
+  /**
+   * Fail any queued/running analysis that outlived the queue's job expiry and
+   * has no live pg-boss job (created, retry or active). Without this, a job
+   * deleted by retention would leave its analysis `queued` forever and counted
+   * against the queue cap.
+   */
+  async #reconcileOrphanedAnalyses(now: Date): Promise<number> {
+    const expireSeconds =
+      this.#queueSettings.expireInSeconds ?? DEFAULT_QUEUE_SETTINGS.expireInSeconds;
+    const orphanBefore = new Date(now.getTime() - (expireSeconds * 1000 + ORPHAN_GRACE_MS));
+
+    const result = await this.#database.db.execute<OrphanRow>(sql`
+      SELECT a.id
+      FROM analyses a
+      WHERE a.status IN ('queued', 'running')
+        AND a.created_at < ${orphanBefore}
+        AND NOT EXISTS (
+          SELECT 1
+          FROM pgboss.job j
+          WHERE j.name = ${this.#queueName}
+            AND j.state IN ('created', 'retry', 'active')
+            AND j.data->>'analysisId' = a.id::text
+        )
+    `);
+
+    let orphaned = 0;
+    for (const orphan of result.rows) {
+      if (await this.#fail(orphan.id, ANALYSIS_ORPHANED_CODE)) orphaned += 1;
+    }
+    return orphaned;
   }
 
   async #runCleanup(): Promise<void> {
@@ -1044,11 +1093,11 @@ class AnalysisServiceImpl implements AnalysisService {
       /** Plaintext token for a private repository; encrypted here, never stored. */
       readonly token?: string;
     },
-  ): Promise<void> {
+  ): Promise<AnalysisStatus> {
     const boss = this.#boss;
     if (boss === null) {
       await this.#failEnqueue(analysis.id);
-      return;
+      return 'failed';
     }
     const singletonKey = `${input.owner}/${input.repo}@${input.sha}@${input.scope}@${ANALYZER_VERSION}`;
 
@@ -1069,7 +1118,7 @@ class AnalysisServiceImpl implements AnalysisService {
       const jobId = await boss.send(this.#queueName, jobData, { singletonKey });
       if (jobId !== null) {
         await this.#recordJob(analysis.id, jobId);
-        return;
+        return 'queued';
       }
 
       // The exclusive policy holds the key while a created/retry/active job
@@ -1081,7 +1130,7 @@ class AnalysisServiceImpl implements AnalysisService {
         const holderAnalysisId = (holder.data as Partial<AnalysisJobData> | undefined)?.analysisId;
         if (holderAnalysisId === analysis.id) {
           await this.#recordJob(analysis.id, holder.id);
-          return;
+          return 'queued';
         }
         await this.#discardJob(holder.id);
       }
@@ -1089,16 +1138,18 @@ class AnalysisServiceImpl implements AnalysisService {
       const resent = await boss.send(this.#queueName, jobData, { singletonKey });
       if (resent !== null) {
         await this.#recordJob(analysis.id, resent);
-        return;
+        return 'queued';
       }
 
       await this.#failEnqueue(analysis.id);
+      return 'failed';
     } catch (error) {
       this.#logger.error(
         { err: serializeErrorForLog(error), analysisId: analysis.id },
         'failed to enqueue analysis job',
       );
       await this.#failEnqueue(analysis.id);
+      return 'failed';
     }
   }
 

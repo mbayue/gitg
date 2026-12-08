@@ -61,6 +61,8 @@ export interface StartServerOptions {
   readonly exit?: (code: number) => void;
   /** Override the graceful shutdown steps (tests). */
   readonly shutdownTargets?: Partial<GracefulShutdownTargets>;
+  /** Override the analysis service (tests). It is still started and stopped by the lifecycle. */
+  readonly analysisService?: AnalysisService;
 }
 
 interface SignalWiringOptions {
@@ -114,80 +116,94 @@ export interface ServerLifecycle {
 }
 
 /**
- * Boots the single-process HTTP server: validates nothing here (the caller
- * parses env eagerly), creates the pool and app, binds the port, and wires the
- * graceful shutdown used by `SIGINT`/`SIGTERM`.
+ * Boots the single-process HTTP server: creates the pool, app and analysis
+ * service, waits for the service (queue consumer, compute thread) before
+ * binding the port, and wires the graceful shutdown used by
+ * `SIGINT`/`SIGTERM`. A service that cannot start rejects startup so the
+ * process exits non-zero instead of serving traffic it cannot analyse.
  */
-export function startServer(options: StartServerOptions): ServerLifecycle {
+export async function startServer(options: StartServerOptions): Promise<ServerLifecycle> {
   const logger = options.logger ?? createLogger({ level: options.env.LOG_LEVEL });
   const database = createDatabase(options.env.DATABASE_URL, { logger });
-  const repositoryService = createRepositoryService({
-    hmacSecret: options.env.TOKEN_HMAC_SECRET,
-    serverToken: options.env.GITHUB_TOKEN,
-    logger,
-  });
-  const analysisService = createAnalysisService({
-    database,
-    databaseUrl: options.env.DATABASE_URL,
-    repositoryService,
-    logger,
-    hmacSecret: options.env.TOKEN_HMAC_SECRET,
-    workerMode: options.env.WORKER_MODE,
-    queueName: options.env.ANALYSIS_QUEUE_NAME,
-    queueSizeLimit: options.env.ANALYSIS_QUEUE_MAX,
-    maxEventStreamsPerIp: options.env.MAX_EVENT_STREAMS_PER_IP,
-    maxEventStreamsPerProcess: options.env.MAX_EVENT_STREAMS_PER_PROCESS,
-    tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY,
-  });
-  const app = createApp({
-    env: options.env,
-    logger,
-    checkHealth: createDatabaseHealthCheck(database),
-    staticDir: options.staticDir,
-    repositoryService,
-    analysisService,
-  });
+  let analysisService: AnalysisService | undefined;
+  let startedService = false;
 
-  const analysisReady = analysisService.start().catch((error: unknown) => {
-    logger.error({ err: serializeErrorForLog(error) }, 'Failed to start the analyses service');
-  });
-
-  const port = options.port ?? options.env.PORT;
-  app.listen(port);
-
-  const baseShutdown = createGracefulShutdown({
-    stopServer: async () => {
-      await analysisReady;
-      await analysisService.stop();
-      await app.stop();
-    },
-    closeDatabase: () => database.close(),
-    ...options.shutdownTargets,
-  });
-
-  let shutdown = baseShutdown;
-
-  if (options.registerSignalHandlers !== false) {
-    shutdown = wireSignalHandlers({
+  try {
+    const repositoryService = createRepositoryService({
+      hmacSecret: options.env.TOKEN_HMAC_SECRET,
+      serverToken: options.env.GITHUB_TOKEN,
       logger,
-      shutdown: baseShutdown,
-      signalTarget: options.signalTarget ?? process,
-      exit:
-        options.exit ??
-        ((code: number) => {
-          process.exitCode = code;
-        }),
     });
+    const service =
+      options.analysisService ??
+      createAnalysisService({
+        database,
+        databaseUrl: options.env.DATABASE_URL,
+        repositoryService,
+        logger,
+        hmacSecret: options.env.TOKEN_HMAC_SECRET,
+        workerMode: options.env.WORKER_MODE,
+        queueName: options.env.ANALYSIS_QUEUE_NAME,
+        queueSizeLimit: options.env.ANALYSIS_QUEUE_MAX,
+        maxEventStreamsPerIp: options.env.MAX_EVENT_STREAMS_PER_IP,
+        maxEventStreamsPerProcess: options.env.MAX_EVENT_STREAMS_PER_PROCESS,
+        tokenEncryptionKey: options.env.TOKEN_ENCRYPTION_KEY,
+      });
+    analysisService = service;
+
+    await service.start();
+    startedService = true;
+
+    const app = createApp({
+      env: options.env,
+      logger,
+      checkHealth: createDatabaseHealthCheck(database),
+      staticDir: options.staticDir,
+      repositoryService,
+      analysisService: service,
+    });
+
+    const port = options.port ?? options.env.PORT;
+    app.listen(port);
+
+    const baseShutdown = createGracefulShutdown({
+      // Stop accepting HTTP traffic first, then the queue consumer and compute
+      // thread, then the pool. `finally` guarantees the service stops even when
+      // the app stop rejects.
+      stopServer: async () => {
+        try {
+          await app.stop();
+        } finally {
+          await service.stop();
+        }
+      },
+      closeDatabase: () => database.close(),
+      ...options.shutdownTargets,
+    });
+
+    let shutdown = baseShutdown;
+
+    if (options.registerSignalHandlers !== false) {
+      shutdown = wireSignalHandlers({
+        logger,
+        shutdown: baseShutdown,
+        signalTarget: options.signalTarget ?? process,
+        exit:
+          options.exit ??
+          ((code: number) => {
+            process.exitCode = code;
+          }),
+      });
+    }
+
+    logger.info({ port, nodeEnv: options.env.NODE_ENV }, 'gitg HTTP server listening');
+
+    return { app, database, analysisService: service, shutdown };
+  } catch (error) {
+    if (startedService) await analysisService?.stop().catch(() => undefined);
+    await database.close().catch(() => undefined);
+    throw error;
   }
-
-  logger.info({ port, nodeEnv: options.env.NODE_ENV }, 'gitg HTTP server listening');
-
-  return { app, database, analysisService, shutdown };
-}
-
-export interface WorkerShutdownTargets {
-  readonly stopWorker: () => Promise<void> | void;
-  readonly closeDatabase: () => Promise<void> | void;
 }
 
 export interface StartWorkerOptions {
@@ -199,8 +215,12 @@ export interface StartWorkerOptions {
   readonly signalTarget?: EventEmitter;
   /** Called with `0` after a clean shutdown or `1` after a failed one. Defaults to `process.exitCode`. */
   readonly exit?: (code: number) => void;
-  /** Override the graceful shutdown steps (tests). */
-  readonly shutdownTargets?: Partial<WorkerShutdownTargets>;
+  /**
+   * Override the graceful shutdown steps (tests). `stopServer` stops the
+   * analysis worker service; the two keys are exactly what
+   * `createGracefulShutdown` reads.
+   */
+  readonly shutdownTargets?: Partial<GracefulShutdownTargets>;
 }
 
 export interface WorkerLifecycle {

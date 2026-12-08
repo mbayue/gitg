@@ -112,6 +112,32 @@ class StreamWake implements AnalysisEventSubscriber {
   }
 }
 
+interface AnalysisAccessRow {
+  readonly status: AnalysisStatus;
+  readonly scope: string;
+  readonly expiresAt: Date | null;
+  readonly repositoryPrivate: boolean;
+}
+
+/** The current read-scope facts for one analysis, or `undefined` when it is gone. */
+async function loadAccess(
+  database: Database,
+  analysisId: string,
+): Promise<AnalysisAccessRow | undefined> {
+  const [row] = await database.db
+    .select({
+      status: analyses.status,
+      scope: analyses.scope,
+      expiresAt: analyses.expiresAt,
+      repositoryPrivate: repositories.private,
+    })
+    .from(analyses)
+    .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+    .where(eq(analyses.id, analysisId))
+    .limit(1);
+  return row;
+}
+
 async function loadEventsAfter(
   database: Database,
   analysisId: string,
@@ -150,31 +176,26 @@ export async function* streamAnalysisEvents(
   analysisId: string,
   query: AnalysisEventsQuery,
 ): AsyncGenerator<AnalysisEventChunk, void, void> {
-  const [row] = await options.database.db
-    .select({
-      status: analyses.status,
-      scope: analyses.scope,
-      expiresAt: analyses.expiresAt,
-      repositoryPrivate: repositories.private,
-    })
-    .from(analyses)
-    .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
-    .where(eq(analyses.id, analysisId))
-    .limit(1);
-
+  const row = await loadAccess(options.database, analysisId);
   if (row === undefined) throw analysisNotFound();
 
   const token = normalizeToken(query.token);
-  if (!canReadAnalysis(row.scope, row.repositoryPrivate, token, options.hmacSecret)) {
-    throw repositoryNotFound();
-  }
-  if (row.expiresAt !== null && row.expiresAt.getTime() <= options.now()) {
-    throw repositoryNotFound();
-  }
+  const canAccess = (access: AnalysisAccessRow): boolean =>
+    canReadAnalysis(access.scope, access.repositoryPrivate, token, options.hmacSecret) &&
+    (access.expiresAt === null || access.expiresAt.getTime() > options.now());
+
+  if (!canAccess(row)) throw repositoryNotFound();
 
   const drained = TERMINAL_STATUSES.has(row.status);
   const wake = new StreamWake();
   const subscription = options.hub.subscribe(analysisId, wake);
+
+  // An open stream must stop emitting once its row is deleted, expires, or the
+  // repository turns private (or unreadable for this caller).
+  const isReadable = async (): Promise<boolean> => {
+    const current = await loadAccess(options.database, analysisId);
+    return current !== undefined && canAccess(current);
+  };
 
   try {
     let last = query.lastEventId ?? 0;
@@ -184,6 +205,8 @@ export async function* streamAnalysisEvents(
     yield { type: 'heartbeat' };
 
     for (;;) {
+      if (!(await isReadable())) return;
+
       const events = await loadEventsAfter(options.database, analysisId, last);
       for (const event of events) {
         yield { type: 'event', event };
@@ -196,7 +219,10 @@ export async function* streamAnalysisEvents(
 
       const outcome = await wake.wait(options.heartbeatMs, query.signal);
       if (outcome === 'aborted' || outcome === 'closed') return;
-      if (outcome === 'timeout') yield { type: 'heartbeat' };
+      if (outcome === 'timeout') {
+        if (!(await isReadable())) return;
+        yield { type: 'heartbeat' };
+      }
     }
   } finally {
     subscription.unsubscribe();

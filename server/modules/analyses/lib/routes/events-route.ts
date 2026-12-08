@@ -1,3 +1,4 @@
+import { appendVary } from '@server/lib/http/vary';
 import { rateLimitKey } from '@server/middleware/rate-limit';
 import { GITHUB_TOKEN_HEADER } from '@server/modules/repositories';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
@@ -60,7 +61,7 @@ export function registerAnalysisEventsRoute<const App extends AnyElysia>(
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
 
-      set.headers.vary = GITHUB_TOKEN_HEADER;
+      const vary = appendVary(set, GITHUB_TOKEN_HEADER);
       set.headers['cache-control'] = hasToken
         ? 'private, no-store, no-transform'
         : 'no-cache, no-transform';
@@ -99,7 +100,7 @@ export function registerAnalysisEventsRoute<const App extends AnyElysia>(
           first = false;
         }
       } catch (error) {
-        rethrowWithIsolation(error, hasToken);
+        rethrowWithIsolation(error, hasToken, vary);
       }
     },
     {

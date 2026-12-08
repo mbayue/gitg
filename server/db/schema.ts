@@ -43,6 +43,14 @@ export interface DependencyJson {
   readonly kind: string;
   readonly manifestPath: string;
   readonly packageRootPath: string;
+  /** Go: a `// indirect` require. */
+  readonly indirect?: boolean;
+  /** Go: the replacement expression from a `replace` directive. */
+  readonly replacedBy?: string;
+  /** requirements.txt: a reference line, editable install, or option. */
+  readonly reference?: 'requirements' | 'editable' | 'option';
+  /** Maven: the dependency's declared scope. */
+  readonly scope?: string;
 }
 
 export interface DiagnosticJson {

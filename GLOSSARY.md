@@ -39,7 +39,7 @@ _Avoid_: Engine version, schema version
 ### Graph & intelligence
 
 **Graph**:
-The directed node-and-edge projection of an `Analysis`, containing `repo`, `package`, `folder`, and `file` nodes connected by `contains`, `imports`, and `depends_on` edges. `contains` forms one tree in which a directory holding a `Package` appears as a `package` node instead of a `folder` node; `depends_on` links `Package`s of the same `Repository` only.
+The directed node-and-edge projection of an `Analysis`, containing `repo`, `package`, `folder`, and `file` nodes connected by `contains`, `imports`, and `depends_on` edges. `contains` forms one tree in which a directory holding a `Package` appears as a `package` node instead of a `folder` node, and a `Package` at the repository root is recorded on the `repo` node instead; `depends_on` links `Package`s of the same `Repository` only.
 _Avoid_: Network, map, diagram
 
 **Community**:
@@ -47,7 +47,7 @@ A cluster of files that import each other more than they import the rest of the 
 _Avoid_: Group, module, cluster color
 
 **Blast radius**:
-The set of files that directly or transitively import a selected file, or any file inside a selected folder or package.
+The selected file, or every file inside the selected folder or package, together with the files that directly or transitively import it or them.
 _Avoid_: Impact set, dependents tree
 
 **Diagram**:

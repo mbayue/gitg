@@ -261,21 +261,25 @@ function recordDependencyTable(
   if (!isRecord(entries)) return false;
 
   let wellFormed = true;
-  for (const [name, value] of Object.entries(entries)) {
+  for (const [key, value] of Object.entries(entries)) {
     const versionSpec = dependencyVersion(value);
     if (versionSpec === null) {
       wellFormed = false;
       continue;
     }
+    // `alias = { package = "real-name" }` records the real package, so
+    // `depends_on` can match the workspace Package that declares it.
+    const renamed =
+      isRecord(value) && typeof value.package === 'string' ? value.package : undefined;
     run.addDependency({
       ecosystem: 'cargo',
-      name,
+      name: renamed ?? key,
       ...(versionSpec === undefined ? {} : { versionSpec }),
       kind,
       manifestPath,
       packageRootPath,
     });
-    recordPathDependency(name, value, manifestPath, run, pathDependencies);
+    recordPathDependency(key, value, manifestPath, run, pathDependencies);
   }
   return wellFormed;
 }

@@ -50,6 +50,27 @@ describe('Cargo.toml dependencies', () => {
     expect(result.dependencies.every((dep) => dep.packageRootPath === '')).toBe(true);
   });
 
+  it('records a renamed dependency under its package name, not the table key', async () => {
+    const engine = await loadTestEngine();
+    const result = await engine.parseSnapshot([
+      file(
+        'Cargo.toml',
+        [
+          '[package]',
+          'name = "app"',
+          '',
+          '[dependencies]',
+          'local_alias = { package = "real-crate", version = "1.2" }',
+          '',
+        ].join('\n'),
+      ),
+    ]);
+
+    expect(result.dependencies.map((dep) => [dep.name, dep.versionSpec ?? null])).toEqual([
+      ['real-crate', '1.2'],
+    ]);
+  });
+
   it('scopes a member manifest dependency to the member package root', async () => {
     const engine = await loadTestEngine();
     const result = await engine.parseSnapshot([

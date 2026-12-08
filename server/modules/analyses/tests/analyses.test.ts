@@ -12,6 +12,7 @@ import {
   decryptToken,
   encryptToken,
   loadProductionParserInput,
+  reportStage,
 } from '@server/modules/analyses';
 import { createRepositoryService, type RepositoryService } from '@server/modules/repositories';
 import { MOCK_MAIN_SHA, MOCK_UPSTREAM_MARKER } from '@server/modules/repositories/github-client';
@@ -358,9 +359,10 @@ describe('GET /repositories/:owner/:repo/graph', () => {
     const response = await app.handle(request('/api/v1/repositories/mock/gitg/graph'));
     expect(response.status).toBe(404);
     expect(response.headers.get('content-type')).toBe('application/problem+json');
-    const body = (await response.json()) as { type: string; title: string };
+    const body = (await response.json()) as { type: string; title: string; detail: string };
     expect(body.type).toContain('analysis-not-found');
     expect(body.title).toBe('Analysis Not Found');
+    expect(body.detail).toBe('The analysis was not found.');
   });
 
   it('serves the stored gzip body byte-for-byte when the client accepts gzip', async () => {
@@ -424,6 +426,33 @@ describe('GET /repositories/:owner/:repo/graph', () => {
     expect(graph.hasNode('repo:mock/gitg')).toBe(true);
   }, 60_000);
 
+  it('keeps the CORS Origin in Vary alongside the token on detail and graph', async () => {
+    const origin = 'http://allowed.test';
+
+    const detail = await app.handle(
+      request('/api/v1/repositories/mock/gitg', { headers: { origin } }),
+    );
+    expect(detail.status).toBe(200);
+
+    await completedAnalysis();
+    const graph = await app.handle(
+      request('/api/v1/repositories/mock/gitg/graph', { headers: { origin } }),
+    );
+    expect(graph.status).toBe(200);
+
+    const missing = await app.handle(
+      request(`/api/v1/analyses/${crypto.randomUUID()}`, { headers: { origin } }),
+    );
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('content-type')).toBe('application/problem+json');
+
+    for (const response of [detail, graph, missing]) {
+      const vary = (response.headers.get('vary') ?? '').toLowerCase();
+      expect(vary).toContain('origin');
+      expect(vary).toContain('x-github-token');
+    }
+  });
+
   it('returns 304 with no body when If-None-Match matches the ETag', async () => {
     await completedAnalysis();
 
@@ -434,6 +463,7 @@ describe('GET /repositories/:owner/:repo/graph', () => {
     );
     const etag = first.headers.get('etag');
     expect(etag).toBeTruthy();
+    expect(etag?.startsWith('W/"graph-')).toBe(true);
 
     const second = await app.handle(
       request('/api/v1/repositories/mock/gitg/graph', {
@@ -573,6 +603,17 @@ describe('token encryption', () => {
     for (const part of [1, 2, 3]) {
       expect(() => decryptToken(KEY, tamper(part), ANALYSIS_ID)).toThrow();
     }
+  });
+
+  it('rejects an authentication tag that is not 16 bytes', () => {
+    const [version, iv, tag, ciphertext] = encryptToken(KEY, TOKEN, ANALYSIS_ID).split('.');
+    const shortTag = Buffer.from(tag ?? '', 'base64url')
+      .subarray(0, 8)
+      .toString('base64url');
+
+    expect(() =>
+      decryptToken(KEY, [version, iv, shortTag, ciphertext].join('.'), ANALYSIS_ID),
+    ).toThrow('invalid authentication tag');
   });
 
   it('rejects a different analysis id as additional authenticated data', () => {
@@ -874,7 +915,77 @@ describe('job lifecycle: retries', () => {
   }, 60_000);
 });
 
+describe('analysis completion helper', () => {
+  it('fails at once on a 404 instead of polling to the timeout', async () => {
+    const startedAt = Date.now();
+    await expect(
+      waitForAnalysisCompletion(app, crypto.randomUUID(), { timeoutMs: 5_000 }),
+    ).rejects.toThrow(/404/);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  }, 15_000);
+});
+
+describe('analysis stage reporting', () => {
+  it('serialises concurrent stage writes into unique sequence numbers', async () => {
+    const repository = await database.pool.query<{ id: string }>(
+      "INSERT INTO repositories (owner, name, full_name, private, metadata) VALUES ('stage', 'race', 'stage/race', false, '{}'::jsonb) RETURNING id",
+    );
+    const analysis = await database.pool.query<{ id: string }>(
+      "INSERT INTO analyses (repository_id, commit_sha, ref, scope, analyzer_version, status, stage, progress) VALUES ($1, 'abc', 'main', 'public', 1, 'running', 'analysis.started', 5) RETURNING id",
+      [repository.rows[0]?.id],
+    );
+    const analysisId = analysis.rows[0]?.id;
+    if (analysisId === undefined) throw new Error('failed to seed an analysis');
+
+    await Promise.all([
+      database.db.transaction((tx) =>
+        reportStage(tx, { analysisId, stage: 'repository.parsing', progress: 30 }),
+      ),
+      database.db.transaction((tx) =>
+        reportStage(tx, { analysisId, stage: 'graph.building', progress: 80 }),
+      ),
+    ]);
+
+    const rows = await database.pool.query<{ seq: number }>(
+      'SELECT seq FROM analysis_events WHERE analysis_id = $1 ORDER BY seq',
+      [analysisId],
+    );
+    expect(rows.rows.map((row) => row.seq)).toEqual([1, 2]);
+  }, 30_000);
+});
+
 describe('job lifecycle: enqueue recovery', () => {
+  it('reports a failed enqueue as the accepted analysis status', async () => {
+    const service = createAnalysisService({
+      database,
+      databaseUrl: TEST_DATABASE_URL,
+      repositoryService,
+      logger,
+      hmacSecret: SECRET,
+      workerMode: 'off',
+      cleanupSchedule: false,
+      queueName: `analysis_enqueue_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`,
+    });
+    await service.start();
+    await service.stop();
+
+    const response = await buildApp(service).handle(analyzeRequest());
+    expect(response.status).toBe(202);
+    const body = (await response.json()) as {
+      data: { analysisId: string; status: string };
+    };
+    expect(body.data.status).toBe('failed');
+
+    const row = await database.pool.query<{ status: string; error_code: string | null }>(
+      'SELECT status, error_code FROM analyses WHERE id = $1',
+      [body.data.analysisId],
+    );
+    expect(row.rows[0]).toMatchObject({
+      status: 'failed',
+      error_code: 'ANALYSIS_ENQUEUE_FAILED',
+    });
+  }, 30_000);
+
   it('discards a stale live job for the same key and completes the analyze', async () => {
     const staleJobId = await seedStaleAnalysisJob();
 

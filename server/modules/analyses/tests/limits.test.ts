@@ -4,6 +4,7 @@ import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
+import { MemoryRateLimitStore, type RateLimitStore } from '@server/middleware/rate-limit';
 import { type AnalysisService, createAnalysisService } from '@server/modules/analyses';
 import type { RepositoryService } from '@server/modules/repositories';
 import { captureLogs, resolveTestDatabaseUrl } from '@server/test-helpers';
@@ -83,6 +84,7 @@ interface HarnessOptions {
   readonly maxEventStreamsPerIp?: number;
   readonly maxEventStreamsPerProcess?: number;
   readonly trustProxy?: boolean;
+  readonly rateLimitStore?: RateLimitStore;
 }
 
 async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
@@ -111,6 +113,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
     env,
     logger,
     trustProxy: options.trustProxy,
+    ...(options.rateLimitStore !== undefined ? { rateLimitStore: options.rateLimitStore } : {}),
     checkHealth: () => Promise.resolve({ ok: true, database: 'ok', pgvector: true }),
     repositoryService,
     analysisService: service,
@@ -227,6 +230,25 @@ describe('analyze quota', () => {
 
       const otherIp = await harness.app.handle(analyzeRequest(`${RUN_ID}-other`, '203.0.113.9'));
       expect(otherIp.status).toBe(202);
+    } finally {
+      await harness.close();
+    }
+  }, 60_000);
+
+  it('keeps analyze quota keys out of the global limiter’s bounded store', async () => {
+    const harness = await createHarness({
+      rateLimitStore: new MemoryRateLimitStore({ maxBuckets: 2 }),
+      trustProxy: true,
+      queueSizeLimit: 100,
+    });
+    try {
+      const first = await harness.app.handle(analyzeRequest(`${RUN_ID}-iso-a`, '198.51.100.60'));
+      const second = await harness.app.handle(analyzeRequest(`${RUN_ID}-iso-b`, '198.51.100.61'));
+
+      // Sharing one two-bucket store would let the first request's short global
+      // key plus its hour-long analyze key fill the store and 429 the second.
+      expect(first.status).toBe(202);
+      expect(second.status).toBe(202);
     } finally {
       await harness.close();
     }

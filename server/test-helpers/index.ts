@@ -74,6 +74,9 @@ export async function waitForAnalysisCompletion(
     const response = await app.handle(
       new Request(`http://localhost/api/v1/analyses/${analysisId}`, { headers }),
     );
+    if (response.status === 404) {
+      throw new Error(`Analysis ${analysisId} was not found (HTTP 404).`);
+    }
     if (response.status === 200) {
       const body = (await response.json()) as { data: AnalysisPollPayload };
       last = body.data;

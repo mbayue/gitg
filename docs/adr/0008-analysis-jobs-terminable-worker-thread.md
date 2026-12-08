@@ -13,7 +13,7 @@ Each `AnalysisJob` is a `pg-boss` job on an `exclusive` queue keyed by `owner/re
 
 ## Consequences
 
-- `pg-boss` keeps finished jobs and their `data` for 7 days by default, so the handler calls `deleteJob()` on success, permanent failure, the last retry, and cancel, and the hourly cleanup job sweeps stored jobs as a backstop (`docs/research/m4-pg-boss.md`).
+- `pg-boss` keeps finished jobs and their `data` for 7 days by default, so the handler deletes the job row on every terminal outcome (success, permanent failure, the last retry, and cancel), and the hourly cleanup removes any row left by a failed delete or a crash (`docs/research/m4-pg-boss.md`).
 - Cancelling a running job reaches the handler through `job.signal` only when the queue sets `heartbeatSeconds`, so cancellation latency is bounded by the heartbeat interval.
 - The thread is spawned with an empty `env` and receives the decrypted token in its job message, so database URLs and server secrets never enter it.
 - A pure WebAssembly loop that never calls back into JS cannot be terminated (oven-sh/bun#44886); tree-sitter parsing calls back often enough, but any future WASM engine must be checked for this.

@@ -30,6 +30,8 @@ export interface ComputePoolOptions {
   readonly logger: Logger;
   /** Hard limit before the thread is terminated. Defaults to the pg-boss 120 s expiry. */
   readonly jobTimeoutMs?: number;
+  /** Test seam: create the thread. Defaults to the warm production compute worker. */
+  readonly createWorker?: () => Worker;
 }
 
 interface ActiveJob {
@@ -53,6 +55,7 @@ const DEFAULT_JOB_TIMEOUT_MS = 120_000;
 export class ComputePool {
   readonly #logger: Logger;
   readonly #jobTimeoutMs: number;
+  readonly #createWorker: () => Worker;
   #worker: Worker | null = null;
   #ready: Promise<void> | null = null;
   #active: ActiveJob | null = null;
@@ -61,6 +64,9 @@ export class ComputePool {
   constructor(options: ComputePoolOptions) {
     this.#logger = options.logger;
     this.#jobTimeoutMs = options.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
+    this.#createWorker =
+      options.createWorker ??
+      (() => new Worker(new URL('./compute.worker.ts', import.meta.url), { env: {} }));
   }
 
   start(): Promise<void> {
@@ -76,7 +82,13 @@ export class ComputePool {
       throw new ComputeError('ANALYSIS_BUSY', 'A compute job is already running.', true);
     }
 
-    await this.start();
+    try {
+      await this.start();
+    } catch {
+      // A spawn failure is a transient compute failure: the job is retried
+      // rather than failed permanently, and the next run spawns a fresh thread.
+      throw new ComputeError('ANALYSIS_FAILED', 'The compute worker failed to start.', true);
+    }
     const worker = this.#worker;
     if (worker === null) {
       throw new ComputeError('ANALYSIS_FAILED', 'The compute worker is unavailable.', true);
@@ -146,7 +158,7 @@ export class ComputePool {
 
   #spawn(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
-      const worker = new Worker(new URL('./compute.worker.ts', import.meta.url), { env: {} });
+      const worker = this.#createWorker();
       this.#worker = worker;
       let ready = false;
 
@@ -168,12 +180,19 @@ export class ComputePool {
 
       worker.addEventListener('error', (event: Event) => {
         if (this.#worker !== worker) return;
-        const error = event instanceof ErrorEvent ? event.error : new Error('Compute worker error');
+        const error = asError(
+          event instanceof ErrorEvent ? event.error : new Error('Compute worker error'),
+        );
         if (!ready) {
           ready = true;
-          reject(asError(error));
+          this.#worker = null;
+          this.#ready = null;
+          void worker.terminate();
+          reject(error);
+          return;
         }
-        this.#handleFatal(asError(error));
+        this.#handleFatal(error);
+        this.#replaceWorker();
       });
 
       worker.addEventListener('close', () => {
@@ -182,12 +201,13 @@ export class ComputePool {
         if (this.#worker !== worker) return;
         if (!ready) {
           ready = true;
+          this.#worker = null;
+          this.#ready = null;
           reject(new Error('The compute worker closed before it was ready.'));
           return;
         }
         this.#handleFatal(new Error('The compute worker exited unexpectedly.'));
-        this.#worker = null;
-        this.#ready = null;
+        this.#replaceWorker();
       });
     });
   }
@@ -228,13 +248,9 @@ export class ComputePool {
 
   #handleFatal(error: Error): void {
     this.#logger.error({ err: serializeErrorForLog(error) }, 'compute worker failed');
-    const active = this.#active;
-    if (active !== null) {
-      clearTimeout(active.timer);
-      active.signal?.removeEventListener('abort', active.onAbort);
-      this.#active = null;
-      active.reject(new ComputeError('ANALYSIS_FAILED', 'The compute worker crashed.', true));
-    }
+    // `reject` runs through `settle`, which clears the slot; clearing it first
+    // would make `settle` return early and leave `run()` pending forever.
+    this.#active?.reject(new ComputeError('ANALYSIS_FAILED', 'The compute worker crashed.', true));
   }
 
   /** Terminate the thread and pre-spawn a warm replacement for the next job. */
