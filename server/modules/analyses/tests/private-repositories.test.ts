@@ -12,6 +12,7 @@ import {
   resolveTestDatabaseUrl,
   waitForAnalysisCompletion,
 } from '@server/test-helpers';
+import { PgBoss } from 'pg-boss';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
 const SECRET = 'private-integration-hmac-secret-at-least-32-chars';
@@ -54,6 +55,7 @@ interface Harness {
 }
 
 const harnesses: Harness[] = [];
+const queues = new Set<string>();
 
 /** The same 404 shape the service uses for a repository outside the caller's scope. */
 function repositoryNotFoundProblem(): ApiProblemError {
@@ -111,6 +113,7 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
   const encryptionKey =
     options.encryptionKey === null ? undefined : (options.encryptionKey ?? ENCRYPTION_KEY);
 
+  const queueName = options.queueName ?? `analysis_private_${crypto.randomUUID()}`;
   const service = createAnalysisService({
     database,
     databaseUrl: TEST_DATABASE_URL,
@@ -122,11 +125,12 @@ async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
     cleanupSchedule: false,
     jobTimeoutMs: 30_000,
     parseDeadlineMs: 20_000,
-    queueName: options.queueName ?? `analysis_private_${crypto.randomUUID()}`,
+    queueName,
     queue: { retryLimit: 2, retryDelaySeconds: 0, retryDelayMaxSeconds: 0 },
     enableMockScenarios: true,
     ...(options.now !== undefined ? { now: options.now } : {}),
   });
+  queues.add(queueName);
   await service.start();
 
   const app = createApp({
@@ -286,6 +290,18 @@ describe('private repositories', () => {
 
   afterAll(async () => {
     for (const harness of harnesses) await harness.close();
+    const boss = new PgBoss({ connectionString: TEST_DATABASE_URL, schema: 'pgboss' });
+    boss.on('error', () => undefined);
+    await boss.start();
+    try {
+      for (const queue of queues) {
+        await boss.unschedule(`${queue}_cleanup`).catch(() => undefined);
+        await boss.deleteQueue(`${queue}_cleanup`).catch(() => undefined);
+        await boss.deleteQueue(queue).catch(() => undefined);
+      }
+    } finally {
+      await boss.stop({ graceful: true }).catch(() => undefined);
+    }
     await database.close();
   });
 

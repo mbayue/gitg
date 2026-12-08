@@ -12,6 +12,7 @@ import {
   waitForAnalysisCompletion,
 } from '@server/test-helpers';
 import { MultiDirectedGraph } from 'graphology';
+import { PgBoss } from 'pg-boss';
 import type { Logger } from 'pino';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
@@ -85,6 +86,16 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await analysisService.stop();
+  const boss = new PgBoss({ connectionString: TEST_DATABASE_URL, schema: 'pgboss' });
+  boss.on('error', () => undefined);
+  await boss.start();
+  try {
+    await boss.unschedule(`${QUEUE_NAME}_cleanup`).catch(() => undefined);
+    await boss.deleteQueue(`${QUEUE_NAME}_cleanup`).catch(() => undefined);
+    await boss.deleteQueue(QUEUE_NAME).catch(() => undefined);
+  } finally {
+    await boss.stop({ graceful: true }).catch(() => undefined);
+  }
   await database.close();
 });
 
