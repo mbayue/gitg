@@ -72,6 +72,8 @@ D active heartbeat=10 (refresh 1s): signal aborted after 1003ms: job ... is no l
 
 `cancel` is a single `UPDATE ... SET state='cancelled' WHERE state < 'completed'` (`dist/plans.js` `cancelJobs`). In the heartbeat-off run, the signal fired only because pg-boss aborts its own controller when the handler returns, so the cancel itself sent no notification. The handler's later return value is discarded (output stays `null`). With `heartbeatSeconds`, the per-job signal fires within one refresh interval.
 
+**Note (ADR-0008):** the handler does not rely on `job.signal` alone to stop CPU work. ADR-0008's `ComputePool` terminates the worker thread when `job.signal` aborts, so a running parse stops within one heartbeat refresh instead of continuing to completion.
+
 ## 5. Data retention and the token
 
 - Finished jobs (completed, failed, cancelled) stay in `pgboss.job` with `data` unchanged (`[21.1s] E completed job row: state completed data {"token":"enc:secret1"} deleteAfterSeconds 604800`).
