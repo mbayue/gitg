@@ -579,6 +579,7 @@ describe('GET /analyses/:id and OpenAPI', () => {
       runCleanup: unreachable,
       activeEventSubscribers: () => 0,
       subscribeEvents: async function* () {
+        yield { type: 'heartbeat' as const };
         throw new Error('not used by this test');
       },
     };

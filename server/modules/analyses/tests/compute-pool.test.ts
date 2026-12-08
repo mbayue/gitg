@@ -75,9 +75,7 @@ describe('compute pool failures', () => {
       readinessTimeoutMs: 150,
       createWorker: () => {
         spawns += 1;
-        return workerFrom(
-          spawns === 1 ? 'compute-not-ready.worker.ts' : 'compute-crash.worker.ts',
-        );
+        return workerFrom(spawns === 1 ? 'compute-not-ready.worker.ts' : 'compute-crash.worker.ts');
       },
     });
 
