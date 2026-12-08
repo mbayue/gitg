@@ -440,7 +440,13 @@ describe('GET /repositories/:owner/:repo/graph', () => {
     );
     expect(graph.status).toBe(200);
 
-    for (const response of [detail, graph]) {
+    const missing = await app.handle(
+      request(`/api/v1/analyses/${crypto.randomUUID()}`, { headers: { origin } }),
+    );
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('content-type')).toBe('application/problem+json');
+
+    for (const response of [detail, graph, missing]) {
       const vary = (response.headers.get('vary') ?? '').toLowerCase();
       expect(vary).toContain('origin');
       expect(vary).toContain('x-github-token');
