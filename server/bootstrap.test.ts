@@ -132,21 +132,20 @@ describe('startServer', () => {
       analysisService: fakeAnalysisService(() => ready),
     });
 
+    let lifecycle: ServerLifecycle | undefined;
     try {
       await Bun.sleep(50);
       await expect(fetch(`http://localhost:${port}/api/v1/health`)).rejects.toThrow();
 
       release();
-      const lifecycle = await starting;
-      try {
-        const health = await fetch(`http://localhost:${port}/api/v1/health`);
-        expect(health.status).toBe(200);
-      } finally {
-        await lifecycle.shutdown();
-      }
+      lifecycle = await starting;
+      const health = await fetch(`http://localhost:${port}/api/v1/health`);
+      expect(health.status).toBe(200);
     } finally {
+      // A failed assertion above must still settle startup and shut it down.
       release();
-      await starting.catch(() => undefined);
+      lifecycle ??= await starting.catch(() => undefined);
+      await lifecycle?.shutdown().catch(() => undefined);
     }
   }, 30_000);
 
