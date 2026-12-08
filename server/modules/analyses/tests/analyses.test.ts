@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
+import { ApiProblemError } from '@server/lib/http/problem';
 import { createLogger } from '@server/lib/logger';
 import {
   ANALYZER_VERSION,
@@ -550,6 +551,52 @@ describe('GET /analyses/:id and OpenAPI', () => {
     const cancelProblem = (await cancel.json()) as { type: string; title: string };
     expect(cancelProblem.type).toBe('https://gitg.xyz/problems/repository-not-found');
     expect(cancelProblem.title).toBe('Repository Not Found');
+  }, 30_000);
+
+  it('keeps the original stack when isolation headers rebuild a problem', async () => {
+    const stackLogs = captureLogs();
+    const stackLogger = createLogger({ level: 'debug', destination: stackLogs.destination });
+    const failure = new ApiProblemError(500, 'The analysis failed.', {
+      type: 'https://gitg.xyz/problems/analysis-failed',
+      title: 'Analysis Failed',
+    });
+    failure.stack = 'Error: planted-analysis-stack\n    at planted';
+    const unreachable = (): never => {
+      throw new Error('not used by this test');
+    };
+    const failingService: AnalysisService = {
+      start: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+      getAnalysis: async () => {
+        throw failure;
+      },
+      requestAnalysis: unreachable,
+      cancelAnalysis: unreachable,
+      getGraph: unreachable,
+      listRepositories: unreachable,
+      getRepositoryDetail: unreachable,
+      runCleanup: unreachable,
+      activeEventSubscribers: () => 0,
+      subscribeEvents: async function* () {
+        throw new Error('not used by this test');
+      },
+    };
+    const stackApp = createApp({
+      env: parseEnv(TEST_ENV),
+      logger: stackLogger,
+      checkHealth: () => Promise.resolve({ ok: true, database: 'ok', pgvector: true }),
+      repositoryService,
+      analysisService: failingService,
+    });
+
+    const response = await stackApp.handle(
+      request(`/api/v1/analyses/${crypto.randomUUID()}`, {
+        headers: { 'x-github-token': 'ghp_stack_test' },
+      }),
+    );
+    expect(response.status).toBe(500);
+    const diagnostic = stackLogs.entries().find((entry) => entry.msg === 'request failed');
+    expect(JSON.stringify(diagnostic)).toContain('planted-analysis-stack');
   }, 30_000);
 });
 
