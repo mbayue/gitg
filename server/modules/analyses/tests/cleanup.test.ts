@@ -31,6 +31,7 @@ let database: Database;
 let logger: Logger;
 
 const started: AnalysisService[] = [];
+const queues = new Set<string>();
 let commitSequence = 0;
 
 const METADATA: RepositoryMetadataJson = {
@@ -59,6 +60,7 @@ function uniqueQueue(prefix: string): string {
 async function startService(
   overrides: Partial<AnalysisServiceOptions> = {},
 ): Promise<AnalysisService> {
+  const queueName = overrides.queueName ?? uniqueQueue('analysis_cleanup');
   const service = createAnalysisService({
     database,
     databaseUrl: TEST_DATABASE_URL,
@@ -66,12 +68,13 @@ async function startService(
     logger,
     hmacSecret: SECRET,
     workerMode: 'off',
-    queueName: uniqueQueue('analysis_cleanup'),
+    queueName,
     cleanupSchedule: false,
     ...overrides,
   });
   await service.start();
   started.push(service);
+  queues.add(queueName);
   return service;
 }
 
@@ -208,6 +211,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  for (const queue of queues) await removeQueues(queue, `${queue}_cleanup`);
   await database.close();
 });
 
@@ -297,6 +301,53 @@ describe('analysis cleanup', () => {
     for (const kept of otherCompleted) {
       expect(await analysisExists(kept.id)).toBe(true);
     }
+  }, 30_000);
+
+  it('fails old queued or running analyses whose live job is gone', async () => {
+    const queueName = uniqueQueue('analysis_cleanup_orphan');
+    const service = await startService({ queueName });
+    const repositoryId = await seedRepository('acme', 'orphans');
+
+    const orphanQueued = await seedAnalysis({ repositoryId, status: 'queued' });
+    const orphanRunning = await seedAnalysis({ repositoryId, status: 'running' });
+    const liveJobAnalysis = await seedAnalysis({ repositoryId, status: 'queued' });
+    const recentQueued = await seedAnalysis({ repositoryId, status: 'queued' });
+
+    await database.pool.query(
+      "UPDATE analyses SET created_at = now() - interval '2 hours' WHERE id = ANY($1::uuid[])",
+      [[orphanQueued.id, orphanRunning.id, liveJobAnalysis.id]],
+    );
+    await withBoss(async (boss) => {
+      await boss.createQueue(queueName);
+      await boss.send(queueName, {
+        analysisId: liveJobAnalysis.id,
+        owner: 'acme',
+        repo: 'orphans',
+        commitSha: liveJobAnalysis.sha,
+      });
+    });
+
+    const result = await service.runCleanup();
+
+    expect(result.orphanedAnalyses).toBe(2);
+
+    const rows = await database.pool.query<{
+      id: string;
+      status: string;
+      error_code: string | null;
+    }>('SELECT id, status, error_code FROM analyses WHERE id = ANY($1::uuid[])', [
+      [orphanQueued.id, orphanRunning.id, liveJobAnalysis.id, recentQueued.id],
+    ]);
+    const byId = new Map(rows.rows.map((row) => [row.id, row]));
+    for (const orphan of [orphanQueued, orphanRunning]) {
+      expect(byId.get(orphan.id)).toMatchObject({
+        status: 'failed',
+        error_code: 'ANALYSIS_ORPHANED',
+      });
+      expect(await artifactCount('analysis_events', orphan.id)).toBe(1);
+    }
+    expect(byId.get(liveJobAnalysis.id)?.status).toBe('queued');
+    expect(byId.get(recentQueued.id)?.status).toBe('queued');
   }, 30_000);
 
   it('sweeps leftover stored analysis job rows from pg-boss', async () => {

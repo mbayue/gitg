@@ -16,7 +16,7 @@ export interface AnalysisQueueSettings {
   readonly retryDelayMaxSeconds?: number;
   /** How long a finished job (and its payload) may remain stored. */
   readonly deleteAfterSeconds?: number;
-  /** How long a queued job may wait for a worker before it expires. */
+  /** How long a queued job may wait in `created`/`retry` before pg-boss deletes it. */
   readonly retentionSeconds?: number;
 }
 
@@ -39,7 +39,13 @@ export const DEFAULT_QUEUE_SETTINGS = {
   retryDelayMaxSeconds: 60,
   /** One hour: a crashed worker's job row cannot outlive the hourly cleanup sweep by much. */
   deleteAfterSeconds: 3600,
-  retentionSeconds: 3600,
+  /**
+   * pg-boss's default: a queued job is never deleted from under a backlog. A
+   * one-hour retention would delete jobs still waiting in `created`/`retry`,
+   * leaving their analyses `queued` forever and permanently counted against
+   * the queue cap. The cleanup job fails such orphans instead.
+   */
+  retentionSeconds: 14 * 24 * 60 * 60,
 } as const;
 
 /** Keep maintenance sweeps well inside the hourly cleanup cadence. */
@@ -80,23 +86,28 @@ export async function createAnalysisQueue(options: CreateAnalysisQueueOptions): 
   });
 
   await boss.start();
-  await boss.createQueue(queueName, {
-    policy: 'exclusive',
-    expireInSeconds: options.expireInSeconds ?? DEFAULT_QUEUE_SETTINGS.expireInSeconds,
-    heartbeatSeconds: options.heartbeatSeconds ?? DEFAULT_QUEUE_SETTINGS.heartbeatSeconds,
-    retryLimit: options.retryLimit ?? DEFAULT_QUEUE_SETTINGS.retryLimit,
-    retryDelay: options.retryDelaySeconds ?? DEFAULT_QUEUE_SETTINGS.retryDelaySeconds,
-    retryBackoff: true,
-    retryDelayMax: options.retryDelayMaxSeconds ?? DEFAULT_QUEUE_SETTINGS.retryDelayMaxSeconds,
-    deleteAfterSeconds,
-    retentionSeconds,
-  });
-  await boss.createQueue(cleanupQueueName, {
-    policy: 'standard',
-    retryLimit: 1,
-    deleteAfterSeconds,
-    retentionSeconds,
-  });
+  try {
+    await boss.createQueue(queueName, {
+      policy: 'exclusive',
+      expireInSeconds: options.expireInSeconds ?? DEFAULT_QUEUE_SETTINGS.expireInSeconds,
+      heartbeatSeconds: options.heartbeatSeconds ?? DEFAULT_QUEUE_SETTINGS.heartbeatSeconds,
+      retryLimit: options.retryLimit ?? DEFAULT_QUEUE_SETTINGS.retryLimit,
+      retryDelay: options.retryDelaySeconds ?? DEFAULT_QUEUE_SETTINGS.retryDelaySeconds,
+      retryBackoff: true,
+      retryDelayMax: options.retryDelayMaxSeconds ?? DEFAULT_QUEUE_SETTINGS.retryDelayMaxSeconds,
+      deleteAfterSeconds,
+      retentionSeconds,
+    });
+    await boss.createQueue(cleanupQueueName, {
+      policy: 'standard',
+      retryLimit: 1,
+      deleteAfterSeconds,
+      retentionSeconds,
+    });
+  } catch (error) {
+    await boss.stop({ graceful: false }).catch(() => undefined);
+    throw error;
+  }
 
   return boss;
 }
