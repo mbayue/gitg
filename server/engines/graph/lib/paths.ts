@@ -56,16 +56,23 @@ export function packageNodeKey(directory: string): string {
   return `package:${directory}`;
 }
 
+/**
+ * NUL cannot appear in a repository path, so an edge key can never be made
+ * ambiguous by a path that itself looks like `...->file:...` and merge two
+ * different endpoint pairs.
+ */
+const EDGE_KEY_SEPARATOR = '\u0000';
+
 export function containsEdgeKey(parent: string, child: string): string {
-  return `contains:${parent}->${child}`;
+  return `contains:${parent}${EDGE_KEY_SEPARATOR}${child}`;
 }
 
 export function importsEdgeKey(source: string, target: string): string {
-  return `imports:${source}->${target}`;
+  return `imports:${source}${EDGE_KEY_SEPARATOR}${target}`;
 }
 
 export function dependsOnEdgeKey(source: string, target: string): string {
-  return `depends_on:${source}->${target}`;
+  return `depends_on:${source}${EDGE_KEY_SEPARATOR}${target}`;
 }
 
 /** The node key a directory owns: a `package` node when it holds a Package, else a `folder`. */

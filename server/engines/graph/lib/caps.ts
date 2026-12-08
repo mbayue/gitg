@@ -35,6 +35,15 @@ export class GraphCapTracker {
       maxNodes: limits.maxNodes ?? MAX_GRAPH_NODES,
       maxEdges: limits.maxEdges ?? MAX_GRAPH_EDGES,
     };
+
+    // `contains` edges are bounded by the node cap (`nodes - 1`), not trimmed
+    // by the edge cap, so a graph cannot fit its containment tree when
+    // `maxEdges` is smaller than that bound.
+    if (this.limits.maxEdges < this.limits.maxNodes - 1) {
+      throw new Error(
+        `Invalid graph limits: maxEdges (${this.limits.maxEdges}) must be at least maxNodes - 1 (${this.limits.maxNodes - 1}).`,
+      );
+    }
   }
 
   omitNodes(count: number): void {

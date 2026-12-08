@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { MultiDirectedGraph } from 'graphology';
-import type { ImportReference, ParsedSnapshot } from '../../parser/index';
+import type { Dependency, ImportReference, Package, ParsedSnapshot } from '../../parser/index';
 import {
   buildGraph,
   type GraphBuildInput,
@@ -36,6 +36,26 @@ function ref(
     typeOnly: false,
     resolution: { kind: 'file', targetPath },
     ...overrides,
+  };
+}
+
+function pkg(rootPath: string, name: string): Package {
+  return {
+    ecosystem: 'npm',
+    manager: 'npm',
+    name,
+    rootPath,
+    manifestPath: `${rootPath}/package.json`,
+  };
+}
+
+function dependency(packageRootPath: string, name: string): Dependency {
+  return {
+    ecosystem: 'npm',
+    name,
+    kind: 'prod',
+    manifestPath: `${packageRootPath}/package.json`,
+    packageRootPath,
   };
 }
 
@@ -197,7 +217,7 @@ describe('edge cap', () => {
     const result = build({
       files,
       parsed: parsedSnapshot({ importReferences }),
-      limits: { maxEdges: 9 },
+      limits: { maxNodes: 8, maxEdges: 9 },
     });
     const { graph } = result;
 
@@ -206,16 +226,16 @@ describe('edge cap', () => {
     expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['graph_edges_capped']);
 
     const keptImports = [
-      'imports:file:src/a.ts->file:src/b.ts',
-      'imports:file:src/a.ts->file:src/c.ts',
+      'imports:file:src/a.ts\u0000file:src/b.ts',
+      'imports:file:src/a.ts\u0000file:src/c.ts',
     ];
     for (const key of keptImports) expect(graph.hasEdge(key)).toBe(true);
 
-    // Equal-weight tie: a->c keeps over b->c because its key sorts first.
-    expect(graph.hasEdge('imports:file:src/b.ts->file:src/c.ts')).toBe(false);
+    // Equal-weight tie: a\u0000c keeps over b\u0000c because its key sorts first.
+    expect(graph.hasEdge('imports:file:src/b.ts\u0000file:src/c.ts')).toBe(false);
     // Lighter single-reference edges fall below the budget.
-    expect(graph.hasEdge('imports:file:src/c.ts->file:src/d.ts')).toBe(false);
-    expect(graph.hasEdge('imports:file:src/d.ts->file:src/e.ts')).toBe(false);
+    expect(graph.hasEdge('imports:file:src/c.ts\u0000file:src/d.ts')).toBe(false);
+    expect(graph.hasEdge('imports:file:src/d.ts\u0000file:src/e.ts')).toBe(false);
 
     expect(graph.size).toBe(9);
     assertSingleContainmentTree(result);
@@ -231,7 +251,7 @@ describe('edge cap', () => {
       repository: { owner: 'octo', name: 'hello' },
       files,
       parsed: parsedSnapshot({ importReferences }),
-      limits: { maxEdges: 9 },
+      limits: { maxNodes: 8, maxEdges: 9 },
     };
 
     const first = serializeGraph(buildGraph(input));
@@ -241,6 +261,58 @@ describe('edge cap', () => {
     const restored = MultiDirectedGraph.from(JSON.parse(first));
     expect(restored.getAttribute('truncated')).toBe(true);
     expect(restored.size).toBe(9);
+  });
+
+  it('rejects a maxEdges below the containment bound', () => {
+    const packages = ['a', 'b', 'c', 'd'].map((name) => pkg(`packages/${name}`, name));
+    const files = packages.map((entry) => file(`${entry.rootPath}/package.json`, 'config'));
+
+    expect(() =>
+      build({
+        files,
+        parsed: parsedSnapshot({ packages }),
+        limits: { maxEdges: 5 },
+      }),
+    ).toThrow(/maxEdges/);
+  });
+
+  it('caps depends_on edges to the budget left after the containment tree', () => {
+    const names = ['a', 'b', 'c', 'd'];
+    const packages = names.map((name) => pkg(`packages/${name}`, name));
+    const files = packages.map((entry) => file(`${entry.rootPath}/package.json`, 'config'));
+    const dependencies: Dependency[] = [];
+    for (const source of names) {
+      for (const target of names) {
+        if (source !== target) dependencies.push(dependency(`packages/${source}`, target));
+      }
+    }
+
+    // 1 repo + 5 directories + 4 manifests = 10 nodes => 9 contains edges.
+    // maxEdges 11 leaves a budget of 2 of the 12 depends_on edges.
+    const input: GraphBuildInput = {
+      repository: { owner: 'octo', name: 'mono' },
+      files,
+      parsed: parsedSnapshot({ packages, dependencies }),
+      limits: { maxNodes: 10, maxEdges: 11 },
+    };
+    const result = buildGraph(input);
+    const { graph } = result;
+
+    expect(result.truncated).toBe(true);
+    expect(result.omittedEdges).toBe(10);
+    expect(result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['graph_edges_capped']);
+    expect(graph.size).toBe(11);
+
+    const dependsOn = graph
+      .edges()
+      .filter((edge) => graph.getEdgeAttribute(edge, 'type') === 'depends_on')
+      .sort();
+    expect(dependsOn).toEqual([
+      'depends_on:package:packages/a\u0000package:packages/b',
+      'depends_on:package:packages/a\u0000package:packages/c',
+    ]);
+    expect(graph.getAttribute('omittedEdges')).toBe(10);
+    expect(serializeGraph(buildGraph(input))).toBe(serializeGraph(result));
   });
 });
 

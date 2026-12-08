@@ -62,10 +62,10 @@ describe('graph engine containment tree', () => {
     expect(graph.hasNode('repo:octo/hello')).toBe(true);
     expect(graph.hasNode('folder:src')).toBe(true);
     expect(graph.hasNode('folder:src/lib')).toBe(true);
-    expect(graph.hasEdge('contains:repo:octo/hello->folder:src')).toBe(true);
-    expect(graph.hasEdge('contains:folder:src->folder:src/lib')).toBe(true);
-    expect(graph.hasEdge('contains:folder:src/lib->file:src/lib/a.ts')).toBe(true);
-    expect(graph.hasEdge('contains:repo:octo/hello->file:README.md')).toBe(true);
+    expect(graph.hasEdge('contains:repo:octo/hello\u0000folder:src')).toBe(true);
+    expect(graph.hasEdge('contains:folder:src\u0000folder:src/lib')).toBe(true);
+    expect(graph.hasEdge('contains:folder:src/lib\u0000file:src/lib/a.ts')).toBe(true);
+    expect(graph.hasEdge('contains:repo:octo/hello\u0000file:README.md')).toBe(true);
 
     const parents = containsParentCounts(graph);
     for (const node of graph.nodes()) {
@@ -108,7 +108,7 @@ describe('graph engine containment tree', () => {
 
     expect(restored.order).toBe(7);
     expect(restored.hasNode('repo:octo/hello')).toBe(true);
-    expect(restored.hasEdge('contains:folder:src/lib->file:src/lib/a.ts')).toBe(true);
+    expect(restored.hasEdge('contains:folder:src/lib\u0000file:src/lib/a.ts')).toBe(true);
   });
 });
 
@@ -129,7 +129,7 @@ describe('graph engine blast radius', () => {
   it('walks reversed imports edges from a seed file', () => {
     const { graph } = buildGraph(input());
     graph.addEdgeWithKey(
-      'imports:file:src/lib/b.ts->file:src/lib/a.ts',
+      'imports:file:src/lib/b.ts\u0000file:src/lib/a.ts',
       'file:src/lib/b.ts',
       'file:src/lib/a.ts',
       {

@@ -228,7 +228,7 @@ describe('blast radius', () => {
     const graph = workspaceGraph();
 
     expect(blastRadius(graph, APP_B)).toEqual([APP_A, APP_B]);
-    expect(graph.hasEdge('depends_on:package:packages/tool->package:packages/lib')).toBe(true);
+    expect(graph.hasEdge('depends_on:package:packages/tool\u0000package:packages/lib')).toBe(true);
     expect(blastRadius(graph, 'package:packages/lib')).not.toContain(TOOL_T);
   });
 

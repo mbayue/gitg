@@ -79,7 +79,7 @@ function build(overrides: Partial<GraphBuildInput>): ReturnType<typeof buildGrap
 }
 
 function importsEdge(result: ReturnType<typeof buildGraph>, source: string, target: string) {
-  return result.graph.getEdgeAttributes(`imports:${source}->${target}`);
+  return result.graph.getEdgeAttributes(`imports:${source}\u0000${target}`);
 }
 
 function containsParents(graph: MultiDirectedGraph): Map<string, number> {
@@ -116,11 +116,13 @@ describe('package nodes replace folder nodes in the containment tree', () => {
     expect(graph.hasNode('folder:packages/core')).toBe(false);
     expect(graph.hasNode('folder:packages/ui')).toBe(false);
 
-    expect(graph.hasEdge('contains:folder:packages->package:packages/core')).toBe(true);
-    expect(graph.hasEdge('contains:package:packages/core->folder:packages/core/src')).toBe(true);
-    expect(graph.hasEdge('contains:package:packages/core->file:packages/core/package.json')).toBe(
+    expect(graph.hasEdge('contains:folder:packages\u0000package:packages/core')).toBe(true);
+    expect(graph.hasEdge('contains:package:packages/core\u0000folder:packages/core/src')).toBe(
       true,
     );
+    expect(
+      graph.hasEdge('contains:package:packages/core\u0000file:packages/core/package.json'),
+    ).toBe(true);
   });
 
   it('lists the packages of a node and keeps root packages on the repo node', () => {
@@ -254,26 +256,54 @@ describe('imports edges', () => {
     });
     const { graph } = result;
 
-    expect(graph.hasEdge('imports:file:src/a.ts->file:src/b.ts')).toBe(true);
-    expect(graph.hasEdge('imports:file:cmd/server/main.go->folder:internal/handler')).toBe(true);
-    expect(
-      graph.hasEdge(
-        'imports:file:src/main/java/com/example/App.java->folder:src/main/java/com/example/util',
-      ),
-    ).toBe(true);
-    expect(
-      graph.hasEdge('imports:file:packages/app/src/index.ts->file:packages/core/src/index.ts'),
-    ).toBe(true);
-    expect(graph.hasEdge('imports:file:packages/app/src/index.ts->package:packages/core')).toBe(
+    expect(graph.hasEdge('imports:file:src/a.ts\u0000file:src/b.ts')).toBe(true);
+    expect(graph.hasEdge('imports:file:cmd/server/main.go\u0000folder:internal/handler')).toBe(
       true,
     );
     expect(
-      graph.hasEdge('imports:file:packages/app/src/index.ts->file:packages/app/src/index.ts'),
+      graph.hasEdge(
+        'imports:file:src/main/java/com/example/App.java\u0000folder:src/main/java/com/example/util',
+      ),
+    ).toBe(true);
+    expect(
+      graph.hasEdge('imports:file:packages/app/src/index.ts\u0000file:packages/core/src/index.ts'),
+    ).toBe(true);
+    expect(graph.hasEdge('imports:file:packages/app/src/index.ts\u0000package:packages/core')).toBe(
+      true,
+    );
+    expect(
+      graph.hasEdge('imports:file:packages/app/src/index.ts\u0000file:packages/app/src/index.ts'),
     ).toBe(false);
 
     const source = graph.getNodeAttributes('file:src/a.ts');
     expect(source.externalImports).toBe(1);
     expect(source.unresolvedImports).toBe(1);
+  });
+
+  it('keeps distinct edges whose paths make the old arrow-separated keys collide', () => {
+    const files = [file('a'), file('a->file:b'), file('b->file:c'), file('c')];
+    const importReferences = [
+      // Both would serialise as `imports:file:a->file:b->file:c` with `->`.
+      ref('a->file:b', { kind: 'file', targetPath: 'c' }),
+      ref('a', { kind: 'file', targetPath: 'b->file:c' }),
+    ];
+
+    const result = build({
+      files,
+      parsed: parsedSnapshot({ importReferences }),
+    });
+
+    expect(result.graph.hasEdge('imports:file:a->file:b\u0000file:c')).toBe(true);
+    expect(result.graph.hasEdge('imports:file:a\u0000file:b->file:c')).toBe(true);
+
+    const imports = result.graph
+      .edges()
+      .filter((edge) => result.graph.getEdgeAttribute(edge, 'type') === 'imports')
+      .sort();
+    expect(imports).toEqual([
+      'imports:file:a\u0000file:b->file:c',
+      'imports:file:a->file:b\u0000file:c',
+    ]);
   });
 
   it('aggregates references into one edge with a weight and an all-type-only flag', () => {
@@ -333,16 +363,39 @@ describe('depends_on edges', () => {
       parsed: parsedSnapshot({ packages, dependencies }),
     });
 
-    expect(result.graph.hasEdge('depends_on:package:packages/app->package:packages/core')).toBe(
+    expect(result.graph.hasEdge('depends_on:package:packages/app\u0000package:packages/core')).toBe(
       true,
     );
-    expect(result.graph.hasEdge('depends_on:package:packages/app->repo:octo/hello')).toBe(false);
+    expect(result.graph.hasEdge('depends_on:package:packages/app\u0000repo:octo/hello')).toBe(
+      false,
+    );
 
     let dependsOn = 0;
     result.graph.forEachEdge((_edge, attributes) => {
       if (attributes.type === 'depends_on') dependsOn += 1;
     });
     expect(dependsOn).toBe(1);
+  });
+
+  it('links a renamed Cargo dependency by its recorded package name', () => {
+    const result = build({
+      files: [
+        file('crates/a/Cargo.toml', 'config'),
+        file('crates/a/src/lib.rs'),
+        file('crates/b/Cargo.toml', 'config'),
+        file('crates/b/src/lib.rs'),
+      ],
+      parsed: parsedSnapshot({
+        packages: [
+          pkg('crates/a', 'crates/a/Cargo.toml', 'a-crate', 'cargo'),
+          pkg('crates/b', 'crates/b/Cargo.toml', 'b-crate', 'cargo'),
+        ],
+        // The parser records `alias = { package = "b-crate" }` as `b-crate`.
+        dependencies: [dependency('crates/a', 'b-crate', 'prod', 'cargo')],
+      }),
+    });
+
+    expect(result.graph.hasEdge('depends_on:package:crates/a\u0000package:crates/b')).toBe(true);
   });
 
   it('never links a package to a dependency name in another ecosystem', () => {
@@ -468,9 +521,13 @@ describe('determinism', () => {
     expect(first).toBe(second);
 
     const restored = MultiDirectedGraph.from(JSON.parse(first));
-    expect(restored.hasEdge('depends_on:package:packages/app->package:packages/core')).toBe(true);
+    expect(restored.hasEdge('depends_on:package:packages/app\u0000package:packages/core')).toBe(
+      true,
+    );
     expect(
-      restored.hasEdge('imports:file:packages/app/src/index.ts->file:packages/core/src/index.ts'),
+      restored.hasEdge(
+        'imports:file:packages/app/src/index.ts\u0000file:packages/core/src/index.ts',
+      ),
     ).toBe(true);
   });
 });
