@@ -294,7 +294,10 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   }
 
   /** Resolve metadata and SHA through the selected client, enforcing private visibility. */
-  async function resolveIdentity(query: RepositorySnapshotQuery): Promise<{
+  async function resolveIdentity(
+    query: RepositorySnapshotQuery,
+    signal: AbortSignal,
+  ): Promise<{
     readonly callerToken: string | null;
     readonly client: GitHubClient;
     readonly repository: RepositoryMetadata;
@@ -304,7 +307,6 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     const callerToken = normalizeToken(query.token);
     const effectiveToken = callerToken ?? serverToken;
     const client = selectClient(query.owner, query.repo, effectiveToken, callerToken !== null);
-    const signal = AbortSignal.timeout(timeoutMs);
 
     const repository = await client.getRepository(query.owner, query.repo, { signal });
 
@@ -332,7 +334,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   }
 
   async function resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution> {
-    const identity = await resolveIdentity(query);
+    const identity = await resolveIdentity(query, AbortSignal.timeout(timeoutMs));
     return {
       repository: identity.repository,
       revision: identity.revision,
@@ -343,7 +345,10 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   async function resolveSnapshot(
     query: RepositorySnapshotQuery,
   ): Promise<RepositorySnapshotResult> {
-    const identity = await resolveIdentity(query);
+    // One deadline for the whole snapshot: metadata, ref resolution, tarball
+    // download and extraction together stay within `timeoutMs`.
+    const signal = AbortSignal.timeout(timeoutMs);
+    const identity = await resolveIdentity(query, signal);
     const { callerToken, client, repository, revision } = identity;
     const resolvedRevision = revision;
 
@@ -378,7 +383,6 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       return withRequestedRef(await pendingLoad, resolvedRevision.ref);
     }
 
-    const signal = AbortSignal.timeout(timeoutMs);
     const pending = (async () => {
       logger?.debug(
         {

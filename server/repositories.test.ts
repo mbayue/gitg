@@ -70,6 +70,8 @@ interface FakeRepo {
   readonly tarballContentLength?: number;
   readonly tarballRaw?: Uint8Array;
   readonly tarballDelayMs?: number;
+  readonly metadataDelayMs?: number;
+  readonly commitDelayMs?: number;
   readonly networkFail?: boolean;
 }
 
@@ -181,6 +183,7 @@ function createFakeGitHub(repos: Record<string, FakeRepo>): FakeGitHub {
 
     if (suffix.includes('/commits/')) {
       commitUrls.push(url);
+      if (config.commitDelayMs !== undefined) await Bun.sleep(config.commitDelayMs);
       if (config.commitStatus !== undefined) {
         return jsonResponse({ message: 'upstream commit error' }, config.commitStatus);
       }
@@ -189,6 +192,7 @@ function createFakeGitHub(repos: Record<string, FakeRepo>): FakeGitHub {
     }
 
     metadataUrls.push(url);
+    if (config.metadataDelayMs !== undefined) await Bun.sleep(config.metadataDelayMs);
     if (config.metadataStatus !== undefined) {
       return jsonResponse(
         { message: config.metadataBody ?? 'upstream error' },
@@ -598,6 +602,28 @@ describe('sanitized upstream failures', () => {
     expect(JSON.stringify(logs.entries())).not.toContain(token);
   }, 20000);
 
+  it('keeps metadata, ref resolution and download inside one timeout budget', async () => {
+    const fake = createFakeGitHub({
+      'octo/budget': {
+        metadataDelayMs: 45,
+        commitDelayMs: 45,
+        tarballDelayMs: 45,
+        files: { 'a.txt': 'hello' },
+      },
+    });
+    const repositoryService = createRepositoryService({
+      hmacSecret: SECRET,
+      fetch: fake.fetch,
+      timeoutMs: 100,
+    });
+    const { app } = createTestApp({ repositoryService });
+
+    const response = await app.handle(request('/api/v1/repositories/octo/budget/files'));
+
+    // A fresh timeout for the download phase would finish at ~135 ms.
+    expect(response.status).toBe(504);
+  }, 20_000);
+
   it('maps a GitHub timeout to 504', async () => {
     const aborting = (async (_input: unknown, init?: RequestInit) =>
       await new Promise<Response>((_resolve, reject) => {
@@ -635,7 +661,8 @@ describe('private-repository isolation', () => {
     );
     expect(first.status).toBe(200);
     expect(first.headers.get('cache-control')).toBe('private, no-store');
-    expect(first.headers.get('vary')).toBe(GITHUB_TOKEN_HEADER);
+    expect((first.headers.get('vary') ?? '').toLowerCase()).toContain('origin');
+    expect((first.headers.get('vary') ?? '').toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
     expect(tarballCallsFor(fake, 'secret')).toBe(1);
 
     const cached = await app.handle(
@@ -646,7 +673,8 @@ describe('private-repository isolation', () => {
 
     const anonymous = await app.handle(request('/api/v1/repositories/octo/secret/files'));
     expect(anonymous.status).toBe(404);
-    expect(anonymous.headers.get('vary')).toBe(GITHUB_TOKEN_HEADER);
+    expect((anonymous.headers.get('vary') ?? '').toLowerCase()).toContain('origin');
+    expect((anonymous.headers.get('vary') ?? '').toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
     expect(tarballCallsFor(fake, 'secret')).toBe(1);
 
     const other = await app.handle(
@@ -661,7 +689,8 @@ describe('private-repository isolation', () => {
       }),
     );
     expect(badToken.status).toBe(404);
-    expect(badToken.headers.get('vary')).toBe(GITHUB_TOKEN_HEADER);
+    expect((badToken.headers.get('vary') ?? '').toLowerCase()).toContain('origin');
+    expect((badToken.headers.get('vary') ?? '').toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
     expect(badToken.headers.get('cache-control')).toBe('private, no-store');
   });
 
