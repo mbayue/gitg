@@ -101,6 +101,14 @@ for (const fullName of Bun.argv.slice(2).length > 0 ? Bun.argv.slice(2) : DEFAUL
     await Bun.sleep(POLL_MS);
   }
   if (pollFailed) continue;
+  const terminal =
+    analysis !== undefined && ['completed', 'failed', 'cancelled'].includes(analysis.status);
+  if (!terminal) {
+    process.stdout.write(
+      `${fullName}: timed out after ${Math.round((performance.now() - started) / 1000)}s (last status: ${analysis?.status ?? 'unknown'}), skipping the graph\n`,
+    );
+    continue;
+  }
   const analyzedMs = performance.now() - started;
 
   // Ask for the commit the analysis ran on, not whatever the branch points at now.
