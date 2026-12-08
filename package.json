@@ -9,10 +9,11 @@
     "worker": "bun server/worker.ts",
     "lint": "biome check .",
     "lint:boundaries": "depcruise --config .dependency-cruiser.cjs server",
+    "lint:patterns": "bun scripts/lint-patterns.ts",
     "format": "biome format --write .",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "check": "bun run lint && bun run lint:boundaries && bun run typecheck && bun test",
+    "check": "bun run lint && bun run lint:boundaries && bun run lint:patterns && bun run typecheck && bun test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun server/db/migrate-cli.ts"
   },

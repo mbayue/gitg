@@ -1,0 +1,51 @@
+/**
+ * Repository-specific pattern checks that Biome cannot express.
+ *
+ *   bun run lint:patterns
+ *
+ * Each rule names the files it scans, the forbidden pattern, the files allowed
+ * to use it, and the fix to apply.
+ */
+
+interface PatternRule {
+  readonly name: string;
+  readonly glob: string;
+  readonly pattern: RegExp;
+  readonly allow: ReadonlySet<string>;
+  readonly fix: string;
+}
+
+const RULES: readonly PatternRule[] = [
+  {
+    name: 'vary-append-only',
+    glob: 'server/**/*.ts',
+    pattern:
+      /headers(?:\.vary|\[\s*['"]vary['"]\s*\])\s*=(?!=)|^\s*['"]?vary['"]?\s*:\s*(?!appendVaryValue\(|string\b)[A-Za-z_'"`]/i,
+    allow: new Set(['server/lib/http/vary.ts']),
+    fix: 'append through appendVary/appendVaryValue in server/lib/http/vary.ts so the CORS Origin value survives',
+  },
+];
+
+let failures = 0;
+
+for (const rule of RULES) {
+  for await (const path of new Bun.Glob(rule.glob).scan({ cwd: '.' })) {
+    const normalized = path.replaceAll('\\', '/');
+    if (rule.allow.has(normalized) || normalized.includes('/tests/')) continue;
+    const lines = (await Bun.file(normalized).text()).split('\n');
+    lines.forEach((line, index) => {
+      if (rule.pattern.test(line)) {
+        failures += 1;
+        process.stderr.write(
+          `${normalized}:${index + 1} [${rule.name}] ${line.trim()}\n  fix: ${rule.fix}\n`,
+        );
+      }
+    });
+  }
+}
+
+if (failures > 0) {
+  process.stderr.write(`lint:patterns found ${failures} violation(s)\n`);
+  process.exit(1);
+}
+process.stdout.write('lint:patterns: no violations\n');

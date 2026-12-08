@@ -38,6 +38,9 @@ jobs:
       - name: Module boundary check (dependency-cruiser)
         run: bun run lint:boundaries
 
+      - name: Repository pattern checks
+        run: bun run lint:patterns
+
       - name: Typecheck (strict TypeScript)
         run: bun run typecheck
 

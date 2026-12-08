@@ -20,8 +20,14 @@ Do not `/compact` or `/clear` until after `/to-tickets` so grilling, research, s
 
 1. Create integration branch `feat/m<N>-<slug>` from `main` (commit any prep docs/configs onto it first).
 2. Work the ready ticket frontier in parallel child worktrees using Orca (`orca worktree create` followed by `orca orchestration worker-start`); see **Orca workers** under `## Local Environment Gotchas` for exact agent flags, Token Harbor models, and the OpenCode Chat / Codex fallback.
-3. Brief workers via sparse context pointers (Spec issue, ticket issue, `docs/research/...`, `server/modules/README.md`). Every worker drives **`/tdd`** (red → green through public entry points) and passes `bun run check` (`lint`, `lint:boundaries`, `typecheck`, `test`).
-4. Before merging a worker branch, verify each acceptance criterion of its ticket with a read-only probe through the public entry point (your own inputs, not the worker's test names); worker reports and a green `bun run check` have overstated coverage before. Then merge each settled worker branch into the integration branch, release the worker (`orca orchestration worker-release`), remove merged child worktrees (`orca worktree rm ... --delete-branch`), and dispatch the newly unblocked frontier.
+3. Brief workers via sparse context pointers (Spec issue, ticket issue, `docs/research/...`, `server/modules/README.md`). Every worker drives **`/tdd`** (red → green through public entry points) and passes `bun run check` (`lint`, `lint:boundaries`, `lint:patterns`, `typecheck`, `test`). Every brief also tells the worker to:
+   - merge the latest integration branch right before its final `bun run check`;
+   - rerun a flaky DB test file alone rather than wait for the shared `gitg_test` to go quiet;
+   - report its exact branch name and end with `worker_done`.
+4. Before merging a worker branch, verify each acceptance criterion of its ticket with a read-only probe through the public entry point (your own inputs, not the worker's test names); worker reports and a green `bun run check` have overstated coverage before. Then run these one at a time, never in a parallel batch:
+   1. Read the branch name from the worktree (`git -C <worktree> branch --show-current`); workers sometimes create their own branch name.
+   2. Merge that branch into the integration branch and confirm the merge commit exists (`git log -1`).
+   3. Release the worker (`orca orchestration worker-release`), remove the merged child worktree (`orca worktree rm ... --delete-branch`), and dispatch the newly unblocked frontier.
 5. Run any milestone-specific manual smoke checks (e.g., live public repo ingestion, visual verification) before opening the PR for final review.
 
 **Done when:** Every sub-issue is merged on the integration branch, child worktrees are cleaned up, and `bun run check` passes.
@@ -43,7 +49,7 @@ Do not `/compact` or `/clear` until after `/to-tickets` so grilling, research, s
 ## Local Environment Gotchas
 
 - **Test Postgres port:** Set `POSTGRES_PORT=5433` and update both `DATABASE_URL` and `TEST_DATABASE_URL` to use host port `5433` (`TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5433/gitg_test"`). Leave the unrelated `nemovault-pgvector-1` container on `5432` untouched; code defaults stay `5432` for CI.
-- **Test Postgres container:** Run `docker compose` for gitg only from the main checkout. A container created from a child worktree mounts that worktree's `init.sql` and fails to start ("not a directory") once the worktree is removed; fix with `$env:POSTGRES_PORT="5433"; docker compose up -d --force-recreate --wait postgres` from the main checkout (data lives in the named volume and survives).
+- **Test Postgres container:** Before dispatching workers that run DB tests, check the daemon and container with `docker info` and `$env:POSTGRES_PORT="5433"; docker compose ps` from the main checkout; if the Docker daemon is off, ask the user to start Docker Desktop. Run `docker compose` for gitg only from the main checkout. A container created from a child worktree mounts that worktree's `init.sql` and fails to start ("not a directory") once the worktree is removed; fix with `$env:POSTGRES_PORT="5433"; docker compose up -d --force-recreate --wait postgres` from the main checkout (data lives in the named volume and survives).
 - **Orca workers:**
   1. **Pick the agent.** Use the agent the user last named for this work. Otherwise use terminal workers with `--agent opencode` (or `opencode2`): `--model tokenharbor/deepseek-v4.1-flash-1017` by default, `--model tokenharbor/claude-haiku-5.5` for harder tickets. Create the child worktree first; `worker-start` needs an existing worktree to accept `--model`. OpenCode takes no `--effort`; pass `--effort` with `--model` for agents that accept it. Token Harbor quota resets at 3 pm local time; when it is exhausted, a worker stops with an "allowance … used up" error, so read `orca orchestration worker-read --dispatch <id>` before nudging it.
   2. **Qoder:** `--agent qoder` with no `--model` (it runs its own Auto model). Orca keeps no transcript for it, so check its branch and the `worker_done` report.
