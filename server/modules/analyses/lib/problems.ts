@@ -50,16 +50,12 @@ export function privateAnalysisUnavailable(): ApiProblemError {
   });
 }
 
-/** The `404` used when an analysis id is unknown or outside the caller's scope. */
+/** The `404` used when an analysis id, or the graph for a revision, is unknown. */
 export function analysisNotFound(): ApiProblemError {
-  return new ApiProblemError(
-    404,
-    'No completed analysis exists for this repository and revision.',
-    {
-      type: 'https://gitg.xyz/problems/analysis-not-found',
-      title: 'Analysis Not Found',
-    },
-  );
+  return new ApiProblemError(404, 'The analysis was not found.', {
+    type: 'https://gitg.xyz/problems/analysis-not-found',
+    title: 'Analysis Not Found',
+  });
 }
 
 /**
