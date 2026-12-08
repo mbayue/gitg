@@ -1,3 +1,4 @@
+import { appendVary } from '@server/lib/http/vary';
 import {
   GITHUB_TOKEN_HEADER,
   ownerSchema,
@@ -19,8 +20,6 @@ const graphParamsSchema = z.object({ owner: ownerSchema, repo: repoNameSchema })
 const graphQuerySchema = z.object({ ref: revisionRefSchema });
 
 const graphJsonSchema: Record<string, unknown> = z.toJSONSchema(graphResponseSchema);
-
-const GRAPH_VARY = `Accept-Encoding, ${GITHUB_TOKEN_HEADER}`;
 
 const graphResponses: DocumentDecoration['responses'] = {
   200: json(
@@ -74,8 +73,9 @@ function matchesEtag(header: string | null, etag: string): boolean {
   });
 }
 
+/** Weak: the gzip and plain encodings are semantically equal representations. */
 function graphEtag(analysisId: string): string {
-  return `"graph-${analysisId}"`;
+  return `W/"graph-${analysisId}"`;
 }
 
 /** `GET /repositories/:owner/:repo/graph` — the gzipped graph for the current commit. */
@@ -85,9 +85,10 @@ export function registerGraphRoute<const App extends AnyElysia>(
 ) {
   return app.get(
     '/repositories/:owner/:repo/graph',
-    async ({ params, query, request, requestId }) => {
+    async ({ params, query, request, requestId, set }) => {
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
+      const vary = appendVary(set, 'Accept-Encoding', GITHUB_TOKEN_HEADER);
 
       let graph: Awaited<ReturnType<AnalysisService['getGraph']>>;
       try {
@@ -98,13 +99,13 @@ export function registerGraphRoute<const App extends AnyElysia>(
           ...(token !== undefined ? { token } : {}),
         });
       } catch (error) {
-        rethrowWithIsolation(error, hasToken, GRAPH_VARY);
+        rethrowWithIsolation(error, hasToken, vary);
       }
 
       const etag = graphEtag(graph.analysisId);
       const headers: Record<string, string> = {
         'x-request-id': requestId,
-        vary: GRAPH_VARY,
+        vary,
         etag,
         ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
       };

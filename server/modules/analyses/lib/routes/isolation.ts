@@ -1,4 +1,5 @@
 import { ApiProblemError } from '@server/lib/http/problem';
+import { appendVaryValue } from '@server/lib/http/vary';
 import { GITHUB_TOKEN_HEADER } from '@server/modules/repositories';
 
 /**
@@ -19,7 +20,7 @@ export function rethrowWithIsolation(
       cause: error.cause,
       headers: {
         ...error.headers,
-        vary,
+        vary: appendVaryValue(error.headers?.vary, vary),
         ...(hasToken ? { 'cache-control': 'private, no-store' } : {}),
       },
     });

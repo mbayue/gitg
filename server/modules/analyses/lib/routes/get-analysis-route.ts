@@ -1,4 +1,5 @@
 import { success } from '@server/lib/http/envelope';
+import { appendVary } from '@server/lib/http/vary';
 import { GITHUB_TOKEN_HEADER } from '@server/modules/repositories';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
@@ -35,7 +36,7 @@ export function registerGetAnalysisRoute<const App extends AnyElysia>(
     async ({ params, request, requestId, set }) => {
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
-      set.headers.vary = GITHUB_TOKEN_HEADER;
+      const vary = appendVary(set, GITHUB_TOKEN_HEADER);
       if (hasToken) set.headers['cache-control'] = 'private, no-store';
 
       let analysis: Awaited<ReturnType<AnalysisService['getAnalysis']>>;
@@ -44,7 +45,7 @@ export function registerGetAnalysisRoute<const App extends AnyElysia>(
           ...(token !== undefined ? { token } : {}),
         });
       } catch (error) {
-        rethrowWithIsolation(error, hasToken);
+        rethrowWithIsolation(error, hasToken, vary);
       }
 
       return success(analysis, requestId);
