@@ -92,15 +92,23 @@ function isDirectory(path: string): boolean {
  * the app is bound with `listen`, Elysia reloads the server when it settles.
  */
 export function createApp(deps: AppDependencies) {
-  // One store per app, shared by the global limiter and the stricter analyze
-  // quota so both honour the same bounded-overflow policy and can be reset
-  // together. Their keys are namespaced separately.
+  // The analyze quota lives in its own bounded store: its hour-long keys would
+  // otherwise fill the global store and push short-window client keys into the
+  // overflow bucket. Resetting the global limiter resets both.
   const rateLimitStore = deps.rateLimitStore ?? new MemoryRateLimitStore();
+  const analyzeRateLimitStore = new MemoryRateLimitStore();
+  const globalRateLimitStore: RateLimitStore = {
+    consume: (key, now, windowMs) => rateLimitStore.consume(key, now, windowMs),
+    reset: () => {
+      rateLimitStore.reset();
+      analyzeRateLimitStore.reset();
+    },
+  };
   const limiter = createRateLimiter({
     max: deps.env.RATE_LIMIT_MAX,
     windowMs: deps.env.RATE_LIMIT_WINDOW_MS,
     now: deps.now,
-    store: rateLimitStore,
+    store: globalRateLimitStore,
     trustProxy: deps.trustProxy,
   });
   const analyzeQuota = createAnalyzeQuotaGate({
@@ -108,7 +116,7 @@ export function createApp(deps: AppDependencies) {
       max: deps.env.ANALYZE_RATE_LIMIT_MAX,
       windowMs: deps.env.ANALYZE_RATE_LIMIT_WINDOW_MS,
       now: deps.now,
-      store: rateLimitStore,
+      store: analyzeRateLimitStore,
       trustProxy: deps.trustProxy,
     }),
   });
