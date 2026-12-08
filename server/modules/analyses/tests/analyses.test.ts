@@ -474,6 +474,22 @@ describe('GET /repositories/:owner/:repo/graph', () => {
     expect(second.headers.get('etag')).toBe(etag);
     expect((await second.arrayBuffer()).byteLength).toBe(0);
   }, 60_000);
+
+  it('sends no-cache for anonymous callers and private, no-store with a token', async () => {
+    await completedAnalysis();
+
+    const anonymous = await app.handle(request('/api/v1/repositories/mock/gitg/graph'));
+    expect(anonymous.status).toBe(200);
+    expect(anonymous.headers.get('cache-control')).toBe('no-cache');
+
+    const credentialed = await app.handle(
+      request('/api/v1/repositories/mock/gitg/graph', {
+        headers: { 'x-github-token': 'ghp_graph_cache_test' },
+      }),
+    );
+    expect(credentialed.status).toBe(200);
+    expect(credentialed.headers.get('cache-control')).toBe('private, no-store');
+  }, 60_000);
 });
 
 describe('GET /analyses/:id and OpenAPI', () => {
