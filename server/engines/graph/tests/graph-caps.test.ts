@@ -97,6 +97,22 @@ function assertEdgesPointAtKeptNodes(result: ReturnType<typeof buildGraph>): voi
   });
 }
 
+describe('limit validation', () => {
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'rejects maxNodes %p because it is not an integer of at least 1',
+    (maxNodes) => {
+      expect(() => build({ limits: { maxNodes } })).toThrow(/maxNodes.*integer/);
+    },
+  );
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'rejects maxEdges %p because it is not an integer of at least 1',
+    (maxEdges) => {
+      expect(() => build({ limits: { maxEdges } })).toThrow(/maxEdges.*integer/);
+    },
+  );
+});
+
 describe('node cap', () => {
   it('drops low-priority files by class then path and removes emptied folders', () => {
     const files = [
