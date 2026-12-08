@@ -21,6 +21,7 @@ const getAnalysisResponses: DocumentDecoration['responses'] = {
     'The analysis status, counts, packages, dependencies and diagnostics.',
     analysisJsonSchema,
   ),
+  400: problem('RFC 9457 problem returned when the analysis id is not a UUID.'),
   404: problem(
     'RFC 9457 problem returned with the shared repository-not-found type when the analysis does not exist or belongs to a different scope, so an unknown id is indistinguishable from an unreadable one.',
   ),

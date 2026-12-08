@@ -527,6 +527,7 @@ describe('GET /analyses/:id and OpenAPI', () => {
     const analysisOperation = spec.paths['/api/v1/analyses/{id}']?.get;
     expect(analysisOperation).toBeDefined();
     expect(analysisOperation?.responses).toHaveProperty('200');
+    expect(analysisOperation?.responses).toHaveProperty('400');
     expect(analysisOperation?.responses).toHaveProperty('404');
 
     for (const operation of [analyzeOperation, graphOperation, analysisOperation]) {
@@ -834,6 +835,7 @@ describe('job lifecycle: cancel', () => {
     const operation = spec.paths['/api/v1/analyses/{id}/cancel']?.post;
     expect(operation).toBeDefined();
     expect(operation?.responses).toHaveProperty('202');
+    expect(operation?.responses).toHaveProperty('400');
     expect(operation?.responses).toHaveProperty('404');
     expect(operation?.responses).toHaveProperty('409');
   });
