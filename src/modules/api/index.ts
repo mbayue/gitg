@@ -43,6 +43,53 @@ export class ApiError extends Error {
 export const NETWORK_PROBLEM = 'https://gitg.xyz/problems/network-unreachable';
 export const UNEXPECTED_PROBLEM = 'https://gitg.xyz/problems/unexpected-response';
 
+export const REPOSITORY_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/repository-not-found';
+export const ANALYZE_QUOTA_EXCEEDED_PROBLEM = 'https://gitg.xyz/problems/analyze-quota-exceeded';
+export const ANALYSIS_QUEUE_FULL_PROBLEM = 'https://gitg.xyz/problems/analysis-queue-full';
+export const ANALYSIS_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/analysis-not-found';
+export const EVENT_STREAM_LIMIT_PROBLEM = 'https://gitg.xyz/problems/event-stream-limit-exceeded';
+export const PRIVATE_ANALYSIS_UNAVAILABLE_PROBLEM =
+  'https://gitg.xyz/problems/private-analysis-unavailable';
+
+/** A stable problem class the screens act on; never derived from server text. */
+export type ProblemKind =
+  | 'repository-not-found'
+  | 'analysis-unavailable'
+  | 'rate-limit'
+  | 'queue-full'
+  | 'stream-limit'
+  | 'private-disabled'
+  | 'network'
+  | 'unknown';
+
+/**
+ * Classifies a problem by its type URI, falling back to the status. The screens
+ * branch on this rather than on `detail`, so no upstream text reaches them.
+ */
+export function problemKind(type: string | undefined, status: number): ProblemKind {
+  switch (type) {
+    case REPOSITORY_NOT_FOUND_PROBLEM:
+      return 'repository-not-found';
+    case ANALYZE_QUOTA_EXCEEDED_PROBLEM:
+      return 'rate-limit';
+    case EVENT_STREAM_LIMIT_PROBLEM:
+      return 'stream-limit';
+    case ANALYSIS_QUEUE_FULL_PROBLEM:
+      return 'queue-full';
+    case ANALYSIS_NOT_FOUND_PROBLEM:
+      return 'analysis-unavailable';
+    case PRIVATE_ANALYSIS_UNAVAILABLE_PROBLEM:
+      return 'private-disabled';
+    case NETWORK_PROBLEM:
+      return 'network';
+    default:
+      break;
+  }
+  if (status === 404) return 'analysis-unavailable';
+  if (status === 429) return 'rate-limit';
+  return 'unknown';
+}
+
 const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
   'https://gitg.xyz/problems/repository-not-found':
     'That repository was not found. Check the spelling, or add a GitHub token if it is private.',
@@ -76,14 +123,27 @@ export function problemMessage(type: string | undefined, status: number): string
   return 'That request could not be completed. Check the details and try again.';
 }
 
-function parseRetryAfter(header: string | null): number | null {
+/**
+ * Reads `Retry-After` as whole seconds, accepting either the delay-seconds and
+ * HTTP-date forms. An unreadable value yields `null`, never an invented delay.
+ */
+export function parseRetryAfterHeader(header: string | null, now = Date.now()): number | null {
   if (header === null) return null;
-  const seconds = Number(header);
-  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : null;
+  const trimmed = header.trim();
+  if (trimmed.length === 0) return null;
+
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isSafeInteger(seconds) ? seconds : null;
+  }
+
+  const date = Date.parse(trimmed);
+  if (Number.isNaN(date)) return null;
+  return Math.max(0, Math.ceil((date - now) / 1000));
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
-  const retryAfterSeconds = parseRetryAfter(response.headers.get('retry-after'));
+  const retryAfterSeconds = parseRetryAfterHeader(response.headers.get('retry-after'));
 
   if ((response.headers.get('content-type') ?? '').includes('application/problem+json')) {
     const problem = (await response.json().catch(() => null)) as ProblemDetails | null;

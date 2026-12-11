@@ -11,11 +11,11 @@ import {
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
 import {
-  AnalysisStartUnavailableError,
+  type StartFailure,
   type StartRequest,
+  startFailure,
   useStartAnalysis,
 } from '@/modules/analysis';
-import { ApiError } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
 import {
   createSubmitOnce,
@@ -43,20 +43,43 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 }
 
+/** The entry-line sentence for a start failure, with a live rate-limit countdown. */
+function failureMessageFor(failure: StartFailure, retryRemaining: number): string {
+  switch (failure.kind) {
+    case 'private-access':
+    case 'queue-full':
+    case 'other':
+      return failure.message;
+    case 'rate-limit':
+      return retryRemaining > 0
+        ? `Too many analyses from this network right now. Try again in ${retryRemaining} ${
+            retryRemaining === 1 ? 'second' : 'seconds'
+          }.`
+        : 'The wait is over. Try again.';
+  }
+}
+
 export function EntryScreen(): ReactNode {
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
   // Search parameters only seed the fields; they never start anything.
   const [value, setValue] = useState(() => prefillRepository(search)?.repository ?? '');
   const [revision, setRevision] = useState(() => prefillRepository(search)?.ref ?? '');
-  const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<StartFailure | null>(null);
+  const [retryUntil, setRetryUntil] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [pending, setPending] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const repositoryRef = useRef<HTMLInputElement>(null);
+  const tokenRef = useRef<HTMLInputElement>(null);
   const hasToken = useCredentialStore((state) => state.hasToken);
   const setToken = useCredentialStore((state) => state.setToken);
   const startAnalysis = useStartAnalysis();
   const parsed = parseRepositoryInput(value);
   const error = parsed.kind === 'invalid' ? parsed.message : null;
+  const retryRemaining =
+    retryUntil === null ? 0 : Math.max(0, Math.ceil((retryUntil - nowMs) / 1000));
+  const failureMessage = failure === null ? null : failureMessageFor(failure, retryRemaining);
   // The guard is created once, so it survives re-renders, and always calls the
   // current start action through a ref rather than capturing the first one.
   const startRef = useRef(startAnalysis);
@@ -67,7 +90,7 @@ export function EntryScreen(): ReactNode {
     () => createSubmitOnce((request: StartRequest) => startRef.current(request)),
     [],
   );
-  const canSubmit = parsed.kind === 'valid' && !pending;
+  const canSubmit = parsed.kind === 'valid' && !pending && retryRemaining === 0;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -80,17 +103,35 @@ export function EntryScreen(): ReactNode {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // A rate limit counts down visibly until the server's Retry-After elapses.
+  useEffect(() => {
+    if (retryUntil === null) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [retryUntil]);
+
+  // A missing or private repository opens the disclosure and puts the cursor
+  // in the token field, so the next step is obvious without a wall of text.
+  useEffect(() => {
+    if (failure?.kind !== 'private-access') return;
+    setOptionsOpen(true);
+    const timer = setTimeout(() => tokenRef.current?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, [failure]);
+
   const fillExample = useCallback((example: string) => {
     setValue(example);
-    setMessage(null);
+    setFailure(null);
+    setRetryUntil(null);
     repositoryRef.current?.focus();
   }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (parsed.kind !== 'valid' || pending) return;
+    if (parsed.kind !== 'valid' || pending || retryRemaining > 0) return;
 
-    setMessage(null);
+    setFailure(null);
+    setRetryUntil(null);
     const request = submitOnce(toStartRequest(parsed, revision));
     if (request === null) return;
 
@@ -102,13 +143,13 @@ export function EntryScreen(): ReactNode {
         params: { analysisId: outcome.analysisId },
       });
     } catch (cause) {
-      setMessage(
-        cause instanceof AnalysisStartUnavailableError
-          ? 'Starting an analysis is not available in this build yet.'
-          : cause instanceof ApiError
-            ? cause.message
-            : 'That did not work. Try again in a moment.',
-      );
+      const problem = startFailure(cause);
+      setFailure(problem);
+      if (problem.kind === 'rate-limit') {
+        const now = Date.now();
+        setNowMs(now);
+        setRetryUntil(now + problem.retryAfterSeconds * 1000);
+      }
     } finally {
       setPending(false);
     }
@@ -154,13 +195,18 @@ export function EntryScreen(): ReactNode {
 
           <p
             id="repository-error"
-            role="alert"
+            role={failure?.kind === 'rate-limit' ? 'status' : 'alert'}
+            aria-live={failure?.kind === 'rate-limit' ? 'polite' : undefined}
             className="min-h-6 px-3.5 pt-1 text-left text-[var(--danger)] text-sm"
           >
-            {error ?? message}
+            {error ?? failureMessage}
           </p>
 
-          <details className="group">
+          <details
+            open={optionsOpen}
+            onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
+            className="group"
+          >
             <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
               Branch or private access
             </summary>
@@ -182,15 +228,18 @@ export function EntryScreen(): ReactNode {
               </label>
               <input
                 id="token"
+                ref={tokenRef}
                 type="password"
                 onChange={(event) => setToken(event.target.value)}
                 placeholder="GitHub token, private repos only…"
                 autoComplete="off"
                 spellCheck={false}
+                aria-invalid={failure?.kind === 'private-access' && !hasToken}
+                aria-describedby="token-note"
                 className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
               />
             </div>
-            <p className="px-3.5 pb-2.5 text-[var(--card-muted)] text-sm">
+            <p id="token-note" className="px-3.5 pb-2.5 text-[var(--card-muted)] text-sm">
               The token stays in this tab's memory and is sent only as a request header. Refreshing
               clears it.{hasToken ? ' A token is set.' : ''}
             </p>

@@ -1,5 +1,5 @@
 import type { AnalysisStatus, AnalysisView } from '@/api/contracts';
-import { type StartAnalysisResponse, startAnalysis } from '@/modules/api';
+import { ApiError, problemKind, type StartAnalysisResponse, startAnalysis } from '@/modules/api';
 import { currentToken } from '@/modules/credential';
 
 /**
@@ -187,4 +187,88 @@ export function progressUpdate(event: {
 export function unreconciledTerminalStatus(stage: string): 'failed' | 'cancelled' | null {
   const terminal = terminalStatusForStage(stage);
   return terminal === 'failed' || terminal === 'cancelled' ? terminal : null;
+}
+
+/** What the entry screen should do with a failed start, in calm user terms. */
+export type StartFailure =
+  | { readonly kind: 'private-access'; readonly message: string }
+  | { readonly kind: 'rate-limit'; readonly message: string; readonly retryAfterSeconds: number }
+  | { readonly kind: 'queue-full'; readonly message: string }
+  | { readonly kind: 'other'; readonly message: string };
+
+/** The explanation shown when a repository is missing or private. */
+export const PRIVATE_ACCESS_MESSAGE =
+  'This repository was not found, or it is private. Add a GitHub token with access to it, then press Analyze again.';
+
+const GENERIC_START_FAILURE = 'That did not work. Try again in a moment.';
+const DEFAULT_RATE_LIMIT_SECONDS = 30;
+
+/**
+ * Maps a start failure to the entry screen's next step. Only stable problem
+ * kinds and the client's own calm messages are read, so server text, an
+ * upstream body or the token can never reach the screen through this path.
+ */
+export function startFailure(error: unknown): StartFailure {
+  if (!(error instanceof ApiError)) {
+    return { kind: 'other', message: GENERIC_START_FAILURE };
+  }
+
+  const kind = problemKind(error.code, error.status);
+  if (kind === 'repository-not-found') {
+    return { kind: 'private-access', message: PRIVATE_ACCESS_MESSAGE };
+  }
+  // GitHub rejects an unauthenticated or under-scoped token with 401/403.
+  if (error.status === 401 || error.status === 403) {
+    return { kind: 'private-access', message: PRIVATE_ACCESS_MESSAGE };
+  }
+  if (kind === 'rate-limit') {
+    return {
+      kind: 'rate-limit',
+      message: error.message,
+      retryAfterSeconds: error.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_SECONDS,
+    };
+  }
+  if (kind === 'queue-full') {
+    return { kind: 'queue-full', message: error.message };
+  }
+  return { kind: 'other', message: error.message };
+}
+
+const FAILURE_EXPLANATIONS: Readonly<Record<string, string>> = {
+  ANALYSIS_TIMEOUT:
+    'The analysis took too long and was stopped. Nothing was saved. This is usually temporary.',
+  REPO_NOT_FOUND:
+    'The repository or revision could not be found when the analysis started. Nothing was saved.',
+  GITHUB_UNAVAILABLE:
+    'GitHub was unavailable while the repository was downloaded. Nothing was saved. This is usually temporary.',
+  ANALYSIS_TOKEN_UNREADABLE:
+    'The stored GitHub token could not be read. Enter the token again, then analyze again.',
+  ANALYSIS_ENQUEUE_FAILED:
+    'The analysis could not be queued. Nothing was saved. This is usually temporary.',
+  ANALYSIS_ORPHANED:
+    'The analysis stopped receiving work. Nothing was saved. This is usually temporary.',
+  ANALYSIS_FAILED: 'The analysis stopped before it finished. Nothing was saved.',
+};
+
+const GENERIC_FAILURE =
+  'The analysis stopped before it finished. Nothing was saved. This is usually temporary.';
+
+/**
+ * Plain words for a stopped analysis. A cancelled analysis is always described
+ * as cancelled, never as failed; the stored error code is never shown.
+ */
+export function failureExplanation(
+  status: 'failed' | 'cancelled',
+  errorCode: string | null,
+): string {
+  if (status === 'cancelled') return 'This analysis was cancelled, so no result was saved.';
+  if (errorCode !== null && Object.hasOwn(FAILURE_EXPLANATIONS, errorCode)) {
+    return FAILURE_EXPLANATIONS[errorCode] ?? GENERIC_FAILURE;
+  }
+  return GENERIC_FAILURE;
+}
+
+/** The honest reconnect sentence: attempt counts, and the job is not lost. */
+export function reconnectMessage(attempt: number, maxAttempts: number): string {
+  return `Reconnecting, attempt ${attempt} of ${maxAttempts}. The analysis keeps running on the server.`;
 }

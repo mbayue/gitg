@@ -3,15 +3,18 @@ import type { AnalysisView } from '@/api/contracts';
 import {
   analysisQueryKey,
   analysisViewKind,
+  failureExplanation,
   PROGRESS_STAGES,
   progressStageIndex,
   progressUpdate,
+  reconnectMessage,
   runStartAnalysis,
+  startFailure,
   startOutcome,
   terminalStatusForStage,
   unreconciledTerminalStatus,
 } from '@/modules/analysis';
-import { ApiError } from '@/modules/api';
+import { ApiError, NETWORK_PROBLEM } from '@/modules/api';
 
 const originalFetch = globalThis.fetch;
 
@@ -168,5 +171,90 @@ describe('progress rules', () => {
 
   it('keys an analysis by its id and the credential epoch, never a token', () => {
     expect(analysisQueryKey('analysis-1', 7)).toEqual(['analysis', 'analysis-1', 7]);
+  });
+});
+
+describe('start failures', () => {
+  it('turns a missing or private repository into a private-access prompt', () => {
+    const failure = startFailure(
+      new ApiError(
+        'https://gitg.xyz/problems/repository-not-found',
+        404,
+        'raw upstream text',
+        null,
+      ),
+    );
+
+    expect(failure.kind).toBe('private-access');
+    expect(failure.message).toContain('token');
+    expect(failure.message).not.toContain('raw upstream text');
+  });
+
+  it('turns a rejected token into the same private-access prompt', () => {
+    expect(startFailure(new ApiError('about:blank', 401, 'raw', null)).kind).toBe('private-access');
+    expect(startFailure(new ApiError('about:blank', 403, 'raw', null)).kind).toBe('private-access');
+  });
+
+  it('carries the Retry-After countdown for a rate limit', () => {
+    const failure = startFailure(
+      new ApiError(
+        'https://gitg.xyz/problems/analyze-quota-exceeded',
+        429,
+        'Too many analyses from this network right now. Try again shortly.',
+        42,
+      ),
+    );
+
+    expect(failure).toEqual({
+      kind: 'rate-limit',
+      message: 'Too many analyses from this network right now. Try again shortly.',
+      retryAfterSeconds: 42,
+    });
+  });
+
+  it('keeps a queue-full answer calm and temporary', () => {
+    const failure = startFailure(
+      new ApiError(
+        'https://gitg.xyz/problems/analysis-queue-full',
+        503,
+        'The analysis queue is full. This is temporary; try again in a moment.',
+        null,
+      ),
+    );
+
+    expect(failure.kind).toBe('queue-full');
+    expect(failure.message).toContain('temporary');
+  });
+
+  it('uses the calm client message for any other failure, never the raw detail', () => {
+    const failure = startFailure(
+      new ApiError(NETWORK_PROBLEM, 0, 'Could not reach the server.', null),
+    );
+
+    expect(failure).toEqual({ kind: 'other', message: 'Could not reach the server.' });
+    expect(startFailure(new TypeError('upstream body')).message).not.toContain('upstream body');
+  });
+});
+
+describe('failure and recovery copy', () => {
+  it('explains a failed analysis in plain words without echoing its error code', () => {
+    const timeout = failureExplanation('failed', 'ANALYSIS_TIMEOUT');
+
+    expect(timeout).toContain('too long');
+    expect(timeout).not.toContain('ANALYSIS_TIMEOUT');
+    expect(failureExplanation('failed', 'SOMETHING_NEW')).toContain('stopped before it finished');
+  });
+
+  it('reads a cancelled analysis as cancelled, not failed', () => {
+    const cancelled = failureExplanation('cancelled', null);
+
+    expect(cancelled).toContain('cancelled');
+    expect(cancelled).not.toContain('failed');
+  });
+
+  it('names the upcoming reconnect attempt and says the analysis keeps running', () => {
+    expect(reconnectMessage(2, 3)).toBe(
+      'Reconnecting, attempt 2 of 3. The analysis keeps running on the server.',
+    );
   });
 });
