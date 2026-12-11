@@ -4,6 +4,7 @@ const dateTime = z.iso.datetime();
 
 export const repositoryAnalysisSummarySchema = z.object({
   id: z.uuid(),
+  ref: z.string(),
   commitSha: z.string(),
   completedAt: dateTime,
 });

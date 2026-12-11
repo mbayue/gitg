@@ -140,7 +140,7 @@ test.describe('analysis address', () => {
     await page.goto(`/analyses/${analysis.id}`);
 
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    await expect(page.getByText(analysis.repository.fullName)).toBeVisible();
+    await expect(page.getByRole('heading', { name: analysis.repository.fullName })).toBeVisible();
   });
 
   test('shows the same neutral page for an unknown analysis id', async ({ page }) => {
