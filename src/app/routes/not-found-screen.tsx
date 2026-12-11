@@ -6,7 +6,7 @@ export function NotFoundScreen(): ReactNode {
   return (
     <Screen width="mid" heading="Page not found">
       <Card>
-        <h1 className="mb-2 text-[var(--text-display)] font-semibold">Page not found</h1>
+        <h1 className="mb-2 text-display font-semibold">Page not found</h1>
         <p className="mb-5 text-[var(--card-muted)]">
           That address does not match anything in gitg. Start with a repository instead.
         </p>

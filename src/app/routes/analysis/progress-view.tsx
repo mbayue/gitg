@@ -21,8 +21,8 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
   return (
     <Screen width="mid" heading="Analysis progress">
       <Card>
-        <h1 className="mb-1 text-[var(--text-display)] font-semibold">{repositoryLabel(view)}</h1>
-        <p className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-[var(--text-sm)]">
+        <h1 className="mb-1 text-display font-semibold">{repositoryLabel(view)}</h1>
+        <p className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
           <span>
             {view.ref} @ {shortSha(view.commitSha)}
           </span>
@@ -42,11 +42,7 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
             style={{ width: `${view.progress}%` }}
           />
         </div>
-        <p
-          className="mt-2 text-[var(--card-muted)] text-[var(--text-sm)]"
-          aria-live="polite"
-          aria-atomic="true"
-        >
+        <p className="mt-2 text-[var(--card-muted)] text-sm" aria-live="polite" aria-atomic="true">
           {stageLabel} · {view.progress}%
         </p>
 
@@ -82,15 +78,15 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
 
         <div className="mt-5 grid gap-6 border-t border-[var(--card-line)] pt-4 sm:grid-cols-2">
           <div>
-            <h2 className="mb-1 font-semibold text-[var(--text-body)]">You can leave this page</h2>
-            <p className="text-[var(--card-muted)] text-[var(--text-sm)]">
+            <h2 className="mb-1 font-semibold text-body">You can leave this page</h2>
+            <p className="text-[var(--card-muted)] text-sm">
               The analysis runs on the server. Come back to this link and it picks up where it left
               off, without starting again.
             </p>
           </div>
           <div>
-            <h2 className="mb-1 font-semibold text-[var(--text-body)]">Private repositories</h2>
-            <p className="text-[var(--card-muted)] text-[var(--text-sm)]">
+            <h2 className="mb-1 font-semibold text-body">Private repositories</h2>
+            <p className="text-[var(--card-muted)] text-sm">
               Your token is only held in this tab. If you refresh, enter it again to reopen a
               private result.
             </p>

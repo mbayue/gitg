@@ -29,17 +29,17 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
       <div className="text-left">
         <a
           href="/"
-          className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-[var(--text-sm)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+          className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
         >
           ← New analysis
         </a>
 
         <Card>
-          <h1 className="mb-1 text-[var(--text-display)] font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
+          <h1 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
             {model.repository}
           </h1>
 
-          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-[var(--text-sm)]">
+          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
             <span>
               {model.revision} @ {model.shortSha}
             </span>
@@ -113,8 +113,8 @@ function CopyLink(): ReactNode {
 function Stat({ label, value }: { readonly label: string; readonly value: number }): ReactNode {
   return (
     <div className="py-4 pr-4">
-      <dt className="text-[var(--card-muted)] text-[var(--text-sm)]">{label}</dt>
-      <dd className="text-[var(--text-display)] font-semibold leading-tight tracking-[-0.02em]">
+      <dt className="text-[var(--card-muted)] text-sm">{label}</dt>
+      <dd className="text-display font-semibold leading-tight tracking-[-0.02em]">
         {value.toLocaleString()}
       </dd>
     </div>
@@ -125,19 +125,19 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
   return (
     <section>
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Packages</h2>
-      <p className="mb-3 text-[var(--card-muted)] text-[var(--text-sm)]">
+      <p className="mb-3 text-[var(--card-muted)] text-sm">
         Workspace packages found in the repository and which ecosystem each belongs to and how many
         dependencies each declares.
       </p>
       {rows.length === 0 ? (
-        <p className="text-[var(--card-muted)] text-[var(--text-sm)]">
+        <p className="text-[var(--card-muted)] text-sm">
           No workspace packages were found. The repository is a single project or has no manifests.
         </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)] text-[var(--text-sm)]">
+              <tr className="text-[var(--card-muted)] text-sm">
                 <th
                   scope="col"
                   className="border-[var(--card-line)] border-b py-2.5 pr-3 font-medium"
@@ -168,7 +168,7 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
               {rows.map((row) => (
                 <tr key={`${row.path}\u0000${row.name}`}>
                   <td className="border-[var(--card-line)] border-b py-2.5 pr-3 font-semibold [overflow-wrap:anywhere]">
-                    {row.name}
+                    <span>{row.name}</span>
                     <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
                       {row.path}
                     </span>
@@ -196,11 +196,11 @@ function DiagnosticsList({ rows }: { readonly rows: readonly SummaryDiagnosticRo
   return (
     <section>
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Diagnostics</h2>
-      <p className="mb-3 text-[var(--card-muted)] text-[var(--text-sm)]">
+      <p className="mb-3 text-[var(--card-muted)] text-sm">
         Files the parser could only read in part. The result is still usable.
       </p>
       {rows.length === 0 ? (
-        <p className="text-[var(--card-muted)] text-[var(--text-sm)]">
+        <p className="text-[var(--card-muted)] text-sm">
           No parser diagnostics. Every indexed file was read in full.
         </p>
       ) : (
@@ -211,10 +211,10 @@ function DiagnosticsList({ rows }: { readonly rows: readonly SummaryDiagnosticRo
               className="border-[var(--card-line)] border-b py-3"
             >
               <p className="font-semibold [overflow-wrap:anywhere]">{row.code}</p>
-              <p className="text-[var(--card-muted)] text-[var(--text-sm)] [overflow-wrap:anywhere]">
+              <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">
                 {row.path ?? 'Whole repository'}
               </p>
-              <p className="text-[var(--text-sm)] [overflow-wrap:anywhere]">{row.message}</p>
+              <p className="text-sm [overflow-wrap:anywhere]">{row.message}</p>
             </li>
           ))}
         </ul>

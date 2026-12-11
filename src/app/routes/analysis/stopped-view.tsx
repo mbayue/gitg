@@ -6,7 +6,7 @@ export function StoppedView({ kind }: { readonly kind: 'failed' | 'cancelled' })
   return (
     <Screen width="mid" heading="Analysis stopped">
       <Card>
-        <h1 className="mb-2 text-[var(--text-display)] font-semibold">
+        <h1 className="mb-2 text-display font-semibold">
           {kind === 'failed' ? 'Analysis failed' : 'Analysis cancelled'}
         </h1>
         <p className="text-[var(--card-muted)]">

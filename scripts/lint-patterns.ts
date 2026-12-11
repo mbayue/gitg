@@ -24,6 +24,13 @@ const RULES: readonly PatternRule[] = [
     allow: new Set(['server/lib/http/vary.ts']),
     fix: 'append through appendVary/appendVaryValue in server/lib/http/vary.ts so the CORS Origin value survives',
   },
+  {
+    name: 'tailwind-size-token-is-color',
+    glob: 'src/**/*.tsx',
+    pattern: /text-\[var\(--text-(?:sm|body|display)\)\]/,
+    allow: new Set<string>(),
+    fix: 'Tailwind reads text-[var(--x)] as a color, so the size never applies; use text-sm, text-body or text-display',
+  },
 ];
 
 let failures = 0;

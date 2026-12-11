@@ -155,13 +155,13 @@ export function EntryScreen(): ReactNode {
           <p
             id="repository-error"
             role="alert"
-            className="min-h-6 px-3.5 pt-1 text-[var(--danger)] text-[var(--text-sm)]"
+            className="min-h-6 px-3.5 pt-1 text-left text-[var(--danger)] text-sm"
           >
             {error ?? message}
           </p>
 
           <details className="group">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-[var(--text-sm)] transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
               Branch or private access
             </summary>
             <div className="grid gap-2 px-1 pt-0 pb-2 sm:grid-cols-2">
@@ -175,7 +175,7 @@ export function EntryScreen(): ReactNode {
                 placeholder="Branch, tag or commit (optional)…"
                 autoComplete="off"
                 spellCheck={false}
-                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-[var(--text-body)] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
+                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
               />
               <label className="sr-only" htmlFor="token">
                 GitHub token
@@ -187,10 +187,10 @@ export function EntryScreen(): ReactNode {
                 placeholder="GitHub token, private repos only…"
                 autoComplete="off"
                 spellCheck={false}
-                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-[var(--text-body)] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
+                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
               />
             </div>
-            <p className="px-3.5 pb-2.5 text-[var(--card-muted)] text-[var(--text-sm)]">
+            <p className="px-3.5 pb-2.5 text-[var(--card-muted)] text-sm">
               The token stays in this tab's memory and is sent only as a request header. Refreshing
               clears it.{hasToken ? ' A token is set.' : ''}
             </p>
@@ -207,7 +207,7 @@ export function EntryScreen(): ReactNode {
             key={example}
             type="button"
             onClick={() => fillExample(example)}
-            className="h-10 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-[var(--text-sm)] transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+            className="h-10 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
             {example}
           </button>
