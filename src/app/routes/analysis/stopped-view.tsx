@@ -4,6 +4,8 @@ import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
 import { failureExplanation, startFailure, useStartAnalysis } from '@/modules/analysis';
+import { MotionEntrance, MotionReveal } from '@/modules/motion';
+import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 
 /**
  * A stopped analysis. Failed and cancelled are different outcomes and say so:
@@ -20,6 +22,7 @@ export function StoppedView({
 }): ReactNode {
   const navigate = useNavigate();
   const startAnalysis = useStartAnalysis();
+  useSkyLift(DEFAULT_SKY_LIFT);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -46,6 +49,8 @@ export function StoppedView({
 
   return (
     <Screen width="mid" heading="Analysis stopped">
+      <MotionEntrance stagger={0.06}>
+        <MotionReveal>
       <Card>
         <h1 className="mb-2 text-display font-semibold">
           {kind === 'failed' ? 'Analysis failed' : 'Analysis cancelled'}
@@ -81,6 +86,8 @@ export function StoppedView({
           The result for this run was not saved, so nothing is lost by starting again.
         </p>
       </Card>
+        </MotionReveal>
+      </MotionEntrance>
     </Screen>
   );
 }

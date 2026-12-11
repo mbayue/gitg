@@ -17,7 +17,7 @@ export function SiteHeader(): ReactNode {
           className="rounded-sm bg-transparent p-0 text-xl font-bold tracking-tight text-[var(--fg)]"
           aria-label="gitg home"
         >
-          git<span className="text-[var(--accent)]">g</span>
+          git<span className="text-[var(--brand-mark)]">g</span>
         </a>
         <button
           type="button"

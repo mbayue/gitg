@@ -17,12 +17,14 @@ import {
   useStartAnalysis,
 } from '@/modules/analysis';
 import { useCredentialStore } from '@/modules/credential';
+import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import {
   createSubmitOnce,
   parseRepositoryInput,
   prefillRepository,
   toStartRequest,
 } from '@/modules/repository-input';
+import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 import { RecentSlot } from './recent-slot';
 
 /**
@@ -75,6 +77,8 @@ export function EntryScreen(): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
   const setToken = useCredentialStore((state) => state.setToken);
   const startAnalysis = useStartAnalysis();
+  // The entry screen rests the sun or moon at the design reference's middle height.
+  useSkyLift(DEFAULT_SKY_LIFT);
   const parsed = parseRepositoryInput(value);
   const error = parsed.kind === 'invalid' ? parsed.message : null;
   const retryRemaining =
@@ -157,14 +161,20 @@ export function EntryScreen(): ReactNode {
 
   return (
     <Screen heading="Analyze a repository">
-      <h1 className="mb-3 text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.05] font-semibold tracking-[-0.04em] text-[var(--fg)]">
-        Map any repository
-      </h1>
-      <p className="mx-auto mb-7 max-w-[46ch] text-balance text-[var(--fg-muted)]">
-        Paste a GitHub link to see how its packages and files fit together.
-      </p>
+      <MotionEntrance stagger={0.07}>
+        <MotionReveal>
+          <h1 className="mb-3 text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.05] font-semibold tracking-[-0.04em] text-[var(--fg)]">
+            Map any repository
+          </h1>
+        </MotionReveal>
+        <MotionReveal>
+          <p className="mx-auto mb-7 max-w-[46ch] text-balance text-[var(--fg-muted)]">
+            Paste a GitHub link to see how its packages and files fit together.
+          </p>
+        </MotionReveal>
 
-      <form onSubmit={onSubmit} noValidate>
+        <MotionReveal>
+          <form onSubmit={onSubmit} noValidate>
         <Card padded={false}>
           <div className="flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="repository">
@@ -245,9 +255,11 @@ export function EntryScreen(): ReactNode {
             </p>
           </details>
         </Card>
-      </form>
+          </form>
+        </MotionReveal>
 
-      <fieldset
+        <MotionReveal>
+          <fieldset
         className="mt-4 flex flex-wrap justify-center gap-2 border-0 p-0"
         aria-label="Example repositories"
       >
@@ -261,9 +273,13 @@ export function EntryScreen(): ReactNode {
             {example}
           </button>
         ))}
-      </fieldset>
+          </fieldset>
+        </MotionReveal>
 
-      <RecentSlot />
+        <MotionReveal>
+          <RecentSlot />
+        </MotionReveal>
+      </MotionEntrance>
     </Screen>
   );
 }

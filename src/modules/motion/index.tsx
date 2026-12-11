@@ -90,6 +90,43 @@ export function MotionReveal({
   );
 }
 
+/**
+ * A table body whose rows rise in order. A `<tbody>` cannot be wrapped in the
+ * block-level `MotionEntrance`, so the stagger lives on the body itself.
+ */
+export function MotionTableBody({
+  children,
+  stagger = 0.04,
+  delay = 0.35,
+}: {
+  readonly children: ReactNode;
+  readonly stagger?: number;
+  readonly delay?: number;
+}): ReactNode {
+  const reduced = useReducedMotion();
+  if (reduced) return <tbody>{children}</tbody>;
+  return (
+    <motion.tbody
+      initial="hidden"
+      animate="visible"
+      variants={{ hidden: {}, visible: { transition: entranceContainer(stagger, delay) } }}
+    >
+      {children}
+    </motion.tbody>
+  );
+}
+
+/** One row inside a `MotionTableBody`. */
+export function MotionTableRow({ children }: { readonly children: ReactNode }): ReactNode {
+  const reduced = useReducedMotion();
+  if (reduced) return <tr>{children}</tr>;
+  return (
+    <motion.tr variants={revealStates} transition={MOTION_TRANSITION}>
+      {children}
+    </motion.tr>
+  );
+}
+
 interface MotionListProps<T> {
   readonly values: readonly T[];
   readonly onReorder: (values: T[]) => void;

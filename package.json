@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bun --watch server/index.ts",
     "dev:web": "vite",
-    "dev:all": "bun run dev & bun run dev:web",
+    "dev:all": "bun scripts/dev-all.ts",
     "start": "bun server/index.ts",
     "worker": "bun server/worker.ts",
     "build": "vite build",

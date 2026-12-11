@@ -16,6 +16,7 @@ import {
  * immediately here, so nothing depends on animation to be readable.
  */
 export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNode {
+  useSkyLift(SKY_LIFT_COMPLETE);
   // The document's own start time, not this component's mount time: a result
   // watched live finished after the page opened, while a reopened one did not.
   const pageLoadedAt = useRef(
@@ -26,14 +27,17 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
 
   return (
     <Screen width="wide" heading="Analysis summary">
-      <div className="text-left">
+      <MotionEntrance className="text-left" stagger={0.07}>
+        <MotionReveal>
         <a
           href="/"
           className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
         >
           ← New analysis
         </a>
+        </MotionReveal>
 
+        <MotionReveal>
         <Card>
           <h1 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
             {model.repository}
@@ -73,7 +77,8 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
             <DiagnosticsList rows={model.diagnostics} />
           </div>
         </Card>
-      </div>
+        </MotionReveal>
+      </MotionEntrance>
     </Screen>
   );
 }
@@ -115,7 +120,7 @@ function Stat({ label, value }: { readonly label: string; readonly value: number
     <div className="py-4 pr-4">
       <dt className="text-[var(--card-muted)] text-sm">{label}</dt>
       <dd className="text-display font-semibold leading-tight tracking-[-0.02em]">
-        {value.toLocaleString()}
+        <CountUp value={value} />
       </dd>
     </div>
   );
@@ -164,9 +169,9 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <MotionTableBody>
               {rows.map((row) => (
-                <tr key={`${row.path}\u0000${row.name}`}>
+                <MotionTableRow key={`${row.path}\u0000${row.name}`}>
                   <td className="border-[var(--card-line)] border-b py-2.5 pr-3 font-semibold [overflow-wrap:anywhere]">
                     <span>{row.name}</span>
                     <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
@@ -182,9 +187,9 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                   <td className="border-[var(--card-line)] border-b py-2.5 text-right tabular-nums">
                     {row.dependencies.toLocaleString()}
                   </td>
-                </tr>
+                </MotionTableRow>
               ))}
-            </tbody>
+            </MotionTableBody>
           </table>
         </div>
       )}

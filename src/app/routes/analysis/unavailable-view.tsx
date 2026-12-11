@@ -4,6 +4,8 @@ import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
+import { MotionEntrance, MotionReveal } from '@/modules/motion';
+import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 
 /**
  * The neutral stop for an unknown, expired or inaccessible analysis. The same
@@ -16,6 +18,7 @@ import { useCredentialStore } from '@/modules/credential';
 export function UnavailableView({ error }: { readonly error: unknown }): ReactNode {
   const queryClient = useQueryClient();
   const setToken = useCredentialStore((state) => state.setToken);
+  useSkyLift(DEFAULT_SKY_LIFT);
   const [value, setValue] = useState('');
   const unavailable = error instanceof ApiError && error.status === 404;
 
@@ -34,6 +37,8 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
 
   return (
     <Screen width="mid" heading={unavailable ? 'Analysis unavailable' : 'Analysis load failed'}>
+      <MotionEntrance stagger={0.06}>
+        <MotionReveal>
       <Card>
         <h1 className="mb-2 text-display font-semibold">
           {unavailable ? 'Analysis unavailable' : 'Could not load this analysis'}
@@ -93,6 +98,8 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
           Back to search
         </a>
       </Card>
+        </MotionReveal>
+      </MotionEntrance>
     </Screen>
   );
 }

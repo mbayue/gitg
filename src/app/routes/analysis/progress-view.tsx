@@ -10,6 +10,8 @@ import {
   shortSha,
 } from '@/modules/analysis';
 import { useCredentialStore } from '@/modules/credential';
+import { MotionEntrance, MotionReveal } from '@/modules/motion';
+import { skyLiftForProgress, useSkyLift } from '@/modules/sky';
 import { useAnalysisProgress } from './use-analysis-progress';
 
 /**
@@ -24,6 +26,8 @@ import { useAnalysisProgress } from './use-analysis-progress';
  */
 export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNode {
   const { reconnect, gaveUp, retry } = useAnalysisProgress(view.id);
+  // Decoration only: the bar and the stage list stay the real indicators.
+  useSkyLift(skyLiftForProgress(view.progress));
 
   const active = progressStageIndex(view.stage);
   const stageLabel = PROGRESS_STAGES[Math.min(active, PROGRESS_STAGES.length - 1)];
@@ -31,6 +35,11 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
 
   return (
     <Screen width="mid" heading="Analysis progress">
+      <MotionEntrance stagger={0.06}>
+        <MotionReveal>
+          <a
+            href="/"
+            className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
       <Card>
         <h1 className="mb-1 text-display font-semibold">{repositoryLabel(view)}</h1>
         <p className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
@@ -55,6 +64,10 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
             role="alert"
             className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3"
           >
+            ← New analysis
+          </a>
+        </MotionReveal>
+        <MotionReveal>
             <h2 className="font-semibold text-body text-[var(--warn)]">Live updates stopped</h2>
             <p className="mt-1 text-[var(--warn)] text-sm">
               The connection closed. The analysis may still be running on the server.
@@ -138,6 +151,8 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
           </div>
         </div>
       </Card>
+        </MotionReveal>
+      </MotionEntrance>
     </Screen>
   );
 }
