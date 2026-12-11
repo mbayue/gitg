@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { cors } from '@elysiajs/cors';
 import { openapi } from '@elysiajs/openapi';
 import { staticPlugin } from '@elysiajs/static';
@@ -6,6 +7,7 @@ import type { Env } from '@server/config/env';
 import type { DatabaseHealth } from '@server/db';
 import { success } from '@server/lib/http/envelope';
 import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
+import { spaFallback } from '@server/lib/http/spa-fallback';
 import {
   createRateLimiter,
   MemoryRateLimitStore,
@@ -122,6 +124,7 @@ export function createApp(deps: AppDependencies) {
   });
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
+
   const staticRoutes: Promise<Elysia> = isDirectory(staticDir)
     ? staticPlugin({
         assets: staticDir,
@@ -143,67 +146,72 @@ export function createApp(deps: AppDependencies) {
       now: deps.now,
     });
 
-  return (
-    new Elysia({ name: 'gitg' })
-      .use(requestTracing({ logger: deps.logger }))
-      .use(securityHeaders())
-      .use(
-        cors({
-          origin: deps.env.CORS_ORIGINS,
-          methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-          allowedHeaders: ['content-type', 'authorization', REQUEST_ID_HEADER, GITHUB_TOKEN_HEADER],
-          exposeHeaders: [REQUEST_ID_HEADER],
-          maxAge: 600,
-        }),
-      )
-      // CORS runs before the limiter so an allowlisted cross-origin client still
-      // receives `access-control-allow-origin` on a 429 and can read `Retry-After`.
-      .onRequest(rateLimitHook(limiter))
-      .use(errorHandler())
-      .group('/api/v1', (api) => {
-        const analysisService = deps.analysisService;
-
-        const core = api
-          .get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
+  const app = new Elysia({ name: 'gitg' })
+    .use(requestTracing({ logger: deps.logger }))
+    .use(securityHeaders())
+    .use(
+      cors({
+        origin: deps.env.CORS_ORIGINS,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['content-type', 'authorization', REQUEST_ID_HEADER, GITHUB_TOKEN_HEADER],
+        exposeHeaders: [REQUEST_ID_HEADER],
+        maxAge: 600,
+      }),
+    )
+    // CORS runs before the limiter so an allowlisted cross-origin client still
+    // receives `access-control-allow-origin` on a 429 and can read `Retry-After`.
+    .onRequest(rateLimitHook(limiter))
+    .use(errorHandler())
+    .group('/api/v1', (api) => {
+      const analysisService = deps.analysisService;
+      // Registrars are called directly, not through `.use(scoped => ...)`:
+      // Elysia cannot infer a generic registrar's result through that callback
+      // and would widen `App['~Routes']` to `any`, erasing the Eden Treaty
+      // contract the frontend types against.
+      const core = repositoryRoutes(
+        healthRoutes(
+          api.get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
             response: { 200: apiRootResponseSchema },
             detail: {
               summary: 'API root metadata',
               tags: ['meta'],
             },
-          })
-          .use((scoped) => healthRoutes(scoped, { checkHealth: deps.checkHealth, now: deps.now }))
-          .use((scoped) => repositoryRoutes(scoped, { repositoryService }));
+          }),
+          { checkHealth: deps.checkHealth, now: deps.now },
+        ),
+        { repositoryService },
+      );
 
-        if (analysisService === undefined) return core;
-
-        return core.use((scoped) =>
-          registerAnalysisRoutes(scoped, {
+      return analysisService === undefined
+        ? core
+        : registerAnalysisRoutes(core, {
             analysisService,
             analyzeQuota,
             ...(deps.trustProxy !== undefined ? { trustProxy: deps.trustProxy } : {}),
-          }),
-        );
-      })
-      .use(
-        openapi({
-          path: '/openapi',
-          specPath: '/openapi/json',
-          documentation: {
-            info: {
-              title: 'gitg API',
-              version: '0.1.0',
-              description: 'Graph-first repository intelligence platform HTTP API.',
-            },
+          });
+    })
+    .use(
+      openapi({
+        path: '/openapi',
+        specPath: '/openapi/json',
+        documentation: {
+          info: {
+            title: 'gitg API',
+            version: '0.1.0',
+            description: 'Graph-first repository intelligence platform HTTP API.',
           },
-          mapJsonSchema: { zod: z.toJSONSchema },
-          exclude: {
-            staticFile: true,
-            paths: ['/openapi', '/openapi/json'],
-          },
-        }),
-      )
-      .use(staticRoutes)
-  );
+        },
+        mapJsonSchema: { zod: z.toJSONSchema },
+        exclude: {
+          staticFile: true,
+          paths: ['/openapi', '/openapi/json'],
+        },
+      }),
+    )
+    .use(staticRoutes)
+    .use(spaFallback({ indexPath: join(staticDir, 'index.html') }));
+
+  return app;
 }
 
 export type App = ReturnType<typeof createApp>;
