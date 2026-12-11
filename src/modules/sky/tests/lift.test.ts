@@ -4,6 +4,7 @@ import {
   onSkyLift,
   SKY_LIFT_COMPLETE,
   SKY_LIFT_MIN_PROGRESS,
+  setSkyLift,
   skyLiftForProgress,
 } from '@/modules/sky';
 

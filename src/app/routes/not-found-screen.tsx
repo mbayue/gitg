@@ -10,18 +10,18 @@ export function NotFoundScreen(): ReactNode {
     <Screen width="mid" heading="Page not found">
       <MotionEntrance stagger={0.06}>
         <MotionReveal>
-      <Card>
-        <h1 className="mb-2 text-display font-semibold">Page not found</h1>
-        <p className="mb-5 text-[var(--card-muted)]">
-          That address does not match anything in gitg. Start with a repository instead.
-        </p>
-        <a
-          href="/"
-          className="inline-flex h-12 items-center rounded-[var(--radius-sm)] bg-[var(--accent)] px-5 font-semibold text-[var(--accent-ink)]"
-        >
-          Back to search
-        </a>
-      </Card>
+          <Card>
+            <h1 className="mb-2 text-display font-semibold">Page not found</h1>
+            <p className="mb-5 text-[var(--card-muted)]">
+              That address does not match anything in gitg. Start with a repository instead.
+            </p>
+            <a
+              href="/"
+              className="inline-flex h-12 items-center rounded-[var(--radius-sm)] bg-[var(--accent)] px-5 font-semibold text-[var(--accent-ink)]"
+            >
+              Back to search
+            </a>
+          </Card>
         </MotionReveal>
       </MotionEntrance>
     </Screen>

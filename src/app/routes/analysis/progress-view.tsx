@@ -40,117 +40,122 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
           <a
             href="/"
             className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
-      <Card>
-        <h1 className="mb-1 text-display font-semibold">{repositoryLabel(view)}</h1>
-        <p className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
-          <span>
-            {view.ref} @ {shortSha(view.commitSha)}
-          </span>
-          <span>{queued ? 'Queued' : gaveUp ? 'Updates stopped' : 'Analyzing'}</span>
-        </p>
-
-        {reconnect !== null && (
-          <p
-            role="status"
-            aria-live="polite"
-            className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)] text-sm"
-          >
-            {reconnectMessage(reconnect.attempt, reconnect.maxAttempts)}
-          </p>
-        )}
-
-        {gaveUp && (
-          <div
-            role="alert"
-            className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3"
           >
             ← New analysis
           </a>
         </MotionReveal>
         <MotionReveal>
-            <h2 className="font-semibold text-body text-[var(--warn)]">Live updates stopped</h2>
-            <p className="mt-1 text-[var(--warn)] text-sm">
-              The connection closed. The analysis may still be running on the server.
+          <Card>
+            <h1 className="mb-1 text-display font-semibold">{repositoryLabel(view)}</h1>
+            <p className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
+              <span>
+                {view.ref} @ {shortSha(view.commitSha)}
+              </span>
+              <span>{queued ? 'Queued' : gaveUp ? 'Updates stopped' : 'Analyzing'}</span>
             </p>
-            <Button
-              type="button"
-              onClick={retry}
-              className="mt-3 h-10 px-4 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)]"
-            >
-              Try again
-            </Button>
-          </div>
-        )}
 
-        <div
-          className="h-1.5 overflow-hidden rounded-full bg-[var(--field)]"
-          role="progressbar"
-          aria-valuenow={view.progress}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label="Analysis progress"
-        >
-          <div
-            className="h-full bg-[var(--accent)] transition-[width] duration-[240ms] ease-[var(--ease)] motion-reduce:transition-none"
-            style={{ width: `${view.progress}%` }}
-          />
-        </div>
-        <p className="mt-2 text-[var(--card-muted)] text-sm" aria-live="polite" aria-atomic="true">
-          {stageLabel} · {view.progress}%
-        </p>
-
-        <ol className="mt-4">
-          {PROGRESS_STAGES.map((stage, index) => {
-            const done = index < active;
-            const now = index === active;
-            return (
-              <li
-                key={stage}
-                className={`flex items-center gap-3 border-t border-[var(--card-line)] py-2.5 transition-[color] duration-[200ms] ease-[var(--ease)] motion-reduce:transition-none ${
-                  done || now ? 'text-[var(--card-ink)]' : 'text-[var(--card-muted)]'
-                } ${now ? 'font-semibold' : ''}`}
+            {reconnect !== null && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)] text-sm"
               >
-                <span
-                  aria-hidden="true"
-                  className={`grid size-[18px] flex-none place-items-center rounded-full border-2 text-[11px] ${
-                    done
-                      ? 'border-[var(--ok)] bg-[var(--ok)] text-[var(--accent-ink)]'
-                      : now && !gaveUp
-                        ? 'animate-spin border-[var(--accent)] border-t-transparent motion-reduce:animate-none'
-                        : now
-                          ? 'border-[var(--warn)]'
-                          : 'border-[var(--card-line)]'
-                  }`}
-                >
-                  {done ? '✓' : ''}
-                </span>
-                <span>{stage}</span>
-                <span className="sr-only">
-                  {done ? 'Done' : now ? (gaveUp ? 'Paused' : 'In progress') : 'Waiting'}
-                </span>
-              </li>
-            );
-          })}
-        </ol>
+                {reconnectMessage(reconnect.attempt, reconnect.maxAttempts)}
+              </p>
+            )}
 
-        <div className="mt-5 grid gap-6 border-t border-[var(--card-line)] pt-4 sm:grid-cols-2">
-          <div>
-            <h2 className="mb-1 font-semibold text-body">You can leave this page</h2>
-            <p className="text-[var(--card-muted)] text-sm">
-              The analysis runs on the server. Come back to this link and it picks up where it left
-              off, without starting again.
+            {gaveUp && (
+              <div
+                role="alert"
+                className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3"
+              >
+                <h2 className="font-semibold text-body text-[var(--warn)]">Live updates stopped</h2>
+                <p className="mt-1 text-[var(--warn)] text-sm">
+                  The connection closed. The analysis may still be running on the server.
+                </p>
+                <Button
+                  type="button"
+                  onClick={retry}
+                  className="mt-3 h-10 px-4 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)]"
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
+
+            <div
+              className="h-1.5 overflow-hidden rounded-full bg-[var(--field)]"
+              role="progressbar"
+              aria-valuenow={view.progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Analysis progress"
+            >
+              <div
+                className="h-full bg-[var(--accent)] transition-[width] duration-[240ms] ease-[var(--ease)] motion-reduce:transition-none"
+                style={{ width: `${view.progress}%` }}
+              />
+            </div>
+            <p
+              className="mt-2 text-[var(--card-muted)] text-sm"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {stageLabel} · {view.progress}%
             </p>
-          </div>
-          <div>
-            <h2 className="mb-1 font-semibold text-body">Private repositories</h2>
-            <p className="text-[var(--card-muted)] text-sm">
-              Your token is only held in this tab. If you refresh, enter it again to reopen a
-              private result.
-            </p>
-            <TokenControl />
-          </div>
-        </div>
-      </Card>
+
+            <ol className="mt-4">
+              {PROGRESS_STAGES.map((stage, index) => {
+                const done = index < active;
+                const now = index === active;
+                return (
+                  <li
+                    key={stage}
+                    className={`flex items-center gap-3 border-t border-[var(--card-line)] py-2.5 transition-[color] duration-[200ms] ease-[var(--ease)] motion-reduce:transition-none ${
+                      done || now ? 'text-[var(--card-ink)]' : 'text-[var(--card-muted)]'
+                    } ${now ? 'font-semibold' : ''}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`grid size-[18px] flex-none place-items-center rounded-full border-2 text-[11px] ${
+                        done
+                          ? 'border-[var(--ok)] bg-[var(--ok)] text-[var(--accent-ink)]'
+                          : now && !gaveUp
+                            ? 'animate-spin border-[var(--accent)] border-t-transparent motion-reduce:animate-none'
+                            : now
+                              ? 'border-[var(--warn)]'
+                              : 'border-[var(--card-line)]'
+                      }`}
+                    >
+                      {done ? '✓' : ''}
+                    </span>
+                    <span>{stage}</span>
+                    <span className="sr-only">
+                      {done ? 'Done' : now ? (gaveUp ? 'Paused' : 'In progress') : 'Waiting'}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+
+            <div className="mt-5 grid gap-6 border-t border-[var(--card-line)] pt-4 sm:grid-cols-2">
+              <div>
+                <h2 className="mb-1 font-semibold text-body">You can leave this page</h2>
+                <p className="text-[var(--card-muted)] text-sm">
+                  The analysis runs on the server. Come back to this link and it picks up where it
+                  left off, without starting again.
+                </p>
+              </div>
+              <div>
+                <h2 className="mb-1 font-semibold text-body">Private repositories</h2>
+                <p className="text-[var(--card-muted)] text-sm">
+                  Your token is only held in this tab. If you refresh, enter it again to reopen a
+                  private result.
+                </p>
+                <TokenControl />
+              </div>
+            </div>
+          </Card>
         </MotionReveal>
       </MotionEntrance>
     </Screen>

@@ -19,6 +19,7 @@ export {
   onSkyLift,
   SKY_LIFT_COMPLETE,
   SKY_LIFT_MIN_PROGRESS,
+  setSkyLift,
   skyLiftForProgress,
 } from './lift';
 export type { SkyBody, SkyFrameInput, SkyStar, SkyTheme } from './palette';

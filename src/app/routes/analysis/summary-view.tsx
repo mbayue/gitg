@@ -2,6 +2,14 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
 import {
+  CountUp,
+  MotionEntrance,
+  MotionReveal,
+  MotionTableBody,
+  MotionTableRow,
+} from '@/modules/motion';
+import { SKY_LIFT_COMPLETE, useSkyLift } from '@/modules/sky';
+import {
   formatCompletedAt,
   type SummaryDiagnosticRow,
   type SummaryPackageRow,
@@ -29,54 +37,54 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
     <Screen width="wide" heading="Analysis summary">
       <MotionEntrance className="text-left" stagger={0.07}>
         <MotionReveal>
-        <a
-          href="/"
-          className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
-        >
-          ← New analysis
-        </a>
+          <a
+            href="/"
+            className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+          >
+            ← New analysis
+          </a>
         </MotionReveal>
 
         <MotionReveal>
-        <Card>
-          <h1 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
-            {model.repository}
-          </h1>
+          <Card>
+            <h1 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
+              {model.repository}
+            </h1>
 
-          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
-            <span>
-              {model.revision} @ {model.shortSha}
-            </span>
-            {completed !== null && <span>Completed {completed}</span>}
-            <CopyLink />
-          </div>
-
-          {model.alreadySaved && (
-            <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--accent-soft)] px-3.5 py-3 text-[var(--card-ink)]">
-              This commit was already analyzed, so the saved result opened right away.
+            <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
+              <span>
+                {model.revision} @ {model.shortSha}
+              </span>
+              {completed !== null && <span>Completed {completed}</span>}
+              <CopyLink />
             </div>
-          )}
 
-          {model.truncated && (
-            <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)]">
-              This repository is large, so the snapshot was capped. Only the first{' '}
-              {model.counts.files.toLocaleString()} files were indexed, so these counts are
-              incomplete.
+            {model.alreadySaved && (
+              <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--accent-soft)] px-3.5 py-3 text-[var(--card-ink)]">
+                This commit was already analyzed, so the saved result opened right away.
+              </div>
+            )}
+
+            {model.truncated && (
+              <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)]">
+                This repository is large, so the snapshot was capped. Only the first{' '}
+                {model.counts.files.toLocaleString()} files were indexed, so these counts are
+                incomplete.
+              </div>
+            )}
+
+            <dl className="mb-5 grid grid-cols-2 border-[var(--card-line)] border-y sm:grid-cols-4">
+              <Stat label="Files indexed" value={model.counts.files} />
+              <Stat label="Packages" value={model.counts.packages} />
+              <Stat label="Package dependencies" value={model.counts.dependencies} />
+              <Stat label="Diagnostics" value={model.counts.diagnostics} />
+            </dl>
+
+            <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10">
+              <PackagesTable rows={model.packages} />
+              <DiagnosticsList rows={model.diagnostics} />
             </div>
-          )}
-
-          <dl className="mb-5 grid grid-cols-2 border-[var(--card-line)] border-y sm:grid-cols-4">
-            <Stat label="Files indexed" value={model.counts.files} />
-            <Stat label="Packages" value={model.counts.packages} />
-            <Stat label="Package dependencies" value={model.counts.dependencies} />
-            <Stat label="Diagnostics" value={model.counts.diagnostics} />
-          </dl>
-
-          <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10">
-            <PackagesTable rows={model.packages} />
-            <DiagnosticsList rows={model.diagnostics} />
-          </div>
-        </Card>
+          </Card>
         </MotionReveal>
       </MotionEntrance>
     </Screen>
