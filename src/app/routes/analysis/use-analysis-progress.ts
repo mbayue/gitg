@@ -78,16 +78,21 @@ export function useAnalysisProgress(analysisId: string): AnalysisProgress {
 
       if (conclusion.kind === 'terminal') {
         setReconnect(null);
-        patch({ status: conclusion.status });
-        // Replace the whole record so the summary reads the settled result.
-        await queryClient
+        // Replace the whole record first, so the summary never renders from a
+        // progress-shaped record with only its status patched.
+        const settled = await queryClient
           .fetchQuery({
             queryKey: key,
             queryFn: () => getAnalysis(analysisId, { token: currentToken() }),
             staleTime: 0,
             retry: false,
           })
-          .catch(() => undefined);
+          .then(
+            () => true,
+            () => false,
+          );
+        // If the full record cannot be read, the stored status is still known.
+        if (!settled) patch({ status: conclusion.status });
         return;
       }
 

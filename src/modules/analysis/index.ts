@@ -23,18 +23,6 @@ export interface StartOutcome {
 export type StartAnalysis = (request: StartRequest) => Promise<StartOutcome>;
 
 /**
- * Kept for the entry screen, which names this error to say something honest
- * when the start action is unavailable. Starting is implemented now, so this is
- * never thrown; it stays exported so that import keeps compiling.
- */
-export class AnalysisStartUnavailableError extends Error {
-  constructor() {
-    super('Starting an analysis is not available yet.');
-    this.name = 'AnalysisStartUnavailableError';
-  }
-}
-
-/**
  * Reads the analysis address out of either success shape. A `200` is a
  * completed result; a `202` is an accepted analysis whose status must be read,
  * because queuing can already have failed.
@@ -115,15 +103,13 @@ export function analysisQueryKey(
   return ['analysis', analysisId, epoch];
 }
 
-/** The six stages the progress screen shows, in order. */
-export const PROGRESS_STAGES = [
-  'Fetching archive',
-  'Indexing files',
-  'Parsing sources',
-  'Resolving packages',
-  'Building graph',
-  'Saving result',
-] as const;
+/**
+ * The work stages the progress screen lists, in order. These are exactly the
+ * stages the server reports (fetching, parsing, graph building), so every row
+ * follows a real signal. Queued and starting are shown as a status line instead
+ * of a row.
+ */
+export const PROGRESS_STAGES = ['Fetching archive', 'Parsing sources', 'Building graph'] as const;
 
 export type TerminalStatus = 'completed' | 'failed' | 'cancelled';
 
@@ -142,20 +128,35 @@ export function terminalStatusForStage(stage: string): TerminalStatus | null {
 }
 
 /**
- * Which of the six displayed stages a server stage belongs to. Server stages
- * are coarser than the display list: parsing covers indexing and parsing, and
- * package resolution finishes inside the graph build.
+ * Which displayed stage a server stage is. `-1` means no work stage has started
+ * (queued or starting), and the list length means every stage is done.
  */
 export function progressStageIndex(stage: string): number {
   switch (stage) {
-    case 'repository.parsing':
-      return 2;
-    case 'graph.building':
-      return 4;
-    case 'analysis.completed':
-      return 5;
-    default:
+    case 'repository.fetching':
       return 0;
+    case 'repository.parsing':
+      return 1;
+    case 'graph.building':
+      return 2;
+    case 'analysis.completed':
+      return PROGRESS_STAGES.length;
+    default:
+      return -1;
+  }
+}
+
+/** The status line for a server stage: a work stage's name, or queued / starting. */
+export function progressStageLabel(stage: string): string {
+  switch (stage) {
+    case 'analysis.queued':
+      return 'Queued';
+    case 'analysis.started':
+      return 'Starting';
+    case 'analysis.completed':
+      return 'Finishing';
+    default:
+      return PROGRESS_STAGES[progressStageIndex(stage)] ?? 'Working';
   }
 }
 
@@ -198,7 +199,7 @@ export type StartFailure =
 
 /** The explanation shown when a repository is missing or private. */
 export const PRIVATE_ACCESS_MESSAGE =
-  'This repository was not found, or it is private. Add a GitHub token with access to it, then press Analyze again.';
+  'That repository was not found. Check the spelling, or add a GitHub token if it is private, then press Analyze again.';
 
 const GENERIC_START_FAILURE = 'That did not work. Try again in a moment.';
 const DEFAULT_RATE_LIMIT_SECONDS = 30;
@@ -229,7 +230,14 @@ export function startFailure(error: unknown): StartFailure {
     };
   }
   if (kind === 'queue-full') {
-    return { kind: 'queue-full', message: error.message };
+    const wait =
+      error.retryAfterSeconds === null
+        ? 'in a moment'
+        : `in about ${error.retryAfterSeconds} second${error.retryAfterSeconds === 1 ? '' : 's'}`;
+    return {
+      kind: 'queue-full',
+      message: `The analysis queue is full. This is temporary; try again ${wait}.`,
+    };
   }
   return { kind: 'other', message: error.message };
 }

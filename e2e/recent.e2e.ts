@@ -1,6 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { Client } from 'pg';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
 import { startAnalysis, waitForAnalysis } from './helpers';
 
 /**
@@ -10,8 +11,7 @@ import { startAnalysis, waitForAnalysis } from './helpers';
  * responses so they stay deterministic on that shared database.
  */
 
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test';
+const DATABASE_URL = resolveTestDatabaseUrl();
 
 /** Every fixture owner starts with this, so cleanup only ever touches our rows. */
 const SEED_PREFIX = `recent-${process.pid}-`;

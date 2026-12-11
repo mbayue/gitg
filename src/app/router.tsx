@@ -7,6 +7,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { z } from 'zod';
 import { SkyCanvas } from '@/modules/sky';
 import { AnalysisScreen } from './routes/analysis-screen';
 import { EntryScreen } from './routes/entry-screen';
@@ -32,15 +33,22 @@ function Shell(): ReactNode {
   );
 }
 
+/**
+ * Search parameters the entry screen accepts. A value of the wrong shape is dropped
+ * instead of failing the route, so a malformed link still opens the empty form.
+ * A prefilled link only fills the form; it never starts an analysis.
+ */
+const entrySearchSchema = z.object({
+  repo: z.string().optional().catch(undefined),
+  ref: z.string().optional().catch(undefined),
+});
+
 const rootRoute = createRootRoute({ component: Shell });
 
 const entryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  validateSearch: (search: Record<string, unknown>) => ({
-    repo: typeof search.repo === 'string' ? search.repo : undefined,
-    ref: typeof search.ref === 'string' ? search.ref : undefined,
-  }),
+  validateSearch: entrySearchSchema,
   component: EntryScreen,
 });
 

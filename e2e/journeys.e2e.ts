@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { Client } from 'pg';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
 import { analyzeMockRepository } from './helpers';
 
 /**
@@ -9,8 +10,7 @@ import { analyzeMockRepository } from './helpers';
  * and the hand-over from progress to summary) rather than repeating the detail.
  */
 
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test';
+const DATABASE_URL = resolveTestDatabaseUrl();
 const ANALYZE_URL = /\/api\/v1\/repositories\/[^/]+\/[^/]+\/analyze$/;
 
 /**

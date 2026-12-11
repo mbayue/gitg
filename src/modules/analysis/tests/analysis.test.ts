@@ -6,6 +6,7 @@ import {
   failureExplanation,
   PROGRESS_STAGES,
   progressStageIndex,
+  progressStageLabel,
   progressUpdate,
   reconnectMessage,
   runStartAnalysis,
@@ -134,19 +135,25 @@ describe('status to view mapping', () => {
 });
 
 describe('progress rules', () => {
-  it('lists the six design stages in order', () => {
-    expect(PROGRESS_STAGES).toHaveLength(6);
-    expect(PROGRESS_STAGES[0]).toBe('Fetching archive');
-    expect(PROGRESS_STAGES[5]).toBe('Saving result');
+  it('lists only the work stages the server reports, in order', () => {
+    expect([...PROGRESS_STAGES]).toEqual(['Fetching archive', 'Parsing sources', 'Building graph']);
   });
 
-  it('maps server stages onto the displayed list', () => {
-    expect(progressStageIndex('analysis.queued')).toBe(0);
-    expect(progressStageIndex('analysis.started')).toBe(0);
+  it('maps every server stage onto the list without inventing progress', () => {
+    expect(progressStageIndex('analysis.queued')).toBe(-1);
+    expect(progressStageIndex('analysis.started')).toBe(-1);
     expect(progressStageIndex('repository.fetching')).toBe(0);
-    expect(progressStageIndex('repository.parsing')).toBe(2);
-    expect(progressStageIndex('graph.building')).toBe(4);
-    expect(progressStageIndex('analysis.completed')).toBe(5);
+    expect(progressStageIndex('repository.parsing')).toBe(1);
+    expect(progressStageIndex('graph.building')).toBe(2);
+    expect(progressStageIndex('analysis.completed')).toBe(PROGRESS_STAGES.length);
+    expect(progressStageIndex('something.unknown')).toBe(-1);
+  });
+
+  it('labels the status line for queued, starting and work stages', () => {
+    expect(progressStageLabel('analysis.queued')).toBe('Queued');
+    expect(progressStageLabel('analysis.started')).toBe('Starting');
+    expect(progressStageLabel('repository.parsing')).toBe('Parsing sources');
+    expect(progressStageLabel('something.unknown')).toBe('Working');
   });
 
   it('never turns a terminal event into a running update', () => {

@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { Client } from 'pg';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
 
 /**
  * Recovery, errors and private access, end to end against the real API.
@@ -13,8 +14,7 @@ import { Client } from 'pg';
  * real access rules, never a mocked one.
  */
 
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test';
+const DATABASE_URL = resolveTestDatabaseUrl();
 const HMAC_SECRET = 'e2e-hmac-secret-at-least-32-characters-long';
 const PRIVATE_TOKEN = 'ghp_private_fixture_token_value';
 const WRONG_TOKEN = 'ghp_wrong_token_value';
@@ -355,7 +355,7 @@ test.describe('start errors', () => {
     await analyze(page, 'honojs/hono');
 
     const alert = page.locator('#repository-error');
-    await expect(alert).toContainText('not found, or it is private');
+    await expect(alert).toContainText('was not found');
     await expect(alert).not.toContainText(UPSTREAM_MARKER);
     await expect(page.locator('details').first()).toHaveAttribute('open', '');
     await expect(page.getByRole('textbox', { name: 'GitHub token' })).toBeFocused();

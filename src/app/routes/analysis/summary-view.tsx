@@ -67,9 +67,11 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
 
             {model.truncated && (
               <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)]">
-                This repository is large, so the snapshot was capped. Only the first{' '}
-                {model.counts.files.toLocaleString()} files were indexed, so these counts are
-                incomplete.
+                This repository is large, so the snapshot was capped.{' '}
+                {model.counts.files === null
+                  ? 'Only part of it was indexed'
+                  : `Only the first ${model.counts.files.toLocaleString()} files were indexed`}
+                , so these counts are incomplete.
               </div>
             )}
 
@@ -123,12 +125,27 @@ function CopyLink(): ReactNode {
   );
 }
 
-function Stat({ label, value }: { readonly label: string; readonly value: number }): ReactNode {
+function Stat({
+  label,
+  value,
+}: {
+  readonly label: string;
+  /** 
+ull renders a dash: a value the stored analysis does not carry is never shown as 0. */
+  readonly value: number | null;
+}): ReactNode {
   return (
     <div className="py-4 pr-4">
       <dt className="text-[var(--card-muted)] text-sm">{label}</dt>
       <dd className="text-display font-semibold leading-tight tracking-[-0.02em]">
-        <CountUp value={value} />
+        {value === null ? (
+          <>
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">Not recorded</span>
+          </>
+        ) : (
+          <CountUp value={value} />
+        )}
       </dd>
     </div>
   );

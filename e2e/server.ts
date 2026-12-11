@@ -14,10 +14,10 @@ import { createDatabase, createDatabaseHealthCheck, runMigrations } from '@serve
 import { createLogger } from '@server/lib/logger';
 import { createAnalysisService } from '@server/modules/analyses';
 import { createRepositoryService } from '@server/modules/repositories';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
 
 const port = Number(process.env.E2E_PORT ?? 4173);
-const databaseUrl =
-  process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test';
+const databaseUrl = resolveTestDatabaseUrl();
 
 const env = parseEnv({
   NODE_ENV: 'test',

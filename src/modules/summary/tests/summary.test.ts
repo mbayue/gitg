@@ -167,7 +167,7 @@ describe('summary view model', () => {
       { pageLoadedAt: PAGE_LOADED_AT },
     );
 
-    expect(model.counts).toEqual({ files: 0, packages: 0, dependencies: 0, diagnostics: 0 });
+    expect(model.counts).toEqual({ files: null, packages: 0, dependencies: 0, diagnostics: 0 });
     expect(model.packages).toEqual([]);
     expect(model.diagnostics).toEqual([]);
   });
@@ -178,7 +178,7 @@ describe('summary view model', () => {
       { pageLoadedAt: PAGE_LOADED_AT },
     );
 
-    expect(model.counts.files).toBe(0);
+    expect(model.counts.files).toBeNull();
     expect(model.packages).toEqual([]);
     expect(model.diagnostics).toEqual([]);
   });

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import {
   PROGRESS_STAGES,
   progressStageIndex,
+  progressStageLabel,
   reconnectMessage,
   repositoryLabel,
   shortSha,
@@ -30,7 +31,7 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
   useSkyLift(skyLiftForProgress(view.progress));
 
   const active = progressStageIndex(view.stage);
-  const stageLabel = PROGRESS_STAGES[Math.min(active, PROGRESS_STAGES.length - 1)];
+  const stageLabel = progressStageLabel(view.stage);
   const queued = view.status === 'queued';
 
   return (

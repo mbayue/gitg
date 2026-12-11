@@ -464,3 +464,13 @@ async function waitForPlan(plans: ReconnectPlan[], index: number): Promise<Recon
   }
   throw new Error(`the session never announced reconnect plan ${index}`);
 }
+
+describe('frame parser bounds', () => {
+  it('refuses an unfinished line that grows without a newline', () => {
+    const parser = createFrameParser();
+    const chunk = new TextEncoder().encode('x'.repeat(256 * 1024));
+    expect(() => {
+      for (let i = 0; i < 8; i += 1) parser.push(chunk);
+    }).toThrow(RangeError);
+  });
+});

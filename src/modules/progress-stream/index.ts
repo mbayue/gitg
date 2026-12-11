@@ -79,6 +79,9 @@ export type SseFrame =
   | { readonly kind: 'comment' }
   | { readonly kind: 'retry'; readonly retry: number };
 
+/** The longest unfinished line the parser buffers, so a hostile stream cannot grow it without bound. */
+const MAX_PENDING_CHARS = 1_048_576;
+
 export interface FrameParser {
   /** Feeds one network chunk and returns every frame it completed. */
   push(chunk: Uint8Array): SseFrame[];
@@ -179,6 +182,10 @@ export function createFrameParser(): FrameParser {
       const out: SseFrame[] = [];
       buffer += decoder.decode(chunk, { stream: true });
       drain(out);
+      if (buffer.length > MAX_PENDING_CHARS) {
+        buffer = '';
+        throw new RangeError('The event stream sent a line that is too long.');
+      }
       return out;
     },
     flush() {
@@ -364,7 +371,13 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
         if (outcome.kind === 'end') return 'transient';
 
         const { done, value } = outcome.result;
-        const frames = done ? parser.flush() : parser.push(value);
+        let frames: SseFrame[];
+        try {
+          frames = done ? parser.flush() : parser.push(value);
+        } catch {
+          // An oversized line is a broken stream: reconnect from the last id.
+          return 'transient';
+        }
         for (const frame of frames) {
           const event = readFrame(frame);
           if (event === null) continue;

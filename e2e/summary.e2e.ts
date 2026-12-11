@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Client } from 'pg';
 import type { AnalysisView } from '@/api/contracts';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
 import { analyzeMockRepository, startAnalysis, waitForAnalysis } from './helpers';
 
 /**
@@ -13,8 +14,7 @@ import { analyzeMockRepository, startAnalysis, waitForAnalysis } from './helpers
  * Everything the screen shows still comes from that stored row.
  */
 
-const DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test';
+const DATABASE_URL = resolveTestDatabaseUrl();
 
 async function withClient<T>(run: (client: Client) => Promise<T>): Promise<T> {
   const client = new Client({ connectionString: DATABASE_URL });

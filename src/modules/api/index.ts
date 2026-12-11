@@ -90,6 +90,9 @@ export function problemKind(type: string | undefined, status: number): ProblemKi
   return 'unknown';
 }
 
+const GENERIC_PROBLEM_MESSAGE =
+  'That request could not be completed. Check the details and try again.';
+
 const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
   'https://gitg.xyz/problems/repository-not-found':
     'That repository was not found. Check the spelling, or add a GitHub token if it is private.',
@@ -113,14 +116,17 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
  * readable and never echoes upstream text.
  */
 export function problemMessage(type: string | undefined, status: number): string {
-  const known = type === undefined ? undefined : PROBLEM_MESSAGES[type];
-  if (known !== undefined) return known;
+  // 	ype is server-supplied, so look it up as an own key only: a type such as
+  // constructor must never resolve to an inherited member.
+  if (type !== undefined && Object.hasOwn(PROBLEM_MESSAGES, type)) {
+    return PROBLEM_MESSAGES[type] ?? GENERIC_PROBLEM_MESSAGE;
+  }
   if (status === 404) {
     return 'This analysis is no longer available. It may have expired, or it may belong to a private repository.';
   }
   if (status === 429) return 'Too many requests right now. Try again shortly.';
   if (status >= 500) return 'The server had a problem. Try again in a moment.';
-  return 'That request could not be completed. Check the details and try again.';
+  return GENERIC_PROBLEM_MESSAGE;
 }
 
 /**

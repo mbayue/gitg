@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { resolveTestDatabaseUrl } from './server/test-helpers';
 
 /**
  * Playwright runs the real API and the built app offline: the server boots on
@@ -43,9 +44,8 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       E2E_PORT: String(PORT),
-      TEST_DATABASE_URL:
-        process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test',
-      POSTGRES_PORT: process.env.POSTGRES_PORT ?? '5433',
+      TEST_DATABASE_URL: resolveTestDatabaseUrl(),
+      POSTGRES_PORT: process.env.POSTGRES_PORT ?? '5432',
     },
   },
 });

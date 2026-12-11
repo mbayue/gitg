@@ -1,6 +1,6 @@
 /**
  * The wire contracts the frontend codes against, declared independently of the
- * server so `contracts.test.ts` can prove them equivalent to the server's own
+ * server so `contracts.check.ts` can prove them equivalent to the server's own
  * Zod schemas: a server shape change that the client has not followed fails the
  * frontend's typecheck.
  *

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { Client } from 'pg';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
 
 /**
  * Live progress: starting through the form, watching the server's stages, and
@@ -10,14 +11,7 @@ import { Client } from 'pg';
  * lifecycle scenarios. It gives the screen time to show a real stage.
  */
 
-const STAGES = [
-  'Fetching archive',
-  'Indexing files',
-  'Parsing sources',
-  'Resolving packages',
-  'Building graph',
-  'Saving result',
-];
+const STAGES = ['Fetching archive', 'Parsing sources', 'Building graph'];
 
 declare global {
   interface Window {
@@ -33,8 +27,7 @@ declare global {
  */
 test.beforeAll(async () => {
   const client = new Client({
-    connectionString:
-      process.env.TEST_DATABASE_URL ?? 'postgresql://gitg:gitg@localhost:5433/gitg_test',
+    connectionString: resolveTestDatabaseUrl(),
   });
   try {
     await client.connect();
@@ -94,7 +87,7 @@ test.describe('analysis progress', () => {
     await expect(page.getByText('mock/gitg-slow')).toBeVisible();
 
     const stages = page.getByRole('listitem');
-    await expect(stages).toHaveCount(6);
+    await expect(stages).toHaveCount(3);
     for (const [index, stage] of STAGES.entries()) {
       await expect(stages.nth(index)).toContainText(stage);
     }
@@ -185,7 +178,7 @@ test.describe('analysis progress', () => {
     await expect(progress).toBeVisible();
     await expect(progress.getByText('mock/gitg')).toBeVisible();
     await expect(progress.getByText('main @ 3f9c1ae')).toBeVisible();
-    await expect(progress.getByRole('listitem')).toHaveCount(6);
+    await expect(progress.getByRole('listitem')).toHaveCount(3);
     await expect(progress.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
     await expect(progress.getByText('You can leave this page')).toBeVisible();
     await expect(progress.getByText('Private repositories')).toBeVisible();

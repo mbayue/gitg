@@ -132,3 +132,13 @@ describe('Retry-After', () => {
     expect(parseRetryAfterHeader(null, now)).toBeNull();
   });
 });
+
+describe('problem message lookup', () => {
+  it('treats a server-supplied type as data, never as an inherited member', () => {
+    for (const hostile of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      const message = problemMessage(hostile, 500);
+      expect(typeof message).toBe('string');
+      expect(message).toBe('The server had a problem. Try again in a moment.');
+    }
+  });
+});

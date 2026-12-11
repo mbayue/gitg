@@ -29,7 +29,9 @@ export interface SummaryDiagnosticRow {
 }
 
 export interface SummaryCounts {
-  readonly files: number;
+  /** 
+ull when the stored analysis carries no file count. */
+  readonly files: number | null;
   readonly packages: number;
   readonly dependencies: number;
   readonly diagnostics: number;
@@ -90,7 +92,7 @@ export function summaryView(view: AnalysisView, options: SummaryOptions): Summar
     shortSha: shortSha(view.commitSha),
     completedAt: view.completedAt,
     counts: {
-      files: view.counts?.files ?? 0,
+      files: view.counts?.files ?? null,
       packages: packages.length,
       dependencies: view.dependencies?.length ?? 0,
       diagnostics: diagnostics.length,

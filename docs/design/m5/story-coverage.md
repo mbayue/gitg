@@ -21,7 +21,7 @@ automated assertion.
 | 11 | `e2e/summary.e2e.ts` "says the result was already saved…"; `e2e/recent.e2e.ts`; `e2e/journeys.e2e.ts` saved-result journey | No progress screen and no event stream. |
 | 12 | `e2e/progress.e2e.ts`; `e2e/journeys.e2e.ts` full journey | Its own `/analyses/:id` address. |
 | 13 | `e2e/progress.e2e.ts` stages test; `e2e/accessibility.e2e.ts` progressbar | Bar and percentage come from the stream. |
-| 14 | `e2e/progress.e2e.ts` asserts all six stages in order; `accessibility.e2e.ts` | Done/current/waiting styling is a manual visual check (screenshots). |
+| 14 | `e2e/progress.e2e.ts` asserts the three server-reported work stages in order; `analysis` unit tests map every server stage; `accessibility.e2e.ts` | The list shows only stages the server signals; queued and starting are a status line. Done/current/waiting styling is a manual visual check (screenshots). |
 | 15 | `e2e/progress.e2e.ts` "You can leave this page" assertion | |
 | 16 | `e2e/progress.e2e.ts` refresh test; `e2e/journeys.e2e.ts` | No second start. |
 | 17 | `e2e/recovery.e2e.ts` dropped-stream test; `progress-stream` unit tests | Bounded reconnects with a visible notice. |
@@ -32,7 +32,7 @@ automated assertion.
 | 22 | `e2e/recovery.e2e.ts` failed analysis test; `e2e/accessibility.e2e.ts` | "Analyze again" and "Change repository". |
 | 23 | `e2e/summary.e2e.ts` repository, revision and SHA test | |
 | 24 | `e2e/summary.e2e.ts` counts test; `e2e/typography.e2e.ts` | |
-| 25 | `e2e/summary.e2e.ts` packages table test | |
+| 25 | `e2e/summary.e2e.ts` "lists each stored package…"; `summary` unit tests | Name, path, ecosystem and dependency count. Deviation: the stored analysis has no per-package file count, so the table shows the ecosystem instead of a Files column. |
 | 26 | `e2e/summary.e2e.ts` diagnostic fixture test | |
 | 27 | `e2e/summary.e2e.ts` capped-snapshot test | |
 | 28 | `e2e/summary.e2e.ts` already-saved note | |

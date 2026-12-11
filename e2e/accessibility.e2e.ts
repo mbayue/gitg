@@ -23,6 +23,17 @@ interface Focused {
 
 /** Tabs through the screen, recording each stop and whether it is visibly focused. */
 async function collectFocus(page: Page, stops = 16): Promise<Focused[]> {
+  // Let the entrance animations finish first: tabbing while controls are still mounting
+  // makes the stop order depend on timing, not on the screen.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          animation.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY,
+      )
+      .every((animation) => animation.playState !== 'running'),
+  );
   const seen: Focused[] = [];
   for (let step = 0; step < stops; step += 1) {
     await page.keyboard.press('Tab');
