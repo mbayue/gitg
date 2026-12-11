@@ -18,7 +18,7 @@ This is a from-scratch Bun-native rewrite designed to surpass `gitSdm` v3 (kept 
 ## Stack at a Glance
 
 - **Backend:** Bun 1.4.x · Elysia · Zod v4 · `@elysiajs/openapi` · `@elysiajs/eden` · PostgreSQL + `pgvector` · Drizzle ORM · `pg-boss` · `@octokit/rest` · `web-tree-sitter` · Vercel `ai` SDK · Biome · `pino`
-- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · `react-resizable-panels` · `@tanstack/react-virtual` · isolated Zustand stores · `graphology` · Sigma.js v3 · `d3-hierarchy` · CodeMirror 6
+- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · Motion · `react-resizable-panels` · `@tanstack/react-virtual` · isolated Zustand stores · `graphology` · Sigma.js v3 · `d3-hierarchy` · CodeMirror 6
 
 ## Local Database
 
@@ -62,6 +62,28 @@ or `WORKER_MODE=off`, and by the worker; only inline development may omit them
 and generate per-boot random values. Startup fails with the variable name (not
 its value) when a required secret is missing.
 
-## Next Step
+## Running and testing the frontend
 
-Implement **M1** (Project Scaffold, Database & API Shell) sub-issues in dependency order.
+The app is a single-page React build served by the same server as the API. In
+development Vite proxies `/api` and `/openapi` to the API on the same origin, so
+there are no cross-origin calls:
+
+```sh
+bun run dev        # API on :3000 (inline analysis consumer)
+bun run dev:web    # Vite dev server on :5173, proxying /api to :3000
+bun run build      # production bundle into dist/
+bun start          # API + built app on one origin; deep links fall back to the app
+```
+
+Unit tests for the pure frontend modules (repository parsing, credential store,
+problem mapping) run with the rest of the suite via `bun test`. The browser suite
+drives the real API against `gitg_test` with the offline `mock/gitg` adapter and
+the built app:
+
+```sh
+bun run test:e2e   # builds dist/, boots e2e/server.ts, runs Playwright (desktop + 390x844)
+```
+
+`bun run check` covers Biome, module boundaries (server and `src/modules`),
+pattern lint, both TypeScript projects and the unit tests. Playwright is a
+separate command because it needs Docker and a browser.

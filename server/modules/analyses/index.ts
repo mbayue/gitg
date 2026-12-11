@@ -15,6 +15,14 @@ export type { ComputeJobInput } from './lib/compute-protocol';
 export { reportStage } from './lib/events';
 export { ANALYZER_VERSION } from './lib/model';
 export { registerAnalysisRoutes } from './lib/routes';
+export type {
+  AnalysisPayload,
+  AnalysisResponseBody,
+  AnalyzeAcceptedBody,
+  AnalyzeAcceptedPayload,
+  RepositoryListBody,
+  RepositoryListPayload,
+} from './lib/routes/contracts';
 export { PUBLIC_SCOPE } from './lib/scope';
 export {
   type AnalysisService,
