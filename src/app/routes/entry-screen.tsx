@@ -1,63 +1,113 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
-import { AnalysisStartUnavailableError, useStartAnalysis } from '@/modules/analysis';
+import {
+  AnalysisStartUnavailableError,
+  type StartRequest,
+  useStartAnalysis,
+} from '@/modules/analysis';
+import { ApiError } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
+import {
+  createSubmitOnce,
+  parseRepositoryInput,
+  prefillRepository,
+  toStartRequest,
+} from '@/modules/repository-input';
 import { RecentSlot } from './recent-slot';
 
 /**
- * The entry screen. It is the working tool, not a landing page: one repository
- * field, the optional branch and token disclosure, example repositories, and a
- * recent-analyses slot that its own slice fills in.
+ * The entry screen: the working tool itself, not a landing page. One repository
+ * field with inline validation, the optional branch and token disclosure,
+ * example repositories, and the recent-analyses slot below the form.
  *
- * This slice lands the frame and the start-action seam. Input parsing and the
- * full form land in the entry slice; the Analyze button here calls the module's
- * start action exactly once per press and reports a calm message when that
- * action is still the not-implemented stub.
+ * Analyze is enabled only for a valid input and stays disabled while a request
+ * is pending; a second press is ignored by the submit guard. Nothing is sent
+ * until the person presses Analyze, and a prefilled link only fills the fields.
  */
+
+const EXAMPLES = ['honojs/hono', 'colinhacks/zod', 'elysiajs/elysia'] as const;
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+}
+
 export function EntryScreen(): ReactNode {
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
-  const [value, setValue] = useState(search.repo ?? '');
-  const [ref, setRef] = useState(search.ref ?? '');
+  // Search parameters only seed the fields; they never start anything.
+  const [value, setValue] = useState(() => prefillRepository(search)?.repository ?? '');
+  const [revision, setRevision] = useState(() => prefillRepository(search)?.ref ?? '');
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const repositoryRef = useRef<HTMLInputElement>(null);
   const hasToken = useCredentialStore((state) => state.hasToken);
+  const setToken = useCredentialStore((state) => state.setToken);
   const startAnalysis = useStartAnalysis();
+  const parsed = parseRepositoryInput(value);
+  const error = parsed.kind === 'invalid' ? parsed.message : null;
+  // The guard is created once, so it survives re-renders, and always calls the
+  // current start action through a ref rather than capturing the first one.
+  const startRef = useRef(startAnalysis);
+  useEffect(() => {
+    startRef.current = startAnalysis;
+  }, [startAnalysis]);
+  const submitOnce = useMemo(
+    () => createSubmitOnce((request: StartRequest) => startRef.current(request)),
+    [],
+  );
+  const canSubmit = parsed.kind === 'valid' && !pending;
 
-  const canSubmit = value.trim().length > 0 && !pending;
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isTypingTarget(event.target)) return;
+      event.preventDefault();
+      repositoryRef.current?.focus();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const fillExample = useCallback((example: string) => {
+    setValue(example);
+    setMessage(null);
+    repositoryRef.current?.focus();
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!canSubmit) return;
-    const [owner, repo] = value
-      .trim()
-      .replace(/^https:\/\/github\.com\//, '')
-      .split('/');
-    if (owner === undefined || repo === undefined) {
-      setMessage('Use owner/repo or a GitHub link.');
-      return;
-    }
+    if (parsed.kind !== 'valid' || pending) return;
+
+    setMessage(null);
+    const request = submitOnce(toStartRequest(parsed, revision));
+    if (request === null) return;
 
     setPending(true);
-    setMessage(null);
     try {
-      const outcome = await startAnalysis({
-        owner,
-        repo: repo.replace(/\.git$/, ''),
-        ...(ref.trim().length > 0 ? { ref: ref.trim() } : {}),
-      });
+      const outcome = await request;
       await navigate({
         to: '/analyses/$analysisId',
         params: { analysisId: outcome.analysisId },
       });
-    } catch (error) {
+    } catch (cause) {
       setMessage(
-        error instanceof AnalysisStartUnavailableError
+        cause instanceof AnalysisStartUnavailableError
           ? 'Starting an analysis is not available in this build yet.'
-          : 'That did not work. Try again in a moment.',
+          : cause instanceof ApiError
+            ? cause.message
+            : 'That did not work. Try again in a moment.',
       );
     } finally {
       setPending(false);
@@ -69,39 +119,49 @@ export function EntryScreen(): ReactNode {
       <h1 className="mb-3 text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.05] font-semibold tracking-[-0.04em] text-[var(--fg)]">
         Map any repository
       </h1>
-      <p className="mx-auto mb-7 max-w-[46ch] text-[var(--fg-muted)]">
+      <p className="mx-auto mb-7 max-w-[46ch] text-balance text-[var(--fg-muted)]">
         Paste a GitHub link to see how its packages and files fit together.
       </p>
 
       <form onSubmit={onSubmit} noValidate>
-        <Card>
+        <Card padded={false}>
           <div className="flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="repository">
               Repository
             </label>
             <input
               id="repository"
-              ref={inputRef}
+              ref={repositoryRef}
               value={value}
               onChange={(event) => setValue(event.target.value)}
               placeholder="owner/repo or github.com/owner/repo…"
               autoComplete="off"
+              autoCapitalize="off"
               spellCheck={false}
+              aria-invalid={error !== null}
+              aria-describedby="repository-error"
               className="h-[52px] min-w-0 flex-1 rounded-[var(--radius-sm)] bg-transparent px-3.5 text-[1.0625rem] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
             />
-            <Button type="submit" size="lg" disabled={!canSubmit} className="h-12 flex-none px-5">
+            <Button
+              type="submit"
+              size="lg"
+              disabled={!canSubmit}
+              className="h-12 w-full flex-none px-5 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)] disabled:bg-[var(--disabled)] disabled:text-[var(--card-muted)] disabled:opacity-100 sm:w-auto"
+            >
               {pending ? 'Checking…' : 'Analyze'}
             </Button>
           </div>
+
           <p
+            id="repository-error"
             role="alert"
-            className="min-h-5 px-3.5 pb-1.5 text-[var(--danger)] text-[var(--text-sm)]"
+            className="min-h-6 px-3.5 pt-1 text-[var(--danger)] text-[var(--text-sm)]"
           >
-            {message}
+            {error ?? message}
           </p>
 
           <details className="group">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-[var(--text-sm)] hover:text-[var(--card-ink)]">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-[var(--text-sm)] transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
               Branch or private access
             </summary>
             <div className="grid gap-2 px-1 pt-0 pb-2 sm:grid-cols-2">
@@ -110,10 +170,12 @@ export function EntryScreen(): ReactNode {
               </label>
               <input
                 id="revision"
-                value={ref}
-                onChange={(event) => setRef(event.target.value)}
+                value={revision}
+                onChange={(event) => setRevision(event.target.value)}
                 placeholder="Branch, tag or commit (optional)…"
-                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-[var(--text-body)] text-[var(--card-ink)]"
+                autoComplete="off"
+                spellCheck={false}
+                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-[var(--text-body)] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
               />
               <label className="sr-only" htmlFor="token">
                 GitHub token
@@ -121,10 +183,11 @@ export function EntryScreen(): ReactNode {
               <input
                 id="token"
                 type="password"
-                onChange={(event) => useCredentialStore.getState().setToken(event.target.value)}
+                onChange={(event) => setToken(event.target.value)}
                 placeholder="GitHub token, private repos only…"
                 autoComplete="off"
-                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-[var(--text-body)] text-[var(--card-ink)]"
+                spellCheck={false}
+                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-[var(--text-body)] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
               />
             </div>
             <p className="px-3.5 pb-2.5 text-[var(--card-muted)] text-[var(--text-sm)]">
@@ -134,6 +197,23 @@ export function EntryScreen(): ReactNode {
           </details>
         </Card>
       </form>
+
+      <fieldset
+        className="mt-4 flex flex-wrap justify-center gap-2 border-0 p-0"
+        aria-label="Example repositories"
+      >
+        {EXAMPLES.map((example) => (
+          <button
+            key={example}
+            type="button"
+            onClick={() => fillExample(example)}
+            className="h-10 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-[var(--text-sm)] transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+          >
+            {example}
+          </button>
+        ))}
+      </fieldset>
+
       <RecentSlot />
     </Screen>
   );
