@@ -54,6 +54,8 @@ test('captures the acceptance screens outside the repository', async ({ page }, 
       await page.goto(screen.path);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect(page.getByRole('region', { name: screen.region })).toBeVisible();
+      // Let the entrance stagger and the count-up finish, so the frame shows the settled screen.
+      await page.waitForTimeout(2_000);
       await page.screenshot({
         path: join(directory, `${testInfo.project.name}-${theme}-${screen.name}.png`),
         fullPage: true,
