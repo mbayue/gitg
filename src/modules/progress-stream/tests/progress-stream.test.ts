@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, jest } from 'bun:test';
 import {
   createFrameParser,
   openProgressSession,
   type ProgressEvent,
   type ProgressSession,
+  type ReconnectPlan,
+  reconnectDelay,
   settleProgress,
 } from '@/modules/progress-stream';
 
@@ -331,3 +333,134 @@ describe('reconciliation', () => {
     expect(conclusion).toEqual({ kind: 'running' });
   });
 });
+
+describe('reconnect timing', () => {
+  it('backs off exponentially, bounded, unless the server advertises a delay', () => {
+    const base = { baseDelayMs: 1000, serverHintMs: null, retryAfterMs: null };
+
+    expect(reconnectDelay({ ...base, attempt: 1 })).toBe(1000);
+    expect(reconnectDelay({ ...base, attempt: 2 })).toBe(2000);
+    expect(reconnectDelay({ ...base, attempt: 3 })).toBe(4000);
+    expect(reconnectDelay({ ...base, attempt: 9 })).toBe(30_000);
+    // The SSE `retry:` hint is authoritative when it is sent.
+    expect(reconnectDelay({ ...base, attempt: 3, serverHintMs: 5000 })).toBe(5000);
+    // `Retry-After` wins over both.
+    expect(reconnectDelay({ ...base, attempt: 3, serverHintMs: 5000, retryAfterMs: 120 })).toBe(
+      120,
+    );
+  });
+
+  it('ends at once on a refused response instead of retrying it', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Response(
+        JSON.stringify({ type: 'https://gitg.xyz/problems/repository-not-found' }),
+        {
+          status: 404,
+          headers: { 'content-type': 'application/problem+json' },
+        },
+      );
+    }) as unknown as typeof fetch;
+    const plans: ReconnectPlan[] = [];
+
+    const session = openProgressSession({
+      analysisId: 'abc',
+      fetchImpl,
+      retryDelayMs: 0,
+      maxRetries: 3,
+      onReconnect: (plan) => plans.push(plan),
+    });
+    const events = await collect(session);
+
+    expect(events).toEqual([]);
+    expect(calls).toBe(1);
+    expect(plans).toEqual([]);
+    expect(await session.settled).toBe('refused');
+  });
+
+  it('reconnects after a transient 5xx, honouring Retry-After', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ type: 'about:blank' }), {
+          status: 503,
+          headers: { 'content-type': 'application/problem+json', 'retry-after': '0' },
+        });
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(frame(1, 'analysis.completed', 100)));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as unknown as typeof fetch;
+    const plans: ReconnectPlan[] = [];
+
+    const session = openProgressSession({
+      analysisId: 'abc',
+      fetchImpl,
+      retryDelayMs: 3000,
+      maxRetries: 2,
+      onReconnect: (plan) => plans.push(plan),
+    });
+    const events = await collect(session);
+
+    expect(events.map((event) => event.stage)).toEqual(['analysis.completed']);
+    expect(calls).toBe(2);
+    expect(plans).toEqual([{ attempt: 1, maxAttempts: 2, delayMs: 0 }]);
+  });
+
+  it('reconnects with bounded backoff and gives up after the last attempt', async () => {
+    jest.useFakeTimers();
+    try {
+      let calls = 0;
+      const fetchImpl = (async () => {
+        calls += 1;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.close();
+            },
+          }),
+          { status: 200 },
+        );
+      }) as unknown as typeof fetch;
+      const plans: ReconnectPlan[] = [];
+
+      const session = openProgressSession({
+        analysisId: 'abc',
+        fetchImpl,
+        retryDelayMs: 1000,
+        maxRetries: 3,
+        onReconnect: (plan) => plans.push(plan),
+      });
+      const iterator = session[Symbol.asyncIterator]();
+      const done = iterator.next();
+
+      for (const [index, delay] of [1000, 2000, 4000].entries()) {
+        const plan = await waitForPlan(plans, index);
+        expect(plan).toEqual({ attempt: index + 1, maxAttempts: 3, delayMs: delay });
+        jest.advanceTimersByTime(delay);
+      }
+
+      expect((await done).done).toBe(true);
+      expect(calls).toBe(4);
+      expect(await session.settled).toBe('gave-up');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+/** Resolves once the session has announced answer `index`, without sleeping. */
+async function waitForPlan(plans: ReconnectPlan[], index: number): Promise<ReconnectPlan> {
+  for (let spin = 0; spin < 10_000; spin += 1) {
+    const plan = plans[index];
+    if (plan !== undefined) return plan;
+    await Promise.resolve();
+  }
+  throw new Error(`the session never announced reconnect plan ${index}`);
+}

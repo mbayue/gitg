@@ -4,6 +4,8 @@ import {
   getAnalysis,
   listRepositories,
   NETWORK_PROBLEM,
+  parseRetryAfterHeader,
+  problemKind,
   problemMessage,
   startAnalysis,
 } from '@/modules/api';
@@ -93,5 +95,40 @@ describe('problem mapping', () => {
     const request = requests[0];
     expect(request?.url).not.toContain('ghp_header_only');
     expect(request?.headers.get('x-github-token')).toBe('ghp_header_only');
+  });
+});
+
+describe('problem kinds', () => {
+  it('classifies the stable problem types the screens act on', () => {
+    expect(problemKind('https://gitg.xyz/problems/repository-not-found', 404)).toBe(
+      'repository-not-found',
+    );
+    expect(problemKind('https://gitg.xyz/problems/analyze-quota-exceeded', 429)).toBe('rate-limit');
+    expect(problemKind('https://gitg.xyz/problems/analysis-queue-full', 503)).toBe('queue-full');
+    expect(problemKind('https://gitg.xyz/problems/event-stream-limit-exceeded', 429)).toBe(
+      'stream-limit',
+    );
+    expect(problemKind('https://gitg.xyz/problems/private-analysis-unavailable', 503)).toBe(
+      'private-disabled',
+    );
+    expect(problemKind(NETWORK_PROBLEM, 0)).toBe('network');
+  });
+
+  it('falls back by status for an unknown type, without reading its text', () => {
+    expect(problemKind(undefined, 404)).toBe('analysis-unavailable');
+    expect(problemKind('https://example.test/problems/mystery', 429)).toBe('rate-limit');
+    expect(problemKind('https://example.test/problems/mystery', 500)).toBe('unknown');
+  });
+});
+
+describe('Retry-After', () => {
+  it('reads seconds and HTTP dates and ignores rubbish', () => {
+    const now = Date.parse('2026-12-11T00:00:00Z');
+
+    expect(parseRetryAfterHeader('42', now)).toBe(42);
+    expect(parseRetryAfterHeader('0', now)).toBe(0);
+    expect(parseRetryAfterHeader('Fri, 11 Dec 2026 00:00:30 GMT', now)).toBe(30);
+    expect(parseRetryAfterHeader('soon', now)).toBeNull();
+    expect(parseRetryAfterHeader(null, now)).toBeNull();
   });
 });

@@ -1,7 +1,15 @@
-import type { ReactNode } from 'react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
-import { PROGRESS_STAGES, progressStageIndex, repositoryLabel, shortSha } from '@/modules/analysis';
+import { Button } from '@/components/ui/button';
+import {
+  PROGRESS_STAGES,
+  progressStageIndex,
+  reconnectMessage,
+  repositoryLabel,
+  shortSha,
+} from '@/modules/analysis';
+import { useCredentialStore } from '@/modules/credential';
 import { useAnalysisProgress } from './use-analysis-progress';
 
 /**
@@ -10,9 +18,12 @@ import { useAnalysisProgress } from './use-analysis-progress';
  * and private access. The stream feeds the query cache; when the stored
  * analysis reaches a terminal status the analysis address swaps this view for
  * the matching one, so this view never decides that an analysis succeeded.
+ *
+ * A dropped connection is named honestly while the transport backs off, and a
+ * session that gives up becomes a stable stopped notice with a manual retry.
  */
 export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNode {
-  useAnalysisProgress(view.id);
+  const { reconnect, gaveUp, retry } = useAnalysisProgress(view.id);
 
   const active = progressStageIndex(view.stage);
   const stageLabel = PROGRESS_STAGES[Math.min(active, PROGRESS_STAGES.length - 1)];
@@ -26,8 +37,37 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
           <span>
             {view.ref} @ {shortSha(view.commitSha)}
           </span>
-          <span>{queued ? 'Queued' : 'Analyzing'}</span>
+          <span>{queued ? 'Queued' : gaveUp ? 'Updates stopped' : 'Analyzing'}</span>
         </p>
+
+        {reconnect !== null && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)] text-sm"
+          >
+            {reconnectMessage(reconnect.attempt, reconnect.maxAttempts)}
+          </p>
+        )}
+
+        {gaveUp && (
+          <div
+            role="alert"
+            className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3"
+          >
+            <h2 className="font-semibold text-body text-[var(--warn)]">Live updates stopped</h2>
+            <p className="mt-1 text-[var(--warn)] text-sm">
+              The connection closed. The analysis may still be running on the server.
+            </p>
+            <Button
+              type="button"
+              onClick={retry}
+              className="mt-3 h-10 px-4 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)]"
+            >
+              Try again
+            </Button>
+          </div>
+        )}
 
         <div
           className="h-1.5 overflow-hidden rounded-full bg-[var(--field)]"
@@ -62,15 +102,19 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
                   className={`grid size-[18px] flex-none place-items-center rounded-full border-2 text-[11px] ${
                     done
                       ? 'border-[var(--ok)] bg-[var(--ok)] text-[var(--accent-ink)]'
-                      : now
+                      : now && !gaveUp
                         ? 'animate-spin border-[var(--accent)] border-t-transparent motion-reduce:animate-none'
-                        : 'border-[var(--card-line)]'
+                        : now
+                          ? 'border-[var(--warn)]'
+                          : 'border-[var(--card-line)]'
                   }`}
                 >
                   {done ? '✓' : ''}
                 </span>
                 <span>{stage}</span>
-                <span className="sr-only">{done ? 'Done' : now ? 'In progress' : 'Waiting'}</span>
+                <span className="sr-only">
+                  {done ? 'Done' : now ? (gaveUp ? 'Paused' : 'In progress') : 'Waiting'}
+                </span>
               </li>
             );
           })}
@@ -90,9 +134,74 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
               Your token is only held in this tab. If you refresh, enter it again to reopen a
               private result.
             </p>
+            <TokenControl />
           </div>
         </div>
       </Card>
     </Screen>
+  );
+}
+
+/**
+ * Changes the in-memory token from a running screen. The credential epoch moves,
+ * which aborts this stream and drops every result fetched with the old token,
+ * so a late response can never repopulate the view.
+ */
+function TokenControl(): ReactNode {
+  const hasToken = useCredentialStore((state) => state.hasToken);
+  const setToken = useCredentialStore((state) => state.setToken);
+  const clearToken = useCredentialStore((state) => state.clearToken);
+  const [value, setValue] = useState('');
+
+  function applyToken(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const token = value.trim();
+    if (token.length === 0) return;
+    setToken(token);
+    setValue('');
+  }
+
+  return (
+    <details className="group mt-2">
+      <summary className="flex min-h-9 cursor-pointer list-none items-center text-[var(--card-muted)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
+        Change token
+      </summary>
+      <form onSubmit={applyToken} className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="sr-only" htmlFor="progress-token">
+          GitHub token
+        </label>
+        <input
+          id="progress-token"
+          type="password"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder="GitHub token, private repos only…"
+          autoComplete="off"
+          spellCheck={false}
+          className="h-10 min-w-0 flex-1 rounded-[var(--radius-sm)] bg-[var(--field)] px-3 text-[var(--card-ink)] text-sm placeholder:text-[var(--card-muted)]"
+        />
+        <Button
+          type="submit"
+          disabled={value.trim().length === 0}
+          className="h-10 px-3 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
+        >
+          Use token
+        </Button>
+        {hasToken && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={clearToken}
+            className="h-10 px-3 text-sm transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
+          >
+            Forget token
+          </Button>
+        )}
+      </form>
+      <p className="mt-2 text-[var(--card-muted)] text-sm">
+        Changing or clearing the token reopens this analysis with the new credential. Nothing
+        fetched with the old token stays on screen.
+      </p>
+    </details>
   );
 }

@@ -1,12 +1,39 @@
-import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { Button } from '@/components/ui/button';
 import { ApiError } from '@/modules/api';
+import { useCredentialStore } from '@/modules/credential';
 
-/** Neutral page for an unknown, expired or inaccessible analysis, or a load failure. */
+/**
+ * The neutral stop for an unknown, expired or inaccessible analysis. The same
+ * page is shown for all three, so nothing leaks about whether a private result
+ * exists, and it never names the repository.
+ *
+ * A refresh clears the in-memory token, so a private result asks for it again
+ * here: entering it moves the credential epoch, which re-reads this address.
+ */
 export function UnavailableView({ error }: { readonly error: unknown }): ReactNode {
+  const queryClient = useQueryClient();
+  const setToken = useCredentialStore((state) => state.setToken);
+  const [value, setValue] = useState('');
   const unavailable = error instanceof ApiError && error.status === 404;
+
+  async function applyToken(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const token = value.trim();
+    if (token.length === 0) return;
+    setValue('');
+    setToken(token);
+    await queryClient.invalidateQueries({ queryKey: ['analysis'] });
+  }
+
+  async function tryAgain(): Promise<void> {
+    await queryClient.invalidateQueries({ queryKey: ['analysis'] });
+  }
+
   return (
-    <Screen width="mid" heading="Analysis unavailable">
+    <Screen width="mid" heading={unavailable ? 'Analysis unavailable' : 'Analysis load failed'}>
       <Card>
         <h1 className="mb-2 text-display font-semibold">
           {unavailable ? 'Analysis unavailable' : 'Could not load this analysis'}
@@ -18,6 +45,47 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
               ? error.message
               : 'Try again in a moment.'}
         </p>
+
+        {unavailable ? (
+          <div className="mb-5 rounded-[var(--radius-sm)] bg-[var(--field)] p-3.5 text-left">
+            <h2 className="mb-1 font-semibold text-body">Have private access?</h2>
+            <p className="mb-3 text-[var(--card-muted)] text-sm">
+              Enter the GitHub token this result was analyzed with. It stays in this tab's memory
+              and a refresh clears it, so you will be asked again.
+            </p>
+            <form onSubmit={(event) => void applyToken(event)} className="flex flex-wrap gap-2">
+              <label className="sr-only" htmlFor="unavailable-token">
+                GitHub token
+              </label>
+              <input
+                id="unavailable-token"
+                type="password"
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                placeholder="GitHub token, private repos only…"
+                autoComplete="off"
+                spellCheck={false}
+                className="h-10 min-w-0 flex-1 rounded-[var(--radius-sm)] bg-[var(--card)] px-3 text-[var(--card-ink)] text-sm placeholder:text-[var(--card-muted)]"
+              />
+              <Button
+                type="submit"
+                disabled={value.trim().length === 0}
+                className="h-10 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
+              >
+                Use token
+              </Button>
+            </form>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            onClick={() => void tryAgain()}
+            className="mb-5 h-10 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
+          >
+            Try again
+          </Button>
+        )}
+
         <a
           href="/"
           className="inline-flex h-12 items-center rounded-[var(--radius-sm)] bg-[var(--accent)] px-5 font-semibold text-[var(--accent-ink)]"

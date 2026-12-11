@@ -1,4 +1,4 @@
-import { GITHUB_TOKEN_HEADER } from '@/modules/api';
+import { GITHUB_TOKEN_HEADER, parseRetryAfterHeader } from '@/modules/api';
 
 /**
  * The progress-stream transport: one deep module that turns the server's
@@ -25,6 +25,38 @@ const TERMINAL_STAGES: Readonly<Record<string, true>> = {
 const DEFAULT_MAX_RETRIES = 3;
 /** Fallback reconnect delay when the server has not advertised `retry`. */
 const DEFAULT_RETRY_MS = 3000;
+/** Ceiling for exponential backoff, however many attempts are configured. */
+const MAX_RETRY_MS = 30_000;
+
+/** One announced reconnect: the upcoming attempt and how long it waits. */
+export interface ReconnectPlan {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+  readonly delayMs: number;
+}
+
+export interface ReconnectInput {
+  /** The upcoming reconnect number, one-based. */
+  readonly attempt: number;
+  readonly baseDelayMs: number;
+  /** The SSE `retry:` hint, if the server sent one. */
+  readonly serverHintMs: number | null;
+  /** The `Retry-After` of a transient response, if it carried one. */
+  readonly retryAfterMs: number | null;
+}
+
+/**
+ * The wait before reconnecting. A server-advertised delay is authoritative;
+ * otherwise the wait backs off exponentially from the base and is bounded.
+ */
+export function reconnectDelay(input: ReconnectInput): number {
+  if (input.retryAfterMs !== null) return Math.max(0, input.retryAfterMs);
+  if (input.serverHintMs !== null) return Math.max(0, input.serverHintMs);
+  return Math.min(input.baseDelayMs * 2 ** Math.max(0, input.attempt - 1), MAX_RETRY_MS);
+}
+
+/** Why a session stopped; reconciliation still reads the stored analysis. */
+export type SessionOutcome = 'terminal' | 'refused' | 'gave-up' | 'aborted';
 
 export interface ProgressEvent {
   /** Per-analysis sequence number; the SSE `id` and the resume cursor. */
@@ -195,12 +227,19 @@ export interface ProgressSessionOptions {
   readonly fetchImpl?: typeof fetch;
   /** Reconnects from the last seen id after an unexpected end. */
   readonly maxRetries?: number;
+  /** Base delay for backoff when the server advertises no delay. */
   readonly retryDelayMs?: number;
+  /** Announces an upcoming reconnect so the screen can say so. */
+  readonly onReconnect?: (plan: ReconnectPlan) => void;
+  /** Fires once a connection is accepted again, clearing the notice. */
+  readonly onReconnected?: () => void;
 }
 
 export interface ProgressSession extends AsyncIterable<ProgressEvent> {
   /** Stops the session and any in-flight request. */
   abort(): void;
+  /** Resolves when the session ends; never rejects. */
+  readonly settled: Promise<SessionOutcome>;
 }
 
 function eventsPath(analysisId: string): string {
@@ -220,6 +259,12 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   return promise;
 }
 
+/** `Retry-After` seconds as milliseconds, or `null` when it is unreadable. */
+function retryAfterMillis(header: string | null): number | null {
+  const seconds = parseRetryAfterHeader(header);
+  return seconds === null ? null : seconds * 1000;
+}
+
 function isAbortError(error: unknown): boolean {
   return (
     typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
@@ -228,10 +273,11 @@ function isAbortError(error: unknown): boolean {
 
 /**
  * Opens one progress session. The session owns its abort controller (linked to
- * the caller's signal), resumes from the last seen id after an unexpected end,
- * and yields each new event exactly once. It ends on a terminal event, on the
- * retry limit, on a refused response, or on abort; the caller then reconciles
- * by reading the stored analysis.
+ * the caller's signal), resumes from the last seen id after a dropped
+ * connection, and yields each new event exactly once. A refused response (a
+ * 4xx, for example) ends the session at once: retrying it cannot succeed and
+ * only delays reconciliation. It ends on a terminal event, on the retry limit,
+ * on a refusal, or on abort; the caller then reads the stored analysis.
  */
 export function openProgressSession(options: ProgressSessionOptions): ProgressSession {
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -240,7 +286,10 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
   const cursor = {
     lastSeq: options.lastEventId ?? 0,
     retryDelayMs: options.retryDelayMs ?? DEFAULT_RETRY_MS,
+    serverHintMs: null as number | null,
+    retryAfterMs: null as number | null,
   };
+  const { promise: settled, resolve: resolveSettled } = Promise.withResolvers<SessionOutcome>();
 
   const abort = (): void => {
     controller.abort();
@@ -251,11 +300,11 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
   /** Turns one frame into a new event, applying its retry hint on the way. */
   function readFrame(frame: SseFrame): ProgressEvent | null {
     if (frame.kind === 'retry') {
-      cursor.retryDelayMs = frame.retry;
+      cursor.serverHintMs = frame.retry;
       return null;
     }
     if (frame.kind !== 'event') return null;
-    if (frame.retry !== null) cursor.retryDelayMs = frame.retry;
+    if (frame.retry !== null) cursor.serverHintMs = frame.retry;
     const event = toProgressEvent(frame);
     if (event === null || event.seq <= cursor.lastSeq) return null;
     cursor.lastSeq = event.seq;
@@ -280,15 +329,20 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
         cache: 'no-store',
       });
     } catch (error) {
-      return isAbortError(error) || signal.aborted ? 'aborted' : 'ended';
+      return isAbortError(error) || signal.aborted ? 'aborted' : 'transient';
     }
 
     const body = response.body;
     if (!response.ok || body === null) {
+      if (response.status >= 500) {
+        // A transient gateway or server failure; its Retry-After decides the wait.
+        cursor.retryAfterMs = retryAfterMillis(response.headers.get('retry-after'));
+      }
       await body?.cancel().catch(() => undefined);
-      return 'ended';
+      return !response.ok && response.status >= 500 ? 'transient' : 'refused';
     }
 
+    options.onReconnected?.();
     const reader = body.getReader();
     const parser = createFrameParser();
     const { promise: aborted, resolve: onAbort } = Promise.withResolvers<'abort'>();
@@ -307,7 +361,7 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
             : { kind: 'end' as const },
         );
         if (outcome.kind === 'abort') return 'aborted';
-        if (outcome.kind === 'end') return 'ended';
+        if (outcome.kind === 'end') return 'transient';
 
         const { done, value } = outcome.result;
         const frames = done ? parser.flush() : parser.push(value);
@@ -317,7 +371,7 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
           yield event;
           if (TERMINAL_STAGES[event.stage] === true) return 'terminal';
         }
-        if (done) return 'ended';
+        if (done) return 'transient';
       }
     } finally {
       signal.removeEventListener('abort', abortListener);
@@ -328,26 +382,50 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
   async function* run(): AsyncGenerator<ProgressEvent, void, void> {
     const signal = controller.signal;
     let attempts = 0;
+    let reason: SessionOutcome = 'aborted';
     try {
       while (!signal.aborted) {
         const outcome = yield* attempt(signal);
-        if (outcome !== 'ended' || signal.aborted) return;
+        if (outcome === 'terminal') {
+          reason = 'terminal';
+          return;
+        }
+        if (outcome === 'refused') {
+          reason = 'refused';
+          return;
+        }
+        if (outcome === 'aborted') return;
+
         attempts += 1;
-        if (attempts > maxRetries) return;
-        await wait(cursor.retryDelayMs, signal);
+        if (attempts > maxRetries) {
+          reason = 'gave-up';
+          return;
+        }
+        const delayMs = reconnectDelay({
+          attempt: attempts,
+          baseDelayMs: cursor.retryDelayMs,
+          serverHintMs: cursor.serverHintMs,
+          retryAfterMs: cursor.retryAfterMs,
+        });
+        // A per-response `Retry-After` applies to this reconnect only.
+        cursor.retryAfterMs = null;
+        options.onReconnect?.({ attempt: attempts, maxAttempts: maxRetries, delayMs });
+        await wait(delayMs, signal);
       }
     } finally {
       options.signal?.removeEventListener('abort', abort);
+      resolveSettled(signal.aborted ? 'aborted' : reason);
     }
   }
 
   return {
     abort,
+    settled,
     [Symbol.asyncIterator]: () => run(),
   };
 }
 
-type AttemptOutcome = 'terminal' | 'ended' | 'aborted';
+type AttemptOutcome = 'terminal' | 'transient' | 'refused' | 'aborted';
 
 /** What one settled progress session concluded. */
 export type ProgressConclusion =
