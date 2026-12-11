@@ -29,6 +29,8 @@
   --accent: #0f766e;
   --accent-ink: #ffffff;
   --accent-soft: #dff0ec;
+  /* The logo's "g" sits on the sky, not a card: white reads on the day sky. */
+  --brand-mark: #ffffff;
   --danger: #b42318;
   --danger-soft: #fdecea;
   --warn: #7a4f00;
@@ -89,6 +91,7 @@
   --accent: #2dd4bf;
   --accent-ink: #04201c;
   --accent-soft: #0f2e33;
+  --brand-mark: #2dd4bf;
   --danger: #ff8f85;
   --danger-soft: #3a1c1a;
   --warn: #f2c15c;

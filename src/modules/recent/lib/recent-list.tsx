@@ -82,11 +82,11 @@ export function RecentList(): ReactNode {
             ) : null}
           </>
         )}
+        <p className="px-1 pt-2 pb-3 text-[var(--card-muted)] text-[length:var(--text-sm)]">
+          Public repositories with a saved result only. This is everyone's recent activity, not your
+          history.
+        </p>
       </Card>
-      <p className="mt-2 px-1 text-[var(--fg-muted)] text-[length:var(--text-sm)]">
-        Public repositories with a saved result only. This is everyone's recent activity, not your
-        history.
-      </p>
     </section>
   );
 }

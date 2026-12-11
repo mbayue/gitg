@@ -4,6 +4,8 @@ import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
 import { failureExplanation, startFailure, useStartAnalysis } from '@/modules/analysis';
+import { MotionEntrance, MotionReveal } from '@/modules/motion';
+import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 
 /**
  * A stopped analysis. Failed and cancelled are different outcomes and say so:
@@ -20,6 +22,7 @@ export function StoppedView({
 }): ReactNode {
   const navigate = useNavigate();
   const startAnalysis = useStartAnalysis();
+  useSkyLift(DEFAULT_SKY_LIFT);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -46,41 +49,45 @@ export function StoppedView({
 
   return (
     <Screen width="mid" heading="Analysis stopped">
-      <Card>
-        <h1 className="mb-2 text-display font-semibold">
-          {kind === 'failed' ? 'Analysis failed' : 'Analysis cancelled'}
-        </h1>
-        <p className="text-[var(--card-muted)]">{failureExplanation(kind, view.errorCode)}</p>
+      <MotionEntrance stagger={0.06}>
+        <MotionReveal>
+          <Card>
+            <h1 className="mb-2 text-display font-semibold">
+              {kind === 'failed' ? 'Analysis failed' : 'Analysis cancelled'}
+            </h1>
+            <p className="text-[var(--card-muted)]">{failureExplanation(kind, view.errorCode)}</p>
 
-        <p
-          role="alert"
-          aria-live="polite"
-          className="mt-3 min-h-6 text-[var(--danger)] text-sm empty:min-h-0"
-        >
-          {message}
-        </p>
+            <p
+              role="alert"
+              aria-live="polite"
+              className="mt-3 min-h-6 text-[var(--danger)] text-sm empty:min-h-0"
+            >
+              {message}
+            </p>
 
-        <div className="mt-5 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            onClick={() => void analyzeAgain()}
-            disabled={pending}
-            className="h-11 px-5 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)]"
-          >
-            {pending ? 'Starting…' : 'Analyze again'}
-          </Button>
-          <a
-            href="/"
-            className="inline-flex h-11 items-center rounded-[var(--radius-sm)] border border-[var(--card-line)] px-5 font-semibold text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)]"
-          >
-            Change repository
-          </a>
-        </div>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                onClick={() => void analyzeAgain()}
+                disabled={pending}
+                className="h-11 px-5 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)]"
+              >
+                {pending ? 'Starting…' : 'Analyze again'}
+              </Button>
+              <a
+                href="/"
+                className="inline-flex h-11 items-center rounded-[var(--radius-sm)] border border-[var(--card-line)] px-5 font-semibold text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)]"
+              >
+                Change repository
+              </a>
+            </div>
 
-        <p className="mt-4 text-[var(--card-muted)] text-sm">
-          The result for this run was not saved, so nothing is lost by starting again.
-        </p>
-      </Card>
+            <p className="mt-4 text-[var(--card-muted)] text-sm">
+              The result for this run was not saved, so nothing is lost by starting again.
+            </p>
+          </Card>
+        </MotionReveal>
+      </MotionEntrance>
     </Screen>
   );
 }

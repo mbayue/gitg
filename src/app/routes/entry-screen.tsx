@@ -17,12 +17,14 @@ import {
   useStartAnalysis,
 } from '@/modules/analysis';
 import { useCredentialStore } from '@/modules/credential';
+import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import {
   createSubmitOnce,
   parseRepositoryInput,
   prefillRepository,
   toStartRequest,
 } from '@/modules/repository-input';
+import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 import { RecentSlot } from './recent-slot';
 
 /**
@@ -75,6 +77,8 @@ export function EntryScreen(): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
   const setToken = useCredentialStore((state) => state.setToken);
   const startAnalysis = useStartAnalysis();
+  // The entry screen rests the sun or moon at the design reference's middle height.
+  useSkyLift(DEFAULT_SKY_LIFT);
   const parsed = parseRepositoryInput(value);
   const error = parsed.kind === 'invalid' ? parsed.message : null;
   const retryRemaining =
@@ -157,113 +161,125 @@ export function EntryScreen(): ReactNode {
 
   return (
     <Screen heading="Analyze a repository">
-      <h1 className="mb-3 text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.05] font-semibold tracking-[-0.04em] text-[var(--fg)]">
-        Map any repository
-      </h1>
-      <p className="mx-auto mb-7 max-w-[46ch] text-balance text-[var(--fg-muted)]">
-        Paste a GitHub link to see how its packages and files fit together.
-      </p>
-
-      <form onSubmit={onSubmit} noValidate>
-        <Card padded={false}>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="sr-only" htmlFor="repository">
-              Repository
-            </label>
-            <input
-              id="repository"
-              ref={repositoryRef}
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              placeholder="owner/repo or github.com/owner/repo…"
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              aria-invalid={error !== null}
-              aria-describedby="repository-error"
-              className="h-[52px] min-w-0 flex-1 rounded-[var(--radius-sm)] bg-transparent px-3.5 text-[1.0625rem] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
-            />
-            <Button
-              type="submit"
-              size="lg"
-              disabled={!canSubmit}
-              className="h-12 w-full flex-none px-5 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)] disabled:bg-[var(--disabled)] disabled:text-[var(--card-muted)] disabled:opacity-100 sm:w-auto"
-            >
-              {pending ? 'Checking…' : 'Analyze'}
-            </Button>
-          </div>
-
-          <p
-            id="repository-error"
-            role={failure?.kind === 'rate-limit' ? 'status' : 'alert'}
-            aria-live={failure?.kind === 'rate-limit' ? 'polite' : undefined}
-            className="min-h-6 px-3.5 pt-1 text-left text-[var(--danger)] text-sm"
-          >
-            {error ?? failureMessage}
+      <MotionEntrance stagger={0.07}>
+        <MotionReveal>
+          <h1 className="mb-3 text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.05] font-semibold tracking-[-0.04em] text-[var(--fg)]">
+            Map any repository
+          </h1>
+        </MotionReveal>
+        <MotionReveal>
+          <p className="mx-auto mb-7 max-w-[46ch] text-balance text-[var(--fg-muted)]">
+            Paste a GitHub link to see how its packages and files fit together.
           </p>
+        </MotionReveal>
 
-          <details
-            open={optionsOpen}
-            onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
-            className="group"
+        <MotionReveal>
+          <form onSubmit={onSubmit} noValidate>
+            <Card padded={false}>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="sr-only" htmlFor="repository">
+                  Repository
+                </label>
+                <input
+                  id="repository"
+                  ref={repositoryRef}
+                  value={value}
+                  onChange={(event) => setValue(event.target.value)}
+                  placeholder="owner/repo or github.com/owner/repo…"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-invalid={error !== null}
+                  aria-describedby="repository-error"
+                  className="h-[52px] min-w-0 flex-1 rounded-[var(--radius-sm)] bg-transparent px-3.5 text-[1.0625rem] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
+                />
+                <Button
+                  type="submit"
+                  size="lg"
+                  disabled={!canSubmit}
+                  className="h-12 w-full flex-none px-5 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)] disabled:bg-[var(--disabled)] disabled:text-[var(--card-muted)] disabled:opacity-100 sm:w-auto"
+                >
+                  {pending ? 'Checking…' : 'Analyze'}
+                </Button>
+              </div>
+
+              <p
+                id="repository-error"
+                role={failure?.kind === 'rate-limit' ? 'status' : 'alert'}
+                aria-live={failure?.kind === 'rate-limit' ? 'polite' : undefined}
+                className="min-h-6 px-3.5 pt-1 text-left text-[var(--danger)] text-sm"
+              >
+                {error ?? failureMessage}
+              </p>
+
+              <details
+                open={optionsOpen}
+                onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
+                className="group"
+              >
+                <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
+                  Branch or private access
+                </summary>
+                <div className="grid gap-2 px-1 pt-0 pb-2 sm:grid-cols-2">
+                  <label className="sr-only" htmlFor="revision">
+                    Branch, tag or commit
+                  </label>
+                  <input
+                    id="revision"
+                    value={revision}
+                    onChange={(event) => setRevision(event.target.value)}
+                    placeholder="Branch, tag or commit (optional)…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
+                  />
+                  <label className="sr-only" htmlFor="token">
+                    GitHub token
+                  </label>
+                  <input
+                    id="token"
+                    ref={tokenRef}
+                    type="password"
+                    onChange={(event) => setToken(event.target.value)}
+                    placeholder="GitHub token, private repos only…"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={failure?.kind === 'private-access' && !hasToken}
+                    aria-describedby="token-note"
+                    className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
+                  />
+                </div>
+                <p id="token-note" className="px-3.5 pb-2.5 text-[var(--card-muted)] text-sm">
+                  The token stays in this tab's memory and is sent only as a request header.
+                  Refreshing clears it.{hasToken ? ' A token is set.' : ''}
+                </p>
+              </details>
+            </Card>
+          </form>
+        </MotionReveal>
+
+        <MotionReveal>
+          <fieldset
+            className="mt-4 flex flex-wrap justify-center gap-2 border-0 p-0"
+            aria-label="Example repositories"
           >
-            <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
-              Branch or private access
-            </summary>
-            <div className="grid gap-2 px-1 pt-0 pb-2 sm:grid-cols-2">
-              <label className="sr-only" htmlFor="revision">
-                Branch, tag or commit
-              </label>
-              <input
-                id="revision"
-                value={revision}
-                onChange={(event) => setRevision(event.target.value)}
-                placeholder="Branch, tag or commit (optional)…"
-                autoComplete="off"
-                spellCheck={false}
-                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
-              />
-              <label className="sr-only" htmlFor="token">
-                GitHub token
-              </label>
-              <input
-                id="token"
-                ref={tokenRef}
-                type="password"
-                onChange={(event) => setToken(event.target.value)}
-                placeholder="GitHub token, private repos only…"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={failure?.kind === 'private-access' && !hasToken}
-                aria-describedby="token-note"
-                className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
-              />
-            </div>
-            <p id="token-note" className="px-3.5 pb-2.5 text-[var(--card-muted)] text-sm">
-              The token stays in this tab's memory and is sent only as a request header. Refreshing
-              clears it.{hasToken ? ' A token is set.' : ''}
-            </p>
-          </details>
-        </Card>
-      </form>
+            {EXAMPLES.map((example) => (
+              <button
+                key={example}
+                type="button"
+                onClick={() => fillExample(example)}
+                className="h-10 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+              >
+                {example}
+              </button>
+            ))}
+          </fieldset>
+        </MotionReveal>
 
-      <fieldset
-        className="mt-4 flex flex-wrap justify-center gap-2 border-0 p-0"
-        aria-label="Example repositories"
-      >
-        {EXAMPLES.map((example) => (
-          <button
-            key={example}
-            type="button"
-            onClick={() => fillExample(example)}
-            className="h-10 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
-          >
-            {example}
-          </button>
-        ))}
-      </fieldset>
-
-      <RecentSlot />
+        <MotionReveal>
+          <RecentSlot />
+        </MotionReveal>
+      </MotionEntrance>
     </Screen>
   );
 }

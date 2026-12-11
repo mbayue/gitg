@@ -6,6 +6,21 @@
  */
 export const DEFAULT_SKY_LIFT = 0.55;
 
+/** The completed summary puts the sun or moon at the top of the sky. */
+export const SKY_LIFT_COMPLETE = 1;
+
+/** A running analysis never drops the body below this height. */
+export const SKY_LIFT_MIN_PROGRESS = 0.1;
+
+/**
+ * The lift for a running analysis: its percentage with a small floor, so the
+ * body never sits on the horizon while work is in progress.
+ */
+export function skyLiftForProgress(progress: number): number {
+  if (!Number.isFinite(progress)) return SKY_LIFT_MIN_PROGRESS;
+  return Math.min(SKY_LIFT_COMPLETE, Math.max(SKY_LIFT_MIN_PROGRESS, progress / 100));
+}
+
 let lift = DEFAULT_SKY_LIFT;
 const listeners = new Set<(lift: number) => void>();
 

@@ -66,24 +66,59 @@ its value) when a required secret is missing.
 
 The app is a single-page React build served by the same server as the API. In
 development Vite proxies `/api` and `/openapi` to the API on the same origin, so
-there are no cross-origin calls:
+there are no cross-origin calls.
+
+Prerequisites for every command below: the `gitg-postgres` container must be
+running and reachable on the port in `DATABASE_URL` (`5433` in this local
+setup), and `.env` must exist with both database URLs pointing at it:
 
 ```sh
-bun run dev        # API on :3000 (inline analysis consumer)
-bun run dev:web    # Vite dev server on :5173, proxying /api to :3000
+docker compose up -d --wait
+bun run db:migrate             # apply versioned migrations once
+```
+
+Shells on Windows PowerShell need the port in both URLs, for example
+`DATABASE_URL=postgresql://gitg:gitg@localhost:5433/gitg` and
+`TEST_DATABASE_URL=postgresql://gitg:gitg@localhost:5433/gitg_test`.
+
+```sh
+bun run dev:all    # API on :3000 plus Vite on :5173, one terminal, Ctrl+C stops both
+bun run dev        # API only (inline analysis consumer)
+bun run dev:web    # Vite only, proxying /api to :3000
 bun run build      # production bundle into dist/
 bun start          # API + built app on one origin; deep links fall back to the app
 ```
 
-Unit tests for the pure frontend modules (repository parsing, credential store,
-problem mapping) run with the rest of the suite via `bun test`. The browser suite
-drives the real API against `gitg_test` with the offline `mock/gitg` adapter and
-the built app:
+`dev:all` is a small Bun script, not a shell `&`, so it works the same in
+PowerShell and POSIX shells.
+
+Pure frontend modules (repository parsing, event-stream framing, credential
+store, problem mapping, motion and sky math) run with the server suite:
 
 ```sh
-bun run test:e2e   # builds dist/, boots e2e/server.ts, runs Playwright (desktop + 390x844)
+bun test
 ```
 
-`bun run check` covers Biome, module boundaries (server and `src/modules`),
-pattern lint, both TypeScript projects and the unit tests. Playwright is a
-separate command because it needs Docker and a browser.
+The browser suite builds `dist/`, boots `e2e/server.ts` on `:4173` against
+`gitg_test` and the offline `mock/gitg` adapter, and runs Playwright in the
+`desktop` (1440x900) and `mobile` (390x844) projects:
+
+```sh
+bunx playwright install chromium   # once per machine
+bun run test:e2e
+```
+
+`bun run check` is the fast, non-browser gate:
+
+- included: Biome (`lint`), dependency boundaries for the server and
+  `src/modules` (`lint:boundaries`), repository-specific pattern checks
+  (`lint:patterns`), both TypeScript projects (`typecheck`), and the unit and
+  database integration tests (`bun test`).
+- not included: Playwright (`test:e2e`), the production `build`, starting the
+  API, or applying migrations. The unit and integration tests still need the
+  Docker `gitg_test` database; they are not fully offline.
+
+Visual acceptance screenshots of the entry, progress, summary, failed and
+private-token states are written by `e2e/visual-acceptance.e2e.ts` to
+`$TEMP/m5-final-shots` (never into the repository).
+
