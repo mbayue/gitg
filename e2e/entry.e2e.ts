@@ -114,6 +114,19 @@ test.describe('entry form', () => {
     page,
   }) => {
     const calls = recordAnalyzeRequests(page);
+    // Keep the first request pending, so a second press lands while it is in flight.
+    await page.route('**/api/v1/repositories/honojs/hono/analyze', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'https://gitg.xyz/problems/repository-not-found',
+          title: 'Not Found',
+          status: 404,
+        }),
+      });
+    });
     await page.goto('/');
 
     // `/` reaches the repository field; typing validates as you go.
@@ -131,10 +144,8 @@ test.describe('entry form', () => {
       .click({ force: true })
       .catch(() => undefined);
     await page.waitForTimeout(500);
-    expect(calls.length).toBeLessThanOrEqual(1);
-    if (calls.length === 1) {
-      expect(calls[0]).toContain('/api/v1/repositories/honojs/hono/analyze');
-    }
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('/api/v1/repositories/honojs/hono/analyze');
   });
 
   test('shows a visible focus ring on the field and the Analyze button', async ({ page }) => {

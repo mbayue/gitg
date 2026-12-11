@@ -147,11 +147,20 @@ test.describe('recently analyzed list', () => {
     const { analysisId } = await startAnalysis(request);
     await waitForAnalysis(request, analysisId);
 
+    // Other suites also leave completed mock/gitg analyses behind, so ask the
+    // API which one is the latest instead of assuming it is this test's own.
+    const listed = await request.get('/api/v1/repositories?limit=100');
+    const body = (await listed.json()) as {
+      data: { owner: string; name: string; latestAnalysis: { id: string } }[];
+    };
+    const latest = body.data.find((item) => item.owner === 'mock' && item.name === 'gitg');
+    expect(latest?.latestAnalysis.id).toBeTruthy();
+
     await page.goto('/');
     const list = page.getByRole('region', { name: 'Recently analyzed' });
     await row(list, 'mock/gitg').click();
 
-    await expect(page).toHaveURL(new RegExp(`/analyses/${analysisId}$`));
+    await expect(page).toHaveURL(new RegExp(`/analyses/${latest?.latestAnalysis.id}$`));
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
   });
 
