@@ -7,6 +7,8 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { MotionEntrance, MotionReveal } from '@/modules/motion';
+import { SkyCanvas } from '@/modules/sky';
 import { AnalysisScreen } from './routes/analysis-screen';
 import { EntryScreen } from './routes/entry-screen';
 import { NotFoundScreen } from './routes/not-found-screen';
@@ -15,13 +17,23 @@ import { SiteHeader } from './site-header';
 /**
  * Two screens: the entry screen at `/` and one analysis address that shows
  * progress, summary or an error state depending on the stored analysis. Every
- * address renders the shared header and the sky, and the router owns the URL.
+ * address renders the shared header over the animated sky, and the router owns
+ * the URL.
+ *
+ * This is the foundation shell, the one place the sky and the entrance
+ * primitives are demonstrated; feature screens add their own reveals in the
+ * integration ticket.
  */
 function Shell(): ReactNode {
   return (
     <>
+      <SkyCanvas />
       <SiteHeader />
-      <Outlet />
+      <MotionEntrance stagger={0.07}>
+        <MotionReveal>
+          <Outlet />
+        </MotionReveal>
+      </MotionEntrance>
     </>
   );
 }
