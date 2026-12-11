@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>gitg prototype: entry, progress, summary (animated Shell)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+:root { --bg:#e9f4ee; --hero-ink:#0b1f2a; --hero-ink-2:#1f3a47; --hero-glow:rgba(255,255,255,.6); --card-bg:rgba(255,255,255,.96); --card-line:rgba(15,30,40,.12); --card-ink:#17181a; --card-muted:#5a5f66; --card-field:#eef1f0; --pill-bg:rgba(255,255,255,.62); --pill-line:rgba(255,255,255,.8); --pill-hover:rgba(255,255,255,.92); --accent:#0f766e; --accent-ink:#fff; --accent-soft:#dff0ec; --brand-g:#fff; --chrome-ink:#0b1f2a; --chrome-bg:rgba(255,255,255,.7); --danger:#b42318; --danger-soft:#fdecea; --warn:#7a4f00; --warn-soft:#fbf1dc; --ok:#0f766e; --disabled:#dfe6e4; --shadow:0 24px 60px -24px rgba(8,40,70,.45); }
+[data-theme="dark"] { --bg:#040d14; --hero-ink:#f4f9f8; --hero-ink-2:#d3e6e8; --hero-glow:rgba(2,10,16,.75); --card-bg:rgba(6,17,25,.94); --card-line:rgba(255,255,255,.13); --card-ink:#e9f1f2; --card-muted:#a7b8bd; --card-field:#10222d; --pill-bg:rgba(6,17,25,.78); --pill-line:rgba(255,255,255,.16); --pill-hover:rgba(6,17,25,.94); --accent:#2dd4bf; --accent-ink:#04201c; --accent-soft:#0f2e33; --brand-g:#2dd4bf; --chrome-ink:#f4f9f8; --chrome-bg:rgba(6,17,25,.6); --danger:#ff8f85; --danger-soft:#3a1c1a; --warn:#f2c15c; --warn-soft:#33290f; --ok:#2dd4bf; --disabled:#10222d; --shadow:0 24px 60px -24px rgba(0,0,0,.6); }
+* { box-sizing:border-box; } html,body { margin:0; min-height:100%; overflow-x:hidden; }
+body { background:var(--bg); color:var(--hero-ink); font:400 .9375rem/1.5 Inter,system-ui,sans-serif; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }
+button,input,select { font:inherit; color:inherit; touch-action:manipulation; } :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#sky { position:fixed; inset:0; width:100%; height:100%; image-rendering:pixelated; z-index:0; }
+header.top { position:absolute; top:0; left:0; right:0; z-index:3; } header.top .bar { max-width:1280px; margin:0 auto; padding:0 24px; height:64px; display:flex; align-items:center; justify-content:space-between; }
+.brand { font-weight:700; font-size:1.25rem; letter-spacing:-.02em; color:var(--chrome-ink); background:none; border:0; padding:0; cursor:pointer; } .brand span { color:var(--brand-g); }
+.tbtn { height:44px; min-width:44px; padding:0 14px; border:1px solid var(--card-line); background:var(--chrome-bg); color:var(--chrome-ink); border-radius:10px; cursor:pointer; transition:background-color 140ms cubic-bezier(.22,1,.36,1); } .tbtn:hover { background:var(--pill-hover); }
+.page { position:relative; z-index:1; min-height:100vh; display:grid; place-items:center; padding:96px 24px 120px; }
+.inner { width:100%; max-width:680px; text-align:center; } .inner.wide { max-width:1100px; text-align:left; } .inner.mid { max-width:720px; text-align:left; }
+h1 { margin:0 0 12px; font-weight:600; font-size:clamp(2.25rem,5vw,3.5rem); line-height:1.05; letter-spacing:-.04em; color:var(--hero-ink); text-shadow:0 1px 18px var(--hero-glow); }
+h2 { font-size:1.375rem; letter-spacing:-.02em; margin:0 0 8px; font-weight:600; line-height:1.25; } h3 { font-size:.9375rem; margin:0 0 4px; font-weight:600; }
+.sub { margin:0 auto 28px; max-width:46ch; text-wrap:balance; color:var(--hero-ink-2); text-shadow:0 1px 14px var(--hero-glow); }
+.card { text-align:left; background:var(--card-bg); color:var(--card-ink); border:1px solid var(--card-line); border-radius:16px; padding:10px 10px 4px; box-shadow:var(--shadow); } .card.pad { padding:24px; }
+.muted { color:var(--card-muted); } .sm { font-size:.8125rem; } p { margin:0 0 12px; max-width:65ch; }
+.row { display:flex; gap:8px; align-items:center; }
+.input { width:100%; height:52px; padding:0 14px; border:0; border-radius:10px; background:transparent; color:var(--card-ink); font-size:1.0625rem; } .input::placeholder { color:var(--card-muted); } .input[aria-invalid=true] { outline:2px solid var(--danger); }
+.btn { flex:none; height:48px; padding:0 22px; border-radius:10px; border:0; background:var(--accent); color:var(--accent-ink); font-weight:600; cursor:pointer; transition:opacity 140ms cubic-bezier(.22,1,.36,1), transform 140ms cubic-bezier(.22,1,.36,1); } .btn:hover:not(:disabled) { opacity:.9; } .btn:active:not(:disabled) { transform:translateY(1px); }
+.btn:disabled { background:var(--disabled); color:var(--card-muted); cursor:not-allowed; } .btn.ghost { background:var(--card-field); color:var(--card-ink); }
+.err { color:var(--danger); font-size:.8125rem; padding:0 14px; } .err:not(:empty) { padding-bottom:6px; }
+details summary { cursor:pointer; color:var(--card-muted); min-height:44px; display:flex; align-items:center; padding:0 14px; font-size:.8125rem; } details summary:hover { color:var(--card-ink); }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:0 4px 8px; } .opts .input { height:44px; background:var(--card-field); font-size:.9375rem; }
+.opts-note { padding:0 14px 10px; font-size:.8125rem; color:var(--card-muted); }
+.pills { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:16px; }
+.pills button { height:40px; padding:0 16px; border-radius:999px; border:1px solid var(--pill-line); background:var(--pill-bg); color:var(--hero-ink); cursor:pointer; font-size:.8125rem; transition:background-color 140ms cubic-bezier(.22,1,.36,1); } .pills button:hover { background:var(--pill-hover); }
+.recent { margin-top:28px; text-align:left; } .recent h2 { font-size:.8125rem; font-weight:500; color:var(--card-muted); margin:0 0 6px 4px; }
+.recent ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:0 24px; } .recent .card { padding:14px 14px 6px; }
+.recent li button { width:100%; height:44px; display:flex; justify-content:space-between; align-items:center; background:none; border:0; border-top:1px solid var(--card-line); padding:0 4px; cursor:pointer; color:var(--card-ink); font-weight:500; text-align:left; transition:background-color 140ms cubic-bezier(.22,1,.36,1); } .recent li button:hover { background:var(--card-field); }
+.recent .t { font-weight:400; font-size:.8125rem; color:var(--card-muted); }
+.skel { height:44px; border-top:1px solid var(--card-line); background:linear-gradient(90deg,var(--card-field),transparent,var(--card-field)); background-size:200% 100%; animation:sk 1.4s linear infinite; } @keyframes sk { to { background-position:-200% 0; } }
+.crumb { background:var(--pill-bg); border:1px solid var(--pill-line); border-radius:999px; height:36px; padding:0 14px; color:var(--hero-ink); cursor:pointer; margin-bottom:16px; font-size:.8125rem; } .crumb:hover { background:var(--pill-hover); }
+.meta { display:flex; flex-wrap:wrap; gap:4px 20px; color:var(--card-muted); font-size:.8125rem; margin-bottom:16px; align-items:center; }
+.linkbtn { background:none; border:0; padding:0; color:var(--accent); cursor:pointer; font-weight:500; } [data-theme="light"] .linkbtn { color:#0b5f58; }
+.stages { list-style:none; padding:0; margin:16px 0 0; } .stages li { display:flex; gap:12px; align-items:center; padding:10px 0; border-top:1px solid var(--card-line); color:var(--card-muted); transition:color 200ms cubic-bezier(.22,1,.36,1); } .stages li.done,.stages li.now { color:var(--card-ink); } .stages li.now { font-weight:600; }
+.dot { width:18px; height:18px; border-radius:50%; border:2px solid var(--card-line); flex:none; display:grid; place-items:center; font-size:11px; } .done .dot { background:var(--ok); border-color:var(--ok); color:var(--accent-ink); } .now .dot { border-color:var(--accent); border-top-color:transparent; animation:spin 800ms linear infinite; }
+.failed-dot { background:var(--danger) !important; border-color:var(--danger) !important; animation:none !important; color:#fff; } @keyframes spin { to { transform:rotate(360deg); } }
+.bar-p { height:6px; border-radius:3px; background:var(--card-field); overflow:hidden; margin-top:12px; } .bar-p > div { height:100%; background:var(--accent); transition:width 400ms cubic-bezier(.22,1,.36,1); }
+.banner { border-radius:10px; padding:12px 14px; margin-bottom:16px; } .banner.warn { background:var(--warn-soft); color:var(--warn); } .banner.bad { background:var(--danger-soft); color:var(--danger); } .banner.info { background:var(--accent-soft); color:var(--card-ink); }
+.notes { display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-top:20px; padding-top:16px; border-top:1px solid var(--card-line); } .notes p { color:var(--card-muted); font-size:.8125rem; margin:0; }
+.stats { display:grid; grid-template-columns:repeat(4,1fr); border-top:1px solid var(--card-line); border-bottom:1px solid var(--card-line); margin:20px 0; } .stats div { padding:16px 16px 16px 0; } .stats b { display:block; font-size:1.75rem; letter-spacing:-.02em; line-height:1.2; }
+.two { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:40px; align-items:start; }
+table { width:100%; border-collapse:collapse; } th,td { text-align:left; padding:10px 12px 10px 0; border-bottom:1px solid var(--card-line); vertical-align:top; } th { font-weight:500; color:var(--card-muted); font-size:.8125rem; } .num { text-align:right; padding-right:0; padding-left:12px; }
+.demo { position:fixed; left:0; right:0; bottom:0; background:#101114; color:#eee; padding:8px 16px; display:flex; gap:12px; align-items:center; font-size:12px; z-index:10; flex-wrap:wrap; } .demo select { background:#2a2c30; border:1px solid #444; border-radius:6px; padding:4px 8px; color:#fff; min-height:32px; } .demo label { margin:0; }
+@media (max-width:900px) { .two { grid-template-columns:1fr; gap:28px; } }
+@media (max-width:640px) { .page { padding:80px 16px 100px; } header.top .bar { padding:0 16px; } .row { flex-wrap:wrap; } .row .btn { width:100%; } .opts,.recent ul,.notes { grid-template-columns:1fr; } .stats { grid-template-columns:1fr 1fr; } .card.pad { padding:16px; } .demo { font-size:11px; padding:6px 12px; gap:8px; } .demo > span { display:none; } }
+@media (prefers-reduced-motion:reduce) { * { animation-duration:1ms !important; transition-duration:1ms !important; } }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div id="root"></div>
+<script type="module">
+  import { animate, stagger } from 'https://cdn.jsdelivr.net/npm/motion@11.18.2/+esm';
+  window.M = { animate, stagger }; window.dispatchEvent(new Event('motion-ready'));
+</script>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches, EASE = [0.22, 1, 0.36, 1];
+const STAGES = ['Fetching archive', 'Indexing files', 'Parsing sources', 'Resolving packages', 'Building graph', 'Saving result'];
+const SCENARIOS = { success: 'Success', cached: 'Cached result', truncated: 'Truncated result', private: 'Private repo (needs token)', notfound: 'Repository not found', ratelimit: 'Rate limited (429)', failed: 'Analysis fails', dropped: 'Connection drops, recovers' };
+const RECENT = [['honojs/hono','12 min ago'],['facebook/react','2 hours ago'],['elysiajs/elysia','5 hours ago'],['tanstack/router','Yesterday'],['colinhacks/zod','Yesterday'],['drizzle-team/drizzle-orm','2 days ago']];
+const PACKAGES = [['@acme/core','packages/core',84,12],['@acme/server','packages/server',143,19],['@acme/web','apps/web',201,24],['@acme/cli','packages/cli',37,6],['@acme/shared','packages/shared',52,4]];
+const DIAGNOSTICS = [['source_parse_partial','apps/web/src/legacy/flow-types.js','Flow syntax parsed partially'],['import_unresolved','packages/server/src/plugins.ts','Could not resolve "virtual:routes"'],['source_parse_partial','packages/core/src/vendor/lexer.js','Parsed with recovery, 2 nodes skipped']];
+
+function enter(selector, opts = {}) {
+  if (REDUCE || !window.M) return;
+  window.M.animate(selector, { opacity: [0, 1], transform: ['translateY(12px)', 'translateY(0px)'] }, { duration: .32, ease: EASE, delay: window.M.stagger(opts.stagger ?? .05, { startDelay: opts.delay ?? 0 }) });
+}
+
+/* Sky: dithered dusk (dark) or day (light). window.skyP (0..1) lifts the sun or moon as an analysis progresses. Decoration only. */
+window.skyP = .55;
+const hex = (h) => [1,3,5].map(i => parseInt(h.substr(i,2),16)), BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+const PAL = { dark: ['#040d14','#07202c','#0d3a48','#17606b','#3f9a9a','#d8ece6'].map(hex), light: ['#2f86b8','#5aa9d2','#8fc9e0','#bfe2e6','#e0f1ec','#ffe8a8'].map(hex) };
+function startSky() {
+  const c = document.getElementById('sky'), PX = 6; let W, H, img, g, stars, hz, sx, sr, lift = window.skyP, last = 0;
+  const size = () => { W = Math.ceil(innerWidth / PX); H = Math.ceil(innerHeight / PX); c.width = W; c.height = H; g = c.getContext('2d'); img = g.createImageData(W, H); hz = H * .88; sx = W * .85; sr = Math.max(5, Math.min(W, H) * .05);
+    stars = Array.from({ length: Math.round(W * H / 1100) }, () => ({ x: (Math.random() * W) | 0, y: (Math.random() * hz * .6) | 0, p: Math.random() * 6.28, s: .6 + Math.random() * 1.6 })); };
+  size(); let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(size, 120); });
+  const frame = (ts) => {
+    if (!REDUCE) requestAnimationFrame(frame); if (ts - last < 50 && last) return; last = ts; const t = ts / 1000;
+    const dark = document.documentElement.dataset.theme === 'dark', pal = PAL[dark ? 'dark' : 'light'];
+    lift += (window.skyP - lift) * .05; const sy = hz - Math.min(H, W) * (.06 + lift * .22) - Math.sin(t * .35) * 1.6, glow = .2 + Math.sin(t * .5) * .04;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v; const d = Math.hypot(x - sx, y - sy);
+      if (y < hz) { const cloud = Math.max(0, Math.sin((x + t * 2.2) * .09 + Math.sin(y * .21) * 1.5) * Math.sin((x + t * 1.3) * .031 - y * .13)) * .16 * (1 - Math.abs(y / hz - .55) * 1.6 > 0 ? 1 : 0);
+        v = (y / hz) * .78 + Math.max(0, 1 - d / (sr * 3)) * glow + cloud; if (d < sr) v = 1; }
+      else { const tt = (y - hz) / (H - hz), wob = Math.sin(y * 1.7 + x * .05 - t * 2.4) > -.2 ? 1 : .3; v = .12 + tt * .1 + Math.max(0, 1 - Math.abs(x - sx + Math.sin(y * .9 + t * 1.3) * 1.2) / (sr * (1.2 + tt * 2))) * (.5 - tt * .35) * wob; }
+      v = Math.min(1, Math.max(0, v)); const p = v * (pal.length - 1), lo = Math.floor(p), k = p - lo > (BAYER[(y % 4) * 4 + (x % 4)] + .5) / 16 ? Math.min(lo + 1, pal.length - 1) : lo, col = pal[k], o = (y * W + x) * 4; img.data[o] = col[0]; img.data[o+1] = col[1]; img.data[o+2] = col[2]; img.data[o+3] = 255; }
+    if (dark) for (const s of stars) { const a = .5 + .5 * Math.sin(t * s.s + s.p); if (a < .55) continue; const o = (s.y * W + s.x) * 4; img.data[o] = 200; img.data[o+1] = 225; img.data[o+2] = 228; img.data[o+3] = 255; }
+    g.putImageData(img, 0, 0);
+  };
+  REDUCE ? frame(1) : requestAnimationFrame(frame);
+}
+startSky();
+
+function parseRepo(raw) {
+  const v = raw.trim(); if (!v) return { error: '' };
+  let m = v.match(/^([\w.-]+)\/([\w.-]+)$/); if (m) return { owner: m[1], repo: m[2].replace(/\.git$/, '') };
+  let u; try { u = new URL(/^https?:/i.test(v) ? v : 'https://' + v); } catch { return { error: 'Use owner/repo or a GitHub link.' }; }
+  if (u.protocol !== 'https:') return { error: 'Use an https:// GitHub link.' };
+  if (u.hostname !== 'github.com') return { error: 'Only github.com repositories are supported.' };
+  if (u.username || u.password) return { error: 'Remove credentials from the link. Use the token field instead.' };
+  const p = u.pathname.split('/').filter(Boolean);
+  if (p.length < 2) return { error: 'Add the repository name: github.com/owner/repo.' };
+  const tree = p[2] === 'tree' && p.length > 3 ? p.slice(3).join('/') : null;
+  if (p.length > 2 && !tree) return { error: 'Use the repository root link, or a /tree/<ref> link.' };
+  return { owner: p[0], repo: p[1].replace(/\.git$/, ''), ref: tree };
+}
+function useHash() { const [h, setH] = useState(location.hash || '#/'); useEffect(() => { const f = () => setH(location.hash || '#/'); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []); return [h, (to) => { location.hash = to; }]; }
+
+function CountUp({ to }) {
+  const [v, setV] = useState(REDUCE ? to : 0);
+  useEffect(() => { if (REDUCE) return; let ctl; const run = () => { ctl = window.M.animate(0, to, { duration: .9, ease: EASE, onUpdate: (x) => setV(Math.round(x)) }); }; window.M ? run() : addEventListener('motion-ready', run, { once: true }); return () => ctl && ctl.stop(); }, [to]);
+  return <>{v.toLocaleString()}</>;
+}
+
+function Recent({ onPick }) {
+  const [loading, setLoading] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setLoading(false), 600); return () => clearTimeout(t); }, []);
+  useEffect(() => { if (!loading) enter('.recent li', { stagger: .04 }); }, [loading]);
+  return (<section className="recent" aria-labelledby="rh"><div className="card"><h2 id="rh">Recently analyzed</h2>
+    {loading ? <div aria-busy="true"><div className="skel" /><div className="skel" /><div className="skel" /></div> :
+      <ul>{RECENT.map((r) => <li key={r[0]}><button onClick={() => onPick(r[0])}><span>{r[0]}</span><span className="t">{r[1]}</span></button></li>)}</ul>}
+  </div></section>);
+}
+
+function Entry({ onSubmit, tokenNeeded, remoteError, busy, token, setToken }) {
+  const [value, setValue] = useState(''); const [ref, setRef] = useState(''); const [open, setOpen] = useState(false);
+  const inputRef = useRef(null), tokenRef = useRef(null), parsed = parseRepo(value);
+  useEffect(() => { enter('.enter', { stagger: .07 }); }, []);
+  useEffect(() => { if (tokenNeeded) { setOpen(true); setTimeout(() => tokenRef.current && tokenRef.current.focus(), 60); } }, [tokenNeeded]);
+  useEffect(() => { const k = (e) => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); inputRef.current && inputRef.current.focus(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  const err = parsed.error || remoteError;
+  const submit = (e) => { e.preventDefault(); if (!value.trim() || parsed.error || busy) return; onSubmit({ ...parsed, ref: ref.trim() || parsed.ref || null }); };
+  return (<div className="inner">
+    <h1 className="enter">Map any repository</h1>
+    <p className="sub enter">Paste a GitHub link to see how its packages and files fit together.</p>
+    <form className="card enter" onSubmit={submit} noValidate>
+      <div className="row"><label htmlFor="repo" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Repository</label>
+        <input id="repo" ref={inputRef} className="input" value={value} onChange={(e) => setValue(e.target.value)} placeholder="owner/repo or github.com/owner/repo…" autoComplete="off" spellCheck="false" aria-invalid={!!err} aria-describedby="err" />
+        <button className="btn" disabled={!value.trim() || !!parsed.error || busy}>{busy ? 'Checking…' : 'Analyze'}</button></div>
+      <div id="err" className="err" role="alert">{err}</div>
+      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>Branch or private access</summary>
+        <div className="opts"><input className="input" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Branch, tag or commit (optional)…" aria-label="Branch, tag or commit" />
+          <input ref={tokenRef} className="input" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="GitHub token, private repos only…" aria-label="GitHub token" aria-invalid={tokenNeeded && !token} /></div>
+        <div className="opts-note">The token stays in this tab's memory and is sent only as a request header. Refreshing clears it.</div></details>
+    </form>
+    <div className="pills enter" role="group" aria-label="Example repositories">{['honojs/hono', 'colinhacks/zod', 'elysiajs/elysia'].map((r) => <button key={r} onClick={() => { setValue(r); inputRef.current.focus(); }}>{r}</button>)}</div>
+    <div className="enter"><Recent onPick={(r) => onSubmit({ owner: r.split('/')[0], repo: r.split('/')[1], ref: null, fromRecent: true })} /></div>
+  </div>);
+}
+
+function Progress({ job, stageIdx, pct, status, reconnect, onRetry, onBack }) {
+  const failed = status === 'failed';
+  useEffect(() => { enter('.enter', { stagger: .06 }); }, []);
+  return (<div className="inner mid">
+    <button className="crumb enter" onClick={onBack}>← New analysis</button>
+    <div className="card pad enter">
+      <h2 style={{ fontSize: '1.75rem' }}>{job.owner}/{job.repo}</h2>
+      <div className="meta"><span>{job.ref || 'Default branch'}</span><span>{failed ? 'Analysis failed' : 'Analyzing'}</span></div>
+      {reconnect > 0 && <div className="banner warn" role="status">Connection lost. Reconnecting, attempt {reconnect} of 3. The analysis keeps running on the server.</div>}
+      {failed && <div className="banner bad" role="alert">The analysis stopped while parsing sources. Nothing was saved. This is usually temporary.</div>}
+      <div className="sm muted" aria-live="polite">{failed ? 'Stopped' : `${STAGES[Math.min(stageIdx, STAGES.length - 1)]} · ${pct}%`}</div>
+      <div className="bar-p" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100"><div style={{ width: pct + '%' }} /></div>
+      <ul className="stages">{STAGES.map((s, i) => { const bad = failed && i === stageIdx; return <li key={s} className={bad ? 'now' : i < stageIdx ? 'done' : i === stageIdx ? 'now' : ''}><span className={'dot ' + (bad ? 'failed-dot' : '')}>{i < stageIdx ? '✓' : bad ? '!' : ''}</span>{s}</li>; })}</ul>
+      <div className="notes"><div><h3>You can leave this page</h3><p>The analysis runs on the server. Come back to this link and it picks up where it left off, without starting again.</p></div>
+        <div><h3>Private repositories</h3><p>Your token is only held in this tab. If you refresh, enter it again to reopen a private result.</p></div></div>
+      {failed && <div className="row" style={{ marginTop: 20 }}><button className="btn" onClick={onRetry}>Analyze again</button><button className="btn ghost" onClick={onBack}>Change repository</button></div>}
+    </div>
+  </div>);
+}
+
+function CopyLink() { const [ok, setOk] = useState(false); return <button className="linkbtn" onClick={() => { navigator.clipboard && navigator.clipboard.writeText(location.href); setOk(true); setTimeout(() => setOk(false), 1500); }}>{ok ? 'Link copied' : 'Copy link'}</button>; }
+
+function Summary({ job, truncated, cached, onBack }) {
+  useEffect(() => { enter('.enter', { stagger: .07 }); enter('tbody tr', { stagger: .04, delay: .35 }); }, []);
+  return (<div className="inner wide">
+    <button className="crumb enter" onClick={onBack}>← New analysis</button>
+    <div className="card pad enter">
+      <h2 style={{ fontSize: '1.75rem' }}>{job.owner}/{job.repo}</h2>
+      <div className="meta"><span>{job.ref || 'main'} @ 3f9c1ae</span><span>Completed {cached ? '12 minutes ago' : 'just now'}</span><CopyLink /></div>
+      {cached && <div className="banner info">This commit was already analyzed, so the saved result opened right away.</div>}
+      {truncated && <div className="banner warn">This repository is large. Only the first 10,000 files were indexed, so counts and links are incomplete.</div>}
+      <div className="stats"><div><b><CountUp to={truncated ? 10000 : 578} /></b><span className="muted sm">Files indexed</span></div><div><b><CountUp to={5} /></b><span className="muted sm">Packages</span></div><div><b><CountUp to={65} /></b><span className="muted sm">Package dependencies</span></div><div><b><CountUp to={3} /></b><span className="muted sm">Diagnostics</span></div></div>
+      <div className="two">
+        <section><h2>Packages</h2><p className="muted sm">Workspace packages found in the repository and how many files each owns.</p>
+          <table><thead><tr><th>Name</th><th>Path</th><th className="num">Files</th><th className="num">Deps</th></tr></thead><tbody>{PACKAGES.map((p) => <tr key={p[0]}><td style={{ fontWeight: 600 }}>{p[0]}</td><td className="muted">{p[1]}</td><td className="num">{p[2]}</td><td className="num">{p[3]}</td></tr>)}</tbody></table></section>
+        <section><h2>Diagnostics</h2><p className="muted sm">Files the parser could only read in part. The result is still usable.</p>
+          <table><tbody>{DIAGNOSTICS.map((d, i) => <tr key={i}><td><b>{d[0]}</b><br /><span className="muted sm">{d[1]}</span><br /><span className="sm">{d[2]}</span></td></tr>)}</tbody></table></section>
+      </div>
+    </div>
+  </div>);
+}
+
+function Message({ title, text, action, onAction }) {
+  useEffect(() => { enter('.enter', { stagger: .06 }); }, []);
+  return (<div className="inner mid"><div className="card pad enter"><h2>{title}</h2><p className="muted">{text}</p><button className="btn" onClick={onAction}>{action}</button></div></div>);
+}
+
+function App() {
+  const [hash, go] = useHash();
+  const [theme, setTheme] = useState(localStorage.getItem('gitg-theme') || 'dark');
+  const [scenario, setScenario] = useState(localStorage.getItem('gitg-scenario') || 'success');
+  const [token, setToken] = useState(''); const [busy, setBusy] = useState(false);
+  const [remoteError, setRemoteError] = useState(''); const [tokenNeeded, setTokenNeeded] = useState(false);
+  const [job, setJob] = useState(null); const [stageIdx, setStageIdx] = useState(0); const [status, setStatus] = useState('queued');
+  const [reconnect, setReconnect] = useState(0); const [retryIn, setRetryIn] = useState(30);
+  const timers = useRef([]);
+  const clear = () => { timers.current.forEach(clearTimeout); timers.current = []; };
+  const later = (fn, ms) => { timers.current.push(setTimeout(fn, ms)); };
+  useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.style.colorScheme = theme; localStorage.setItem('gitg-theme', theme); }, [theme]);
+  useEffect(() => { localStorage.setItem('gitg-scenario', scenario); }, [scenario]);
+  useEffect(() => clear, []);
+  useEffect(() => { if (status === 'ratelimit') { const t = setInterval(() => setRetryIn((n) => Math.max(0, n - 1)), 1000); return () => clearInterval(t); } }, [status]);
+
+  const run = useCallback((j, sc) => {
+    clear(); setJob(j); setStageIdx(0); setStatus('running'); setReconnect(0); go('#/analyses/demo-' + j.repo);
+    let i = 0;
+    const tick = () => { i += 1;
+      if (sc === 'failed' && i === 3) { setStageIdx(2); setStatus('failed'); return; }
+      if (sc === 'dropped' && i === 3) { setReconnect(1); later(() => setReconnect(2), 1200); later(() => { setReconnect(0); setStageIdx(i); later(tick, 900); }, 2600); return; }
+      setStageIdx(i); if (i >= STAGES.length) { setStatus('completed'); return; } later(tick, 900); };
+    later(tick, 900);
+  }, []);
+  const submit = (j) => {
+    setRemoteError(''); setTokenNeeded(false); setBusy(true); clear();
+    later(() => { setBusy(false); const to = '#/analyses/demo-' + j.repo;
+      if (scenario === 'notfound') { setJob(j); setStatus('notfound'); go(to); return; }
+      if (scenario === 'ratelimit') { setRetryIn(30); setJob(j); setStatus('ratelimit'); go(to); return; }
+      if (scenario === 'private' && !token && !j.fromRecent) { setTokenNeeded(true); setRemoteError('This repository is private or does not exist. Add a GitHub token with access to it, then analyze again.'); return; }
+      if (scenario === 'cached' || j.fromRecent) { setJob(j); setStageIdx(STAGES.length); setStatus('completed'); go(to); return; }
+      run(j, scenario); }, 700);
+  };
+  const back = () => { clear(); setBusy(false); setRemoteError(''); setTokenNeeded(false); go('#/'); };
+  const onAnalysis = hash.startsWith('#/analyses/'), pct = status === 'completed' ? 100 : Math.round((stageIdx / STAGES.length) * 100);
+  useEffect(() => { window.skyP = !onAnalysis ? .55 : status === 'completed' ? 1 : (status === 'notfound' || status === 'ratelimit') ? .55 : Math.max(.1, pct / 100); }, [onAnalysis, status, pct]);
+  let body;
+  if (!onAnalysis) body = <Entry key="entry" onSubmit={submit} tokenNeeded={tokenNeeded} remoteError={remoteError} busy={busy} token={token} setToken={setToken} />;
+  else if (!job) body = <Message key="gone" title="Analysis unavailable" text="It may have expired, or it belongs to a private repository. Private results disappear one hour after they finish, and a refresh clears your token. Enter the repository again to start a new analysis." action="Back to search" onAction={back} />;
+  else if (status === 'notfound') body = <Message key="nf" title="Repository not found" text="Check the spelling, or add a token if the repository is private." action="Back to search" onAction={back} />;
+  else if (status === 'ratelimit') body = <Message key="rl" title="Too many analyses right now" text={`The limit resets in ${retryIn} seconds. Try again then.`} action="Back to search" onAction={back} />;
+  else if (status === 'completed') body = <Summary key="sum" job={job} truncated={scenario === 'truncated'} cached={scenario === 'cached' || job.fromRecent} onBack={back} />;
+  else body = <Progress key="prog" job={job} stageIdx={stageIdx} pct={pct} status={status} reconnect={reconnect} onRetry={() => run(job, 'success')} onBack={back} />;
+  return (<>
+    <header className="top"><div className="bar"><button className="brand" onClick={back} aria-label="gitg home">git<span>g</span></button>
+      <button className="tbtn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? 'Light' : 'Dark'}</button></div></header>
+    <main className="page">{body}</main>
+    <div className="demo"><b>Prototype</b><label htmlFor="sc">Next analysis outcome</label>
+      <select id="sc" value={scenario} onChange={(e) => setScenario(e.target.value)}>{Object.entries(SCENARIOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      <span style={{ opacity: .7 }}>Recent repos always open their saved result.</span></div>
+  </>);
+}
+document.documentElement.dataset.theme = localStorage.getItem('gitg-theme') || 'dark';
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
