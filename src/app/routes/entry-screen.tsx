@@ -1,8 +1,21 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
-import { AnalysisStartUnavailableError, useStartAnalysis } from '@/modules/analysis';
+import {
+  AnalysisStartUnavailableError,
+  type StartRequest,
+  useStartAnalysis,
+} from '@/modules/analysis';
+import { ApiError } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
 import {
   createSubmitOnce,
@@ -42,6 +55,19 @@ export function EntryScreen(): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
   const setToken = useCredentialStore((state) => state.setToken);
   const startAnalysis = useStartAnalysis();
+  const parsed = parseRepositoryInput(value);
+  const error = parsed.kind === 'invalid' ? parsed.message : null;
+  // The guard is created once, so it survives re-renders, and always calls the
+  // current start action through a ref rather than capturing the first one.
+  const startRef = useRef(startAnalysis);
+  useEffect(() => {
+    startRef.current = startAnalysis;
+  }, [startAnalysis]);
+  const submitOnce = useMemo(
+    () => createSubmitOnce((request: StartRequest) => startRef.current(request)),
+    [],
+  );
+  const canSubmit = parsed.kind === 'valid' && !pending;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
