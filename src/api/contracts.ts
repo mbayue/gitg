@@ -79,6 +79,8 @@ export interface AnalyzeAccepted {
 
 export interface RepositoryAnalysisSummary {
   readonly id: string;
+  /** The Revision the analysis was produced at (branch, tag or commit). */
+  readonly ref: string;
   readonly commitSha: string;
   readonly completedAt: string;
 }

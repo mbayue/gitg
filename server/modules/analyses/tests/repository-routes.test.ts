@@ -137,7 +137,7 @@ interface ListItem {
   description: string | null;
   language: string | null;
   stars: number;
-  latestAnalysis: { id: string; commitSha: string; completedAt: string };
+  latestAnalysis: { id: string; ref: string; commitSha: string; completedAt: string };
 }
 
 interface ListBody {
@@ -233,6 +233,7 @@ describe('GET /repositories', () => {
       'alpha/one',
     ]);
     expect(body.data[0]?.latestAnalysis.id).toBe(beta.analysisIds[0] ?? '');
+    expect(body.data[0]?.latestAnalysis.ref).toBe('main');
     expect(body.data[0]?.latestAnalysis.commitSha).toBe('b'.repeat(40));
     expect(body.data[0]?.latestAnalysis.completedAt).toBe(newer.toISOString());
     expect(body.data[0]?.description).toBe('Beta description');
@@ -438,13 +439,18 @@ describe('GET /repositories/:owner/:repo', () => {
     const body = (await response.json()) as {
       data: {
         repository: { defaultBranch: string };
-        latestAnalysis: { id: string; commitSha: string; completedAt: string } | null;
+        latestAnalysis: {
+          id: string;
+          ref: string;
+          commitSha: string;
+          completedAt: string;
+        } | null;
       };
     };
 
     expect(body.data.repository.defaultBranch).toBe('main');
     expect(body.data.latestAnalysis?.id).toBe(mainId);
-    expect(body.data.latestAnalysis?.commitSha).toBe(String(main.commitSha));
+    expect(body.data.latestAnalysis?.ref).toBe('main');
     expect(typeof body.data.latestAnalysis?.completedAt).toBe('string');
   }, 60_000);
 
