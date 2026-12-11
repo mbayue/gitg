@@ -450,6 +450,7 @@ describe('GET /repositories/:owner/:repo', () => {
 
     expect(body.data.repository.defaultBranch).toBe('main');
     expect(body.data.latestAnalysis?.id).toBe(mainId);
+    expect(body.data.latestAnalysis?.commitSha).toBe(String(main.commitSha));
     expect(body.data.latestAnalysis?.ref).toBe('main');
     expect(typeof body.data.latestAnalysis?.completedAt).toBe('string');
   }, 60_000);
