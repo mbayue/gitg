@@ -15,8 +15,8 @@ import { shortSha } from '@/modules/analysis';
 export interface SummaryPackageRow {
   readonly name: string;
   readonly path: string;
-  /** Per-package file count, or `null` when the stored analysis has none. */
-  readonly files: number | null;
+  /** The package ecosystem from its manifest, for example `npm` or `cargo`. */
+  readonly ecosystem: string;
   readonly dependencies: number;
 }
 
@@ -100,7 +100,7 @@ export function summaryView(view: AnalysisView, options: SummaryOptions): Summar
       name: pkg.name !== undefined && pkg.name.length > 0 ? pkg.name : pkg.manifestPath,
       // A Package at the repository root has an empty path: label it instead.
       path: pkg.rootPath.length === 0 ? 'Repository root' : pkg.rootPath,
-      files: null,
+      ecosystem: pkg.ecosystem,
       dependencies: countDependencies(view.dependencies, pkg.manifestPath),
     })),
     diagnostics,

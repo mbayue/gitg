@@ -100,15 +100,21 @@ describe('summary view model', () => {
     );
 
     expect(model.packages).toEqual([
-      { name: '@acme/core', path: 'packages/core', files: null, dependencies: 2 },
-      { name: 'engine', path: 'crates/engine', files: null, dependencies: 0 },
+      { name: '@acme/core', path: 'packages/core', ecosystem: 'npm', dependencies: 2 },
+      { name: 'engine', path: 'crates/engine', ecosystem: 'cargo', dependencies: 0 },
     ]);
   });
 
-  it('never invents a per-package file count the stored analysis does not carry', () => {
+  it('shows each package ecosystem from its manifest and nothing it does not carry', () => {
     const model = summaryView(analysis(), { pageLoadedAt: PAGE_LOADED_AT });
 
-    expect(model.packages[0]?.files).toBeNull();
+    expect(model.packages[0]?.ecosystem).toBe('npm');
+    expect(Object.keys(model.packages[0] ?? {}).sort()).toEqual([
+      'dependencies',
+      'ecosystem',
+      'name',
+      'path',
+    ]);
   });
 
   it('labels a root package path instead of showing an empty string', () => {

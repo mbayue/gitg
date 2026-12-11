@@ -126,7 +126,8 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
     <section>
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Packages</h2>
       <p className="mb-3 text-[var(--card-muted)] text-[var(--text-sm)]">
-        Workspace packages found in the repository and how many dependencies each declares.
+        Workspace packages found in the repository and which ecosystem each belongs to and how many
+        dependencies each declares.
       </p>
       {rows.length === 0 ? (
         <p className="text-[var(--card-muted)] text-[var(--text-sm)]">
@@ -145,15 +146,15 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                 </th>
                 <th
                   scope="col"
-                  className="border-[var(--card-line)] border-b py-2.5 pr-3 font-medium"
+                  className="hidden sm:table-cell border-[var(--card-line)] border-b py-2.5 pr-3 font-medium"
                 >
                   Path
                 </th>
                 <th
                   scope="col"
-                  className="border-[var(--card-line)] border-b py-2.5 pr-3 text-right font-medium"
+                  className="border-[var(--card-line)] border-b py-2.5 pr-3 font-medium"
                 >
-                  Files
+                  Ecosystem
                 </th>
                 <th
                   scope="col"
@@ -168,18 +169,15 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                 <tr key={`${row.path}\u0000${row.name}`}>
                   <td className="border-[var(--card-line)] border-b py-2.5 pr-3 font-semibold [overflow-wrap:anywhere]">
                     {row.name}
+                    <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
+                      {row.path}
+                    </span>
                   </td>
-                  <td className="border-[var(--card-line)] border-b py-2.5 pr-3 text-[var(--card-muted)] [overflow-wrap:anywhere]">
+                  <td className="hidden border-[var(--card-line)] border-b py-2.5 pr-3 text-[var(--card-muted)] sm:table-cell [overflow-wrap:anywhere]">
                     {row.path}
                   </td>
-                  <td className="border-[var(--card-line)] border-b py-2.5 pr-3 text-right tabular-nums">
-                    {row.files === null ? (
-                      <span title="Not recorded">
-                        —<span className="sr-only"> not recorded</span>
-                      </span>
-                    ) : (
-                      row.files.toLocaleString()
-                    )}
+                  <td className="border-[var(--card-line)] border-b py-2.5 pr-3 text-[var(--card-muted)]">
+                    {row.ecosystem}
                   </td>
                   <td className="border-[var(--card-line)] border-b py-2.5 text-right tabular-nums">
                     {row.dependencies.toLocaleString()}
