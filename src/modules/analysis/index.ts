@@ -38,6 +38,14 @@ export class AnalysisStartUnavailableError extends Error {
 export const notImplementedStart: StartAnalysis = () =>
   Promise.reject(new AnalysisStartUnavailableError());
 
+/**
+ * The start action the entry screen calls. The progress slice replaces what
+ * this returns; the entry screen keeps calling the hook unchanged.
+ */
+export function useStartAnalysis(): StartAnalysis {
+  return notImplementedStart;
+}
+
 /** Which placeholder view the analysis route renders for a stored analysis. */
 export type AnalysisViewKind = 'progress' | 'summary' | 'failed' | 'cancelled' | 'unavailable';
 

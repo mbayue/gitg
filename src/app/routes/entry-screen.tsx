@@ -2,8 +2,9 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
-import { AnalysisStartUnavailableError, notImplementedStart } from '@/modules/analysis';
+import { AnalysisStartUnavailableError, useStartAnalysis } from '@/modules/analysis';
 import { useCredentialStore } from '@/modules/credential';
+import { RecentSlot } from './recent-slot';
 
 /**
  * The entry screen. It is the working tool, not a landing page: one repository
@@ -24,6 +25,7 @@ export function EntryScreen(): ReactNode {
   const [pending, setPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const hasToken = useCredentialStore((state) => state.hasToken);
+  const startAnalysis = useStartAnalysis();
 
   const canSubmit = value.trim().length > 0 && !pending;
 
@@ -42,7 +44,7 @@ export function EntryScreen(): ReactNode {
     setPending(true);
     setMessage(null);
     try {
-      const outcome = await notImplementedStart({
+      const outcome = await startAnalysis({
         owner,
         repo: repo.replace(/\.git$/, ''),
         ...(ref.trim().length > 0 ? { ref: ref.trim() } : {}),
@@ -132,6 +134,7 @@ export function EntryScreen(): ReactNode {
           </details>
         </Card>
       </form>
+      <RecentSlot />
     </Screen>
   );
 }
