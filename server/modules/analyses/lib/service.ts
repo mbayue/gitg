@@ -269,6 +269,7 @@ interface RepositoryListRow extends Record<string, unknown> {
   readonly language: string | null;
   readonly stars: number;
   readonly analysis_id: string;
+  readonly ref: string;
   readonly commit_sha: string;
   /** ISO-8601 UTC, formatted by Postgres because raw `execute` yields text timestamps. */
   readonly completed_at: string;
@@ -276,6 +277,7 @@ interface RepositoryListRow extends Record<string, unknown> {
 
 interface RepositoryAnalysisRow extends Record<string, unknown> {
   readonly id: string;
+  readonly ref: string;
   readonly commit_sha: string;
   readonly completed_at: string;
 }
@@ -294,11 +296,13 @@ const COMPLETED_AT_ISO_SQL = sql`to_char(a.completed_at AT TIME ZONE 'UTC', 'YYY
 
 function toAnalysisSummary(row: {
   readonly id: string;
+  readonly ref: string;
   readonly commit_sha: string;
   readonly completed_at: string;
 }): RepositoryAnalysisSummary {
   return {
     id: row.id,
+    ref: row.ref,
     commitSha: row.commit_sha,
     completedAt: row.completed_at,
   };
@@ -313,6 +317,7 @@ function toRepositoryListItem(row: RepositoryListRow): RepositoryListItem {
     stars: row.stars,
     latestAnalysis: toAnalysisSummary({
       id: row.analysis_id,
+      ref: row.ref,
       commit_sha: row.commit_sha,
       completed_at: row.completed_at,
     }),
@@ -742,12 +747,14 @@ class AnalysisServiceImpl implements AnalysisService {
         r.metadata->>'language' AS language,
         COALESCE((r.metadata->>'stars')::int, 0) AS stars,
         a.id AS analysis_id,
+        a.ref,
         a.commit_sha,
         ${COMPLETED_AT_ISO_SQL} AS completed_at
       FROM (
         SELECT DISTINCT ON (repository_id)
           id,
           repository_id,
+          ref,
           commit_sha,
           completed_at
         FROM analyses
@@ -798,7 +805,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
 
     const result = await this.#database.db.execute<RepositoryAnalysisRow>(sql`
-      SELECT a.id, a.commit_sha, ${COMPLETED_AT_ISO_SQL} AS completed_at
+      SELECT a.id, a.ref, a.commit_sha, ${COMPLETED_AT_ISO_SQL} AS completed_at
       FROM analyses a
       INNER JOIN repositories r ON r.id = a.repository_id
       WHERE r.owner = ${owner}

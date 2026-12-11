@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
+import { RecentList } from '@/modules/recent';
 
 /**
- * Extension point for the recent-analyses list. The recent slice replaces this
- * file's body and nothing else on the entry screen has to change.
+ * Extension point for the recent-analyses list: the entry screen renders this
+ * slot and the recent slice owns everything inside it.
  */
 export function RecentSlot(): ReactNode {
-  return null;
+  return <RecentList />;
 }
