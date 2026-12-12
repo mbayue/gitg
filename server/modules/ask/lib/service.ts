@@ -1,0 +1,243 @@
+import { createHash } from 'node:crypto';
+import { ApiProblemError } from '@server/lib/http/problem';
+import type { AnalysisView } from '@server/modules/analyses';
+import { answerLibrarySpec } from '@shared/answer-library.spec';
+import { type LanguageModel, streamText } from 'ai';
+import type { Logger } from 'pino';
+import { type AskCache, createMemoryAskCache } from './cache';
+import { buildDigest } from './digest';
+import { type AskDailyCap, type AskQuotaGate, createDailyCap } from './limits';
+import { askAnalysisNotFound, askUnavailable, askUpstreamFailure } from './problems';
+import { askSystemPrompt, askUserMessage } from './prompt';
+import { providerProblem } from './provider-errors';
+
+/**
+ * The Ask deep `Module`: one small entry point that owns the analysis lookup,
+ * the digest, the prompt, the cache, the quotas and the provider call.
+ */
+export interface AskRequest {
+  readonly analysisId: string;
+  readonly question: string;
+  /** The caller's bounded quota identity; never logged. */
+  readonly clientKey: string;
+  readonly signal: AbortSignal;
+}
+
+export interface AskService {
+  /** Streams one `Answer program` as plain text, or throws a problem. */
+  ask(request: AskRequest): Promise<Response>;
+}
+
+export interface AskServiceOptions {
+  /**
+   * Reads a completed public `Analysis`. Private or unknown ids reject with the
+   * shared neutral 404 before any cache lookup or provider call.
+   */
+  readonly readAnalysis: (analysisId: string) => Promise<AnalysisView>;
+  /** The provider model. Absent when the Gateway key is not configured. */
+  readonly model?: LanguageModel;
+  readonly logger: Logger;
+  /** Used in the cache key; the real model is chosen by the composition root. */
+  readonly modelId?: string;
+  readonly now?: () => number;
+  readonly quota?: AskQuotaGate;
+  readonly dailyCap?: AskDailyCap;
+  readonly cache?: AskCache;
+  readonly requestTimeoutMs?: number;
+}
+
+const DEFAULT_MODEL_ID = 'google/gemini-3.6-flash-free';
+const DEFAULT_DAILY_CAP = 80;
+const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+const MAX_OUTPUT_TOKENS = 900;
+
+const TEXT_HEADERS = {
+  'content-type': 'text/plain; charset=utf-8',
+  'cache-control': 'no-store',
+} as const;
+
+/** Library changes invalidate cached programs without a schema change. */
+const SPEC_VERSION = createHash('sha256')
+  .update(JSON.stringify(answerLibrarySpec))
+  .digest('hex')
+  .slice(0, 16);
+
+function normalizeQuestion(question: string): string {
+  return question.trim().replace(/\s+/g, ' ');
+}
+
+function cacheKey(analysisId: string, question: string, modelId: string): string {
+  return [SPEC_VERSION, modelId, analysisId, question].join('\u0000');
+}
+
+function textResponse(text: string): Response {
+  return new Response(text, { headers: TEXT_HEADERS });
+}
+
+interface Generation {
+  readonly response: Promise<Response>;
+  readonly text: Promise<string>;
+  readonly fail: (error: unknown) => void;
+}
+
+/**
+ * Starts one provider call and returns both the response to send and a promise
+ * of the complete text to cache. Reading the first chunk here lets a provider
+ * refusal become a proper problem response instead of a 200 with an empty body.
+ */
+function startGeneration(input: {
+  readonly model: LanguageModel;
+  readonly system: string;
+  readonly prompt: string;
+  readonly signal: AbortSignal;
+}): Generation {
+  const {
+    promise: text,
+    resolve: resolveText,
+    reject: rejectText,
+  } = Promise.withResolvers<string>();
+
+  const response = (async () => {
+    const result = streamText({
+      model: input.model,
+      system: input.system,
+      prompt: input.prompt,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      abortSignal: input.signal,
+      // Provider failures are surfaced as stream error parts and mapped below;
+      // this only stops the SDK from also logging the raw error.
+      onError: () => undefined,
+    });
+    const reader = result.fullStream.getReader();
+
+    // Wait for the first text delta (or error) before sending a 200 response,
+    // so a refusal becomes a problem response instead of an empty body.
+    let firstText = '';
+    let firstError: unknown;
+    let sawText = false;
+    try {
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        const part = next.value;
+        if (part.type === 'text-delta') {
+          firstText = part.text;
+          sawText = true;
+          break;
+        }
+        if (part.type === 'error') {
+          firstError = part.error;
+          break;
+        }
+      }
+    } catch (error) {
+      throw providerProblem(error);
+    }
+    if (firstError !== undefined) throw providerProblem(firstError);
+    if (!sawText) throw askUpstreamFailure();
+
+    let accumulated = firstText;
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(firstText));
+        void (async () => {
+          try {
+            for (;;) {
+              const next = await reader.read();
+              if (next.done) break;
+              const part = next.value;
+              if (part.type === 'error') throw providerProblem(part.error);
+              if (part.type !== 'text-delta') continue;
+              accumulated += part.text;
+              controller.enqueue(encoder.encode(part.text));
+            }
+            controller.close();
+            resolveText(accumulated);
+          } catch (error) {
+            controller.error(error);
+            rejectText(error);
+          }
+        })();
+      },
+      cancel(reason) {
+        rejectText(reason);
+        return reader.cancel(reason);
+      },
+    });
+
+    return new Response(stream, { headers: TEXT_HEADERS });
+  })();
+
+  return {
+    response,
+    text,
+    fail: rejectText,
+  };
+}
+
+export function createAskService(options: AskServiceOptions): AskService {
+  const cache = options.cache ?? createMemoryAskCache({ now: options.now });
+  const dailyCap = options.dailyCap ?? createDailyCap({ max: DEFAULT_DAILY_CAP, now: options.now });
+  const modelId = options.modelId ?? DEFAULT_MODEL_ID;
+  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const system = askSystemPrompt();
+  const inflight = new Map<string, Promise<string>>();
+
+  return {
+    async ask(request: AskRequest): Promise<Response> {
+      if (options.model === undefined) throw askUnavailable();
+
+      // Scope first: a private or unknown analysis never reaches the cache or
+      // the model, and no token is forwarded here.
+      const view = await options.readAnalysis(request.analysisId);
+      if (view.status !== 'completed') throw askAnalysisNotFound();
+
+      const question = normalizeQuestion(request.question);
+      const key = cacheKey(request.analysisId, question, modelId);
+
+      const cached = cache.get(key);
+      if (cached !== undefined) {
+        options.logger.debug({ analysisId: request.analysisId }, 'ask: cache hit');
+        return textResponse(cached);
+      }
+
+      // Cache hits spend no quota; everything else counts for this client.
+      options.quota?.consume(request.clientKey);
+
+      const shared = inflight.get(key);
+      if (shared !== undefined) {
+        return textResponse(await shared);
+      }
+
+      dailyCap.consume();
+      const timeout = AbortSignal.timeout(requestTimeoutMs);
+      const signal = AbortSignal.any([request.signal, timeout]);
+      const generation = startGeneration({
+        model: options.model,
+        system,
+        prompt: askUserMessage(question, buildDigest(view)),
+        signal,
+      });
+      inflight.set(key, generation.text);
+      generation.text
+        .then((text) => {
+          cache.set(key, text);
+        })
+        .catch(() => undefined)
+        .finally(() => inflight.delete(key));
+
+      try {
+        return await generation.response;
+      } catch (error) {
+        generation.fail(error);
+        inflight.delete(key);
+        options.logger.warn(
+          { analysisId: request.analysisId, problem: 'ask-upstream' },
+          'ask: provider call failed',
+        );
+        throw error instanceof ApiProblemError ? error : askUpstreamFailure();
+      }
+    },
+  };
+}

@@ -126,6 +126,19 @@ const githubTokenSchema = z
     return trimmed ? trimmed : undefined;
   });
 
+/**
+ * OpenUI Gateway secret for Ask. Server-only; a blank `.env` placeholder is
+ * treated as absent so Ask answers `503` instead of failing startup. The value
+ * is never included in validation errors or logs.
+ */
+const thesysApiKeySchema = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  });
+
 export const TOKEN_HMAC_SECRET_MIN_LENGTH = 32;
 
 export const WORKER_MODES = ['inline', 'off'] as const;
@@ -207,6 +220,7 @@ function buildEnvSchema(options: ParseEnvOptions) {
       MAX_EVENT_STREAMS_PER_IP: maxEventStreamsPerIpSchema,
       MAX_EVENT_STREAMS_PER_PROCESS: maxEventStreamsPerProcessSchema,
       GITHUB_TOKEN: githubTokenSchema,
+      THESYS_API_KEY: thesysApiKeySchema,
       TOKEN_HMAC_SECRET: tokenHmacSecretSchema,
       WORKER_MODE: workerModeSchema,
       TOKEN_ENCRYPTION_KEY: tokenEncryptionKeySchema,

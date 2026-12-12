@@ -1,4 +1,5 @@
 import type { EventEmitter } from 'node:events';
+import { createOpenAI } from '@ai-sdk/openai';
 import { type App, createApp } from '@server/app';
 import type { Env } from '@server/config/env';
 import { createDatabase, createDatabaseHealthCheck, type Database } from '@server/db';
@@ -157,6 +158,16 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
     await service.start();
     startedService = true;
 
+    // Ask's model is built only here, in the production composition root.
+    // Without a key the Ask route still mounts and answers a calm `503`.
+    const askModel =
+      options.env.THESYS_API_KEY === undefined
+        ? undefined
+        : createOpenAI({
+            baseURL: 'https://api.thesys.dev/v1',
+            apiKey: options.env.THESYS_API_KEY,
+          }).chat('google/gemini-3.6-flash-free');
+
     const app = createApp({
       env: options.env,
       logger,
@@ -164,6 +175,7 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
       staticDir: options.staticDir,
       repositoryService,
       analysisService: service,
+      ...(askModel !== undefined ? { askModel } : {}),
     });
 
     const port = options.port ?? options.env.PORT;

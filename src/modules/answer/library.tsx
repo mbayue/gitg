@@ -1,0 +1,259 @@
+import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/react-lang';
+import type { ReactNode } from 'react';
+import { z } from 'zod';
+import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
+
+/**
+ * The one `Answer` component library: the browser renders with it and the
+ * server's committed spec is generated from it, so the two can never drift.
+ *
+ * The model chooses components and what each should show. Every fact on screen
+ * is read from the stored `Analysis` by the component itself (ADR 0009), so the
+ * eight data components are stubs for this walking skeleton while `Stack` and
+ * `Stat` work.
+ */
+
+/** Short model-written labels. A digit here would look like a stated fact. */
+const shortLabel = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[^0-9]*$/, {
+    message: 'Labels must not contain digits; show counts with Stat.',
+  })
+  .describe('A short label written by the model. Never contains a digit.');
+
+const rowLimit = z
+  .number()
+  .int()
+  .min(1)
+  .max(50)
+  .optional()
+  .describe('Maximum rows to show. Defaults to 10.');
+
+const selector = z
+  .string()
+  .min(1)
+  .max(80)
+  .optional()
+  .describe('An exact name to filter by, copied from the question. The component reads the rows.');
+
+function NotAvailable(): ReactNode {
+  return (
+    <p className="text-[var(--card-muted)] text-sm">
+      This part of the answer is not available in this version yet.
+    </p>
+  );
+}
+
+function MissingAnalysis(): ReactNode {
+  return <p className="text-[var(--card-muted)] text-sm">The analysis is not available.</p>;
+}
+
+/** `Stat` — one count read from the stored analysis. */
+export const Stat = defineComponent({
+  name: 'Stat',
+  description:
+    'Show one exact count read from the stored analysis: files, folders, packages, dependencies or diagnostics. Use this for every number; never write a number in text.',
+  props: z.object({
+    metric: z
+      .enum(['files', 'folders', 'packages', 'dependencies', 'diagnostics'])
+      .describe('Which stored count to show.'),
+  }),
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    const value = statValue(facts.view, props.metric);
+    return (
+      <div className="rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3">
+        <p className="text-[var(--card-muted)] text-sm">{statLabel(props.metric)}</p>
+        <p className="text-display font-semibold leading-tight tracking-[-0.02em]">
+          {value === null ? (
+            <>
+              <span aria-hidden="true">—</span>
+              <span className="sr-only">Not recorded</span>
+            </>
+          ) : (
+            value.toLocaleString()
+          )}
+        </p>
+      </div>
+    );
+  },
+});
+
+/** `Heading` — a short title. */
+export const Heading = defineComponent({
+  name: 'Heading',
+  description: 'A short title for the answer. Never contains a number.',
+  props: z.object({ text: shortLabel }),
+  component: ({ props }) => (
+    <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
+      {props.text}
+    </h3>
+  ),
+});
+
+/** `Note` — a short sentence, used when the analysis cannot answer. */
+export const Note = defineComponent({
+  name: 'Note',
+  description:
+    'A short plain sentence. Use it to say that gitg cannot answer a question yet, or to explain an empty result. Never contains a number.',
+  props: z.object({ text: shortLabel }),
+  component: ({ props }) => (
+    <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">{props.text}</p>
+  ),
+});
+
+/** `FollowUps` — tappable chips that ask a new independent question. */
+export const FollowUps = defineComponent({
+  name: 'FollowUps',
+  description:
+    'Tappable follow-up questions under an answer. Each chip asks a new independent question. Never contains a number.',
+  props: z.object({
+    questions: z.array(shortLabel).min(1).max(4).describe('Questions to offer, one per chip.'),
+  }),
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    return (
+      <ul className="flex flex-wrap gap-2">
+        {props.questions.map((question) => (
+          <li key={question}>
+            <button
+              type="button"
+              onClick={() => facts?.ask(question)}
+              className="inline-flex min-h-9 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-[var(--card-ink)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+            >
+              {question}
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
+  },
+});
+
+/** `PackageTable` — packages, optionally filtered by ecosystem or name. */
+export const PackageTable = defineComponent({
+  name: 'PackageTable',
+  description:
+    'A table of workspace packages, read from the stored analysis. Filter by ecosystem or a name fragment when the question names one.',
+  props: z.object({
+    ecosystem: selector.describe('Only packages in this ecosystem. Omit for every ecosystem.'),
+    nameContains: selector.describe('Only packages whose name contains this word.'),
+    limit: rowLimit,
+  }),
+  component: () => <NotAvailable />,
+});
+
+/** `DependencyTable` — declared dependencies, optionally filtered. */
+export const DependencyTable = defineComponent({
+  name: 'DependencyTable',
+  description:
+    'A table of declared dependencies with the manifest each comes from. Answer "who depends on X" with this component and name X.',
+  props: z.object({
+    name: selector.describe('Only dependencies with this exact name.'),
+    kind: selector.describe('Only dependencies of this kind, e.g. prod or dev.'),
+    ecosystem: selector.describe('Only dependencies in this ecosystem.'),
+    packageName: selector.describe('Only dependencies declared by the package with this name.'),
+    limit: rowLimit,
+  }),
+  component: () => <NotAvailable />,
+});
+
+/** `TopDependencies` — dependencies shared by the most packages. */
+export const TopDependencies = defineComponent({
+  name: 'TopDependencies',
+  description:
+    'Dependencies declared by the most packages, most shared first. Answer "which is shared the most" with this component.',
+  props: z.object({ limit: rowLimit }),
+  component: () => <NotAvailable />,
+});
+
+/** `DependencyBreakdown` — dependency mix as a bar chart. */
+export const DependencyBreakdown = defineComponent({
+  name: 'DependencyBreakdown',
+  description:
+    'The mix of dependencies as a bar chart, by ecosystem or by kind. Use when the question asks for the shape or distribution.',
+  props: z.object({
+    by: z.enum(['ecosystem', 'kind']).describe('Group dependencies by ecosystem or by kind.'),
+  }),
+  component: () => <NotAvailable />,
+});
+
+/** `DiagnosticGroups` — diagnostics grouped by code. */
+export const DiagnosticGroups = defineComponent({
+  name: 'DiagnosticGroups',
+  description:
+    'Diagnostics from parsing, grouped by code with example paths. Use when the question asks what went wrong.',
+  props: z.object({
+    code: selector.describe('Only diagnostics with this code.'),
+    limit: rowLimit,
+    examplePaths: z.boolean().optional().describe('Show example paths for each group.'),
+  }),
+  component: () => <NotAvailable />,
+});
+
+/** `Stack` — the root and the only container. */
+export const Stack = defineComponent({
+  name: 'Stack',
+  description: 'The root of every answer. Stacks the answer components top to bottom.',
+  props: z.object({
+    children: z.array(
+      z.union([
+        Heading.ref,
+        Note.ref,
+        Stat.ref,
+        PackageTable.ref,
+        DependencyTable.ref,
+        TopDependencies.ref,
+        DependencyBreakdown.ref,
+        DiagnosticGroups.ref,
+        FollowUps.ref,
+      ]),
+    ),
+  }),
+  component: ({ props, renderNode }) => (
+    <div className="flex flex-col gap-4">{renderNode(props.children)}</div>
+  ),
+});
+
+export const answerLibrary = createLibrary({
+  id: 'gitg-answer',
+  root: 'Stack',
+  components: [
+    Stack,
+    Heading,
+    Note,
+    Stat,
+    PackageTable,
+    DependencyTable,
+    TopDependencies,
+    DependencyBreakdown,
+    DiagnosticGroups,
+    FollowUps,
+  ],
+});
+
+/**
+ * Prompt options the OpenUI cloud prompt sends. They carry gitg's rules, never
+ * user-written text.
+ */
+export const answerPromptOptions: PromptOptions = {
+  preamble:
+    'You compose a small answer interface for one analyzed repository. The analysis itself is never shown to you: choose components and tell each one what to show.',
+  additionalRules: [
+    'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
+    'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
+    'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable questions.',
+    'Keep every Heading, Note and FollowUps label short and free of digits.',
+    'The root must be Stack. Do not use tools, queries or prose outside the program.',
+  ],
+  examples: [
+    'root = Stack([title, total])\ntitle = Heading("Files indexed")\ntotal = Stat("files")',
+    'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
+    'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps(["How many packages are there?"])',
+  ],
+};
+
+export { limitRows };

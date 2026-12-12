@@ -62,6 +62,40 @@ or `WORKER_MODE=off`, and by the worker; only inline development may omit them
 and generate per-boot random values. Startup fails with the variable name (not
 its value) when a required secret is missing.
 
+## Ask gitg
+
+Ask turns a question about a completed public analysis into a small interface
+composed from fixed `Answer components` (`Stat`, tables, a breakdown chart,
+diagnostic groups). The model chooses components and tells each one what to
+show; every count, name and path is read by the component from the stored
+analysis, never written by the model (ADR 0009). Answers stream in and each
+question is independent.
+
+- **Setup:** set `THESYS_API_KEY` (a server-only `sk-th-...` secret) in `.env`.
+  Ask uses OpenUI Gateway at `https://api.thesys.dev/v1`. With the key blank the
+  rest of the summary works and the Ask route answers `503`.
+- **Scope:** public analyses only. Ask is hidden while a GitHub token is in use,
+  and the server never forwards a token to the model.
+- **Cost control:** identical questions come from a bounded in-process cache,
+  a per-IP quota, and a global daily cap below the free tier. A cached starter
+  question still answers after a quota is spent.
+- **No real provider in tests:** unit and browser tests inject a fake model
+  (`ai/test`); the real Gateway model is built only in `server/bootstrap.ts`.
+
+The browser library and the committed server spec must stay in sync:
+
+```sh
+bun scripts/generate-answer-spec.ts   # rewrites shared/answer-library.spec.ts
+```
+
+`bun run check` fails when the committed spec is stale. To verify one real call
+in your own shell, with the API running and the key set, open a completed public
+analysis and run:
+
+```sh
+bun scripts/smoke-ask.ts <analysisId> "How many files were indexed?"
+```
+
 ## Running and testing the frontend
 
 The app is a single-page React build served by the same server as the API. In

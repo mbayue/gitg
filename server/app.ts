@@ -19,6 +19,12 @@ import {
   createAnalyzeQuotaGate,
   registerAnalysisRoutes,
 } from '@server/modules/analyses';
+import {
+  type AskService,
+  createAskQuotaGate,
+  createAskService,
+  registerAskRoutes,
+} from '@server/modules/ask';
 import { healthRoutes } from '@server/modules/health';
 import {
   createRepositoryService,
@@ -30,6 +36,7 @@ import {
 import { errorHandler } from '@server/plugins/error-handler';
 import { requestTracing } from '@server/plugins/request-tracing';
 import { securityHeaders } from '@server/plugins/security-headers';
+import type { LanguageModel } from 'ai';
 import { Elysia } from 'elysia';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -60,6 +67,14 @@ export interface AppDependencies {
    * lightweight shell tests need no database or job queue.
    */
   readonly analysisService?: AnalysisService;
+  /**
+   * The provider model for Ask. The production composition root builds the real
+   * Gateway model here; e2e injects the fake one. Absent when no key is
+   * configured, so the route answers `503`.
+   */
+  readonly askModel?: LanguageModel;
+  /** Override the whole Ask service (tests). Defaults to one over `analysisService`. */
+  readonly askService?: AskService;
 }
 
 const DEFAULT_STATIC_DIR = 'dist';
@@ -99,11 +114,16 @@ export function createApp(deps: AppDependencies) {
   // overflow bucket. Resetting the global limiter resets both.
   const rateLimitStore = deps.rateLimitStore ?? new MemoryRateLimitStore();
   const analyzeRateLimitStore = new MemoryRateLimitStore();
+  // Ask has one store per window so its keys never crowd out the global limiter.
+  const askMinuteStore = new MemoryRateLimitStore();
+  const askHourStore = new MemoryRateLimitStore();
   const globalRateLimitStore: RateLimitStore = {
     consume: (key, now, windowMs) => rateLimitStore.consume(key, now, windowMs),
     reset: () => {
       rateLimitStore.reset();
       analyzeRateLimitStore.reset();
+      askMinuteStore.reset();
+      askHourStore.reset();
     },
   };
   const limiter = createRateLimiter({
@@ -122,6 +142,34 @@ export function createApp(deps: AppDependencies) {
       trustProxy: deps.trustProxy,
     }),
   });
+  const askQuota = createAskQuotaGate({
+    minute: createRateLimiter({
+      max: 6,
+      windowMs: 60_000,
+      now: deps.now,
+      store: askMinuteStore,
+      trustProxy: deps.trustProxy,
+    }),
+    hour: createRateLimiter({
+      max: 30,
+      windowMs: 3_600_000,
+      now: deps.now,
+      store: askHourStore,
+      trustProxy: deps.trustProxy,
+    }),
+  });
+  const analysisService = deps.analysisService;
+  const askService: AskService | undefined =
+    deps.askService ??
+    (analysisService === undefined
+      ? undefined
+      : createAskService({
+          readAnalysis: (id) => analysisService.getAnalysis(id),
+          model: deps.askModel,
+          logger: deps.logger,
+          now: deps.now,
+          quota: askQuota,
+        }));
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
 
@@ -163,7 +211,6 @@ export function createApp(deps: AppDependencies) {
     .onRequest(rateLimitHook(limiter))
     .use(errorHandler())
     .group('/api/v1', (api) => {
-      const analysisService = deps.analysisService;
       // Registrars are called directly, not through `.use(scoped => ...)`:
       // Elysia cannot infer a generic registrar's result through that callback
       // and would widen `App['~Routes']` to `any`, erasing the Eden Treaty
@@ -182,11 +229,19 @@ export function createApp(deps: AppDependencies) {
         { repositoryService },
       );
 
-      return analysisService === undefined
-        ? core
-        : registerAnalysisRoutes(core, {
-            analysisService,
-            analyzeQuota,
+      const withAnalyses =
+        analysisService === undefined
+          ? core
+          : registerAnalysisRoutes(core, {
+              analysisService,
+              analyzeQuota,
+              ...(deps.trustProxy !== undefined ? { trustProxy: deps.trustProxy } : {}),
+            });
+
+      return askService === undefined
+        ? withAnalyses
+        : registerAskRoutes(withAnalyses, {
+            askService,
             ...(deps.trustProxy !== undefined ? { trustProxy: deps.trustProxy } : {}),
           });
     })
