@@ -2,6 +2,7 @@ import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/r
 import type { ReactNode } from 'react';
 import { z } from 'zod';
 import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
+import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
 
 /**
  * The one `Answer` component library: the browser renders with it and the
@@ -143,7 +144,18 @@ export const PackageTable = defineComponent({
     nameContains: selector.describe('Only packages whose name contains this word.'),
     limit: rowLimit,
   }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return (
+      <PackageTableBody
+        facts={facts}
+        ecosystem={props.ecosystem}
+        nameContains={props.nameContains}
+        limit={props.limit}
+      />
+    );
+  },
 });
 
 /** `DependencyTable` — declared dependencies, optionally filtered. */
@@ -158,7 +170,20 @@ export const DependencyTable = defineComponent({
     packageName: selector.describe('Only dependencies declared by the package with this name.'),
     limit: rowLimit,
   }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return (
+      <DependencyTableBody
+        facts={facts}
+        name={props.name}
+        kind={props.kind}
+        ecosystem={props.ecosystem}
+        packageName={props.packageName}
+        limit={props.limit}
+      />
+    );
+  },
 });
 
 /** `TopDependencies` — dependencies shared by the most packages. */
@@ -167,7 +192,11 @@ export const TopDependencies = defineComponent({
   description:
     'Dependencies declared by the most packages, most shared first. Answer "which is shared the most" with this component.',
   props: z.object({ limit: rowLimit }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return <TopDependenciesBody facts={facts} limit={props.limit} />;
+  },
 });
 
 /** `DependencyBreakdown` — dependency mix as a bar chart. */
