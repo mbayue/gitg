@@ -85,3 +85,19 @@ without a light-only or dark-only patch.
 
 Residual, accepted: the comparison is a screenshot audit, not a pixel diff, and
 the fake model means no provider latency skews the states.
+
+## Accepted deviations
+
+- **No URL state for a question.** The Web Interface Guidelines ask stateful UI
+  to live in the URL; Spec #52 deliberately keeps every `Question` out of the
+  URL so a shared or refreshed link can never send one and spend quota
+  (user story 34). The panel's open/closed state is component state on the
+  summary, not a filter or page.
+- **Tappable table rows are `<tr>` with `tabIndex`, `aria-label` and Enter/Space
+  handling, not `<button>`.** Keeping the table's row semantics matters more
+  than the button element here; the keyboard equivalent and the visible focus
+  ring are both present.
+- **Global touch defaults** (`touch-action`, tap highlight) come from the M5
+  shell and are untouched by this ticket; the Ask surfaces inherit them.
+- **AskRow tab stops:** every table row is a tab stop, by design — a person can
+  reach any row's question without a mouse.
