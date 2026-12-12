@@ -1,8 +1,13 @@
 import type { ReactNode } from 'react';
-import type { WorldBridge, WorldView } from '@/api/contracts';
+import type { WorldBridge, WorldIsland, WorldView } from '@/api/contracts';
 import { limitRows, useAnswerFacts } from './facts';
 import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
-import { findIsland } from './question-template';
+import {
+  findIsland,
+  islandQuestionKind,
+  type QuestionKind,
+  questionFor,
+} from './question-template';
 import { CountNote } from './tables';
 
 /**
@@ -79,6 +84,55 @@ function TableCaption({ children }: { readonly children: string }): ReactNode {
   return <caption className="sr-only">{children}</caption>;
 }
 
+/**
+ * A World table row that asks a fixed template. gitg writes the program from
+ * the World, so a row tap is instant; the whole row is the target and works
+ * from the keyboard too.
+ */
+function WorldAskRow({
+  question,
+  islandKey,
+  kind,
+  children,
+}: {
+  readonly question: string;
+  readonly islandKey: string;
+  readonly kind: QuestionKind;
+  readonly children: ReactNode;
+}): ReactNode {
+  const facts = useAnswerFacts();
+  const ask = (): void => {
+    if (facts === null) return;
+    if (facts.askTemplate !== undefined) {
+      facts.askTemplate({ kind, islandKey });
+      return;
+    }
+    facts.ask(question);
+  };
+  return (
+    <tr
+      tabIndex={0}
+      aria-label={`Ask: ${question}`}
+      onClick={ask}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          ask();
+        }
+      }}
+      className="cursor-pointer border-[var(--card-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:-outline-offset-2"
+    >
+      {children}
+    </tr>
+  );
+}
+
+/** The label and template an Island row or an Island tap asks. */
+function islandAsk(island: WorldIsland): { question: string; kind: QuestionKind } {
+  const kind = islandQuestionKind(island);
+  return { question: questionFor(kind, island.label), kind };
+}
+
 /** `IslandTable` — every Island with its file count, or one Island's sub-folders. */
 export function IslandTableView({
   island,
@@ -145,12 +199,15 @@ export function IslandTableView({
           </tr>
         </thead>
         <tbody>
-          {window.rows.map((entry) => (
-            <tr key={entry.key}>
-              <WorldCell strong>{entry.label}</WorldCell>
-              <WorldCell numeric>{entry.files.toLocaleString()}</WorldCell>
-            </tr>
-          ))}
+          {window.rows.map((entry) => {
+            const ask = islandAsk(entry);
+            return (
+              <WorldAskRow key={entry.key} islandKey={entry.key} {...ask}>
+                <WorldCell strong>{entry.label}</WorldCell>
+                <WorldCell numeric>{entry.files.toLocaleString()}</WorldCell>
+              </WorldAskRow>
+            );
+          })}
         </tbody>
       </table>
     </section>
@@ -231,13 +288,23 @@ export function BridgeTableView({
           </tr>
         </thead>
         <tbody>
-          {window.rows.map((bridge) => (
-            <tr key={`${bridge.from}\u0000${bridge.to}`}>
-              <WorldCell strong>{labels.get(bridge.from) ?? bridge.from}</WorldCell>
-              <WorldCell>{labels.get(bridge.to) ?? bridge.to}</WorldCell>
-              {showWeight ? <WorldCell numeric>{bridge.weight.toLocaleString()}</WorldCell> : null}
-            </tr>
-          ))}
+          {window.rows.map((bridge) => {
+            const fromLabel = labels.get(bridge.from) ?? bridge.from;
+            return (
+              <WorldAskRow
+                key={`${bridge.from}\u0000${bridge.to}`}
+                islandKey={bridge.from}
+                kind="dependencies"
+                question={questionFor('dependencies', fromLabel)}
+              >
+                <WorldCell strong>{fromLabel}</WorldCell>
+                <WorldCell>{labels.get(bridge.to) ?? bridge.to}</WorldCell>
+                {showWeight ? (
+                  <WorldCell numeric>{bridge.weight.toLocaleString()}</WorldCell>
+                ) : null}
+              </WorldAskRow>
+            );
+          })}
         </tbody>
       </table>
     </section>

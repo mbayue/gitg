@@ -20,6 +20,7 @@ import {
 interface RenderOptions {
   readonly world?: WorldView | null;
   readonly view?: AnalysisView;
+  readonly asked?: ReadonlySet<string>;
 }
 
 function render(program: string, options: RenderOptions = {}): string {
@@ -28,6 +29,7 @@ function render(program: string, options: RenderOptions = {}): string {
       program={program}
       {...(options.world !== undefined ? { world: options.world } : {})}
       {...(options.view !== undefined ? { view: options.view } : {})}
+      {...(options.asked !== undefined ? { asked: options.asked } : {})}
     />,
   );
 }
@@ -36,10 +38,12 @@ function Program({
   program,
   world = PACKAGE_WORLD,
   view = WORLD_VIEW,
+  asked,
 }: {
   readonly program: string;
   readonly world?: WorldView | null;
   readonly view?: AnalysisView;
+  readonly asked?: ReadonlySet<string>;
 }): ReactElement {
   return (
     <AnswerFactsProvider
@@ -47,6 +51,7 @@ function Program({
       ask={() => undefined}
       askTemplate={() => undefined}
       world={world}
+      {...(asked !== undefined ? { asked } : {})}
     >
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>
@@ -125,6 +130,21 @@ describe('IslandTable', () => {
     expect(html).toContain('some analysis limits were reached');
   });
 
+  it('taps an island row to ask what that island depends on or contains', () => {
+    const html = render('root = Stack([islands])\nislands = IslandTable()');
+
+    expect(html).toContain('aria-label="Ask: What does @zod/mini depend on?"');
+    expect(html).toContain('aria-label="Ask: What does repository root depend on?"');
+  });
+
+  it('taps a folder row to ask what that folder contains', () => {
+    const html = render('root = Stack([islands])\nislands = IslandTable()', {
+      world: FOLDER_WORLD,
+    });
+
+    expect(html).toContain('aria-label="Ask: What does src contain?"');
+  });
+
   it('says the answer is not staged on a World when there is none', () => {
     const html = render('root = Stack([islands])\nislands = IslandTable()', { world: null });
 
@@ -181,6 +201,15 @@ describe('BridgeTable', () => {
     expect(html).toContain('No bridges join these islands.');
   });
 
+  it('taps a bridge row to ask what the importing island depends on', () => {
+    const html = render('root = Stack([bridges])\nbridges = BridgeTable("src", "in")', {
+      world: FOLDER_WORLD,
+    });
+
+    expect(html).toContain('aria-label="Ask: What does test depend on?"');
+    expect(html).toContain('aria-label="Ask: What does example depend on?"');
+  });
+
   it('drops an island the World does not hold', () => {
     const html = render('root = Stack([bridges])\nbridges = BridgeTable("not-an-island")');
 
@@ -233,6 +262,16 @@ describe('FollowUps chips', () => {
     expect(render(program)).not.toContain('<button');
   });
 
+  it('never repeats a question already asked in this visit', () => {
+    const html = render(
+      'root = Stack([next])\nnext = FollowUps([{kind: "largest"}, {kind: "diagnostics"}])',
+      { asked: new Set(['Where do the most files live?']) },
+    );
+
+    expect(html).not.toContain('Where do the most files live?');
+    expect(html).toContain('What went wrong during parsing?');
+  });
+
   it('declares templates, not text, in the committed wire shape', () => {
     const def = answerLibrary.toJSONSchema().$defs?.FollowUps as
       | {
@@ -256,6 +295,7 @@ describe('FollowUps chips', () => {
       'dependents',
       'contains',
       'largest',
+      'imports',
       'diagnostics',
     ]);
     expect(items?.properties?.island?.maxLength).toBe(80);

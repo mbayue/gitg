@@ -56,11 +56,53 @@
     },
     "labels": [
       {
-        "label": "repository root28",
-        "x": 140.3,
-        "y": 176,
+        "label": "src",
+        "x": 188,
+        "y": 224.6,
+        "width": 35.6,
+        "height": 44
+      },
+      {
+        "label": "repository root",
+        "x": 4,
+        "y": 165.9,
         "width": 109.3,
-        "height": 52.3
+        "height": 44
+      },
+      {
+        "label": "services",
+        "x": 22.6,
+        "y": 286.6,
+        "width": 69.6,
+        "height": 44
+      },
+      {
+        "label": "internal",
+        "x": 190.3,
+        "y": 322.8,
+        "width": 63.6,
+        "height": 44
+      },
+      {
+        "label": ".github",
+        "x": 163.5,
+        "y": 144,
+        "width": 59.7,
+        "height": 44
+      },
+      {
+        "label": "assets",
+        "x": 322.8,
+        "y": 174.9,
+        "width": 57.1,
+        "height": 44
+      },
+      {
+        "label": "cmd",
+        "x": 302.9,
+        "y": 280.2,
+        "width": 43.4,
+        "height": 44
       }
     ],
     "cardOverlapsAskForm": false,
@@ -104,11 +146,53 @@
     },
     "labels": [
       {
-        "label": "repository root28",
+        "label": "src",
+        "x": 350.2,
+        "y": 325,
+        "width": 35.6,
+        "height": 44
+      },
+      {
+        "label": "repository root",
         "x": 140.3,
-        "y": 175.6,
+        "y": 189.4,
         "width": 109.3,
-        "height": 52.3
+        "height": 44
+      },
+      {
+        "label": "services",
+        "x": 157.2,
+        "y": 468,
+        "width": 69.6,
+        "height": 44
+      },
+      {
+        "label": "internal",
+        "x": 322.2,
+        "y": 551.6,
+        "width": 63.6,
+        "height": 44
+      },
+      {
+        "label": ".github",
+        "x": 326.2,
+        "y": 138.9,
+        "width": 59.7,
+        "height": 44
+      },
+      {
+        "label": "assets",
+        "x": 329,
+        "y": 210.2,
+        "width": 57.1,
+        "height": 44
+      },
+      {
+        "label": "cmd",
+        "x": 342.8,
+        "y": 453.2,
+        "width": 43.4,
+        "height": 44
       }
     ],
     "cardOverlapsAskForm": false,
@@ -152,11 +236,53 @@
     },
     "labels": [
       {
-        "label": "repository root28",
+        "label": "src",
+        "x": 350.2,
+        "y": 325,
+        "width": 35.6,
+        "height": 44
+      },
+      {
+        "label": "repository root",
         "x": 140.3,
-        "y": 175.6,
+        "y": 189.4,
         "width": 109.3,
-        "height": 52.3
+        "height": 44
+      },
+      {
+        "label": "services",
+        "x": 157.2,
+        "y": 468,
+        "width": 69.6,
+        "height": 44
+      },
+      {
+        "label": "internal",
+        "x": 322.2,
+        "y": 551.6,
+        "width": 63.6,
+        "height": 44
+      },
+      {
+        "label": ".github",
+        "x": 326.2,
+        "y": 138.9,
+        "width": 59.7,
+        "height": 44
+      },
+      {
+        "label": "assets",
+        "x": 329,
+        "y": 210.2,
+        "width": 57.1,
+        "height": 44
+      },
+      {
+        "label": "cmd",
+        "x": 342.8,
+        "y": 453.2,
+        "width": 43.4,
+        "height": 44
       }
     ],
     "cardOverlapsAskForm": false,

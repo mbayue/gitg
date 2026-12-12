@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { analyzeMockRepository } from './helpers';
+import { PACKAGE_WORLD } from './world-fixtures';
 
 /**
  * Opt-in capture of the World for the visual audit:
@@ -171,6 +172,41 @@ for (const theme of THEMES) {
 
       await writeFile(
         join(OUTPUT, `world-${project}-${theme}-measurements.json`),
+        `${JSON.stringify(measurements, null, 2)}\n`,
+        'utf8',
+      );
+    });
+
+    test('captures a package World and the most depended-on answer', async ({
+      page,
+      request,
+    }, testInfo) => {
+      const project = testInfo.project.name;
+      const analysis = await analyzeMockRepository(request);
+      const measurements: Measurements[] = [];
+      await page.route(`**/api/v1/analyses/${analysis.id}/world`, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: PACKAGE_WORLD }),
+        }),
+      );
+
+      await page.goto(`/analyses/${analysis.id}`);
+      await page.getByRole('button', { name: 'Ask gitg' }).click();
+      await expect(page.getByRole('region', { name: 'Repository world' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Who depends on @scope/core?' })).toBeVisible();
+      await capture(page, project, theme, 'world-package', measurements);
+
+      await page.getByRole('button', { name: 'Who depends on @scope/core?' }).click();
+      const card = page.getByRole('region', { name: 'Answer' });
+      await expect(
+        card.getByRole('heading', { level: 2, name: 'Who depends on @scope/core?', exact: true }),
+      ).toBeVisible();
+      await capture(page, project, theme, 'world-package-answer', measurements);
+
+      await writeFile(
+        join(OUTPUT, `world-${project}-${theme}-package-measurements.json`),
         `${JSON.stringify(measurements, null, 2)}\n`,
         'utf8',
       );

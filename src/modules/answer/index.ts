@@ -28,6 +28,7 @@ export {
 export {
   type AskedQuestion,
   findIsland,
+  islandQuestionKind,
   needsIsland,
   QUESTION_KINDS,
   type QuestionKind,
@@ -36,6 +37,7 @@ export {
   questionFor,
   questionTemplateSchema,
   resolveQuestions,
+  type WorldLevel,
 } from './question-template';
 export {
   type DependencyFilter,

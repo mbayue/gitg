@@ -6,7 +6,7 @@ import {
   questionFor,
   resolveQuestions,
 } from '@/modules/answer';
-import { PACKAGE_WORLD } from './world-fixtures';
+import { FOLDER_WORLD, PACKAGE_WORLD } from './world-fixtures';
 
 describe('the fixed question wording', () => {
   it('is gitg’s own sentence around the Island gitg resolved', () => {
@@ -22,9 +22,22 @@ describe('the fixed question wording', () => {
     expect(questionFor('diagnostics')).toBe('What went wrong during parsing?');
   });
 
+  it('words the imports question for the level it is asked on', () => {
+    expect(questionFor('imports', undefined, 'folders')).toBe(
+      'Which folders import each other most?',
+    );
+    expect(questionFor('imports', undefined, 'packages')).toBe(
+      'Which packages depend on each other most?',
+    );
+  });
+
   it('knows the kinds that need an Island', () => {
     expect(QUESTION_KINDS.filter(needsIsland)).toEqual(['dependencies', 'dependents', 'contains']);
-    expect(QUESTION_KINDS.filter((kind) => !needsIsland(kind))).toEqual(['largest', 'diagnostics']);
+    expect(QUESTION_KINDS.filter((kind) => !needsIsland(kind))).toEqual([
+      'largest',
+      'imports',
+      'diagnostics',
+    ]);
   });
 });
 
@@ -55,6 +68,12 @@ describe('resolving a template against the World', () => {
     ]);
 
     expect(asked).toEqual([{ kind: 'largest', label: 'Where do the most files live?' }]);
+  });
+
+  it('resolves the imports question from the World level, with no Island', () => {
+    const asked = resolveQuestions(FOLDER_WORLD, [{ kind: 'imports' }]);
+
+    expect(asked).toEqual([{ kind: 'imports', label: 'Which folders import each other most?' }]);
   });
 
   it('drops an Island question when there is no World at all', () => {

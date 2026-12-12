@@ -1,0 +1,140 @@
+[
+  {
+    "project": "mobile",
+    "theme": "dark",
+    "state": "world-package",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "overflowX": 0,
+    "pageHeight": 844,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 12,
+      "y": 459.3,
+      "width": 366,
+      "height": 234.8
+    },
+    "askForm": {
+      "x": 12,
+      "y": 752,
+      "width": 366,
+      "height": 58
+    },
+    "history": {
+      "x": 12,
+      "y": 68,
+      "width": 366,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 844
+    },
+    "labels": [
+      {
+        "label": "@scope/core",
+        "x": 150.4,
+        "y": 239.3,
+        "width": 100.4,
+        "height": 44
+      },
+      {
+        "label": "@scope/ui",
+        "x": 291.8,
+        "y": 310.3,
+        "width": 83.7,
+        "height": 44
+      },
+      {
+        "label": "repository root",
+        "x": 3.8,
+        "y": 296.9,
+        "width": 109.3,
+        "height": 44
+      },
+      {
+        "label": "@scope/tools",
+        "x": 131.7,
+        "y": 135.6,
+        "width": 103.2,
+        "height": 44
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  },
+  {
+    "project": "mobile",
+    "theme": "dark",
+    "state": "world-package-answer",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "overflowX": 0,
+    "pageHeight": 844,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 12,
+      "y": 440.8,
+      "width": 366,
+      "height": 253.2
+    },
+    "askForm": {
+      "x": 12,
+      "y": 752,
+      "width": 366,
+      "height": 58
+    },
+    "history": {
+      "x": 12,
+      "y": 68,
+      "width": 366,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 844
+    },
+    "labels": [
+      {
+        "label": "@scope/core",
+        "x": 150.4,
+        "y": 239.3,
+        "width": 100.4,
+        "height": 44
+      },
+      {
+        "label": "@scope/ui",
+        "x": 291.8,
+        "y": 310.3,
+        "width": 83.7,
+        "height": 44
+      },
+      {
+        "label": "repository root",
+        "x": 3.8,
+        "y": 296.9,
+        "width": 109.3,
+        "height": 44
+      },
+      {
+        "label": "@scope/tools",
+        "x": 131.7,
+        "y": 135.6,
+        "width": 103.2,
+        "height": 44
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  }
+]

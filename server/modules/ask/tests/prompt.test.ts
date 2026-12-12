@@ -72,7 +72,7 @@ describe('the Ask system prompt', () => {
     const text = promptText();
 
     expect(text).toContain('FollowUps takes fixed question templates, never free text');
-    expect(text).toContain('dependents, dependencies, contains, largest or diagnostics');
+    expect(text).toContain('dependents, dependencies, contains, largest, imports or diagnostics');
     expect(text).toContain('Copy an island name only from the question');
   });
 

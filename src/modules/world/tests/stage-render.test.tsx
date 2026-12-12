@@ -38,7 +38,8 @@ function stageFor(program: string, world: WorldView) {
 }
 
 function dataRows(html: string): number {
-  return (html.match(/<tr>/g) ?? []).length;
+  // Tappable rows carry attributes; the header row is not a data row.
+  return Math.max(0, (html.match(/<tr(?:\s[^>]*)?>/g) ?? []).length - 1);
 }
 
 const ZOD = 'package:packages/zod';
