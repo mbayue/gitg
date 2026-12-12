@@ -1,6 +1,7 @@
 import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
 import type { AnalysisView, WorldIsland, WorldView } from '@/api/contracts';
 import { analyzeMockRepository } from './helpers';
+import { FOLDER_WORLD } from './world-fixtures';
 
 /**
  * Ask, end to end, inside the World. Every starter, Island tap and follow-up
@@ -180,6 +181,41 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByRole('region', { name: 'Repository world' })).toBeVisible();
     });
 
+    test('a typed question combines Focus, Haze and two cards', async ({ page, request }) => {
+      const analysis = await analyzeMockRepository(request);
+      await page.route(`**/api/v1/analyses/${analysis.id}/world`, (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ data: FOLDER_WORLD }),
+        }),
+      );
+      await page.goto(`/analyses/${analysis.id}`);
+      await openWorld(page, theme);
+      const calls = recordAskRequests(page);
+      const card = answerCard(page);
+
+      // The demo's first typed question: one program that focuses the largest
+      // Islands, hazes the rest and pins two cards.
+      await page
+        .getByLabel('Your question')
+        .fill('Where do the most files live, and where did parsing go wrong?');
+      await page.getByRole('button', { name: 'Send' }).click();
+
+      await expect(card.getByRole('heading', { level: 3, name: 'Largest islands' })).toBeVisible();
+      await expect(
+        card.getByRole('heading', { level: 3, name: 'Parsing diagnostics' }),
+      ).toBeVisible();
+      await expect(page.locator('.world-label-glow:visible')).toHaveCount(3);
+      await expect(page.locator('.world-badge:visible')).toHaveText([
+        '2 issues',
+        '47 files',
+        '40 files',
+      ]);
+      await expect(card.locator('tbody tr')).toHaveCount(FOLDER_WORLD.islands.length);
+      expect(calls).toHaveLength(1);
+    });
+
     test('shows a character count, refuses empty input and caps the question', async ({
       page,
       request,
@@ -225,7 +261,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     test('a mid-stream failure offers a retry for that answer only', async ({ page, request }) => {
       const analysis = await analyzeMockRepository(request);
-      const question = `How many files were indexed? fail once ${test.info().project.name} ${theme}`;
+      const question = `How many files were indexed? fail once ${test.info().project.name} ${theme} ${crypto.randomUUID()}`;
       await page.goto(`/analyses/${analysis.id}`);
       await openWorld(page, theme);
       const card = answerCard(page);

@@ -71,27 +71,46 @@ const PROGRAMS = {
     'title = Heading("Largest islands")',
     'rows = IslandTable()',
   ].join('\n'),
+
+  /** A typed question the model answers with two stage directions and two cards. */
+  combined: [
+    'root = Stack([focus, haze, title, rows, diagnosticsTitle, groups])',
+    'focus = Focus("largest", "largest")',
+    'haze = Haze("diagnostics")',
+    'title = Heading("Largest islands")',
+    'rows = IslandTable()',
+    'diagnosticsTitle = Heading("Parsing diagnostics")',
+    'groups = DiagnosticGroups()',
+  ].join('\n'),
 };
 
 export const FAKE_ANSWER_PROGRAM = PROGRAMS.stat;
 
 /**
  * The visitor's question, taken from the delimited block the user turn wraps it
- * in. The system prompt also mentions words like "shared" and "went wrong" in
- * component descriptions, so matching the whole prompt would answer the wrong
- * program.
+ * in. The system prompt also mentions the tags and words like "went wrong" in
+ * component descriptions, so the last opening tag, not the first, starts the
+ * block that carries the question.
  */
 function questionIn(prompt: string): string {
-  const match = /<untrusted_question>([\s\S]*?)<\/untrusted_question>/.exec(prompt);
-  return (match?.[1] ?? '').toLowerCase();
+  const start = prompt.lastIndexOf('<untrusted_question>');
+  if (start === -1) return '';
+  const end = prompt.indexOf('</untrusted_question>', start);
+  if (end === -1) return '';
+  return prompt.slice(start + '<untrusted_question>'.length, end).toLowerCase();
 }
 
 /** Maps the question in the user turn to the program the journeys expect. */
 function programFor(prompt: string): string {
   const question = questionIn(prompt);
+  const asksParsing = question.includes('went wrong') || question.includes('go wrong');
+  // The demo's first typed question asks for two things at once.
+  if (question.includes('most files') && asksParsing) {
+    return PROGRAMS.combined;
+  }
   if (question.includes('largest islands')) return PROGRAMS.largest;
   if (question.includes('depend on')) return PROGRAMS.dependents;
-  if (question.includes('went wrong')) return PROGRAMS.diagnostics;
+  if (asksParsing) return PROGRAMS.diagnostics;
   if (question.includes('shared by the most')) return PROGRAMS.shared;
   if (question.includes('split by ecosystem')) return PROGRAMS.breakdown;
   if (question.includes('packages exist')) return PROGRAMS.packages;
