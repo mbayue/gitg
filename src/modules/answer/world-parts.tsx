@@ -3,7 +3,7 @@ import type { WorldBridge, WorldView } from '@/api/contracts';
 import { limitRows, useAnswerFacts } from './facts';
 import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
 import { findIsland } from './question-template';
-import { Cell, CountNote, HeadCell } from './tables';
+import { CountNote } from './tables';
 
 /**
  * The World cards: `IslandTable` and `BridgeTable` read the `World` the answer
@@ -14,6 +14,51 @@ import { Cell, CountNote, HeadCell } from './tables';
 
 /** The smallest row window a bridge list uses; the card scrolls further. */
 const BRIDGE_ROW_LIMIT = 10;
+
+/**
+ * The card is narrow (a third of a desktop, the bottom third of a phone), so a
+ * count column keeps its own width and the label columns take the rest; a
+ * label breaks between words, never inside one, unless it is wider than the
+ * whole card on its own.
+ */
+function WorldHead({
+  children,
+  numeric = false,
+}: {
+  readonly children: ReactNode;
+  readonly numeric?: boolean;
+}): ReactNode {
+  return (
+    <th
+      scope="col"
+      className={`border-[var(--card-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
+        numeric ? 'w-0 whitespace-nowrap text-right' : ''
+      }`}
+    >
+      {children}
+    </th>
+  );
+}
+
+function WorldCell({
+  children,
+  numeric = false,
+  strong = false,
+}: {
+  readonly children: ReactNode;
+  readonly numeric?: boolean;
+  readonly strong?: boolean;
+}): ReactNode {
+  return (
+    <td
+      className={`border-[var(--card-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 ${
+        numeric ? 'w-0 whitespace-nowrap text-right tabular-nums' : 'break-words [hyphens:none]'
+      } ${strong ? 'font-semibold' : ''}`}
+    >
+      {children}
+    </td>
+  );
+}
 
 /**
  * The World-level cap: the projection merges the smallest Islands so a World
@@ -66,15 +111,15 @@ export function IslandTableView({
           <TableCaption>{`Largest sub-folders of ${found.label}`}</TableCaption>
           <thead>
             <tr className="text-[var(--card-muted)]">
-              <HeadCell>Folder</HeadCell>
-              <HeadCell alignRight>Files</HeadCell>
+              <WorldHead>Folder</WorldHead>
+              <WorldHead numeric>Files</WorldHead>
             </tr>
           </thead>
           <tbody>
             {found.subfolders.map((folder) => (
               <tr key={folder.path}>
-                <Cell strong>{folder.label}</Cell>
-                <Cell alignRight>{folder.files.toLocaleString()}</Cell>
+                <WorldCell strong>{folder.label}</WorldCell>
+                <WorldCell numeric>{folder.files.toLocaleString()}</WorldCell>
               </tr>
             ))}
           </tbody>
@@ -95,15 +140,15 @@ export function IslandTableView({
         <TableCaption>Islands and their file counts</TableCaption>
         <thead>
           <tr className="text-[var(--card-muted)]">
-            <HeadCell>Island</HeadCell>
-            <HeadCell alignRight>Files</HeadCell>
+            <WorldHead>Island</WorldHead>
+            <WorldHead numeric>Files</WorldHead>
           </tr>
         </thead>
         <tbody>
           {window.rows.map((entry) => (
             <tr key={entry.key}>
-              <Cell strong>{entry.label}</Cell>
-              <Cell alignRight>{entry.files.toLocaleString()}</Cell>
+              <WorldCell strong>{entry.label}</WorldCell>
+              <WorldCell numeric>{entry.files.toLocaleString()}</WorldCell>
             </tr>
           ))}
         </tbody>
@@ -180,17 +225,17 @@ export function BridgeTableView({
         </TableCaption>
         <thead>
           <tr className="text-[var(--card-muted)]">
-            <HeadCell>From</HeadCell>
-            <HeadCell>To</HeadCell>
-            {showWeight ? <HeadCell alignRight>Imports</HeadCell> : null}
+            <WorldHead>From</WorldHead>
+            <WorldHead>To</WorldHead>
+            {showWeight ? <WorldHead numeric>Imports</WorldHead> : null}
           </tr>
         </thead>
         <tbody>
           {window.rows.map((bridge) => (
             <tr key={`${bridge.from}\u0000${bridge.to}`}>
-              <Cell strong>{labels.get(bridge.from) ?? bridge.from}</Cell>
-              <Cell>{labels.get(bridge.to) ?? bridge.to}</Cell>
-              {showWeight ? <Cell alignRight>{bridge.weight.toLocaleString()}</Cell> : null}
+              <WorldCell strong>{labels.get(bridge.from) ?? bridge.from}</WorldCell>
+              <WorldCell>{labels.get(bridge.to) ?? bridge.to}</WorldCell>
+              {showWeight ? <WorldCell numeric>{bridge.weight.toLocaleString()}</WorldCell> : null}
             </tr>
           ))}
         </tbody>

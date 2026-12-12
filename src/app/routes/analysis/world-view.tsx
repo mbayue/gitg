@@ -666,7 +666,6 @@ function AnswerCard({
             onParseResult={onStage}
           />
         </AnswerFactsProvider>
-        </AnswerFactsProvider>
       ) : null}
 
       {misses.length > 0 ? (
