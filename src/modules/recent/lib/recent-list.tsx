@@ -1,10 +1,20 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Card } from '@/app/screen';
 import { Button } from '@/components/ui/button';
 import { listRepositories } from '@/modules/api';
 import { RECENT_PAGE_SIZE, type RecentRow, toRecentRows } from './format';
+
+/** The current time, refreshed once a minute, for relative "time ago" labels. */
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
 
 /**
  * The entry screen's recent list: the first page of public repositories with a
@@ -30,7 +40,9 @@ export function RecentList(): ReactNode {
   });
 
   const pages = query.data?.pages;
-  const rows = useMemo(() => (pages === undefined ? [] : toRecentRows(pages, Date.now())), [pages]);
+  // "5 min ago" keeps moving while the page stays open.
+  const now = useMinuteClock();
+  const rows = useMemo(() => (pages === undefined ? [] : toRecentRows(pages, now)), [pages, now]);
 
   return (
     <section aria-labelledby="recent-heading" className="mt-7 text-left">

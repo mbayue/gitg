@@ -130,8 +130,11 @@ export function EntryScreen(): ReactNode {
 
   const fillExample = useCallback((example: string) => {
     setValue(example);
-    setFailure(null);
-    setRetryUntil(null);
+    // A branch from an earlier link belongs to that repository, not the example.
+    setRevision('');
+    // A rate limit is per network, not per repository: keep its countdown.
+    setFailure((current) => (current?.kind === 'rate-limit' ? current : null));
+    setRetryUntil((until) => (until !== null && until > Date.now() ? until : null));
     repositoryRef.current?.focus();
   }, []);
 

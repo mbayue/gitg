@@ -72,11 +72,8 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
 
             {model.truncated && (
               <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)]">
-                This repository is large, so the snapshot was capped.{' '}
-                {model.counts.files === null
-                  ? 'Only part of it was indexed'
-                  : `Only the first ${model.counts.files.toLocaleString()} files were indexed`}
-                , so these counts are incomplete.
+                This repository is large, so some analysis limits were reached and these counts may
+                be incomplete.
               </div>
             )}
 

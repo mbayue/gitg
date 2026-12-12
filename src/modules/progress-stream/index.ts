@@ -182,6 +182,14 @@ export function createFrameParser(): FrameParser {
     while (index !== -1) {
       const line = buffer.slice(0, index);
       buffer = buffer.slice(index + 1);
+      // A complete line is capped too, so no field (event, id, retry) can hold
+      // more than the limit even when it arrives with its newline in one chunk.
+      if (line.length > MAX_PENDING_CHARS) {
+        buffer = '';
+        pending = emptyFrame();
+        pendingDataChars = 0;
+        throw new RangeError('The event stream sent a line that is too long.');
+      }
       consumeLine(line.endsWith('\r') ? line.slice(0, -1) : line, out);
       index = buffer.indexOf('\n');
     }

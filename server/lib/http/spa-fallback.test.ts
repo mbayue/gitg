@@ -16,6 +16,8 @@ describe('spa fallback', () => {
   it('serves the app for a deep link', async () => {
     const response = await appWithIndex().handle(new Request('http://localhost/analyses/abc'));
     expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(await response.text()).toContain('<title>gitg</title>');
   });
 
   it('answers a missing file with a 404 for a plain request', async () => {
@@ -28,6 +30,7 @@ describe('spa fallback', () => {
       new Request('http://localhost/anything.with.dot', { headers: { accept: 'text/html' } }),
     );
     expect(response.status).toBe(200);
+    expect(await response.text()).toContain('<title>gitg</title>');
   });
 
   it('never answers an API path', async () => {

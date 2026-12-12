@@ -11,7 +11,7 @@ automated assertion.
 | 1 | `e2e/shell.e2e.ts` "loads the entry screen…" | The root is the working tool. |
 | 2 | `e2e/entry.e2e.ts` validation and prefill tests; `repository-input` unit tests | `owner/repo` and full links. |
 | 3 | `e2e/entry.e2e.ts` "takes the Revision from a /tree/ link…" | Prefill only, never a start. |
-| 4 | `e2e/entry.e2e.ts` "keeps Analyze disabled…" | Inline alert for host, credentials, extra paths. |
+| 4 | `e2e/entry.e2e.ts` "keeps Analyze disabled…"; `repository-input` unit tests | Inline alert for host, credentials and extra paths in the browser; every rejected form in the unit tests. |
 | 5 | `e2e/entry.e2e.ts` same test | Disabled until valid. |
 | 6 | `e2e/entry.e2e.ts` prefill tests; `repository-input/tests/submit.test.ts` | Trimmed and sent as `ref`. |
 | 7 | `e2e/entry.e2e.ts` "fills the field from an example…" | |

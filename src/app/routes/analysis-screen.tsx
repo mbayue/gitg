@@ -25,6 +25,8 @@ export function AnalysisScreen(): ReactNode {
   const analysis = useQuery({
     queryKey: analysisQueryKey(analysisId, epoch),
     queryFn: ({ signal }) => getAnalysis(analysisId, { token: currentToken(), signal }),
+    // No silent retry: the unavailable view offers "Try again", and a 404 (the
+    // common failure: unknown, expired or private) would only be repeated.
     retry: false,
   });
 

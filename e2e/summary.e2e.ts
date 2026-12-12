@@ -136,7 +136,7 @@ test.describe('analysis summary', () => {
     await expect(page.getByText('No analysis issues were reported.')).toBeVisible();
   });
 
-  test('warns about a capped snapshot and shows the indexed file count', async ({
+  test('warns that limits were reached and shows the indexed file count', async ({
     page,
     request,
   }) => {
@@ -144,17 +144,25 @@ test.describe('analysis summary', () => {
     // `main` analysis the other tests read.
     const analysis = await analyzeAt(request, 'develop');
     await markTruncatedWithDiagnostic(analysis.id, 10_000);
+    try {
+      await page.goto(`/analyses/${analysis.id}`);
 
-    await page.goto(`/analyses/${analysis.id}`);
+      // Parser and graph caps also mark a result truncated, so the warning
+      // never claims which limit was hit; the count sits with its label.
+      await expect(page.getByText(/some analysis limits were reached/i)).toBeVisible();
+      const files = page.locator('dt', { hasText: /^Files indexed$/ });
+      await expect(files.locator('xpath=following-sibling::dd[1]')).toHaveText('10,000');
 
-    const warning = page.getByText(/snapshot was capped/i);
-    await expect(warning).toBeVisible();
-    await expect(warning).toContainText('10,000');
-
-    // The seeded diagnostic is rendered with its code, file and message.
-    await expect(page.getByText('source_parse_partial')).toBeVisible();
-    await expect(page.getByText('src/legacy/flow-types.js')).toBeVisible();
-    await expect(page.getByText('Flow syntax parsed partially')).toBeVisible();
+      // The seeded diagnostic is rendered with its code, file and message.
+      await expect(page.getByText('source_parse_partial')).toBeVisible();
+      await expect(page.getByText('src/legacy/flow-types.js')).toBeVisible();
+      await expect(page.getByText('Flow syntax parsed partially')).toBeVisible();
+    } finally {
+      // The edited row is shared test state: remove it so no later run reads it.
+      await withClient((client) =>
+        client.query('DELETE FROM analyses WHERE id = $1', [analysis.id]),
+      );
+    }
   });
 
   test('says the result was already saved when a completed result is opened directly', async ({

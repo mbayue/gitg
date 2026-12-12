@@ -34,7 +34,7 @@ const RULES: readonly PatternRule[] = [
   {
     name: 'spa-internal-anchor',
     glob: 'src/**/*.tsx',
-    pattern: /\bhref=["'{`]*\/(?!\/)/,
+    pattern: /(?<![\w-])href=["'{`]*\/(?!\/)/,
     allow: new Set<string>(),
     fix: 'an in-app <a href="/..."> reloads the SPA, drops the in-memory token and restarts the sky; use Link from @tanstack/react-router',
   },

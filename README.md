@@ -77,9 +77,9 @@ docker compose up -d --wait
 bun run db:migrate             # apply versioned migrations once
 ```
 
-Shells on Windows PowerShell need the port in both URLs, for example
-`DATABASE_URL=postgresql://gitg:gitg@localhost:5433/gitg` and
-`TEST_DATABASE_URL=postgresql://gitg:gitg@localhost:5433/gitg_test`.
+On Windows PowerShell, set the port in both URLs as environment variables, for
+example `$env:DATABASE_URL='postgresql://gitg:gitg@localhost:5433/gitg'` and
+`$env:TEST_DATABASE_URL='postgresql://gitg:gitg@localhost:5433/gitg_test'`.
 
 ```sh
 bun run dev:all    # API on :3000 plus Vite on :5173, one terminal, Ctrl+C stops both
@@ -120,5 +120,6 @@ bun run test:e2e
 
 Visual acceptance screenshots of the entry, progress, summary, failed and
 private-token states are written by `e2e/visual-acceptance.e2e.ts` to
-`$TEMP/m5-final-shots` (never into the repository).
+`m5-final-shots` under `$TEMP` when it is set, otherwise under the system temp
+directory (never into the repository).
 

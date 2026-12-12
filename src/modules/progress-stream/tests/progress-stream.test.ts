@@ -508,6 +508,12 @@ describe('frame parser bounds', () => {
     }).toThrow(RangeError);
   });
 
+  it('refuses a complete event line over the limit, even with its newline in one chunk', () => {
+    const parser = createFrameParser();
+    const line = new TextEncoder().encode(`event: ${'x'.repeat(1_048_577)}\n\n`);
+    expect(() => parser.push(line)).toThrow(RangeError);
+  });
+
   it('refuses an event whose data lines add up past the limit', () => {
     const parser = createFrameParser();
     const line = new TextEncoder().encode(`data: ${'x'.repeat(100 * 1024)}\n`);

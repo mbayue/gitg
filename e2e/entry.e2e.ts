@@ -45,6 +45,12 @@ test.describe('entry form', () => {
     );
     await expect(analyzeButton(page)).toBeDisabled();
 
+    await repositoryField(page).fill('https://github.com/honojs/hono/issues');
+    await expect(page.getByRole('alert')).toHaveText(
+      'Use the repository root link, or a /tree/<branch> link.',
+    );
+    await expect(analyzeButton(page)).toBeDisabled();
+
     await repositoryField(page).fill('https://github.com/honojs/hono/tree/feat/one');
     await expect(page.getByRole('alert')).toBeEmpty();
     await expect(analyzeButton(page)).toBeEnabled();
@@ -60,6 +66,17 @@ test.describe('entry form', () => {
     await expect(repositoryField(page)).toHaveValue('colinhacks/zod');
     await expect(repositoryField(page)).toBeFocused();
     await expect(analyzeButton(page)).toBeEnabled();
+  });
+
+  test('choosing an example clears a branch that came from an earlier link', async ({ page }) => {
+    await page.goto('/?repo=https://github.com/honojs/hono/tree/feat/one');
+    await page.getByText('Branch or private access').click();
+    await expect(revisionField(page)).toHaveValue('feat/one');
+
+    await page.getByRole('button', { name: 'colinhacks/zod' }).click();
+
+    await expect(repositoryField(page)).toHaveValue('colinhacks/zod');
+    await expect(revisionField(page)).toHaveValue('');
   });
 
   test('prefills from a validated link and starts nothing', async ({ page }) => {

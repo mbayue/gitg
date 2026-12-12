@@ -385,6 +385,28 @@ test.describe('start errors', () => {
     await expect(message).toContainText('The wait is over. Try again.');
   });
 
+  test('choosing an example during a rate limit keeps the countdown and Analyze disabled', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/repositories/honojs/hono/analyze', (route) =>
+      route.fulfill(
+        problemResponse(ANALYZE_QUOTA_EXCEEDED, 429, 'Analyze Quota Exceeded', {
+          'retry-after': '30',
+        }),
+      ),
+    );
+
+    await page.goto('/');
+    await analyze(page, 'honojs/hono');
+    const message = page.locator('#repository-error');
+    await expect(message).toContainText('Try again in');
+
+    await page.getByRole('button', { name: 'colinhacks/zod' }).click();
+    await expect(page.getByRole('textbox', { name: 'Repository' })).toHaveValue('colinhacks/zod');
+    await expect(message).toContainText('Try again in');
+    await expect(page.getByRole('button', { name: 'Analyze' })).toBeDisabled();
+  });
+
   test('a full queue is explained as temporary without raw server text', async ({ page }) => {
     await page.route('**/api/v1/repositories/honojs/hono/analyze', (route) =>
       route.fulfill(
