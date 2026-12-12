@@ -32,8 +32,15 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
     await queryClient.invalidateQueries({ queryKey: ['analysis'] });
   }
 
+  const [retrying, setRetrying] = useState(false);
+
   async function tryAgain(): Promise<void> {
-    await queryClient.invalidateQueries({ queryKey: ['analysis'] });
+    setRetrying(true);
+    try {
+      await queryClient.invalidateQueries({ queryKey: ['analysis'] });
+    } finally {
+      setRetrying(false);
+    }
   }
 
   return (
@@ -86,9 +93,10 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
               <Button
                 type="button"
                 onClick={() => void tryAgain()}
+                disabled={retrying}
                 className="mb-5 h-10 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
               >
-                Try again
+                {retrying ? 'Retrying…' : 'Try again'}
               </Button>
             )}
 

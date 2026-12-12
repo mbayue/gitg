@@ -36,25 +36,28 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
   const completed = formatCompletedAt(model.completedAt);
 
   return (
-    <Screen width="wide" heading="Analysis summary">
-      <MotionEntrance className="text-left" stagger={0.07}>
+    <Screen width="wide" heading="Analysis summary" fit>
+      <MotionEntrance
+        className="text-left fit:flex fit:min-h-0 fit:flex-1 fit:flex-col"
+        stagger={0.07}
+      >
         <MotionReveal>
           <Link
             to="/"
             className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
-            ← New analysis
+            <span aria-hidden="true">←</span>&nbsp;New analysis
           </Link>
         </MotionReveal>
 
-        <MotionReveal>
-          <Card>
+        <MotionReveal className="fit:flex fit:min-h-0 fit:flex-col">
+          <Card className="fit:flex fit:min-h-0 fit:flex-col">
             <h1 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
               {model.repository}
             </h1>
 
             <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
-              <span>
+              <span className="[overflow-wrap:anywhere]">
                 {model.revision} @ {model.shortSha}
               </span>
               {completed !== null && <span>Completed {completed}</span>}
@@ -84,7 +87,7 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
               <Stat label="Diagnostics" value={model.counts.diagnostics} />
             </dl>
 
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10">
+            <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 fit:min-h-0 fit:grid-rows-[minmax(0,1fr)]">
               <PackagesTable rows={model.packages} />
               <DiagnosticsList rows={model.diagnostics} />
             </div>
@@ -114,16 +117,23 @@ function CopyLink(): ReactNode {
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => void onCopy()}
-      className="font-medium text-[var(--accent)] transition-[color] duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]"
-    >
-      {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy unavailable' : 'Copy link'}
+    <>
+      <button
+        type="button"
+        onClick={() => void onCopy()}
+        className="-mx-1 inline-flex min-h-9 items-center px-1 font-medium text-[var(--accent)] transition-[color] duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]"
+      >
+        {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy unavailable' : 'Copy link'}
+      </button>
+      {/* Outside the button, so it never becomes part of the button's name. */}
       <span aria-live="polite" className="sr-only">
-        {state === 'copied' ? 'Link copied to the clipboard' : ''}
+        {state === 'copied'
+          ? 'Link copied to the clipboard'
+          : state === 'failed'
+            ? 'Copying is unavailable in this browser'
+            : ''}
       </span>
-    </button>
+    </>
   );
 }
 
@@ -152,9 +162,23 @@ function Stat({
   );
 }
 
+/** Above this many rows the entrance is skipped: each animated row costs a listener. */
+const MAX_ANIMATED_ROWS = 50;
+
+function PlainBody({ children }: { readonly children: ReactNode }): ReactNode {
+  return <tbody>{children}</tbody>;
+}
+
+function PlainRow({ children }: { readonly children: ReactNode }): ReactNode {
+  return <tr>{children}</tr>;
+}
+
 function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }): ReactNode {
+  const animated = rows.length <= MAX_ANIMATED_ROWS;
+  const Body = animated ? MotionTableBody : PlainBody;
+  const Row = animated ? MotionTableRow : PlainRow;
   return (
-    <section>
+    <section className="fit:flex fit:min-h-0 fit:flex-col">
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Packages</h2>
       <p className="mb-3 text-[var(--card-muted)] text-sm">
         Workspace packages found in the repository and which ecosystem each belongs to and how many
@@ -165,9 +189,16 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
           No workspace packages were found. The repository is a single project or has no manifests.
         </p>
       ) : (
-        <div className="overflow-x-auto">
+        // On a tall desktop window the table scrolls inside the card, under a
+        // header that stays in place, so the page itself never scrolls.
+        <section
+          aria-label={`${rows.length.toLocaleString()} packages`}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
+          tabIndex={0}
+          className="overflow-x-auto fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:[scrollbar-gutter:stable] [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]"
+        >
           <table className="w-full border-collapse text-left">
-            <thead>
+            <thead className="fit:sticky fit:top-0 fit:z-10 fit:bg-[var(--card-solid)]">
               <tr className="text-[var(--card-muted)] text-sm">
                 <th
                   scope="col"
@@ -189,15 +220,15 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                 </th>
                 <th
                   scope="col"
-                  className="border-[var(--card-line)] border-b py-2.5 text-right font-medium"
+                  className="border-[var(--card-line)] border-b py-2.5 text-right font-medium fit:pr-3"
                 >
                   Deps
                 </th>
               </tr>
             </thead>
-            <MotionTableBody>
+            <Body>
               {rows.map((row) => (
-                <MotionTableRow key={`${row.path}\u0000${row.name}`}>
+                <Row key={`${row.path}\u0000${row.name}`}>
                   <td className="border-[var(--card-line)] border-b py-2.5 pr-3 font-semibold [overflow-wrap:anywhere]">
                     <span>{row.name}</span>
                     <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
@@ -210,14 +241,14 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                   <td className="border-[var(--card-line)] border-b py-2.5 pr-3 text-[var(--card-muted)]">
                     {row.ecosystem}
                   </td>
-                  <td className="border-[var(--card-line)] border-b py-2.5 text-right tabular-nums">
+                  <td className="border-[var(--card-line)] border-b py-2.5 text-right tabular-nums fit:pr-3">
                     {row.dependencies.toLocaleString()}
                   </td>
-                </MotionTableRow>
+                </Row>
               ))}
-            </MotionTableBody>
+            </Body>
           </table>
-        </div>
+        </section>
       )}
     </section>
   );
@@ -225,7 +256,7 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
 
 function DiagnosticsList({ rows }: { readonly rows: readonly SummaryDiagnosticRow[] }): ReactNode {
   return (
-    <section>
+    <section className="fit:flex fit:min-h-0 fit:flex-col">
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Diagnostics</h2>
       <p className="mb-3 text-[var(--card-muted)] text-sm">
         Issues found while analyzing this repository. Some results may be incomplete. The result is
@@ -235,19 +266,19 @@ function DiagnosticsList({ rows }: { readonly rows: readonly SummaryDiagnosticRo
         <p className="text-[var(--card-muted)] text-sm">No analysis issues were reported.</p>
       ) : (
         // A large repository can report hundreds of diagnostics. They scroll
-        // inside a bounded, keyboard-focusable region so the page keeps a
-        // normal height: a page tens of thousands of pixels tall could not be
-        // painted fast enough and flashed blank on fast scrolling.
+        // inside a keyboard-focusable region: bounded on phones, and filling
+        // the card on a tall desktop window, so the page never grows tens of
+        // thousands of pixels tall (that flashed blank on fast scrolling).
         <ul
           aria-label={`${rows.length.toLocaleString()} diagnostics`}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
           tabIndex={0}
-          className="max-h-[32rem] overflow-y-auto overscroll-contain border-[var(--card-line)] border-y"
+          className="max-h-[32rem] overflow-y-auto overscroll-contain border-[var(--card-line)] border-y fit:max-h-none fit:min-h-0 fit:[scrollbar-gutter:stable] [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]"
         >
           {rows.map((row) => (
             <li
               key={`${row.code}\u0000${row.path ?? ''}\u0000${row.message}`}
-              className="border-[var(--card-line)] border-b py-3"
+              className="border-[var(--card-line)] border-b py-3 fit:pr-3"
             >
               <p className="font-semibold [overflow-wrap:anywhere]">{row.code}</p>
               <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">

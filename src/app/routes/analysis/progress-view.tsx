@@ -45,14 +45,16 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
             to="/"
             className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
-            ← New analysis
+            <span aria-hidden="true">←</span>&nbsp;New analysis
           </Link>
         </MotionReveal>
         <MotionReveal>
           <Card>
-            <h1 className="mb-1 text-display font-semibold">{repositoryLabel(view)}</h1>
+            <h1 className="mb-1 text-display font-semibold [overflow-wrap:anywhere]">
+              {repositoryLabel(view)}
+            </h1>
             <p className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
-              <span>
+              <span className="[overflow-wrap:anywhere]">
                 {view.ref} @ {shortSha(view.commitSha)}
               </span>
               <span>{queued ? 'Queued' : gaveUp ? 'Updates stopped' : 'Analyzing'}</span>

@@ -117,7 +117,7 @@ function RecentRowLink({ row }: { readonly row: RecentRow }): ReactNode {
         className="flex min-h-11 items-center justify-between gap-3 rounded-[var(--radius-sm)] border-[var(--card-line)] border-t px-1 transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)]"
       >
         <span className="min-w-0 truncate font-medium text-[var(--card-ink)]">{row.fullName}</span>
-        <span className="flex-none text-[var(--card-muted)] text-[length:var(--text-sm)] tabular-nums">
+        <span className="min-w-0 max-w-[60%] flex-none truncate text-[var(--card-muted)] text-[length:var(--text-sm)] tabular-nums">
           {row.ref} · {row.shortSha}
           {row.time.length > 0 ? ` · ${row.time}` : ''}
         </span>

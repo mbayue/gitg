@@ -5,6 +5,8 @@
 
 /* shadcn/ui resolves its dark variant from the theme attribute, not a class. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* A desktop window tall enough for a one-screen layout with scrolling panels. */
+@custom-variant fit (@media (min-width: 64rem) and (min-height: 47.5rem));
 
 /*
  * Design tokens. One source of truth for both palettes: components only ever
@@ -18,6 +20,11 @@
   --fg: #0b1f2a;
   --fg-muted: #1f3a47;
   --card: rgba(255, 255, 255, 0.96);
+  /* Opaque card colour for sticky headers, so rows never show through. */
+  --card-solid: #ffffff;
+  /* Panel scrollbars: a thumb on a transparent track, so the track never
+     paints a solid strip over the translucent card. */
+  --scroll-thumb: rgba(15, 30, 40, 0.28);
   --card-line: rgba(15, 30, 40, 0.12);
   --card-ink: #17181a;
   --card-muted: #5a5f66;
@@ -80,6 +87,8 @@
   --fg: #f4f9f8;
   --fg-muted: #d3e6e8;
   --card: rgba(6, 17, 25, 0.94);
+  --card-solid: #061119;
+  --scroll-thumb: rgba(216, 236, 230, 0.24);
   --card-line: rgba(255, 255, 255, 0.13);
   --card-ink: #e9f1f2;
   --card-muted: #a7b8bd;

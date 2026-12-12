@@ -211,13 +211,20 @@ test.describe('analysis summary', () => {
     expect(dark).toBeLessThanOrEqual(0);
   });
 
-  test('keeps a normal page height when an analysis reports hundreds of diagnostics', async ({
+  test('keeps large results inside the card instead of growing the page', async ({
     page,
-  }) => {
-    // react/react reports 941 diagnostics; listed in full they made the page
-    // over 100,000 px tall, which flashed blank on fast scrolling.
+  }, testInfo) => {
+    // react/react reports 941 diagnostics and 54 packages; listed in full they
+    // made the page over 100,000 px tall, which flashed blank on fast scrolling.
     const view = {
       ...completedAnalysis(),
+      packages: Array.from({ length: 60 }, (_, index) => ({
+        ecosystem: 'npm' as const,
+        manager: 'bun',
+        name: `@fixture/pkg-${index}`,
+        rootPath: `packages/pkg-${index}`,
+        manifestPath: `packages/pkg-${index}/package.json`,
+      })),
       diagnostics: Array.from({ length: 900 }, (_, index) => ({
         path: `packages/app/src/file-${index}.js`,
         code: 'source_parse_partial',
@@ -230,15 +237,25 @@ test.describe('analysis summary', () => {
     const list = page.getByRole('list', { name: '900 diagnostics' });
     await expect(list).toBeVisible();
     await expect(list.getByRole('listitem')).toHaveCount(900);
+    await expect(page.getByRole('region', { name: '60 packages' })).toBeVisible();
 
     const heights = await page.evaluate(() => ({
       page: document.documentElement.scrollHeight,
       viewport: window.innerHeight,
     }));
-    expect(heights.page).toBeLessThan(heights.viewport * 4);
+    if (testInfo.project.name === 'desktop') {
+      // A tall desktop window fits the whole summary: the page itself never scrolls.
+      expect(heights.page).toBeLessThanOrEqual(heights.viewport);
+    } else {
+      // A phone scrolls the page, but the diagnostics stay in a bounded list.
+      expect(heights.page).toBeLessThan(heights.viewport * 12);
+    }
 
-    // The last diagnostic is still reachable by scrolling the list itself.
+    // The last diagnostic and the last package are reachable inside their panels.
     await list.getByText('Parsed with recovery 899').scrollIntoViewIfNeeded();
     await expect(list.getByText('Parsed with recovery 899')).toBeVisible();
+    const lastPackage = page.getByRole('cell', { name: '@fixture/pkg-59' });
+    await lastPackage.scrollIntoViewIfNeeded();
+    await expect(lastPackage).toBeInViewport();
   });
 });
