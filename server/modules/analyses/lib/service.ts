@@ -1,6 +1,11 @@
 import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db';
 import { analyses, graphSnapshots, repositories } from '@server/db';
-import type { GraphLimits } from '@server/engines/graph';
+import {
+  type GraphLimits,
+  projectWorld,
+  type WorldGraphExport,
+  type WorldProjection,
+} from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
@@ -149,6 +154,8 @@ export interface AnalysisService {
   getAnalysis(id: string, query?: AnalysisReadQuery): Promise<AnalysisView>;
   cancelAnalysis(id: string, query?: AnalysisCancelQuery): Promise<CancelAnalysisResult>;
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
+  /** The World of one stored analysis, projected from its graph snapshot by analysis id. */
+  getWorld(id: string, query?: AnalysisReadQuery): Promise<WorldProjection>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
   /** Deletes expired private analyses, prunes old public ones, and sweeps stored jobs. */
@@ -200,6 +207,27 @@ type AnalysisRow = typeof analyses.$inferSelect;
 interface AnalysisWithRepository {
   readonly analysis: AnalysisRow;
   readonly repository: RepositoryRow;
+}
+
+/**
+ * One stored graph snapshot, decompressed and parsed. The snapshot is written
+ * only by this service, so the graph envelope is trusted after the parse; a
+ * corrupt row is treated as unknown rather than crashing the request.
+ */
+function readStoredGraph(bytes: Uint8Array): WorldGraphExport | null {
+  try {
+    const body = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(bytes)))) as {
+      graph?: unknown;
+    };
+    const graph = body.graph;
+    if (graph === null || typeof graph !== 'object') return null;
+    if (!('nodes' in graph) || !('edges' in graph)) return null;
+    // This service wrote the bytes; the guards prove only the fields the projection reads.
+    const stored = graph as WorldGraphExport;
+    return stored;
+  } catch {
+    return null;
+  }
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -676,6 +704,35 @@ class AnalysisServiceImpl implements AnalysisService {
     }
 
     return { analysisId: id, status: 'cancelled' };
+  }
+
+  async getWorld(id: string, query: AnalysisReadQuery = {}): Promise<WorldProjection> {
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    if (row === undefined) throw repositoryNotFound();
+
+    const token = normalizeToken(query.token);
+    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
+      throw repositoryNotFound();
+    }
+    if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
+    // The World is a picture of a finished analysis; a running one has no graph yet.
+    if (row.analysis.status !== 'completed') throw repositoryNotFound();
+
+    const graph = readStoredGraph(row.snapshot.bytes);
+    if (graph === null) throw repositoryNotFound();
+
+    const diagnostics = (row.analysis.diagnostics ?? []).map((diagnostic) => ({
+      path: diagnostic.path,
+      code: diagnostic.code,
+    }));
+    return projectWorld({ graph, diagnostics });
   }
 
   async getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView> {

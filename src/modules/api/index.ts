@@ -3,6 +3,7 @@ import type {
   ProblemDetails,
   RepositoryListResponse,
   SuccessEnvelope,
+  WorldResponse,
 } from '@/api/contracts';
 
 /**
@@ -256,6 +257,19 @@ export async function getAnalysis(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<AnalysisView>;
+}
+
+/** `GET /api/v1/analyses/:id/world` — the package world of one analysis. */
+export async function getWorld(
+  id: string,
+  options: Pick<RequestOptions, 'signal'> = {},
+): Promise<WorldResponse> {
+  const response = await send(
+    `/api/v1/analyses/${encodeURIComponent(id)}/world`,
+    { method: 'GET', headers: requestHeaders(undefined, false) },
+    options.signal,
+  );
+  return (await response.json()) as WorldResponse;
 }
 
 export type StartAnalysisResponse =

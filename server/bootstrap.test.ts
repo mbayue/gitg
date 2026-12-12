@@ -77,6 +77,7 @@ function fakeAnalysisService(start: () => Promise<void>): AnalysisService {
     getAnalysis: unreachable,
     cancelAnalysis: unreachable,
     getGraph: unreachable,
+    getWorld: unreachable,
     listRepositories: unreachable,
     getRepositoryDetail: unreachable,
     runCleanup: unreachable,
