@@ -1,62 +1,69 @@
-# M5.5 Ask demo path
+# M5.5 Ask: the one-minute demo
 
-The five-question demo for the Burn The Chat buildathon video. It runs on the
-deployed site against one completed **public** analysis, so no token and no
-private data are involved.
+The Burn The Chat buildathon video (Application track, entries close Dec 20
+11:59 PM PT). It runs on the deployed site against the completed public
+analysis of [`colinhacks/zod`](https://github.com/colinhacks/zod), so no token
+and no private data are involved.
+
+The demo leads with typed questions, because that is where OpenUI composes a
+program no fixed menu could: stage directions plus two cards in one answer. The
+one tap and the one history restore then show the other half: instant answers,
+no model call.
 
 ## Before recording
 
-1. Open `https://gitg.xyz` and analyze a public repository with several
-   ecosystems — `honojs/hono` is a safe choice because it finishes quickly.
-   Wait for the summary.
-2. Confirm the summary shows the Ask bar under the counts. If the Ask bar is
-   missing, the analysis was opened with a GitHub token; open it again without
-   one. If the panel says Ask is unavailable, the server has no provider key;
-   the four starter questions still answer from the cache.
+1. Analyze `colinhacks/zod` on `https://gitg.xyz` and wait for the summary. If
+   the analysis already exists, open it directly.
+2. Warm the typed questions so the take never waits on the model:
+
+   ```sh
+   bun scripts/warm-ask.ts https://gitg.xyz
+   ```
+
+   The server holds `THESYS_API_KEY` in `.env`; the script never reads it. It
+   analyzes the demo repository, waits for completion, then asks each typed
+   question below once and reports status lines only. It spends at most ten
+   model calls (the demo uses two), and the server's cache answers later
+   visitors instantly.
 3. Keep the privacy line in frame: the question and a short summary go to an AI
    provider.
+4. Rehearse once on the same analysis. Numbers are facts of the stored
+   analysis; a new analysis of a moved branch can change them, so record against
+   the analysis you warmed.
 
-## The five questions
+## The take (~60 seconds)
 
-| # | Ask | What it proves |
+| Time | Do | What should appear |
 | --- | --- | --- |
-| 1 | Tap **How are dependencies split by ecosystem?** | The breakdown chart reads the stored counts; only the title is model-written. |
-| 2 | Tap **Which dependencies are shared by the most packages?** | Aggregation happens in the component, not the model. |
-| 3 | Tap one dependency row in that table | "You tap and click, not just type": the row asks a new, independent question. |
-| 4 | Tap **What went wrong during parsing?** | Diagnostic groups, or the explicit "no diagnostics" state — never an invented issue. |
-| 5 | Type **Which packages exist?** and press Enter | The typed path, streaming answer and tappable package rows. |
+| 0:00 | Open the analysis summary. | The unchanged summary: repository card, four counts (files, packages, dependencies, diagnostics), packages and dependencies. |
+| 0:05 | Press **Ask gitg**. | The summary lifts into the Sea chart. Nine Islands (eight packages plus the repository root) joined by nine workspace dependencies; the card says `colinhacks/zod`, “An island is a package. A bridge is a workspace dependency.”, the same four counts, and the starters: **Who depends on zod?**, **Where do the most files live?**, **What went wrong during parsing?**. |
+| 0:12 | Type: **Where do the most files live, and where did parsing go wrong?** then press Enter. | Camera glides to the three largest Islands (`zod`, `@zod/docs`, `repository root`) with file-count badges; the rest dim. Islands holding diagnostics haze with issue badges. The card shows **Largest islands** (a row per Island with its file count) and **Parsing diagnostics** (groups by code with example paths). “Show the program” says “Written by the model”. This is one program: `Focus`, `Haze` and two cards. |
+| 0:26 | Type: **Which packages depend on zod, and what does zod contain?** then press Enter. | Camera fits `zod` and the packages that depend on it; `zod` is badged `7 dependents`, each dependent `depends`. The card shows the dependents table followed by **Inside the island**, zod's largest sub-folders with their file counts. Two more cards, one stage direction, one answer. |
+| 0:40 | Tap the **@zod/benchmarks** Island label (or any Island). | The label's fixed question answers at once, with no model call: “Written by gitg”, **Declared dependencies**, the dependency table for that package. |
+| 0:47 | Tap **v1** in the history strip (the first typed question). | The first world and card return exactly, with no model call: largest Islands focused, diagnostics hazed, the same two tables. |
+| 0:54 | Press **Escape** (or **← Back**, or **v0 Summary**). | The Islands sink and the unchanged summary returns, with focus back on the Ask gitg bar. |
 
-The panel keeps every answer from this visit stacked in its feed, so one
-continuous take shows the whole journey. Ask a question twice only to show the
-cache answering instantly; otherwise the later answers are independent.
+## What each beat proves
 
-The count starter ("How many files were indexed?") is still available but is
-not needed in the five-question take.
+- **Typed questions first:** the model maps free phrasing to a subject, combines
+  `Focus` and `Haze`, chooses two cards, and orders the answer. No template can
+  produce that program.
+- **The facts are read, not written:** every count, package name, path and
+  diagnostic comes from the stored `Analysis` (ADR 0009). The model only chose
+  which components to show, and it never sees the numbers.
+- **One tap, one restore:** Island taps and history entries are gitg-written
+  programs. They answer instantly, cost no quota, and return an identical screen.
+- **Leaving is free:** the summary was never replaced; Escape returns to it.
 
-## After the take
+## If something differs
 
-- Say the scope: public analyses only; no git history or code quality yet.
-- Say the source: every number and name is read from the stored Analysis; the
-  model only chooses components (ADR 0009).
-- If a question falls outside the components, show the Note and follow-up chips
-  instead of an invented answer.
-
-## Manual live Gateway smoke result
-
-The suite and the demo runner never call the real Gateway. The maintainer runs
-this once in their own shell, with the API running and `THESYS_API_KEY` set in
-`.env` (the script never reads the key itself):
-
-```sh
-GITG_BASE_URL=http://localhost:3000 \
-  bun scripts/smoke-ask.ts <analysisId> "Which dependencies are shared by the most packages?"
-```
-
-`<analysisId>` is copied from the address of a completed public analysis
-(`/analyses/<analysisId>`). A healthy result is HTTP 200 and an `Answer program`
-starting with `root = Stack(...)` on stdout; a `503` means the server has no
-key, and a `429` means the quota is spent.
-
-| Date | Commit | Question | Result |
-| --- | --- | --- | --- |
-| _pending_ | _pending_ | _pending_ | Not run in this environment: only the maintainer holds the key. Record the status code and first line of the program after running the command above. |
+- **Ask is unavailable:** the card says so while the starters still answer from
+  the cache; the server has no `THESYS_API_KEY`. Set it in `.env` and restart.
+- **A typed question waits too long:** the cache was not warmed for this
+  analysis. Rerun `bun scripts/warm-ask.ts <url>` against the same server.
+- **A question is refused (HTTP 429):** the per-IP quota or the daily cap is
+  spent; the card shows the reset time and the starters keep working. Record
+  later, or from another network.
+- **A name does not light up:** the model copied an Island name the World does
+  not hold. The camera stays still and the card says the name was not found;
+  that is the designed refusal, not a crash.
