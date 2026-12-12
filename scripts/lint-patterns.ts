@@ -31,6 +31,13 @@ const RULES: readonly PatternRule[] = [
     allow: new Set<string>(),
     fix: 'Tailwind reads text-[var(--x)] as a color, so the size never applies; use text-sm, text-body or text-display',
   },
+  {
+    name: 'spa-internal-anchor',
+    glob: 'src/**/*.tsx',
+    pattern: /\bhref=["'{`]*\/(?!\/)/,
+    allow: new Set<string>(),
+    fix: 'an in-app <a href="/..."> reloads the SPA, drops the in-memory token and restarts the sky; use Link from @tanstack/react-router',
+  },
 ];
 
 let failures = 0;

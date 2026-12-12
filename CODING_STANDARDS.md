@@ -60,6 +60,19 @@ the happy-path tests never reach. Review every new background path for these:
 - Wall-clock guards (`expect(elapsed).toBeLessThan(...)`) leave at least 3x
   headroom over the runtime measured in the full `bun test` suite, and are set
   just tight enough to catch the complexity regression they guard.
+- Every e2e assertion must be able to go red. Wait for the request or response
+  that proves the behaviour, not for UI that was already on screen; let errors
+  in a test body fail the test (a `.catch` belongs only in cleanup); tie each
+  asserted value to its own label or row; assert a non-empty sample before an
+  `every()`; match URLs on the exact pathname. A new regression test is shown
+  failing against the old code before it is trusted.
+
+## Frontend data
+
+- TanStack Query sets `isError` when a background refetch fails while data is
+  still cached. Before swapping a working view for an error view, check
+  `data === undefined` (or use `isRefetchError` / `isFetchNextPageError`) and
+  keep the cached view for a transient refetch failure.
 
 ## Module boundaries
 
