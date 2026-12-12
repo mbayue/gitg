@@ -30,6 +30,7 @@ interface Measurements {
   readonly packagesSqueeze: number | null;
   readonly visibleTableHeaders: ReadonlyArray<{ readonly text: string; readonly width: number }>;
   readonly smallestTapTarget: number | null;
+  readonly smallestRowTarget: number | null;
 }
 
 async function settleAnimations(page: Page): Promise<void> {
@@ -61,6 +62,9 @@ async function measure(page: Page, state: string): Promise<Measurements> {
     const taps = [...document.querySelectorAll('[role="dialog"] button')]
       .map((button) => button.getBoundingClientRect().height)
       .filter((height) => height > 0);
+    const rows = [...document.querySelectorAll('[role="dialog"] tbody tr')]
+      .map((row) => row.getBoundingClientRect().height)
+      .filter((height) => height > 0);
     const dialogBox = dialog?.getBoundingClientRect() ?? null;
     const cardBox = card?.getBoundingClientRect() ?? null;
     return {
@@ -76,6 +80,7 @@ async function measure(page: Page, state: string): Promise<Measurements> {
       packagesSqueeze: packages === undefined ? null : packages.scrollWidth - packages.clientWidth,
       visibleTableHeaders: visibleHeaders,
       smallestTapTarget: taps.length === 0 ? null : round(Math.min(...taps)),
+      smallestRowTarget: rows.length === 0 ? null : round(Math.min(...rows)),
     };
   }, state);
 }
@@ -164,7 +169,7 @@ for (const theme of ['light', 'dark'] as const) {
       await close();
       dialog = await open();
       await dialog.getByRole('button', { name: 'Which packages exist?' }).click();
-      await expect(dialog.getByRole('region', { name: 'Packages' })).toBeVisible();
+      await expect(dialog.getByRole('region', { name: 'Packages', exact: true })).toBeVisible();
       await settled(dialog);
       await capture(page, testInfo, theme, 'packages', measurements);
 

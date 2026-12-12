@@ -88,13 +88,22 @@ The browser library and the committed server spec must stay in sync:
 bun scripts/generate-answer-spec.ts   # rewrites shared/answer-library.spec.ts
 ```
 
-`bun run check` fails when the committed spec is stale. To verify one real call
-in your own shell, with the API running and the key set, open a completed public
-analysis and run:
+`bun run check` fails when the committed spec is stale. The five-question demo
+for the buildathon video, with the exact starter taps and the one typed
+question, is written down in [`docs/design/m5.5/demo.md`](docs/design/m5.5/demo.md).
+It uses only a completed public analysis, so no token is ever involved.
+
+To verify one real call in your own shell, with the API running and
+`THESYS_API_KEY` set in `.env`, open a completed public analysis and run:
 
 ```sh
-bun scripts/smoke-ask.ts <analysisId> "How many files were indexed?"
+GITG_BASE_URL=http://localhost:3000 \
+  bun scripts/smoke-ask.ts <analysisId> "How many files were indexed?"
 ```
+
+`scripts/smoke-ask.ts` never reads the key, and a real Gateway call is never
+part of `bun run check` or `bun run test:e2e`; the manual result is recorded in
+the demo doc.
 
 ## Running and testing the frontend
 

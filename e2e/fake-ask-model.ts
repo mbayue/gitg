@@ -67,9 +67,20 @@ const PROGRAMS = {
 
 export const FAKE_ANSWER_PROGRAM = PROGRAMS.stat;
 
+/**
+ * The visitor's question, taken from the delimited block the user turn wraps it
+ * in. The system prompt also mentions words like "shared" and "went wrong" in
+ * component descriptions, so matching the whole prompt would answer the wrong
+ * program.
+ */
+function questionIn(prompt: string): string {
+  const match = /<untrusted_question>([\s\S]*?)<\/untrusted_question>/.exec(prompt);
+  return (match?.[1] ?? '').toLowerCase();
+}
+
 /** Maps the question in the user turn to the program the journeys expect. */
 function programFor(prompt: string): string {
-  const question = prompt.toLowerCase();
+  const question = questionIn(prompt);
   if (question.includes('depend on')) return PROGRAMS.dependents;
   if (question.includes('went wrong')) return PROGRAMS.diagnostics;
   if (question.includes('shared by the most')) return PROGRAMS.shared;

@@ -105,7 +105,9 @@ for (const theme of ['light', 'dark'] as const) {
             await expect(
               dialog.getByRole('figure', { name: /^Dependencies by ecosystem:/ }),
             ).toBeVisible();
-            await expect(dialog.getByText('Dependencies by ecosystem')).toBeVisible();
+            await expect(
+              dialog.getByRole('heading', { name: 'Dependencies by ecosystem' }),
+            ).toBeVisible();
           },
         },
         {
@@ -130,7 +132,9 @@ for (const theme of ['light', 'dark'] as const) {
         {
           question: 'Which packages exist?',
           assert: async (): Promise<void> => {
-            await expect(dialog.getByRole('region', { name: 'Packages' })).toBeVisible();
+            await expect(
+              dialog.getByRole('region', { name: 'Packages', exact: true }),
+            ).toBeVisible();
             await expect(dialog.getByRole('cell', { name: /gitg-mock/ }).first()).toBeVisible();
           },
         },
@@ -176,16 +180,16 @@ for (const theme of ['light', 'dark'] as const) {
 
       await dialog.getByRole('row', { name: 'Ask: Which packages depend on pydantic?' }).click();
       await expect(dialog.getByRole('heading', { name: 'Dependents' })).toBeVisible();
-      await expect(dialog.getByRole('region', { name: 'Dependencies' })).toBeVisible();
+      await expect(dialog.getByRole('region', { name: 'Dependencies', exact: true })).toBeVisible();
       await expect(
         dialog
-          .getByRole('region', { name: 'Dependencies' })
+          .getByRole('region', { name: 'Dependencies', exact: true })
           .getByRole('cell', { name: 'pydantic' }),
       ).toBeVisible();
 
       // A follow-up chip is another independent question, not a continuation.
       await dialog.getByRole('button', { name: 'Which packages exist?' }).click();
-      await expect(dialog.getByRole('region', { name: 'Packages' })).toBeVisible();
+      await expect(dialog.getByRole('region', { name: 'Packages', exact: true })).toBeVisible();
       await expect(dialog.getByRole('cell', { name: /gitg-mock/ }).first()).toBeVisible();
     });
 
