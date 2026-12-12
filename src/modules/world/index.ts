@@ -10,6 +10,7 @@ export {
   fitCamera,
   projectIsland,
   WORLD_BASE_SCALE,
+  WORLD_CAMERA_GLIDE_MS,
   WORLD_MAX_ZOOM,
   WORLD_MIN_ZOOM,
   type WorldCamera,
@@ -44,6 +45,17 @@ export {
   type WorldPalette,
   worldPalette,
 } from './paint';
+export {
+  findIslandLoose,
+  resolveStage,
+  stageDirectionsFromResult,
+  WORLD_LARGEST_ISLANDS,
+  type WorldFocus,
+  type WorldFocusDirection,
+  type WorldHaze,
+  type WorldStage,
+  type WorldStageDirection,
+} from './stage';
 export {
   mostDependedOn,
   packageForIsland,

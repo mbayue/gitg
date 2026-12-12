@@ -155,6 +155,40 @@ test('an Island label tap asks what that Island depends on, without a model call
   expect(asks).toEqual([]);
 });
 
+test('a typed question re-stages the World and fills the card', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  const worldResponse = await request.get(`/api/v1/analyses/${analysis.id}/world`);
+  expect(worldResponse.status()).toBe(200);
+  const world = (await worldResponse.json()) as WorldBody;
+  const islandCount = world.data.islands.length;
+  const lit = Math.min(3, islandCount);
+
+  await page.goto(`/analyses/${analysis.id}`);
+  await openWorld(page);
+  await expect(
+    page.getByRole('button', { name: /repository root: ask what it depends on/ }),
+  ).toBeVisible();
+
+  await page.getByLabel('Your question').fill('What are the largest islands?');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  const card = page.getByRole('region', { name: 'Answer' });
+  await expect(card.getByRole('heading', { name: 'Largest islands' })).toBeVisible();
+
+  // The program's Focus lights the largest Islands and badges their file counts,
+  // exactly the counts the card's IslandTable reads from the same World.
+  await expect(page.locator('.world-badge')).toHaveCount(lit);
+  const rows = card.locator('tbody tr');
+  await expect(rows).toHaveCount(Math.min(islandCount, 10));
+  const rowText = (await rows.allTextContents()).join('\n');
+  for (const badge of await page.locator('.world-badge').allTextContents()) {
+    const count = badge.replace(/\s*files?$/, '').trim();
+    expect(rowText).toMatch(new RegExp(`(^|\\D)${count}(\\D|$)`));
+  }
+  await expect(page.locator('.world-label-glow')).toHaveCount(lit);
+  await expect(page.locator('.world-label-dim')).toHaveCount(islandCount - lit);
+});
+
 test('the starters are fixed templates that cost no model call', async ({ page, request }) => {
   const analysis = await analyzeMockRepository(request);
   await page.goto(`/analyses/${analysis.id}`);
