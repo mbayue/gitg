@@ -1,4 +1,25 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
+
+/** The one-screen layout the `fit:` Tailwind variant enables (see tokens.css). */
+const FIT_QUERY = '(min-width: 64rem) and (min-height: 47.5rem)';
+
+/**
+ * Whether the current window has the tall desktop layout. Used where a panel
+ * must be docked beside the content instead of covering it as a sheet.
+ */
+export function useFitLayout(): boolean {
+  const [matches, setMatches] = useState(() => globalThis.matchMedia?.(FIT_QUERY).matches === true);
+
+  useEffect(() => {
+    const query = globalThis.matchMedia?.(FIT_QUERY);
+    if (query === undefined) return;
+    const onChange = (event: MediaQueryListEvent): void => setMatches(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  return matches;
+}
 
 /**
  * The shared screen frame: a centred content column on top of the sky, with the

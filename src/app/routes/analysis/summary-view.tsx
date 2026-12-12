@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import { Card, Screen } from '@/app/screen';
+import { Card, Screen, useFitLayout } from '@/app/screen';
 import { useCredentialStore } from '@/modules/credential';
 import {
   CountUp,
@@ -18,7 +18,7 @@ import {
   summaryView,
   wasWatched,
 } from '@/modules/summary';
-import { AskBar } from './ask-panel';
+import { AskBar, AskPanel } from './ask-panel';
 
 /**
  * The completed analysis. Everything shown comes from the stored analysis
@@ -31,6 +31,22 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
   useSkyLift(SKY_LIFT_COMPLETE);
   // Ask sends the question and a digest to a provider: never for private data.
   const hasToken = useCredentialStore((state) => state.hasToken);
+  // The placement is chosen when Ask opens and then held, so crossing the
+  // breakpoint never remounts an open session and loses its feed.
+  const fits = useFitLayout();
+  const [askPlacement, setAskPlacement] = useState<'closed' | 'inline' | 'sheet'>('closed');
+  const askBarRef = useRef<HTMLButtonElement | null>(null);
+  const closeAsk = useCallback(() => {
+    setAskPlacement('closed');
+    askBarRef.current?.focus();
+  }, []);
+  const toggleAsk = useCallback(() => {
+    if (askPlacement !== 'closed') {
+      closeAsk();
+      return;
+    }
+    setAskPlacement(fits ? 'inline' : 'sheet');
+  }, [askPlacement, fits, closeAsk]);
   // Only the progress screen counts as watching: a result that finished after
   // this page opened but was reopened from the recent list was not watched.
   const pageLoadedAt = useRef(
@@ -54,55 +70,65 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
           </Link>
         </MotionReveal>
 
-        <MotionReveal className="fit:flex fit:min-h-0 fit:flex-col">
-          <Card className="fit:flex fit:min-h-0 fit:flex-col">
-            <h1 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
-              {model.repository}
-            </h1>
+        <MotionReveal className="fit:flex fit:min-h-0 fit:flex-1 fit:flex-col">
+          <div className="fit:flex fit:min-h-0 fit:flex-1 fit:flex-row fit:items-stretch fit:gap-6">
+            <Card className="fit:flex fit:min-h-0 fit:min-w-0 fit:flex-1 fit:flex-col">
+              <h1 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
+                {model.repository}
+              </h1>
 
-            <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
-              <span className="[overflow-wrap:anywhere]">
-                {model.revision} @ {model.shortSha}
-              </span>
-              {completed !== null && <span>Completed {completed}</span>}
-              <CopyLink />
-            </div>
-
-            {model.alreadySaved && (
-              <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--accent-soft)] px-3.5 py-3 text-[var(--card-ink)]">
-                This commit was already analyzed, so the saved result opened right away.
+              <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
+                <span className="[overflow-wrap:anywhere]">
+                  {model.revision} @ {model.shortSha}
+                </span>
+                {completed !== null && <span>Completed {completed}</span>}
+                <CopyLink />
               </div>
-            )}
 
-            {model.truncated && (
-              <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)]">
-                This repository is large, so some analysis limits were reached and these counts may
-                be incomplete.
+              {model.alreadySaved && (
+                <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--accent-soft)] px-3.5 py-3 text-[var(--card-ink)]">
+                  This commit was already analyzed, so the saved result opened right away.
+                </div>
+              )}
+
+              {model.truncated && (
+                <div className="mb-4 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)]">
+                  This repository is large, so some analysis limits were reached and these counts
+                  may be incomplete.
+                </div>
+              )}
+
+              <dl className="mb-5 grid grid-cols-2 border-[var(--card-line)] border-y sm:grid-cols-4">
+                <Stat label="Files indexed" value={model.counts.files} />
+                <Stat label="Packages" value={model.counts.packages} />
+                <Stat label="Package dependencies" value={model.counts.dependencies} />
+                <Stat label="Diagnostics" value={model.counts.diagnostics} />
+              </dl>
+
+              {hasToken ? (
+                <p className="mb-5 text-[var(--card-muted)] text-sm">
+                  Ask gitg is public-only, so it is hidden while a GitHub token is in use.
+                </p>
+              ) : (
+                <AskBar
+                  buttonRef={askBarRef}
+                  expanded={askPlacement !== 'closed'}
+                  onToggle={toggleAsk}
+                />
+              )}
+
+              <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 fit:min-h-0 fit:grid-rows-[minmax(0,1fr)]">
+                <PackagesTable rows={model.packages} />
+                <DiagnosticsList rows={model.diagnostics} />
               </div>
-            )}
-
-            <dl className="mb-5 grid grid-cols-2 border-[var(--card-line)] border-y sm:grid-cols-4">
-              <Stat label="Files indexed" value={model.counts.files} />
-              <Stat label="Packages" value={model.counts.packages} />
-              <Stat label="Package dependencies" value={model.counts.dependencies} />
-              <Stat label="Diagnostics" value={model.counts.diagnostics} />
-            </dl>
-
-            {hasToken ? (
-              <p className="mb-5 text-[var(--card-muted)] text-sm">
-                Ask gitg is public-only, so it is hidden while a GitHub token is in use.
-              </p>
-            ) : (
-              <AskBar view={view} />
-            )}
-
-            <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 fit:min-h-0 fit:grid-rows-[minmax(0,1fr)]">
-              <PackagesTable rows={model.packages} />
-              <DiagnosticsList rows={model.diagnostics} />
-            </div>
-          </Card>
+            </Card>
+            {askPlacement === 'inline' ? (
+              <AskPanel view={view} modal={false} onClose={closeAsk} />
+            ) : null}
+          </div>
         </MotionReveal>
       </MotionEntrance>
+      {askPlacement === 'sheet' ? <AskPanel view={view} modal onClose={closeAsk} /> : null}
     </Screen>
   );
 }

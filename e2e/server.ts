@@ -13,6 +13,7 @@ import { parseEnv } from '@server/config/env';
 import { createDatabase, createDatabaseHealthCheck, runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
 import { createAnalysisService } from '@server/modules/analyses';
+import { createAskService } from '@server/modules/ask';
 import { createRepositoryService } from '@server/modules/repositories';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
 import { createFakeAskModel } from './fake-ask-model';
@@ -68,6 +69,14 @@ const analysisService = createAnalysisService({
 
 await analysisService.start();
 
+// Test wiring only: the production root never builds this fake, and the suite
+// asks more questions per minute than the visitor quota allows.
+const askService = createAskService({
+  readAnalysis: (id) => analysisService.getAnalysis(id),
+  model: createFakeAskModel(),
+  logger,
+});
+
 const app = createApp({
   env,
   logger,
@@ -75,8 +84,7 @@ const app = createApp({
   staticDir: join(import.meta.dir, '..', 'dist'),
   repositoryService,
   analysisService,
-  // Test wiring only: the production root never builds this fake.
-  askModel: createFakeAskModel(),
+  askService,
 });
 
 app.listen(port);

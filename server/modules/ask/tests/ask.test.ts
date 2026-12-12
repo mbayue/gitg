@@ -13,6 +13,7 @@ import {
   createAskQuotaGate,
   createAskService,
   createDailyCap,
+  createMemoryAskCache,
 } from '@server/modules/ask';
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
 import type { Logger } from 'pino';
@@ -298,12 +299,30 @@ describe('POST /analyses/:id/ask', () => {
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
   });
 
-  it('answers 503 when Ask is not configured', async () => {
+  it('answers 503 when Ask is not configured and nothing is cached', async () => {
     const app = await appOf(makeService({}));
 
     const response = await app.handle(askRequest('How many files were indexed?'));
 
     expect(response.status).toBe(503);
+  });
+
+  it('still answers a cached question when Ask is not configured', async () => {
+    const cache = createMemoryAskCache();
+    const configured = await appOf(makeService({ model: fakeModel(), cache }));
+    expect(await (await configured.handle(askRequest('How many files were indexed?'))).text()).toBe(
+      PROGRAM,
+    );
+
+    // The same in-memory cache outlives the model: a starter that was already
+    // answered keeps working, while a new question gets the calm 503.
+    const unconfigured = await appOf(makeService({ cache }));
+    const cached = await unconfigured.handle(askRequest('How many files were indexed?'));
+    expect(cached.status).toBe(200);
+    expect(await cached.text()).toBe(PROGRAM);
+    expect((await unconfigured.handle(askRequest('How many packages are there?'))).status).toBe(
+      503,
+    );
   });
 
   it('maps provider refusals to our own problems without echoing their text', async () => {
