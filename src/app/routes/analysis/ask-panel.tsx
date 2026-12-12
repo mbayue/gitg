@@ -22,11 +22,18 @@ import { ApiError, askAnalysis, problemKind } from '@/modules/api';
 
 const MAX_QUESTION_LENGTH = 300;
 
+/**
+ * Four starters exercise the richer components (chart, shared ranking, groups,
+ * table) and one keeps the plain count. Every one is answerable from the stored
+ * `Analysis`, so the empty state demo shows what Ask can do instead of four
+ * numbers.
+ */
 export const STARTER_QUESTIONS = [
+  'How are dependencies split by ecosystem?',
+  'Which dependencies are shared by the most packages?',
+  'What went wrong during parsing?',
+  'Which packages exist?',
   'How many files were indexed?',
-  'How many packages are there?',
-  'How many dependencies are declared?',
-  'How many diagnostics were reported?',
 ] as const;
 
 type EntryStatus = 'streaming' | 'done' | 'error' | 'cancelled';

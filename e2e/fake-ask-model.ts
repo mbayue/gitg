@@ -4,12 +4,79 @@ import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
  * The fake Ask model for the offline browser suite. The production server never
  * builds or imports it: only `e2e/server.ts` passes it to `createApp`.
  *
+ * Each surface the journeys need has its own fixed `Answer program`, matched by
+ * the question text in the user turn: a starter tap renders the breakdown, the
+ * shared-dependency ranking, diagnostics or a package table; a row tap asks who
+ * depends on something; and any other typed question gets a Stat plus
+ * follow-up chips. The programs carry no repository facts: the components read
+ * the stored analysis themselves (ADR 0009).
+ *
  * A question containing "slow" streams slowly enough to press Stop, and one
  * containing "fail once" breaks mid-stream on its first attempt so the panel's
  * retry can be driven.
  */
-export const FAKE_ANSWER_PROGRAM =
-  'root = Stack([title, total])\ntitle = Heading("Files indexed")\ntotal = Stat("files")';
+
+const PROGRAMS = {
+  /** The default for a typed question: one count and two follow-up chips. */
+  stat: [
+    'root = Stack([title, total, next])',
+    'title = Heading("Files indexed")',
+    'total = Stat("files")',
+    'next = FollowUps(["What went wrong during parsing?", "Which packages exist?"])',
+  ].join('\n'),
+
+  /** Starter: the mix of dependencies by ecosystem. */
+  breakdown: [
+    'root = Stack([title, chart, next])',
+    'title = Heading("Dependencies by ecosystem")',
+    'chart = DependencyBreakdown("ecosystem")',
+    'next = FollowUps(["Which dependencies are shared by the most packages?"])',
+  ].join('\n'),
+
+  /** Starter: the ranking of dependencies shared by the most packages. */
+  shared: [
+    'root = Stack([title, rows, next])',
+    'title = Heading("Most shared dependencies")',
+    'rows = TopDependencies(10)',
+    'next = FollowUps(["What went wrong during parsing?"])',
+  ].join('\n'),
+
+  /** Starter: what went wrong while parsing. */
+  diagnostics: [
+    'root = Stack([title, groups, next])',
+    'title = Heading("Parsing diagnostics")',
+    'groups = DiagnosticGroups()',
+    'next = FollowUps(["Which packages exist?"])',
+  ].join('\n'),
+
+  /** Starter: which packages exist. */
+  packages: [
+    'root = Stack([title, rows])',
+    'title = Heading("Packages")',
+    'rows = PackageTable()',
+  ].join('\n'),
+
+  /** A table row asks who depends on a dependency. */
+  dependents: [
+    'root = Stack([title, rows, next])',
+    'title = Heading("Dependents")',
+    'rows = DependencyTable()',
+    'next = FollowUps(["Which packages exist?"])',
+  ].join('\n'),
+};
+
+export const FAKE_ANSWER_PROGRAM = PROGRAMS.stat;
+
+/** Maps the question in the user turn to the program the journeys expect. */
+function programFor(prompt: string): string {
+  const question = prompt.toLowerCase();
+  if (question.includes('depend on')) return PROGRAMS.dependents;
+  if (question.includes('went wrong')) return PROGRAMS.diagnostics;
+  if (question.includes('shared by the most')) return PROGRAMS.shared;
+  if (question.includes('split by ecosystem')) return PROGRAMS.breakdown;
+  if (question.includes('packages exist')) return PROGRAMS.packages;
+  return PROGRAMS.stat;
+}
 
 const USAGE = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -17,19 +84,26 @@ const USAGE = {
   totalTokens: 11,
 } as const;
 
-/** Streams the fixed program in small chunks, like the real Gateway does. */
-export function createFakeAskModel(program: string = FAKE_ANSWER_PROGRAM): MockLanguageModelV3 {
+/**
+ * Streams a fixed program in small chunks, like the real Gateway does. Pass a
+ * program to override every question; the default dispatches per question.
+ */
+export function createFakeAskModel(
+  program: string | ((prompt: string) => string) = programFor,
+): MockLanguageModelV3 {
   const failedOnce = new Set<string>();
+  const programForPrompt = typeof program === 'string' ? () => program : program;
 
   return new MockLanguageModelV3({
     modelId: 'fake-answer',
     doStream: async (options) => {
       const prompt = JSON.stringify(options.prompt ?? []);
+      const answer = programForPrompt(prompt);
       const slow = prompt.includes('slow');
       const failOnce = prompt.includes('fail once') && !failedOnce.has(prompt);
       if (failOnce) failedOnce.add(prompt);
 
-      const deltas = program.split(/(?<=\n)/).map((delta) => ({
+      const deltas = answer.split(/(?<=\n)/).map((delta) => ({
         type: 'text-delta' as const,
         id: 'answer',
         delta,
