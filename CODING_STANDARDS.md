@@ -60,6 +60,8 @@ the happy-path tests never reach. Review every new background path for these:
 - Wall-clock guards (`expect(elapsed).toBeLessThan(...)`) leave at least 3x
   headroom over the runtime measured in the full `bun test` suite, and are set
   just tight enough to catch the complexity regression they guard.
+- An e2e test that edits or seeds shared database rows removes them in a
+  `finally`, so no later test or run reads its fixture.
 - Every e2e assertion must be able to go red. Wait for the request or response
   that proves the behaviour, not for UI that was already on screen; let errors
   in a test body fail the test (a `.catch` belongs only in cleanup); tie each

@@ -40,6 +40,9 @@ const database = createDatabase(databaseUrl, { logger });
 
 await runMigrations(databaseUrl);
 
+// Serves the API process only. Analysis jobs run in the compute worker, which
+// builds its own repository service (server/modules/analyses/lib/compute.worker.ts),
+// so options set here (cache, fetch) never reach a job.
 const repositoryService = createRepositoryService({
   hmacSecret: env.TOKEN_HMAC_SECRET,
   serverToken: env.GITHUB_TOKEN,
