@@ -3,6 +3,7 @@ import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
 import { rateLimitKey } from '@server/middleware/rate-limit';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
+import { askQuestionSchema } from '../question';
 import type { AskService } from '../service';
 
 export interface AskRouteOptions {
@@ -20,9 +21,7 @@ function problem(description: string): NonNullable<DocumentDecoration['responses
 }
 
 const askParamsSchema = z.object({ id: z.uuid() });
-const askBodySchema = z.object({
-  question: z.string().trim().min(1).max(300),
-});
+const askBodySchema = z.object({ question: askQuestionSchema });
 
 const askResponses: DocumentDecoration['responses'] = {
   200: {
