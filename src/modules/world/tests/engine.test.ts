@@ -143,6 +143,27 @@ describe('the World engine', () => {
     engine.stop();
   });
 
+  it('snaps a stage change under reduced motion with one still frame', () => {
+    const focus = new Set([WORLD.islands[0]?.key ?? '']);
+    const scene = { focus, dim: true, fog: new Set<string>(), litBridges: new Set<number>() };
+    const { engine, frames } = engineWith({ reducedMotion: true });
+    const target = fitCamera(
+      layoutWorld(WORLD),
+      focus,
+      { width: 800, height: 600 },
+      worldFreeRect({ width: 800, height: 600 }),
+    );
+
+    engine.start();
+    const before = engine.frameCount;
+    engine.setScene(scene);
+
+    expect(frames.size).toBe(0);
+    expect(engine.frameCount).toBe(before + 1);
+    expect(cameraSettled(engine.camera, target)).toBe(true);
+    engine.stop();
+  });
+
   it('glides the camera to a new focus in under 700 ms, ease-out', () => {
     const viewport = { width: 800, height: 600 };
     const focus = new Set([WORLD.islands[0]?.key ?? '']);
