@@ -251,8 +251,8 @@ export const DiagnosticGroups = defineComponent({
 
 /**
  * Stage directions. They name what to show; the World resolves which islands.
- * #62 wires their effect on the camera and the haze; here they are valid
- * components that render nothing, so a model program using them never breaks.
+ * The components render nothing themselves: the World reads them from the
+ * Renderer's parsed program and stages the camera, rings, dimming and haze.
  */
 export const Focus = defineComponent({
   name: 'Focus',

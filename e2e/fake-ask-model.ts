@@ -63,6 +63,14 @@ const PROGRAMS = {
     'rows = DependencyTable()',
     'next = FollowUps([{kind: "largest"}])',
   ].join('\n'),
+
+  /** A typed question that re-stages the World: the largest Islands. */
+  largest: [
+    'root = Stack([focus, title, rows])',
+    'focus = Focus("largest", "largest")',
+    'title = Heading("Largest islands")',
+    'rows = IslandTable()',
+  ].join('\n'),
 };
 
 export const FAKE_ANSWER_PROGRAM = PROGRAMS.stat;
@@ -81,6 +89,7 @@ function questionIn(prompt: string): string {
 /** Maps the question in the user turn to the program the journeys expect. */
 function programFor(prompt: string): string {
   const question = questionIn(prompt);
+  if (question.includes('largest islands')) return PROGRAMS.largest;
   if (question.includes('depend on')) return PROGRAMS.dependents;
   if (question.includes('went wrong')) return PROGRAMS.diagnostics;
   if (question.includes('shared by the most')) return PROGRAMS.shared;
