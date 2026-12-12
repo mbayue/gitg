@@ -15,6 +15,7 @@ import { createLogger } from '@server/lib/logger';
 import { createAnalysisService } from '@server/modules/analyses';
 import { createRepositoryService } from '@server/modules/repositories';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
+import { createFakeAskModel } from './fake-ask-model';
 
 const port = Number(process.env.E2E_PORT ?? 4173);
 const databaseUrl = resolveTestDatabaseUrl();
@@ -74,6 +75,8 @@ const app = createApp({
   staticDir: join(import.meta.dir, '..', 'dist'),
   repositoryService,
   analysisService,
+  // Test wiring only: the production root never builds this fake.
+  askModel: createFakeAskModel(),
 });
 
 app.listen(port);

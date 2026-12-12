@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
+import { useCredentialStore } from '@/modules/credential';
 import {
   CountUp,
   MotionEntrance,
@@ -17,6 +18,7 @@ import {
   summaryView,
   wasWatched,
 } from '@/modules/summary';
+import { AskBar } from './ask-panel';
 
 /**
  * The completed analysis. Everything shown comes from the stored analysis
@@ -27,6 +29,8 @@ import {
  */
 export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNode {
   useSkyLift(SKY_LIFT_COMPLETE);
+  // Ask sends the question and a digest to a provider: never for private data.
+  const hasToken = useCredentialStore((state) => state.hasToken);
   // Only the progress screen counts as watching: a result that finished after
   // this page opened but was reopened from the recent list was not watched.
   const pageLoadedAt = useRef(
@@ -83,6 +87,14 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
               <Stat label="Package dependencies" value={model.counts.dependencies} />
               <Stat label="Diagnostics" value={model.counts.diagnostics} />
             </dl>
+
+            {hasToken ? (
+              <p className="mb-5 text-[var(--card-muted)] text-sm">
+                Ask gitg is public-only, so it is hidden while a GitHub token is in use.
+              </p>
+            ) : (
+              <AskBar view={view} />
+            )}
 
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 fit:min-h-0 fit:grid-rows-[minmax(0,1fr)]">
               <PackagesTable rows={model.packages} />
