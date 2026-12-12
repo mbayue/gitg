@@ -118,7 +118,7 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
               )}
 
               <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 fit:min-h-0 fit:grid-rows-[minmax(0,1fr)]">
-                <PackagesTable rows={model.packages} />
+                <PackagesTable rows={model.packages} condensed={askPlacement === 'inline'} />
                 <DiagnosticsList rows={model.diagnostics} />
               </div>
             </Card>
@@ -208,10 +208,22 @@ function PlainRow({ children }: { readonly children: ReactNode }): ReactNode {
   return <tr>{children}</tr>;
 }
 
-function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }): ReactNode {
+function PackagesTable({
+  rows,
+  condensed = false,
+}: {
+  readonly rows: readonly SummaryPackageRow[];
+  /**
+   * The Ask column is docked beside the card, so the table has about a third
+   * less width. Drop the Path column there instead of letting paths break
+   * mid-word; a phone already repeats the path under the name.
+   */
+  readonly condensed?: boolean;
+}): ReactNode {
   const animated = rows.length <= MAX_ANIMATED_ROWS;
   const Body = animated ? MotionTableBody : PlainBody;
   const Row = animated ? MotionTableRow : PlainRow;
+  const pathCell = condensed ? 'hidden' : 'hidden sm:table-cell';
   return (
     <section className="fit:flex fit:min-h-0 fit:flex-col">
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Packages</h2>
@@ -243,7 +255,7 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                 </th>
                 <th
                   scope="col"
-                  className="hidden sm:table-cell border-[var(--card-line)] border-b py-2.5 pr-3 font-medium"
+                  className={`${pathCell} border-[var(--card-line)] border-b py-2.5 pr-3 font-medium`}
                 >
                   Path
                 </th>
@@ -270,7 +282,9 @@ function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }
                       {row.path}
                     </span>
                   </td>
-                  <td className="hidden border-[var(--card-line)] border-b py-2.5 pr-3 text-[var(--card-muted)] sm:table-cell [overflow-wrap:anywhere]">
+                  <td
+                    className={`${pathCell} border-[var(--card-line)] border-b py-2.5 pr-3 text-[var(--card-muted)] [overflow-wrap:anywhere]`}
+                  >
                     {row.path}
                   </td>
                   <td className="border-[var(--card-line)] border-b py-2.5 pr-3 text-[var(--card-muted)]">

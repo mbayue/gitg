@@ -22,11 +22,18 @@ import { ApiError, askAnalysis, problemKind } from '@/modules/api';
 
 const MAX_QUESTION_LENGTH = 300;
 
+/**
+ * Four starters exercise the richer components (chart, shared ranking, groups,
+ * table) and one keeps the plain count. Every one is answerable from the stored
+ * `Analysis`, so the empty state demo shows what Ask can do instead of four
+ * numbers.
+ */
 export const STARTER_QUESTIONS = [
+  'How are dependencies split by ecosystem?',
+  'Which dependencies are shared by the most packages?',
+  'What went wrong during parsing?',
+  'Which packages exist?',
   'How many files were indexed?',
-  'How many packages are there?',
-  'How many dependencies are declared?',
-  'How many diagnostics were reported?',
 ] as const;
 
 type EntryStatus = 'streaming' | 'done' | 'error' | 'cancelled';
@@ -370,7 +377,7 @@ export function AskPanel({
                     type="button"
                     onClick={() => stop(entry.id)}
                     aria-label={`Stop answering “${entry.question}”`}
-                    className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-[var(--card-line)] px-3 text-[var(--card-muted)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+                    className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-[var(--card-line)] px-3 text-[var(--card-muted)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
                   >
                     Stop
                   </button>
@@ -399,7 +406,7 @@ export function AskPanel({
                   <button
                     type="button"
                     onClick={() => void run(entry.question, entry.id)}
-                    className="mt-1 inline-flex min-h-9 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+                    className="mt-1 inline-flex min-h-11 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
                   >
                     Try again
                   </button>
@@ -411,7 +418,7 @@ export function AskPanel({
                   <button
                     type="button"
                     onClick={() => void run(entry.question, entry.id)}
-                    className="inline-flex min-h-9 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+                    className="inline-flex min-h-11 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
                   >
                     Ask again
                   </button>
