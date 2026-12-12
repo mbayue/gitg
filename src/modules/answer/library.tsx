@@ -1,19 +1,17 @@
 import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/react-lang';
-import type { ReactNode } from 'react';
 import { z } from 'zod';
 import { DependencyBreakdownView } from './breakdown';
 import { DiagnosticGroupsView } from './diagnostic-groups';
 import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
 import { MissingAnalysis } from './parts';
+import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
 
 /**
  * The one `Answer` component library: the browser renders with it and the
  * server's committed spec is generated from it, so the two can never drift.
  *
  * The model chooses components and what each should show. Every fact on screen
- * is read from the stored `Analysis` by the component itself (ADR 0009). The
- * remaining data components are stubs for this walking skeleton while `Stack`,
- * `Stat`, `DependencyBreakdown` and `DiagnosticGroups` work.
+ * is read from the stored `Analysis` by the component itself (ADR 0009).
  */
 
 /** Short model-written labels. A digit here would look like a stated fact. */
@@ -40,14 +38,6 @@ const selector = z
   .max(80)
   .optional()
   .describe('An exact name to filter by, copied from the question. The component reads the rows.');
-
-function NotAvailable(): ReactNode {
-  return (
-    <p className="text-[var(--card-muted)] text-sm">
-      This part of the answer is not available in this version yet.
-    </p>
-  );
-}
 
 /** The schema is the rule; the renderer drops text that breaks it. */
 function readLabel(text: string): string | null {
@@ -158,7 +148,18 @@ export const PackageTable = defineComponent({
     nameContains: selector.describe('Only packages whose name contains this word.'),
     limit: rowLimit,
   }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return (
+      <PackageTableBody
+        facts={facts}
+        ecosystem={props.ecosystem}
+        nameContains={props.nameContains}
+        limit={props.limit}
+      />
+    );
+  },
 });
 
 /** `DependencyTable` — declared dependencies, optionally filtered. */
@@ -173,7 +174,20 @@ export const DependencyTable = defineComponent({
     packageName: selector.describe('Only dependencies declared by the package with this name.'),
     limit: rowLimit,
   }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return (
+      <DependencyTableBody
+        facts={facts}
+        name={props.name}
+        kind={props.kind}
+        ecosystem={props.ecosystem}
+        packageName={props.packageName}
+        limit={props.limit}
+      />
+    );
+  },
 });
 
 /** `TopDependencies` — dependencies shared by the most packages. */
@@ -182,7 +196,11 @@ export const TopDependencies = defineComponent({
   description:
     'Dependencies declared by the most packages, most shared first. Answer "which is shared the most" with this component.',
   props: z.object({ limit: rowLimit }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return <TopDependenciesBody facts={facts} limit={props.limit} />;
+  },
 });
 
 /** `DependencyBreakdown` — dependency mix as a bar chart. */
