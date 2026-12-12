@@ -211,12 +211,18 @@ describe('GET /analyses/:id/world', () => {
     const text = await response.text();
     expect(text.length).toBeLessThan(8 * 1024);
     const body = JSON.parse(text) as WorldBody;
-    expect(body.data.level).toBe('packages');
+    expect(body.data.level).toBe('folders');
     expect(body.data.islands.length).toBeGreaterThan(0);
-    // The fixture has one root Package and no workspace members with files, so
-    // its files are the repository root island until #61 adds the folder rule.
+    // One root Package and no workspace members: the World reads the folders.
     expect(body.data.islands.map((island) => island.kind)).toContain('root');
+    expect(
+      body.data.islands
+        .filter((island) => island.kind === 'folder')
+        .map((island) => island.label)
+        .sort(),
+    ).toEqual(['.github', 'assets', 'cmd', 'internal', 'services', 'src']);
     expect(body.data.islands.every((island) => island.files > 0)).toBe(true);
+    expect(body.data.bridges).toEqual([]);
     expect(body.meta.requestId).toBe(response.headers.get('x-request-id') ?? '');
   });
 

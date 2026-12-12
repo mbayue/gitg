@@ -98,7 +98,7 @@ export const worldSubfolderSchema = z.object({
 export const worldIslandSchema = z.object({
   key: z.string(),
   label: z.string(),
-  kind: z.enum(['package', 'folder', 'root', 'other']),
+  kind: z.enum(['package', 'folder', 'root', 'kind', 'other']),
   path: z.string(),
   files: z.number().int().nonnegative(),
   subfolders: z.array(worldSubfolderSchema),
