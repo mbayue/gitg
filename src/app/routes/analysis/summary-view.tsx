@@ -234,7 +234,16 @@ function DiagnosticsList({ rows }: { readonly rows: readonly SummaryDiagnosticRo
       {rows.length === 0 ? (
         <p className="text-[var(--card-muted)] text-sm">No analysis issues were reported.</p>
       ) : (
-        <ul className="border-[var(--card-line)] border-t">
+        // A large repository can report hundreds of diagnostics. They scroll
+        // inside a bounded, keyboard-focusable region so the page keeps a
+        // normal height: a page tens of thousands of pixels tall could not be
+        // painted fast enough and flashed blank on fast scrolling.
+        <ul
+          aria-label={`${rows.length.toLocaleString()} diagnostics`}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
+          tabIndex={0}
+          className="max-h-[32rem] overflow-y-auto overscroll-contain border-[var(--card-line)] border-y"
+        >
           {rows.map((row) => (
             <li
               key={`${row.code}\u0000${row.path ?? ''}\u0000${row.message}`}

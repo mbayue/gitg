@@ -3,6 +3,7 @@ import { Client } from 'pg';
 import type { AnalysisView } from '@/api/contracts';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
 import { analyzeMockRepository, startAnalysis, waitForAnalysis } from './helpers';
+import { completedAnalysis, stubAnalysis } from './view-fixtures';
 
 /**
  * The summary screen, end to end against the real API and the stored analysis.
@@ -208,5 +209,36 @@ test.describe('analysis summary', () => {
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(dark).toBeLessThanOrEqual(0);
+  });
+
+  test('keeps a normal page height when an analysis reports hundreds of diagnostics', async ({
+    page,
+  }) => {
+    // react/react reports 941 diagnostics; listed in full they made the page
+    // over 100,000 px tall, which flashed blank on fast scrolling.
+    const view = {
+      ...completedAnalysis(),
+      diagnostics: Array.from({ length: 900 }, (_, index) => ({
+        path: `packages/app/src/file-${index}.js`,
+        code: 'source_parse_partial',
+        message: `Parsed with recovery ${index}`,
+      })),
+    };
+    await stubAnalysis(page, view);
+    await page.goto(`/analyses/${view.id}`);
+
+    const list = page.getByRole('list', { name: '900 diagnostics' });
+    await expect(list).toBeVisible();
+    await expect(list.getByRole('listitem')).toHaveCount(900);
+
+    const heights = await page.evaluate(() => ({
+      page: document.documentElement.scrollHeight,
+      viewport: window.innerHeight,
+    }));
+    expect(heights.page).toBeLessThan(heights.viewport * 4);
+
+    // The last diagnostic is still reachable by scrolling the list itself.
+    await list.getByText('Parsed with recovery 899').scrollIntoViewIfNeeded();
+    await expect(list.getByText('Parsed with recovery 899')).toBeVisible();
   });
 });
