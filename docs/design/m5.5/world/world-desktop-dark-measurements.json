@@ -198,8 +198,8 @@
     "labels": [
       {
         "label": "src11 files",
-        "x": 695.5,
-        "y": 316.8,
+        "x": 695.8,
+        "y": 316.9,
         "width": 73.8,
         "height": 52.3
       },
@@ -213,13 +213,13 @@
       {
         "label": "services3 files",
         "x": 294.8,
-        "y": 485.1,
+        "y": 485.2,
         "width": 69.6,
         "height": 52.3
       },
       {
         "label": ".github",
-        "x": 669.2,
+        "x": 669.4,
         "y": 120,
         "width": 58.9,
         "height": 44
