@@ -152,14 +152,18 @@ describe('the Answer component library', () => {
     expect(window.hidden).toBe(3);
   });
 
-  it('names all ten Answer components in the committed spec', () => {
+  it('names all fourteen Answer components in the committed spec', () => {
     expect(Object.keys(answerLibrarySpec.components).sort()).toEqual(
       [
+        'BridgeTable',
         'DependencyBreakdown',
         'DependencyTable',
         'DiagnosticGroups',
+        'Focus',
         'FollowUps',
+        'Haze',
         'Heading',
+        'IslandTable',
         'Note',
         'PackageTable',
         'Stack',

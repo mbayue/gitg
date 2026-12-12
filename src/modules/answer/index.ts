@@ -17,7 +17,14 @@ export {
   truncationNotice,
   useAnswerFacts,
 } from './facts';
-export { answerLibrary, answerPromptOptions } from './library';
+export {
+  answerLibrary,
+  answerPromptOptions,
+  BridgeTable,
+  Focus,
+  Haze,
+  IslandTable,
+} from './library';
 export {
   type DependencyFilter,
   type DependencyTableProps,
@@ -33,3 +40,8 @@ export {
   type SharedDependency,
   sharedDependencies,
 } from './tables';
+export {
+  BridgeTableView,
+  findIsland,
+  IslandTableView,
+} from './world-parts';

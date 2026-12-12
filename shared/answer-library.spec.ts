@@ -11,7 +11,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
   components: {
     Stack: {
       signature:
-        'Stack(children: (Heading | Note | Stat | PackageTable | DependencyTable | TopDependencies | DependencyBreakdown | DiagnosticGroups | FollowUps)[])',
+        'Stack(children: (Heading | Note | Stat | PackageTable | DependencyTable | TopDependencies | DependencyBreakdown | DiagnosticGroups | Focus | Haze | IslandTable | BridgeTable | FollowUps)[])',
       description: 'The root of every answer. Stacks the answer components top to bottom.',
     },
     Heading: {
@@ -54,6 +54,26 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       description:
         'Diagnostics from parsing, grouped by code with example paths. Use when the question asks what went wrong.',
     },
+    Focus: {
+      signature:
+        'Focus(subject: string, direction?: "dependents" | "dependencies" | "largest" | "island")',
+      description:
+        'Point the World at one subject: the dependents of a named island, what a named island depends on, the largest islands, or one named island. It never writes coordinates.',
+    },
+    Haze: {
+      signature: 'Haze(what: "diagnostics")',
+      description: 'Haze the islands that hold diagnostics. Do not write paths or counts.',
+    },
+    IslandTable: {
+      signature: 'IslandTable(island?: string, limit?: number)',
+      description:
+        'A table of islands with their file counts, read from the World. Name one island to show what it contains instead.',
+    },
+    BridgeTable: {
+      signature: 'BridgeTable(island?: string, direction?: "in" | "out" | "both")',
+      description:
+        'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on.',
+    },
     FollowUps: {
       signature: 'FollowUps(questions: string[])',
       description:
@@ -91,6 +111,18 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       DiagnosticGroups: {
         $ref: '#/$defs/DiagnosticGroups',
       },
+      Focus: {
+        $ref: '#/$defs/Focus',
+      },
+      Haze: {
+        $ref: '#/$defs/Haze',
+      },
+      IslandTable: {
+        $ref: '#/$defs/IslandTable',
+      },
+      BridgeTable: {
+        $ref: '#/$defs/BridgeTable',
+      },
       FollowUps: {
         $ref: '#/$defs/FollowUps',
       },
@@ -105,6 +137,10 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       'TopDependencies',
       'DependencyBreakdown',
       'DiagnosticGroups',
+      'Focus',
+      'Haze',
+      'IslandTable',
+      'BridgeTable',
       'FollowUps',
     ],
     additionalProperties: false,
@@ -139,6 +175,18 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
                 },
                 {
                   $ref: '#/$defs/DiagnosticGroups',
+                },
+                {
+                  $ref: '#/$defs/Focus',
+                },
+                {
+                  $ref: '#/$defs/Haze',
+                },
+                {
+                  $ref: '#/$defs/IslandTable',
+                },
+                {
+                  $ref: '#/$defs/BridgeTable',
                 },
                 {
                   $ref: '#/$defs/FollowUps',
@@ -295,6 +343,71 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         additionalProperties: false,
         description:
           'Diagnostics from parsing, grouped by code with example paths. Use when the question asks what went wrong.',
+      },
+      Focus: {
+        type: 'object',
+        properties: {
+          subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80,
+          },
+          direction: {
+            type: 'string',
+            enum: ['dependents', 'dependencies', 'largest', 'island'],
+          },
+        },
+        required: ['subject'],
+        additionalProperties: false,
+        description:
+          'Point the World at one subject: the dependents of a named island, what a named island depends on, the largest islands, or one named island. It never writes coordinates.',
+      },
+      Haze: {
+        type: 'object',
+        properties: {
+          what: {
+            type: 'string',
+            enum: ['diagnostics'],
+          },
+        },
+        required: ['what'],
+        additionalProperties: false,
+        description: 'Haze the islands that hold diagnostics. Do not write paths or counts.',
+      },
+      IslandTable: {
+        type: 'object',
+        properties: {
+          island: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80,
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
+          },
+        },
+        additionalProperties: false,
+        description:
+          'A table of islands with their file counts, read from the World. Name one island to show what it contains instead.',
+      },
+      BridgeTable: {
+        type: 'object',
+        properties: {
+          island: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80,
+          },
+          direction: {
+            type: 'string',
+            enum: ['in', 'out', 'both'],
+          },
+        },
+        additionalProperties: false,
+        description:
+          'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on.',
       },
       FollowUps: {
         type: 'object',

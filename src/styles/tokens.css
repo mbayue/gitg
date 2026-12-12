@@ -188,3 +188,24 @@
     }
   }
 }
+
+/* World labels sit over the canvas; the engine toggles these state classes. */
+.world-label {
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+[data-theme="light"] .world-label {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.world-label-dim {
+  opacity: 0.38;
+}
+.world-label-glow .world-badge {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.world-label-fog .world-badge {
+  border-color: transparent;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
