@@ -2,24 +2,69 @@ import { describe, expect, it } from 'bun:test';
 import { createParser, Renderer } from '@openuidev/react-lang';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { WorldView } from '@/api/contracts';
 import { AnswerFactsProvider, answerLibrary } from '@/modules/answer';
 import {
   mostDependedOn,
   programForTemplate,
   questionForTemplate,
+  sceneForTemplate,
   starterTemplates,
   templateForIsland,
   type WorldQuestionTemplate,
 } from '@/modules/world';
 import { VIEW, WORLD } from './fixtures';
 
-function render(program: string): string {
-  return renderToStaticMarkup(<Program program={program} />);
+/** A single-package repository: folders joined by weighted import bridges. */
+const FOLDER_WORLD: WorldView = {
+  level: 'folders',
+  islands: [
+    {
+      key: 'folder:test',
+      label: 'test',
+      kind: 'folder',
+      path: 'test',
+      files: 180,
+      subfolders: [],
+    },
+    {
+      key: 'folder:example',
+      label: 'example',
+      kind: 'folder',
+      path: 'example',
+      files: 47,
+      subfolders: [],
+    },
+    {
+      key: 'folder:src',
+      label: 'src',
+      kind: 'folder',
+      path: 'src',
+      files: 40,
+      subfolders: [{ path: 'src/lib', label: 'lib', files: 30 }],
+    },
+  ],
+  bridges: [
+    { from: 'folder:test', to: 'folder:src', weight: 178 },
+    { from: 'folder:example', to: 'folder:src', weight: 40 },
+  ],
+  diagnosticsByIsland: [],
+  truncated: false,
+};
+
+function render(program: string, world: WorldView = WORLD): string {
+  return renderToStaticMarkup(<Program program={program} world={world} />);
 }
 
-function Program({ program }: { readonly program: string }): ReactElement {
+function Program({
+  program,
+  world,
+}: {
+  readonly program: string;
+  readonly world: WorldView;
+}): ReactElement {
   return (
-    <AnswerFactsProvider view={VIEW} ask={() => undefined} world={WORLD}>
+    <AnswerFactsProvider view={VIEW} ask={() => undefined} world={world}>
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>
   );
@@ -108,7 +153,7 @@ describe('the fixed question menu', () => {
   it('picks four deterministic starters with the most depended-on island first', () => {
     const starters = starterTemplates(WORLD);
     expect(mostDependedOn(WORLD)?.key).toBe(MINI.key);
-    expect(starters.map(questionForTemplate)).toEqual([
+    expect(starters.map((template) => questionForTemplate(template, 'packages'))).toEqual([
       'Who depends on @zod/mini?',
       'Where do the most files live?',
       'What went wrong during parsing?',
@@ -118,5 +163,52 @@ describe('the fixed question menu', () => {
     for (const template of starters) {
       expect(parseErrors(programFor(template))).toBe(0);
     }
+  });
+});
+
+describe('the folder World starters', () => {
+  it('asks where files live, which folders import each other, diagnostics and the largest folder', () => {
+    const starters = starterTemplates(FOLDER_WORLD);
+
+    expect(starters.map((template) => questionForTemplate(template, 'folders'))).toEqual([
+      'Where do the most files live?',
+      'Which folders import each other most?',
+      'What went wrong during parsing?',
+      'What does test contain?',
+    ]);
+    for (const template of starters) {
+      expect(parseErrors(programFor(template))).toBe(0);
+    }
+  });
+});
+
+describe('the imports most template', () => {
+  it('writes a program that lists the bridges, heaviest first', () => {
+    const program = programFor({ kind: 'imports' });
+    expect(parseErrors(program)).toBe(0);
+
+    const html = render(program, FOLDER_WORLD);
+    expect(html).toContain('Bridges between islands');
+    expect(html).toContain('2 bridges.');
+    expect(html).toContain('Imports');
+    expect(html.indexOf('>test<')).toBeLessThan(html.indexOf('>example<'));
+    expect(html).toContain('178');
+  });
+
+  it('stages the heaviest bridge: its two islands and its lane', () => {
+    const scene = sceneForTemplate(FOLDER_WORLD, { kind: 'imports' });
+
+    expect([...scene.focus].sort()).toEqual(['folder:src', 'folder:test']);
+    expect([...scene.litBridges]).toEqual([0]);
+    expect(scene.dim).toBe(true);
+    expect(scene.fog.size).toBe(0);
+  });
+
+  it('leaves the camera still when the World has no bridges', () => {
+    const scene = sceneForTemplate({ ...FOLDER_WORLD, bridges: [] }, { kind: 'imports' });
+
+    expect(scene.focus.size).toBe(0);
+    expect(scene.dim).toBe(false);
+    expect(scene.litBridges.size).toBe(0);
   });
 });

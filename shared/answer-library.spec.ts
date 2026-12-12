@@ -76,9 +76,9 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
     },
     FollowUps: {
       signature:
-        'FollowUps(questions: {kind: "dependencies" | "dependents" | "contains" | "largest" | "diagnostics", island?: string}[])',
+        'FollowUps(questions: {kind: "dependencies" | "dependents" | "contains" | "largest" | "imports" | "diagnostics", island?: string}[])',
       description:
-        'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
+        'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest, imports and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
     },
   },
   schema: {
@@ -422,7 +422,14 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
               properties: {
                 kind: {
                   type: 'string',
-                  enum: ['dependencies', 'dependents', 'contains', 'largest', 'diagnostics'],
+                  enum: [
+                    'dependencies',
+                    'dependents',
+                    'contains',
+                    'largest',
+                    'imports',
+                    'diagnostics',
+                  ],
                 },
                 island: {
                   type: 'string',
@@ -438,7 +445,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         required: ['questions'],
         additionalProperties: false,
         description:
-          'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
+          'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest, imports and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
       },
     },
   },
@@ -451,7 +458,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
       'The World is already on screen. Focus points it at one subject (the dependents of a named island, what it depends on, the largest islands, or one island) and Haze shows where parsing went wrong. Stage directions name what to show, never where to draw it; a program with none leaves the World as it is.',
       'Use IslandTable for islands and their file counts, or one island’s sub-folders, and BridgeTable for what depends on or is depended on by an island. In a folder World the bridge weight is a count of imports.',
-      'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest or diagnostics) plus the island name copied from the question for the island kinds.',
+      'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest, imports or diagnostics) plus the island name copied from the question for the island kinds.',
       'Copy an island name only from the question; never invent one. An island the World does not hold is dropped.',
       'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
       'Keep every Heading, Note and label short and free of digits.',

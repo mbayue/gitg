@@ -255,7 +255,7 @@ export function WorldView({
   const askTemplate = useCallback(
     (template: WorldQuestionTemplate): void => {
       if (world === undefined) return;
-      const asked = questionForTemplate(template);
+      const asked = questionForTemplate(template, world.level);
       addEntry({
         question: asked,
         program: programForTemplate(view, template),
@@ -380,11 +380,11 @@ export function WorldView({
     void askTyped(asked, activeScene);
   }
 
-  const asked = new Set(entries.map((entry) => entry.question));
+  const asked = useMemo(() => new Set(entries.map((entry) => entry.question)), [entries]);
   const nextQuestions = starters
     .map((template) => ({
       template,
-      question: questionForTemplate(template),
+      question: questionForTemplate(template, world?.level),
     }))
     .filter((starter) => !asked.has(starter.question))
     .slice(0, 3);
@@ -462,6 +462,7 @@ export function WorldView({
           entry={active}
           notice={notice}
           misses={stagePlan?.misses ?? NO_MISSES}
+          asked={asked}
           onStage={(result) => handleParseResult(active.id, result)}
           onRetry={(entry) => void askTyped(entry.question, entry.scene, entry.id)}
           onStop={(entry) => controllersRef.current.get(entry.id)?.abort()}
@@ -567,6 +568,7 @@ function AnswerCard({
   entry,
   notice,
   misses,
+  asked,
   onStage,
   onRetry,
   onStop,
@@ -579,6 +581,7 @@ function AnswerCard({
   readonly entry: WorldAnswer;
   readonly notice: Notice | null;
   readonly misses: readonly string[];
+  readonly asked: ReadonlySet<string>;
   readonly onStage: (result: ParseResult | null) => void;
   readonly onRetry: (entry: WorldAnswer) => void;
   readonly onStop: (entry: WorldAnswer) => void;
@@ -658,6 +661,7 @@ function AnswerCard({
           ask={onAsk}
           askTemplate={onAskTemplate}
           world={world ?? null}
+          asked={asked}
         >
           <Renderer
             response={entry.program}

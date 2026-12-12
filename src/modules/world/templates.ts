@@ -1,5 +1,17 @@
-import type { AnalysisPackage, AnalysisView, WorldIsland, WorldView } from '@/api/contracts';
-import { packageLabel, type QuestionKind, questionFor } from '@/modules/answer';
+import type {
+  AnalysisPackage,
+  AnalysisView,
+  WorldBridge,
+  WorldIsland,
+  WorldView,
+} from '@/api/contracts';
+import {
+  islandQuestionKind,
+  packageLabel,
+  type QuestionKind,
+  questionFor,
+  type WorldLevel,
+} from '@/modules/answer';
 import type { WorldScene } from './engine';
 
 /**
@@ -19,14 +31,14 @@ export interface WorldQuestionTemplate {
 
 /** The template an Island tap asks: what it depends on, or what it contains. */
 export function templateForIsland(island: WorldIsland): WorldQuestionTemplate {
-  if (island.kind === 'package' || island.kind === 'root') {
-    return { kind: 'dependencies', island };
-  }
-  return { kind: 'contains', island };
+  return { kind: islandQuestionKind(island), island };
 }
 
-export function questionForTemplate(template: WorldQuestionTemplate): string {
-  return questionFor(template.kind, template.island?.label);
+export function questionForTemplate(
+  template: WorldQuestionTemplate,
+  level: WorldLevel = 'folders',
+): string {
+  return questionFor(template.kind, template.island?.label, level);
 }
 
 /** The `AnalysisPackage` an Island stands for, if the stored analysis names one. */
@@ -89,6 +101,11 @@ export function programForTemplate(view: AnalysisView, template: WorldQuestionTe
         ['h', 'Heading("Largest islands")'],
         ['t', 'IslandTable()'],
       ]);
+    case 'imports':
+      return program([
+        ['h', 'Heading("Bridges between islands")'],
+        ['t', 'BridgeTable()'],
+      ]);
     case 'diagnostics':
       return program([
         ['h', 'Heading("Parsing diagnostics")'],
@@ -120,7 +137,9 @@ export function mostDependedOn(world: WorldView): WorldIsland | undefined {
 
 /**
  * The four starters for this World, chosen deterministically from its data.
- * Every one is a fixed template, so tapping it costs no model call.
+ * A package World leads with the most depended-on Package; a folder World asks
+ * which folders import each other most. Every one is a fixed template, so
+ * tapping it costs no model call.
  */
 export function starterTemplates(world: WorldView): WorldQuestionTemplate[] {
   const islands = [...world.islands].sort(
@@ -130,18 +149,43 @@ export function starterTemplates(world: WorldView): WorldQuestionTemplate[] {
   const dependedOn = mostDependedOn(world);
   const templates: WorldQuestionTemplate[] = [];
 
-  if (dependedOn !== undefined) templates.push({ kind: 'dependents', island: dependedOn });
-  templates.push({ kind: 'largest' });
+  if (world.level === 'packages') {
+    if (dependedOn !== undefined) templates.push({ kind: 'dependents', island: dependedOn });
+    templates.push({ kind: 'largest' });
+  } else {
+    templates.push({ kind: 'largest' });
+    templates.push({ kind: 'imports' });
+  }
   templates.push({ kind: 'diagnostics' });
   if (largest !== undefined) templates.push(templateForIsland(largest));
 
   const seen = new Set<string>();
   return templates.filter((template) => {
-    const question = questionForTemplate(template);
+    const question = questionForTemplate(template, world.level);
     if (seen.has(question)) return false;
     seen.add(question);
     return true;
   });
+}
+
+/** The bridge to lead with: heaviest first, then the earliest in the World. */
+function heaviestBridge(
+  world: WorldView,
+): { readonly bridge: WorldBridge; readonly index: number } | undefined {
+  const [first] = world.bridges;
+  if (first === undefined) return undefined;
+  let best = { bridge: first, index: 0 };
+  for (let index = 1; index < world.bridges.length; index += 1) {
+    const bridge = world.bridges[index];
+    if (bridge === undefined) continue;
+    const heavier =
+      bridge.weight > best.bridge.weight ||
+      (bridge.weight === best.bridge.weight &&
+        (bridge.from.localeCompare(best.bridge.from) < 0 ||
+          (bridge.from === best.bridge.from && bridge.to.localeCompare(best.bridge.to) < 0)));
+    if (heavier) best = { bridge, index };
+  }
+  return best;
 }
 
 /**
@@ -172,6 +216,14 @@ export function sceneForTemplate(world: WorldView, template: WorldQuestionTempla
     case 'contains':
       if (island !== undefined) focus.add(island.key);
       break;
+    case 'imports': {
+      const heaviest = heaviestBridge(world);
+      if (heaviest === undefined) break;
+      focus.add(heaviest.bridge.from);
+      focus.add(heaviest.bridge.to);
+      litBridges.add(heaviest.index);
+      break;
+    }
     case 'largest': {
       const largest = [...world.islands]
         .sort((left, right) => right.files - left.files || left.key.localeCompare(right.key))

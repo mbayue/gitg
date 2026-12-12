@@ -1,5 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type { WorldIsland, WorldView } from '@/api/contracts';
 import { analyzeMockRepository } from './helpers';
+import { FOLDER_WORLD, PACKAGE_WORLD } from './world-fixtures';
 
 /**
  * The World, end to end: the summary stays untouched until Ask gitg is pressed,
@@ -8,11 +10,7 @@ import { analyzeMockRepository } from './helpers';
  */
 
 interface WorldBody {
-  readonly data: {
-    readonly level: string;
-    readonly islands: ReadonlyArray<{ readonly key: string; readonly label: string }>;
-    readonly bridges: ReadonlyArray<{ readonly from: string; readonly to: string }>;
-  };
+  readonly data: WorldView;
 }
 
 async function openWorld(page: import('@playwright/test').Page): Promise<void> {
@@ -205,4 +203,279 @@ test('the starters are fixed templates that cost no model call', async ({ page, 
   const card = page.getByRole('region', { name: 'Answer' });
   await expect(card.getByRole('heading', { name: 'Parsing diagnostics' })).toBeVisible();
   expect(asks).toEqual([]);
+});
+
+function nextQuestions(page: Page): Locator {
+  return page.getByRole('region', { name: 'Next questions' });
+}
+
+function largestIsland(world: WorldView): WorldIsland {
+  const island = [...world.islands].sort(
+    (left, right) => right.files - left.files || left.key.localeCompare(right.key),
+  )[0];
+  if (island === undefined) throw new Error('the fixture World has no islands');
+  return island;
+}
+
+function heaviestBridge(world: WorldBody['data']): { from: string; to: string } {
+  const [first] = world.bridges;
+  if (first === undefined) throw new Error('the fixture World has no bridges');
+  return world.bridges.reduce(
+    (best, bridge) => (bridge.weight > best.weight ? bridge : best),
+    first,
+  );
+}
+
+test('chooses folder starters from the World data, with the imports question', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  const response = await request.get(`/api/v1/analyses/${analysis.id}/world`);
+  const world = ((await response.json()) as WorldBody).data;
+  const largest = largestIsland(world);
+
+  await page.goto(`/analyses/${analysis.id}`);
+  await openWorld(page);
+
+  const asks: string[] = [];
+  page.on('request', (outgoing) => {
+    if (outgoing.method() === 'POST' && outgoing.url().endsWith('/ask')) asks.push(outgoing.url());
+  });
+
+  const starters = nextQuestions(page);
+  await expect(starters.getByRole('button')).toHaveText([
+    'Where do the most files live?',
+    'Which folders import each other most?',
+    'What went wrong during parsing?',
+  ]);
+
+  await starters.getByRole('button', { name: 'Which folders import each other most?' }).click();
+  const card = page.getByRole('region', { name: 'Answer' });
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Bridges between islands', exact: true }),
+  ).toBeVisible();
+  // `mock/gitg` has folder islands but no bridges, so the card says so.
+  await expect(card.getByText('No bridges join these islands.')).toBeVisible();
+
+  // The tapped starter leaves the strip, and the largest folder question follows.
+  await expect(
+    starters.getByRole('button', { name: 'Which folders import each other most?' }),
+  ).toHaveCount(0);
+  await expect(
+    starters.getByRole('button', { name: `What does ${largest.label} contain?` }),
+  ).toBeVisible();
+  expect(asks).toEqual([]);
+});
+
+test('chooses package starters from the World data, not the folder ones', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  await page.route(`**/api/v1/analyses/${analysis.id}/world`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: PACKAGE_WORLD }),
+    }),
+  );
+
+  await page.goto(`/analyses/${analysis.id}`);
+  await openWorld(page);
+
+  const asks: string[] = [];
+  page.on('request', (outgoing) => {
+    if (outgoing.method() === 'POST' && outgoing.url().endsWith('/ask')) asks.push(outgoing.url());
+  });
+
+  const starters = nextQuestions(page);
+  await expect(starters.getByRole('button')).toHaveText([
+    'Who depends on @scope/core?',
+    'Where do the most files live?',
+    'What went wrong during parsing?',
+  ]);
+
+  await starters.getByRole('button', { name: 'Who depends on @scope/core?' }).click();
+  const card = page.getByRole('region', { name: 'Answer' });
+  await expect(
+    card.getByRole('heading', { level: 2, name: 'Who depends on @scope/core?', exact: true }),
+  ).toBeVisible();
+  await expect(card.getByText('3 packages.')).toBeVisible();
+
+  await expect(
+    starters.getByRole('button', { name: 'What does @scope/core depend on?' }),
+  ).toBeVisible();
+  expect(asks).toEqual([]);
+});
+
+test('taps an Island row and a bridge row without a model call', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  const world = FOLDER_WORLD;
+  const largest = largestIsland(world);
+  const heaviest = heaviestBridge(world);
+  const labels = new Map(world.islands.map((island) => [island.key, island.label]));
+  const fromLabel = labels.get(heaviest.from) ?? heaviest.from;
+  await page.route(`**/api/v1/analyses/${analysis.id}/world`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: world }),
+    }),
+  );
+
+  await page.goto(`/analyses/${analysis.id}`);
+  await openWorld(page);
+  const asks: string[] = [];
+  page.on('request', (outgoing) => {
+    if (outgoing.method() === 'POST' && outgoing.url().endsWith('/ask')) asks.push(outgoing.url());
+  });
+  const card = page.getByRole('region', { name: 'Answer' });
+
+  await nextQuestions(page).getByRole('button', { name: 'Where do the most files live?' }).click();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+  ).toBeVisible();
+  await card.getByRole('row', { name: `Ask: What does ${largest.label} contain?` }).click();
+  await expect(
+    card.getByRole('heading', {
+      level: 2,
+      name: `What does ${largest.label} contain?`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Inside the island', exact: true }),
+  ).toBeVisible();
+
+  await nextQuestions(page)
+    .getByRole('button', { name: 'Which folders import each other most?' })
+    .click();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Bridges between islands', exact: true }),
+  ).toBeVisible();
+  await expect(card.getByText('2 bridges.')).toBeVisible();
+  await card.getByRole('row', { name: `Ask: What does ${fromLabel} depend on?` }).click();
+  await expect(
+    card.getByRole('heading', {
+      level: 2,
+      name: `What does ${fromLabel} depend on?`,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Bridges out of the island', exact: true }),
+  ).toBeVisible();
+
+  expect(asks).toEqual([]);
+});
+
+test('the history strip restores the exact World and card with no model call', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  const response = await request.get(`/api/v1/analyses/${analysis.id}/world`);
+  const world = ((await response.json()) as WorldBody).data;
+  const lit = Math.min(3, world.islands.length);
+  const dimmed = world.islands.length - lit;
+
+  await page.goto(`/analyses/${analysis.id}`);
+  await openWorld(page);
+  const asks: string[] = [];
+  page.on('request', (outgoing) => {
+    if (outgoing.method() === 'POST' && outgoing.url().endsWith('/ask')) asks.push(outgoing.url());
+  });
+  const card = page.getByRole('region', { name: 'Answer' });
+
+  await nextQuestions(page).getByRole('button', { name: 'Where do the most files live?' }).click();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+  ).toBeVisible();
+  await expect(card.getByText('Written by gitg')).toBeVisible();
+  await expect(page.locator('.world-label-glow')).toHaveCount(lit);
+  await expect(page.locator('.world-label-dim')).toHaveCount(dimmed);
+  await card.getByText('Show the program').click();
+  await expect(card.locator('pre')).toContainText('IslandTable()');
+
+  await page.getByLabel('Your question').fill('How many files were indexed?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(card.getByRole('heading', { name: 'Files indexed', level: 3 })).toBeVisible();
+  await expect(card.getByText('Written by the model')).toBeVisible();
+  expect(asks).toHaveLength(1);
+
+  await page.getByRole('button', { name: /^v1Where do the most files live\?$/ }).click();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+  ).toBeVisible();
+  await expect(card.getByText('Written by gitg')).toBeVisible();
+  await expect(page.locator('.world-label-glow')).toHaveCount(lit);
+  await expect(page.locator('.world-label-dim')).toHaveCount(dimmed);
+  expect(asks).toHaveLength(1);
+
+  await page.getByRole('button', { name: /^v2How many files were indexed\?$/ }).click();
+  await expect(card.getByRole('heading', { name: 'Files indexed', level: 3 })).toBeVisible();
+  await expect(card.getByText('Written by the model')).toBeVisible();
+  expect(asks).toHaveLength(1);
+});
+
+test('a refresh clears the history and sends nothing', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  await page.goto(`/analyses/${analysis.id}`);
+  await openWorld(page);
+  await nextQuestions(page).getByRole('button', { name: 'Where do the most files live?' }).click();
+  await expect(
+    page.getByRole('button', { name: /^v1Where do the most files live\?$/ }),
+  ).toBeVisible();
+
+  const asks: string[] = [];
+  page.on('request', (outgoing) => {
+    if (outgoing.method() === 'POST' && outgoing.url().endsWith('/ask')) asks.push(outgoing.url());
+  });
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+  await openWorld(page);
+
+  await expect(page.getByRole('button', { name: /^v1/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^v0Summary$/ })).toBeVisible();
+  expect(asks).toEqual([]);
+});
+
+test('a follow-up chip answers from the template and is not offered again', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  await page.goto(`/analyses/${analysis.id}`);
+  await openWorld(page);
+  const asks: string[] = [];
+  page.on('request', (outgoing) => {
+    if (outgoing.method() === 'POST' && outgoing.url().endsWith('/ask')) asks.push(outgoing.url());
+  });
+  const card = page.getByRole('region', { name: 'Answer' });
+  const starters = nextQuestions(page);
+
+  await page.getByLabel('Your question').fill('How many files were indexed?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(card.getByRole('heading', { name: 'Files indexed', level: 3 })).toBeVisible();
+  expect(asks).toHaveLength(1);
+
+  await card.getByRole('button', { name: 'What went wrong during parsing?' }).click();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Parsing diagnostics', exact: true }),
+  ).toBeVisible();
+  expect(asks).toHaveLength(1);
+  await expect(
+    starters.getByRole('button', { name: 'What went wrong during parsing?' }),
+  ).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^v1How many files were indexed\?$/ }).click();
+  await expect(card.getByRole('button', { name: 'What went wrong during parsing?' })).toHaveCount(
+    0,
+  );
+  await card.getByRole('button', { name: 'Where do the most files live?' }).click();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+  ).toBeVisible();
+  expect(asks).toHaveLength(1);
 });

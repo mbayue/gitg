@@ -119,7 +119,7 @@ export const Note = defineComponent({
 export const FollowUps = defineComponent({
   name: 'FollowUps',
   description:
-    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
+    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest, imports and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
   props: z.object({
     questions: z
       .array(questionTemplateSchema)
@@ -129,7 +129,10 @@ export const FollowUps = defineComponent({
   }),
   component: ({ props }) => {
     const facts = useAnswerFacts();
-    const questions = resolveQuestions(facts?.world ?? null, props.questions);
+    const resolved = resolveQuestions(facts?.world ?? null, props.questions);
+    // A chip never repeats a question already asked in this visit.
+    const asked = facts?.asked;
+    const questions = asked === undefined ? resolved : resolved.filter((q) => !asked.has(q.label));
     if (questions.length === 0) return null;
     return (
       <ul className="flex flex-wrap gap-2">
@@ -370,7 +373,7 @@ export const answerPromptOptions: PromptOptions = {
     'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
     'The World is already on screen. Focus points it at one subject (the dependents of a named island, what it depends on, the largest islands, or one island) and Haze shows where parsing went wrong. Stage directions name what to show, never where to draw it; a program with none leaves the World as it is.',
     'Use IslandTable for islands and their file counts, or one island’s sub-folders, and BridgeTable for what depends on or is depended on by an island. In a folder World the bridge weight is a count of imports.',
-    'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest or diagnostics) plus the island name copied from the question for the island kinds.',
+    'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest, imports or diagnostics) plus the island name copied from the question for the island kinds.',
     'Copy an island name only from the question; never invent one. An island the World does not hold is dropped.',
     'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
     'Keep every Heading, Note and label short and free of digits.',

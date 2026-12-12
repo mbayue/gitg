@@ -13,10 +13,14 @@ export const QUESTION_KINDS = [
   'dependents',
   'contains',
   'largest',
+  'imports',
   'diagnostics',
 ] as const;
 
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
+
+/** The level a World draws, which decides the folders/packages wording. */
+export type WorldLevel = WorldView['level'];
 
 /** The wire shape of one chip: a kind and the Island the model named. */
 export const questionTemplateSchema = z.object({
@@ -29,7 +33,7 @@ export const questionTemplateSchema = z.object({
     .max(80)
     .optional()
     .describe(
-      'The Island name copied from the question. Required for dependencies, dependents and contains; omit it for largest and diagnostics.',
+      'The Island name copied from the question. Required for dependencies, dependents and contains; omit it for largest, imports and diagnostics.',
     ),
 });
 
@@ -47,13 +51,22 @@ export interface AskedQuestion extends QuestionRequest {
   readonly label: string;
 }
 
-/** `largest` and `diagnostics` ask about the whole World, not one Island. */
+/** `largest`, `imports` and `diagnostics` ask about the whole World, not one Island. */
 export function needsIsland(kind: QuestionKind): boolean {
-  return kind !== 'largest' && kind !== 'diagnostics';
+  return kind !== 'largest' && kind !== 'imports' && kind !== 'diagnostics';
+}
+
+/** The fixed question an Island tap asks: what it depends on, or what it contains. */
+export function islandQuestionKind(island: Pick<WorldIsland, 'kind'>): QuestionKind {
+  return island.kind === 'package' || island.kind === 'root' ? 'dependencies' : 'contains';
 }
 
 /** gitg's own wording for one question; the model never writes it. */
-export function questionFor(kind: QuestionKind, islandLabel?: string): string {
+export function questionFor(
+  kind: QuestionKind,
+  islandLabel?: string,
+  level: WorldLevel = 'folders',
+): string {
   const subject = islandLabel ?? 'the repository';
   switch (kind) {
     case 'dependencies':
@@ -64,6 +77,10 @@ export function questionFor(kind: QuestionKind, islandLabel?: string): string {
       return `What does ${subject} contain?`;
     case 'largest':
       return 'Where do the most files live?';
+    case 'imports':
+      return level === 'packages'
+        ? 'Which packages depend on each other most?'
+        : 'Which folders import each other most?';
     case 'diagnostics':
       return 'What went wrong during parsing?';
   }
@@ -108,7 +125,7 @@ export function resolveQuestions(
       : undefined;
     if (needsIsland(kind) && found === undefined) continue;
 
-    const label = questionFor(kind, found?.label);
+    const label = questionFor(kind, found?.label, world?.level);
     if (seen.has(label)) continue;
     seen.add(label);
     asked.push({

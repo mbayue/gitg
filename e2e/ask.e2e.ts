@@ -56,20 +56,6 @@ async function readWorld(request: APIRequestContext, analysisId: string): Promis
   return body.data;
 }
 
-/** The Island the fixed starters pick first: most dependents, then largest. */
-function mostDependedOn(world: WorldView): WorldIsland {
-  const incoming = new Map<string, number>();
-  for (const bridge of world.bridges) incoming.set(bridge.to, (incoming.get(bridge.to) ?? 0) + 1);
-  const island = [...world.islands].sort(
-    (left, right) =>
-      (incoming.get(right.key) ?? 0) - (incoming.get(left.key) ?? 0) ||
-      right.files - left.files ||
-      left.key.localeCompare(right.key),
-  )[0];
-  if (island === undefined) throw new Error('the fixture World has no islands');
-  return island;
-}
-
 function largestIsland(world: WorldView): WorldIsland {
   const island = [...world.islands].sort(
     (left, right) => right.files - left.files || left.key.localeCompare(right.key),
@@ -122,36 +108,17 @@ for (const theme of ['light', 'dark'] as const) {
       expect(externalRequests).toEqual([]);
     });
 
-    test('answers every fixed starter without a model call', async ({ page, request }) => {
+    test('answers every fixed folder starter without a model call', async ({ page, request }) => {
       const analysis = await analyzeMockRepository(request);
       const world = await readWorld(request, analysis.id);
-      const dependedOn = mostDependedOn(world);
       const largest = largestIsland(world);
-      const incoming = world.bridges.filter((bridge) => bridge.to === dependedOn.key).length;
-      const islandQuestion =
-        largest.kind === 'package' || largest.kind === 'root'
-          ? `What does ${largest.label} depend on?`
-          : `What does ${largest.label} contain?`;
-      const islandHeading =
-        largest.kind === 'package' || largest.kind === 'root'
-          ? 'Declared dependencies'
-          : 'Inside the island';
+      const islandQuestion = `What does ${largest.label} contain?`;
 
       await page.goto(`/analyses/${analysis.id}`);
       await openWorld(page, theme);
       const calls = recordAskRequests(page);
       const starters = nextQuestions(page);
       const card = answerCard(page);
-
-      await starters.getByRole('button', { name: `Who depends on ${dependedOn.label}?` }).click();
-      await expect(
-        card.getByRole('heading', {
-          level: 2,
-          name: `Who depends on ${dependedOn.label}?`,
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(card.getByText(bridgeCountText(world, incoming))).toBeVisible();
 
       await starters.getByRole('button', { name: 'Where do the most files live?' }).click();
       await expect(
@@ -166,6 +133,18 @@ for (const theme of ['light', 'dark'] as const) {
       ).toBeVisible();
       await expect(card.getByText(largest.label, { exact: true })).toBeVisible();
 
+      await starters.getByRole('button', { name: 'Which folders import each other most?' }).click();
+      await expect(
+        card.getByRole('heading', { level: 3, name: 'Bridges between islands', exact: true }),
+      ).toBeVisible();
+      await expect(
+        card.getByText(
+          world.bridges.length === 0
+            ? 'No bridges join these islands.'
+            : bridgeCountText(world, world.bridges.length),
+        ),
+      ).toBeVisible();
+
       await starters.getByRole('button', { name: 'What went wrong during parsing?' }).click();
       await expect(
         card.getByRole('heading', { level: 3, name: 'Parsing diagnostics', exact: true }),
@@ -176,7 +155,7 @@ for (const theme of ['light', 'dark'] as const) {
         card.getByRole('heading', { level: 2, name: islandQuestion, exact: true }),
       ).toBeVisible();
       await expect(
-        card.getByRole('heading', { level: 3, name: islandHeading, exact: true }),
+        card.getByRole('heading', { level: 3, name: 'Inside the island', exact: true }),
       ).toBeVisible();
 
       expect(calls).toEqual([]);

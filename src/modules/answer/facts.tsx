@@ -27,6 +27,11 @@ export interface AnswerFacts {
    * back to {@link ask} with gitg's own wording.
    */
   readonly askTemplate?: (question: QuestionRequest) => void;
+  /**
+   * The questions already asked in this visit, by gitg's wording. A chip never
+   * offers one of these again.
+   */
+  readonly asked?: ReadonlySet<string>;
 }
 
 const AnswerFactsContext = createContext<AnswerFacts | null>(null);
@@ -36,17 +41,25 @@ export function AnswerFactsProvider({
   ask,
   world = null,
   askTemplate,
+  asked,
   children,
 }: {
   readonly view: AnalysisView;
   readonly ask: (question: string) => void;
   readonly world?: WorldView | null;
   readonly askTemplate?: (question: QuestionRequest) => void;
+  readonly asked?: ReadonlySet<string>;
   readonly children: ReactNode;
 }): ReactNode {
   return (
     <AnswerFactsContext.Provider
-      value={{ view, ask, world, ...(askTemplate ? { askTemplate } : {}) }}
+      value={{
+        view,
+        ask,
+        world,
+        ...(askTemplate ? { askTemplate } : {}),
+        ...(asked !== undefined ? { asked } : {}),
+      }}
     >
       {children}
     </AnswerFactsContext.Provider>
