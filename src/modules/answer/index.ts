@@ -18,3 +18,18 @@ export {
   useAnswerFacts,
 } from './facts';
 export { answerLibrary, answerPromptOptions } from './library';
+export {
+  type DependencyFilter,
+  type DependencyTableProps,
+  dependencyNameMatches,
+  dependencyQuestion,
+  filterDependencies,
+  filterPackages,
+  normalizeDependencyName,
+  type PackageFilter,
+  type PackageTableProps,
+  packageLabel,
+  packageQuestion,
+  type SharedDependency,
+  sharedDependencies,
+} from './tables';

@@ -48,8 +48,16 @@ export interface AskServiceOptions {
 
 const DEFAULT_MODEL_ID = 'google/gemini-3.6-flash-free';
 const DEFAULT_DAILY_CAP = 80;
-const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
-const MAX_OUTPUT_TOKENS = 900;
+
+/** Upper bounds for one provider call; the timeout covers the whole stream. */
+export const ASK_REQUEST_TIMEOUT_MS = 30_000;
+export const ASK_MAX_OUTPUT_TOKENS = 1_500;
+
+/**
+ * Bound on the single-flight map. Its keys include the caller's question, so
+ * without a cap an attacker could grow it until each generation settles.
+ */
+const MAX_INFLIGHT = 128;
 
 const TEXT_HEADERS = {
   'content-type': 'text/plain; charset=utf-8',
@@ -102,7 +110,7 @@ function startGeneration(input: {
       model: input.model,
       system: input.system,
       prompt: input.prompt,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxOutputTokens: ASK_MAX_OUTPUT_TOKENS,
       abortSignal: input.signal,
       // Provider failures are surfaced as stream error parts and mapped below;
       // this only stops the SDK from also logging the raw error.
@@ -155,8 +163,9 @@ function startGeneration(input: {
             controller.close();
             resolveText(accumulated);
           } catch (error) {
-            controller.error(error);
-            rejectText(error);
+            const problem = error instanceof ApiProblemError ? error : providerProblem(error);
+            controller.error(problem);
+            rejectText(problem);
           }
         })();
       },
@@ -180,7 +189,7 @@ export function createAskService(options: AskServiceOptions): AskService {
   const cache = options.cache ?? createMemoryAskCache({ now: options.now });
   const dailyCap = options.dailyCap ?? createDailyCap({ max: DEFAULT_DAILY_CAP, now: options.now });
   const modelId = options.modelId ?? DEFAULT_MODEL_ID;
-  const requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const requestTimeoutMs = options.requestTimeoutMs ?? ASK_REQUEST_TIMEOUT_MS;
   const system = askSystemPrompt();
   const inflight = new Map<string, Promise<string>>();
 
@@ -209,7 +218,13 @@ export function createAskService(options: AskServiceOptions): AskService {
 
       const shared = inflight.get(key);
       if (shared !== undefined) {
-        return textResponse(await shared);
+        try {
+          return textResponse(await shared);
+        } catch (error) {
+          // The shared generation failed (its caller may have disconnected);
+          // this caller gets the same problem, never another provider call.
+          throw error instanceof ApiProblemError ? error : askUpstreamFailure();
+        }
       }
 
       dailyCap.consume();
@@ -221,23 +236,35 @@ export function createAskService(options: AskServiceOptions): AskService {
         prompt: askUserMessage(question, buildDigest(view)),
         signal,
       });
+
+      // Keep the map bounded; the oldest entry simply stops being shared.
+      if (inflight.size >= MAX_INFLIGHT) {
+        const oldest = inflight.keys().next();
+        if (oldest.done !== true) inflight.delete(oldest.value);
+      }
       inflight.set(key, generation.text);
+      const forget = (): void => {
+        if (inflight.get(key) === generation.text) inflight.delete(key);
+      };
       generation.text
         .then((text) => {
           cache.set(key, text);
         })
         .catch(() => undefined)
-        .finally(() => inflight.delete(key));
+        .finally(forget);
 
       try {
         return await generation.response;
       } catch (error) {
         generation.fail(error);
-        inflight.delete(key);
-        options.logger.warn(
-          { analysisId: request.analysisId, problem: 'ask-upstream' },
-          'ask: provider call failed',
-        );
+        forget();
+        // A client that left is not an upstream fault worth a log line.
+        if (!request.signal.aborted) {
+          options.logger.warn(
+            { analysisId: request.analysisId, problem: 'ask-upstream' },
+            'ask: provider call failed',
+          );
+        }
         throw error instanceof ApiProblemError ? error : askUpstreamFailure();
       }
     },
