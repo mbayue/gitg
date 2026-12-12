@@ -6,10 +6,10 @@ import type {
 } from '@/modules/sky';
 import { documentVisibility, SKY_FRAME_INTERVAL_MS, skyPixelSize } from '@/modules/sky';
 import {
-  cameraSettled,
   easeCamera,
   fitCamera,
   projectIsland,
+  WORLD_CAMERA_GLIDE_MS,
   type WorldCamera,
   type WorldViewport,
   worldBaseScale,
@@ -97,6 +97,14 @@ interface PositionedIsland {
   readonly r: number;
 }
 
+/** One camera move: from where it is to the fit of the new focus, eased out. */
+interface WorldGlide {
+  readonly from: WorldCamera;
+  readonly to: WorldCamera;
+  /** Timestamp shared with the scheduler's frame times. */
+  readonly start: number;
+}
+
 export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
   const schedule = options.schedule ?? ((callback) => globalThis.requestAnimationFrame(callback));
   const cancel = options.cancel ?? ((handle) => globalThis.cancelAnimationFrame(handle));
@@ -119,6 +127,8 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
 
   let target: WorldCamera = fitCamera(layout, scene.focus, viewport, worldFreeRect(viewport));
   let camera: WorldCamera = reducedMotion ? target : { ...target, z: target.z * 0.6 };
+  let glide: WorldGlide | null = null;
+  let lastTime: number | null = null;
 
   const unsubscribeVisibility = visibility.subscribe((hidden) => {
     if (!running) return;
@@ -222,12 +232,26 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
   function tick(time: number): void {
     handle = null;
     if (!running) return;
+    advanceCamera(time);
+    lastTime = time;
     if (time - lastDraw >= SKY_FRAME_INTERVAL_MS) {
       lastDraw = time;
-      if (!cameraSettled(camera, target)) camera = easeCamera(camera, target, 0.16);
       draw(time);
     }
     handle = schedule(tick);
+  }
+
+  /** Eases out to the target and lands exactly on it at the glide duration. */
+  function advanceCamera(time: number): void {
+    if (glide === null) return;
+    const progress = Math.min(1, Math.max(0, (time - glide.start) / WORLD_CAMERA_GLIDE_MS));
+    const eased = 1 - (1 - progress) ** 3;
+    camera = progress >= 1 ? glide.to : easeCamera(glide.from, glide.to, eased);
+    if (progress >= 1) glide = null;
+  }
+
+  function planGlide(): void {
+    glide = { from: camera, to: target, start: lastTime ?? now() };
   }
 
   function start(): void {
@@ -237,9 +261,11 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
     target = fitCamera(layout, scene.focus, viewport, worldFreeRect(viewport));
     if (reducedMotion) {
       camera = target;
+      glide = null;
       draw(now());
       return;
     }
+    planGlide();
     if (visibility.hidden) return;
     handle = schedule(tick);
   }
@@ -252,10 +278,13 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
 
   function refocus(): void {
     target = fitCamera(layout, scene.focus, viewport, worldFreeRect(viewport));
-    if (running && reducedMotion) {
+    if (reducedMotion) {
       camera = target;
-      draw(now());
+      glide = null;
+      if (running) draw(now());
+      return;
     }
+    planGlide();
   }
 
   function setLayout(

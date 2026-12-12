@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import type { SkyCanvasLike, VisibilityLike } from '@/modules/sky';
-import { createWorldEngine, layoutWorld, WORLD_SCENE_SUMMARY } from '@/modules/world';
+import {
+  cameraSettled,
+  createWorldEngine,
+  fitCamera,
+  layoutWorld,
+  WORLD_SCENE_SUMMARY,
+  worldFreeRect,
+} from '@/modules/world';
 import { WORLD } from './fixtures';
 
 function fakeCanvas(): SkyCanvasLike {
@@ -66,6 +73,7 @@ function engineWith(options: {
   readonly reducedMotion?: boolean;
   readonly visibility?: VisibilityLike;
   readonly viewport?: { width: number; height: number };
+  readonly scene?: Parameters<typeof createWorldEngine>[0]['scene'];
   readonly onFrame?: Parameters<typeof createWorldEngine>[0]['onFrame'];
 }) {
   const frames = scheduler();
@@ -76,7 +84,7 @@ function engineWith(options: {
     reducedMotion: options.reducedMotion ?? false,
     layout: layoutWorld(WORLD),
     bridges: WORLD.bridges,
-    scene: WORLD_SCENE_SUMMARY,
+    scene: options.scene ?? WORLD_SCENE_SUMMARY,
     schedule: frames.schedule,
     cancel: frames.cancel,
     now: () => 0,
@@ -132,6 +140,28 @@ describe('the World engine', () => {
     visibility.set(false);
     frames.run(0);
     expect(engine.frameCount).toBe(1);
+    engine.stop();
+  });
+
+  it('glides the camera to a new focus in under 700 ms, ease-out', () => {
+    const viewport = { width: 800, height: 600 };
+    const focus = new Set([WORLD.islands[0]?.key ?? '']);
+    const { engine, frames } = engineWith({
+      scene: { focus, dim: true, fog: new Set(), litBridges: new Set() },
+    });
+    const target = fitCamera(layoutWorld(WORLD), focus, viewport, worldFreeRect(viewport));
+
+    engine.start();
+    const start = engine.camera;
+    frames.run(0);
+    frames.run(325);
+    const half = engine.camera;
+    frames.run(650);
+
+    expect(cameraSettled(engine.camera, target)).toBe(true);
+    expect(engine.camera.z).toBe(target.z);
+    // Ease-out: the first half of the glide covers more than the second.
+    expect(Math.abs(half.z - start.z)).toBeGreaterThan(Math.abs(target.z - half.z));
     engine.stop();
   });
 

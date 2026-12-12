@@ -1,4 +1,4 @@
-import { Renderer } from '@openuidev/react-lang';
+import { type ParseResult, Renderer } from '@openuidev/react-lang';
 import { useQuery } from '@tanstack/react-query';
 import {
   type FormEvent,
@@ -26,7 +26,9 @@ import {
   layoutWorld,
   programForTemplate,
   questionForTemplate,
+  resolveStage,
   sceneForTemplate,
+  stageDirectionsFromResult,
   starterTemplates,
   templateForIsland,
   WORLD_SCENE_SUMMARY,
@@ -34,6 +36,7 @@ import {
   type WorldFrameInfo,
   type WorldQuestionTemplate,
   type WorldScene,
+  type WorldStageDirection,
 } from '@/modules/world';
 
 /**
@@ -64,6 +67,12 @@ interface Notice {
   readonly message: string;
 }
 
+/** The directions parsed from one answer's program, tied to its history entry. */
+interface StageState {
+  readonly entry: number;
+  readonly directions: readonly WorldStageDirection[];
+}
+
 const SUMMARY_ENTRY: WorldAnswer = {
   id: SUMMARY_ID,
   question: 'Summary',
@@ -74,6 +83,9 @@ const SUMMARY_ENTRY: WorldAnswer = {
 };
 
 const SUMMARY_STATS: readonly StatMetric[] = ['files', 'packages', 'dependencies', 'diagnostics'];
+
+const NO_DIRECTIONS: readonly WorldStageDirection[] = [];
+const NO_MISSES: readonly string[] = [];
 
 export function WorldView({
   view,
@@ -94,6 +106,7 @@ export function WorldView({
 
   const [entries, setEntries] = useState<readonly WorldAnswer[]>([SUMMARY_ENTRY]);
   const [current, setCurrent] = useState(SUMMARY_ID);
+  const [stage, setStage] = useState<StageState>({ entry: SUMMARY_ID, directions: [] });
   const [question, setQuestion] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [live, setLive] = useState('');
@@ -111,9 +124,24 @@ export function WorldView({
   const items = useMemo(() => (world === undefined ? [] : layoutWorld(world)), [world]);
   const active = entries.find((entry) => entry.id === current) ?? SUMMARY_ENTRY;
   const starters = useMemo(() => (world === undefined ? [] : starterTemplates(world)), [world]);
+  const directions = stage.entry === active.id ? stage.directions : NO_DIRECTIONS;
+  const stagePlan = useMemo(
+    () => (world === undefined ? null : resolveStage(world, directions, active.scene)),
+    [world, directions, active.scene],
+  );
+  const activeScene = stagePlan?.scene ?? active.scene;
   // The engine reads this when it mounts; later changes glide through setScene.
-  const sceneRef = useRef<WorldScene>(WORLD_SCENE_SUMMARY);
-  sceneRef.current = active.scene;
+  const sceneRef = useRef<WorldScene>(activeScene);
+  sceneRef.current = activeScene;
+
+  const handleParseResult = useCallback((entryId: number, result: ParseResult | null): void => {
+    const next = stageDirectionsFromResult(result);
+    setStage((currentStage) =>
+      currentStage.entry === entryId && sameDirections(currentStage.directions, next)
+        ? currentStage
+        : { entry: entryId, directions: next },
+    );
+  }, []);
 
   // The canvas fades in over the scene change; the card is readable at once.
   useEffect(() => {
@@ -198,8 +226,8 @@ export function WorldView({
   }, [world, items, reducedMotion]);
 
   useEffect(() => {
-    engineRef.current?.setScene(active.scene);
-  }, [active.scene]);
+    engineRef.current?.setScene(activeScene);
+  }, [activeScene]);
 
   useEffect(() => {
     engineRef.current?.setTheme(theme);
@@ -330,7 +358,7 @@ export function WorldView({
     }
     const asked = question;
     setQuestion('');
-    void askTyped(asked, active.scene);
+    void askTyped(asked, activeScene);
   }
 
   const asked = new Set(entries.map((entry) => entry.question));
@@ -360,9 +388,7 @@ export function WorldView({
           <IslandLabel
             key={island.key}
             island={island}
-            diagnostics={
-              world.diagnosticsByIsland.find((entry) => entry.island === island.key)?.count ?? 0
-            }
+            badge={stagePlan?.badges.get(island.key)}
             register={(element) => {
               if (element === null) labelsRef.current.delete(island.key);
               else labelsRef.current.set(island.key, element);
@@ -416,9 +442,11 @@ export function WorldView({
           world={world}
           entry={active}
           notice={notice}
+          misses={stagePlan?.misses ?? NO_MISSES}
+          onStage={(result) => handleParseResult(active.id, result)}
           onRetry={(entry) => void askTyped(entry.question, entry.scene, entry.id)}
           onStop={(entry) => controllersRef.current.get(entry.id)?.abort()}
-          onAsk={(asked) => void askTyped(asked, active.scene)}
+          onAsk={(asked) => void askTyped(asked, activeScene)}
         />
       </section>
 
@@ -484,12 +512,12 @@ export function WorldView({
 
 function IslandLabel({
   island,
-  diagnostics,
+  badge,
   register,
   onAsk,
 }: {
   readonly island: WorldIsland;
-  readonly diagnostics: number;
+  readonly badge: string | undefined;
   readonly register: (element: HTMLButtonElement | null) => void;
   readonly onAsk: () => void;
 }): ReactNode {
@@ -503,10 +531,11 @@ function IslandLabel({
       className="world-label pointer-events-auto absolute left-0 top-0 flex min-h-11 max-w-[42vw] flex-col items-center gap-1 rounded-lg px-2 py-1 text-center font-semibold text-[var(--fg)] text-sm [text-shadow:0_1px_0_rgba(0,0,0,0.35)] transition-opacity duration-200 ease-[var(--ease)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
     >
       <span className="break-words [overflow-wrap:anywhere]">{island.label}</span>
-      <span className="world-badge rounded-full border border-[var(--card-line)] bg-[var(--card)] px-2 py-0.5 font-semibold text-[11px] text-[var(--card-ink)] tabular-nums [text-shadow:none]">
-        {island.files.toLocaleString()}
-        {diagnostics > 0 ? ' · !' : ''}
-      </span>
+      {badge !== undefined ? (
+        <span className="world-badge rounded-full border border-[var(--card-line)] bg-[var(--card)] px-2 py-0.5 font-semibold text-[11px] text-[var(--card-ink)] tabular-nums [text-shadow:none]">
+          {badge}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -517,6 +546,8 @@ function AnswerCard({
   world,
   entry,
   notice,
+  misses,
+  onStage,
   onRetry,
   onStop,
   onAsk,
@@ -526,6 +557,8 @@ function AnswerCard({
   readonly world: WorldData | undefined;
   readonly entry: WorldAnswer;
   readonly notice: Notice | null;
+  readonly misses: readonly string[];
+  readonly onStage: (result: ParseResult | null) => void;
   readonly onRetry: (entry: WorldAnswer) => void;
   readonly onStop: (entry: WorldAnswer) => void;
   readonly onAsk: (question: string) => void;
@@ -599,8 +632,19 @@ function AnswerCard({
 
       {entry.program !== null && entry.program.length > 0 ? (
         <AnswerFactsProvider view={view} ask={onAsk} world={world ?? null}>
-          <Renderer response={entry.program} library={answerLibrary} isStreaming={streaming} />
+          <Renderer
+            response={entry.program}
+            library={answerLibrary}
+            isStreaming={streaming}
+            onParseResult={onStage}
+          />
         </AnswerFactsProvider>
+      ) : null}
+
+      {misses.length > 0 ? (
+        <p role="status" className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">
+          {missedStage(misses)}
+        </p>
       ) : null}
 
       {entry.status === 'error' ? (
@@ -639,6 +683,23 @@ function AnswerCard({
       ) : null}
     </div>
   );
+}
+
+/** Whether two parsed direction lists describe the same stage. */
+function sameDirections(
+  left: readonly WorldStageDirection[],
+  right: readonly WorldStageDirection[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((direction, index) => JSON.stringify(direction) === JSON.stringify(right[index]))
+  );
+}
+
+/** The card's explanation when a Focus subject matches no Island. */
+function missedStage(misses: readonly string[]): string {
+  const names = misses.map((name) => `“${name}”`).join(', ');
+  return `No island matches ${names}, so the world stayed where it was.`;
 }
 
 function formatCount(value: number | null): ReactNode {

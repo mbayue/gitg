@@ -37,6 +37,11 @@ export const WORLD_MIN_ZOOM = 0.2;
 export const WORLD_MAX_ZOOM = 2.6;
 /** Fraction of the shorter viewport side the layout spans before zoom. */
 export const WORLD_BASE_SCALE = 0.42;
+/**
+ * A stage direction moves the camera for this long, ease-out. Short enough that
+ * the card is read at once; long enough to read as a glide, not a jump.
+ */
+export const WORLD_CAMERA_GLIDE_MS = 650;
 
 export function worldBaseScale(viewport: WorldViewport): number {
   return Math.min(viewport.width, viewport.height) * WORLD_BASE_SCALE;
