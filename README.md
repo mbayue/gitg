@@ -83,11 +83,13 @@ unchanged summary.
 - **Setup:** put one line, `THESYS_API_KEY=sk-th-…`, in `.env`. It is a
   server-only secret and is never sent to the browser. With it blank the rest of
   gitg works and Ask answers `503`.
-- **Cost control:** identical questions come from a bounded in-process cache, a
-  per-IP quota and a global daily cap below the free tier; cached starters still
-  answer after a quota is spent. The question and a short digest go to the AI
-  provider — ecosystems, dependency kinds, diagnostic codes and the world level,
-  never dependency names, paths, messages, counts or a token.
+- **Cost control:** typed questions come from a bounded in-process cache, a
+  per-IP quota and a global daily cap below the free tier. Starters, Island
+  taps, table rows and follow-up chips are gitg-written programs, so they never
+  call the model and keep working after a quota is spent. The question and a
+  short digest go to the AI provider — ecosystems, dependency kinds, diagnostic
+  codes and the world level, never dependency names, paths, messages, counts or
+  a token.
 
 The one-minute buildathon demo on `colinhacks/zod`, with the exact typed
 questions and the cache-warm script, is in
