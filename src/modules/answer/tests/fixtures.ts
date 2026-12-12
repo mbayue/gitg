@@ -1,4 +1,9 @@
-import type { AnalysisDependency, AnalysisPackage, AnalysisView } from '@/api/contracts';
+import type {
+  AnalysisDependency,
+  AnalysisDiagnostic,
+  AnalysisPackage,
+  AnalysisView,
+} from '@/api/contracts';
 
 /**
  * Fixture analyses for the Answer component tests. Every value mirrors what
@@ -134,4 +139,37 @@ export function largeView(rowCount = 10_000): AnalysisView {
     );
   }
   return analysis({ packages, dependencies });
+}
+
+const MIX_DEPENDENCIES: AnalysisDependency[] = [
+  dependency('react', 'npm', 'prod', '', 'package.json'),
+  dependency('zod', 'npm', 'prod', '', 'package.json'),
+  dependency('react-dom', 'npm', 'prod', '', 'package.json'),
+  dependency('typescript', 'npm', 'dev', '', 'package.json'),
+  dependency('requests', 'pypi', 'prod', '', 'requirements.txt'),
+  dependency('serde', 'cargo', 'dev', '', 'Cargo.toml'),
+];
+
+const MIX_DIAGNOSTICS: AnalysisDiagnostic[] = [
+  { path: 'src/a.ts', code: 'source_parse_partial', message: 'Parsed with recovery' },
+  { path: 'src/b.ts', code: 'source_parse_partial', message: 'Parsed with recovery' },
+  { path: 'src/c.ts', code: 'source_parse_partial', message: 'Parsed with recovery' },
+  { path: 'graph/nodes.json', code: 'graph_nodes_capped', message: 'Node budget reached' },
+  { path: 'graph/edges.json', code: 'graph_nodes_capped', message: 'Node budget reached' },
+  { path: null, code: 'diagnostic_limit_reached', message: 'Too many diagnostics' },
+];
+
+/**
+ * A mixed-ecosystem analysis for the chart and diagnostics golden programs:
+ * four npm, one PyPI and one Cargo dependency (four prod, two dev) and six
+ * diagnostics across three codes. Overrides produce the empty and capped
+ * states the same way the stored rows do.
+ */
+export function analysisView(overrides: Partial<AnalysisView> = {}): AnalysisView {
+  return analysis({
+    dependencies: MIX_DEPENDENCIES,
+    diagnostics: MIX_DIAGNOSTICS,
+    counts: { files: 120, folders: 12, nodes: 80, edges: 140 },
+    ...overrides,
+  });
 }

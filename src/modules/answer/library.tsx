@@ -1,7 +1,9 @@
 import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/react-lang';
-import type { ReactNode } from 'react';
 import { z } from 'zod';
+import { DependencyBreakdownView } from './breakdown';
+import { DiagnosticGroupsView } from './diagnostic-groups';
 import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
+import { MissingAnalysis } from './parts';
 import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
 
 /**
@@ -9,9 +11,7 @@ import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './ta
  * server's committed spec is generated from it, so the two can never drift.
  *
  * The model chooses components and what each should show. Every fact on screen
- * is read from the stored `Analysis` by the component itself (ADR 0009), so the
- * eight data components are stubs for this walking skeleton while `Stack` and
- * `Stat` work.
+ * is read from the stored `Analysis` by the component itself (ADR 0009).
  */
 
 /** Short model-written labels. A digit here would look like a stated fact. */
@@ -39,16 +39,10 @@ const selector = z
   .optional()
   .describe('An exact name to filter by, copied from the question. The component reads the rows.');
 
-function NotAvailable(): ReactNode {
-  return (
-    <p className="text-[var(--card-muted)] text-sm">
-      This part of the answer is not available in this version yet.
-    </p>
-  );
-}
-
-function MissingAnalysis(): ReactNode {
-  return <p className="text-[var(--card-muted)] text-sm">The analysis is not available.</p>;
+/** The schema is the rule; the renderer drops text that breaks it. */
+function readLabel(text: string): string | null {
+  const parsed = shortLabel.safeParse(text);
+  return parsed.success ? parsed.data : null;
 }
 
 /** `Stat` — one count read from the stored analysis. */
@@ -88,11 +82,15 @@ export const Heading = defineComponent({
   name: 'Heading',
   description: 'A short title for the answer. Never contains a number.',
   props: z.object({ text: shortLabel }),
-  component: ({ props }) => (
-    <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
-      {props.text}
-    </h3>
-  ),
+  component: ({ props }) => {
+    const text = readLabel(props.text);
+    if (text === null) return null;
+    return (
+      <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
+        {text}
+      </h3>
+    );
+  },
 });
 
 /** `Note` — a short sentence, used when the analysis cannot answer. */
@@ -101,9 +99,11 @@ export const Note = defineComponent({
   description:
     'A short plain sentence. Use it to say that gitg cannot answer a question yet, or to explain an empty result. Never contains a number.',
   props: z.object({ text: shortLabel }),
-  component: ({ props }) => (
-    <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">{props.text}</p>
-  ),
+  component: ({ props }) => {
+    const text = readLabel(props.text);
+    if (text === null) return null;
+    return <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">{text}</p>;
+  },
 });
 
 /** `FollowUps` — tappable chips that ask a new independent question. */
@@ -116,9 +116,13 @@ export const FollowUps = defineComponent({
   }),
   component: ({ props }) => {
     const facts = useAnswerFacts();
+    const questions = props.questions
+      .map(readLabel)
+      .filter((question): question is string => question !== null);
+    if (questions.length === 0) return null;
     return (
       <ul className="flex flex-wrap gap-2">
-        {props.questions.map((question) => (
+        {questions.map((question) => (
           <li key={question}>
             <button
               type="button"
@@ -207,7 +211,7 @@ export const DependencyBreakdown = defineComponent({
   props: z.object({
     by: z.enum(['ecosystem', 'kind']).describe('Group dependencies by ecosystem or by kind.'),
   }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => <DependencyBreakdownView by={props.by} />,
 });
 
 /** `DiagnosticGroups` — diagnostics grouped by code. */
@@ -220,7 +224,9 @@ export const DiagnosticGroups = defineComponent({
     limit: rowLimit,
     examplePaths: z.boolean().optional().describe('Show example paths for each group.'),
   }),
-  component: () => <NotAvailable />,
+  component: ({ props }) => (
+    <DiagnosticGroupsView code={props.code} limit={props.limit} examplePaths={props.examplePaths} />
+  ),
 });
 
 /** `Stack` — the root and the only container. */
