@@ -25,6 +25,8 @@ export { askSystemPrompt, askUserMessage } from './lib/prompt';
 export { providerProblem } from './lib/provider-errors';
 export { registerAskRoutes } from './lib/routes';
 export {
+  ASK_MAX_OUTPUT_TOKENS,
+  ASK_REQUEST_TIMEOUT_MS,
   type AskRequest,
   type AskService,
   type AskServiceOptions,

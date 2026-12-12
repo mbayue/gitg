@@ -144,14 +144,16 @@ export function createApp(deps: AppDependencies) {
   });
   const askQuota = createAskQuotaGate({
     minute: createRateLimiter({
-      max: 6,
+      // Per IP: ten asks a minute and sixty an hour, so one client's burst
+      // can never spend the whole shared daily cap.
+      max: 10,
       windowMs: 60_000,
       now: deps.now,
       store: askMinuteStore,
       trustProxy: deps.trustProxy,
     }),
     hour: createRateLimiter({
-      max: 30,
+      max: 60,
       windowMs: 3_600_000,
       now: deps.now,
       store: askHourStore,

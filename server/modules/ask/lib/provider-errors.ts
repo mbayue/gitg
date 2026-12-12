@@ -66,7 +66,7 @@ function readStatus(error: unknown): number | null {
   return null;
 }
 
-export function providerProblem(error: unknown): unknown {
+export function providerProblem(error: unknown, depth = 0): unknown {
   const type = readErrorType(error);
   const status = readStatus(error);
 
@@ -79,8 +79,8 @@ export function providerProblem(error: unknown): unknown {
 
   // A provider error from the AI SDK also nests the real error in `cause`.
   const shape = asShape(error);
-  if (shape !== null && typeof shape.cause === 'object' && shape.cause !== null) {
-    if (shape.cause !== error) return providerProblem(shape.cause);
+  if (depth < 2 && shape !== null && typeof shape.cause === 'object' && shape.cause !== null) {
+    if (shape.cause !== error) return providerProblem(shape.cause, depth + 1);
   }
 
   return askUpstreamFailure();
