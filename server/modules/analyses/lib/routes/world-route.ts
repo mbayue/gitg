@@ -28,7 +28,7 @@ const worldResponses: DocumentDecoration['responses'] = {
 };
 
 /**
- * `GET /analyses/:id/world` — the package world of one completed analysis.
+ * `GET /analyses/:id/world` — the World of one completed analysis.
  * Scope rules and the neutral 404 match `GET /analyses/:id`.
  */
 export function registerWorldRoute<const App extends AnyElysia>(
@@ -59,7 +59,7 @@ export function registerWorldRoute<const App extends AnyElysia>(
       detail: {
         summary: 'Read the World of one analysis',
         description:
-          'Projects the stored graph snapshot into package-level islands and workspace dependency bridges. No model is called and the payload stays a few kilobytes; island positions are computed in the browser.',
+          'Projects the stored graph snapshot into the World of islands and bridges (Packages in a monorepo, otherwise folders with import-weighted bridges), with a diagnostic count per island. No model is called and the payload stays a few kilobytes; island positions are computed in the browser.',
         tags: ['analyses'],
         responses: worldResponses,
       },

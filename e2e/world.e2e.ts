@@ -37,7 +37,7 @@ test('enters the World from the summary and keeps the summary counts in the card
 
   // The World reads the stored graph by analysis id, not the live branch head.
   expect(world.data.islands.length).toBeGreaterThan(0);
-  expect(world.data.level).toBe('packages');
+  expect(world.data.level).toBe('folders');
   // The stored analysis is the same one the summary showed.
   const card = page.getByRole('region', { name: 'Answer' });
   await expect(card.getByText(analysis.repository.fullName)).toBeVisible();
