@@ -1,0 +1,470 @@
+import { type ReactNode, useMemo } from 'react';
+import type { AnalysisDependency, AnalysisPackage } from '@/api/contracts';
+import { type AnswerFacts, limitRows, truncationNotice } from './facts';
+
+/**
+ * The package and dependency tables of the `Answer` library.
+ *
+ * Every row is read from the stored `Analysis` here; the model only names a
+ * filter. Rows are tappable and ask a new independent `Question`, so a person
+ * can keep exploring without typing.
+ */
+
+export interface PackageFilter {
+  readonly ecosystem?: string | undefined;
+  readonly nameContains?: string | undefined;
+}
+
+export interface DependencyFilter {
+  readonly name?: string | undefined;
+  readonly kind?: string | undefined;
+  readonly ecosystem?: string | undefined;
+  readonly packageName?: string | undefined;
+}
+
+/** The name a package row shows; an unnamed package falls back to its path. */
+export function packageLabel(pkg: AnalysisPackage): string {
+  if (pkg.name !== undefined && pkg.name !== '') return pkg.name;
+  return pkg.rootPath === '' ? pkg.manifestPath : pkg.rootPath;
+}
+
+/**
+ * The case rule one ecosystem gives dependency names. npm and PyPI compare
+ * case-insensitively (PyPI also folds runs of `.`, `_` and `-`); crates.io
+ * folds `_` to `-`; Go and Maven names are case-sensitive. A name filter must
+ * follow the ecosystem instead of lowercasing everything.
+ */
+export function normalizeDependencyName(ecosystem: string, name: string): string {
+  const trimmed = name.trim();
+  switch (ecosystem.trim().toLowerCase()) {
+    case 'pip':
+      return trimmed.toLowerCase().replace(/[-_.]+/g, '-');
+    case 'npm':
+      return trimmed.toLowerCase();
+    case 'cargo':
+      return trimmed.toLowerCase().replace(/_/g, '-');
+    default:
+      return trimmed;
+  }
+}
+
+export function dependencyNameMatches(
+  ecosystem: string,
+  candidate: string,
+  query: string,
+): boolean {
+  return (
+    normalizeDependencyName(ecosystem, candidate) === normalizeDependencyName(ecosystem, query)
+  );
+}
+
+export function filterPackages(
+  packages: readonly AnalysisPackage[] | null,
+  filter: PackageFilter,
+): AnalysisPackage[] {
+  const ecosystem = (filter.ecosystem ?? '').trim().toLowerCase();
+  const nameContains = (filter.nameContains ?? '').trim().toLowerCase();
+  return (packages ?? []).filter((pkg) => {
+    if (ecosystem !== '' && pkg.ecosystem.toLowerCase() !== ecosystem) return false;
+    if (nameContains !== '' && !(pkg.name ?? '').toLowerCase().includes(nameContains)) return false;
+    return true;
+  });
+}
+
+/** The owning package roots a `packageName` filter selects. */
+function owningRoots(
+  packages: readonly AnalysisPackage[] | null,
+  packageName: string,
+): ReadonlySet<string> {
+  const roots = new Set<string>();
+  for (const pkg of packages ?? []) {
+    if (pkg.name === packageName || packageLabel(pkg) === packageName) {
+      roots.add(`${pkg.ecosystem}\u0000${pkg.rootPath}`);
+    }
+  }
+  return roots;
+}
+
+export function filterDependencies(
+  dependencies: readonly AnalysisDependency[] | null,
+  filter: DependencyFilter,
+  packages: readonly AnalysisPackage[] | null = null,
+): AnalysisDependency[] {
+  const name = (filter.name ?? '').trim();
+  const kind = (filter.kind ?? '').trim().toLowerCase();
+  const ecosystem = (filter.ecosystem ?? '').trim().toLowerCase();
+  const packageName = (filter.packageName ?? '').trim();
+  const roots = packageName === '' ? null : owningRoots(packages, packageName);
+  return (dependencies ?? []).filter((dependency) => {
+    if (ecosystem !== '' && dependency.ecosystem.toLowerCase() !== ecosystem) return false;
+    if (kind !== '' && dependency.kind.toLowerCase() !== kind) return false;
+    if (name !== '' && !dependencyNameMatches(dependency.ecosystem, dependency.name, name)) {
+      return false;
+    }
+    if (
+      roots !== null &&
+      !roots.has(`${dependency.ecosystem}\u0000${dependency.packageRootPath}`)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export interface SharedDependency {
+  readonly name: string;
+  readonly ecosystem: string;
+  /** How many distinct packages declare it. */
+  readonly packages: number;
+}
+
+/** Dependencies ranked by how many distinct packages declare them. */
+export function sharedDependencies(
+  dependencies: readonly AnalysisDependency[] | null,
+): SharedDependency[] {
+  const groups = new Map<string, { name: string; ecosystem: string; owners: Set<string> }>();
+  for (const dependency of dependencies ?? []) {
+    const key = `${dependency.ecosystem}\u0000${normalizeDependencyName(
+      dependency.ecosystem,
+      dependency.name,
+    )}`;
+    let group = groups.get(key);
+    if (group === undefined) {
+      group = { name: dependency.name, ecosystem: dependency.ecosystem, owners: new Set() };
+      groups.set(key, group);
+    }
+    group.owners.add(dependency.packageRootPath);
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      name: group.name,
+      ecosystem: group.ecosystem,
+      packages: group.owners.size,
+    }))
+    .sort(
+      (left, right) =>
+        right.packages - left.packages ||
+        left.name.localeCompare(right.name) ||
+        left.ecosystem.localeCompare(right.ecosystem),
+    );
+}
+
+/** The package that declares one dependency, for the table's owner column. */
+export function owningPackageLabel(
+  dependency: AnalysisDependency,
+  packages: readonly AnalysisPackage[] | null,
+): string {
+  for (const pkg of packages ?? []) {
+    if (pkg.rootPath === dependency.packageRootPath && pkg.ecosystem === dependency.ecosystem) {
+      return packageLabel(pkg);
+    }
+  }
+  return dependency.packageRootPath === '' ? dependency.manifestPath : dependency.packageRootPath;
+}
+
+export function packageQuestion(pkg: AnalysisPackage): string {
+  return `What does ${packageLabel(pkg)} depend on?`;
+}
+
+export function dependencyQuestion(name: string): string {
+  return `Which packages depend on ${name}?`;
+}
+
+/** The row-count line: a table never hides rows silently. */
+function CountNote({
+  shown,
+  total,
+  noun,
+  singular,
+}: {
+  readonly shown: number;
+  readonly total: number;
+  readonly noun: string;
+  readonly singular: string;
+}): ReactNode {
+  if (total === 0) return null;
+  const label = total === 1 ? singular : noun;
+  if (shown < total) {
+    return (
+      <p className="text-[var(--card-muted)] text-sm tabular-nums">
+        Showing {shown.toLocaleString()} of {total.toLocaleString()} {label}.
+      </p>
+    );
+  }
+  return (
+    <p className="text-[var(--card-muted)] text-sm tabular-nums">
+      {total.toLocaleString()} {label}.
+    </p>
+  );
+}
+
+function TruncatedNote({ facts }: { readonly facts: AnswerFacts }): ReactNode {
+  const notice = truncationNotice(facts.view);
+  if (notice === null) return null;
+  return (
+    <p className="rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3 py-2 text-[var(--warn)] text-sm">
+      {notice}
+    </p>
+  );
+}
+
+function EmptyNote({ children }: { readonly children: ReactNode }): ReactNode {
+  return <p className="text-[var(--card-muted)] text-sm">{children}</p>;
+}
+
+/**
+ * A row that asks a new question. The whole row is the target (tap anywhere)
+ * and focusable, so Enter or Space on a keyboard does the same thing.
+ */
+function AskRow({
+  question,
+  onAsk,
+  children,
+}: {
+  readonly question: string;
+  readonly onAsk: (question: string) => void;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <tr
+      tabIndex={0}
+      aria-label={`Ask: ${question}`}
+      onClick={() => onAsk(question)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onAsk(question);
+        }
+      }}
+      className="cursor-pointer border-[var(--card-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:-outline-offset-2"
+    >
+      {children}
+    </tr>
+  );
+}
+
+function HeadCell({
+  children,
+  hiddenOnPhone = false,
+  alignRight = false,
+}: {
+  readonly children: ReactNode;
+  readonly hiddenOnPhone?: boolean;
+  readonly alignRight?: boolean;
+}): ReactNode {
+  return (
+    <th
+      scope="col"
+      className={`border-[var(--card-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
+        hiddenOnPhone ? 'hidden sm:table-cell' : ''
+      } ${alignRight ? 'text-right' : ''}`}
+    >
+      {children}
+    </th>
+  );
+}
+
+function Cell({
+  children,
+  hiddenOnPhone = false,
+  alignRight = false,
+  strong = false,
+}: {
+  readonly children: ReactNode;
+  readonly hiddenOnPhone?: boolean;
+  readonly alignRight?: boolean;
+  readonly strong?: boolean;
+}): ReactNode {
+  return (
+    <td
+      className={`border-[var(--card-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 [overflow-wrap:anywhere] ${
+        hiddenOnPhone ? 'hidden sm:table-cell' : ''
+      } ${alignRight ? 'text-right tabular-nums' : ''} ${strong ? 'font-semibold' : ''}`}
+    >
+      {children}
+    </td>
+  );
+}
+
+export interface PackageTableProps extends PackageFilter {
+  readonly limit?: number | undefined;
+}
+
+export function PackageTableBody({
+  facts,
+  ...filter
+}: {
+  readonly facts: AnswerFacts;
+} & PackageTableProps): ReactNode {
+  const { ecosystem, nameContains, limit } = filter;
+  const rows = useMemo(
+    () => filterPackages(facts.view.packages, { ecosystem, nameContains }),
+    [facts.view.packages, ecosystem, nameContains],
+  );
+  const window = limitRows(rows, limit);
+
+  return (
+    <section aria-label="Packages" className="flex flex-col gap-2">
+      <TruncatedNote facts={facts} />
+      <CountNote
+        shown={window.rows.length}
+        total={window.total}
+        noun="packages"
+        singular="package"
+      />
+      {window.total === 0 ? (
+        <EmptyNote>No packages match this filter.</EmptyNote>
+      ) : (
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="text-[var(--card-muted)]">
+              <HeadCell>Name</HeadCell>
+              <HeadCell>Ecosystem</HeadCell>
+              <HeadCell hiddenOnPhone>Manifest</HeadCell>
+            </tr>
+          </thead>
+          <tbody>
+            {window.rows.map((pkg) => (
+              <AskRow
+                key={`${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`}
+                question={packageQuestion(pkg)}
+                onAsk={facts.ask}
+              >
+                <Cell strong>
+                  {packageLabel(pkg)}
+                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
+                    {pkg.manifestPath}
+                  </span>
+                </Cell>
+                <Cell>{pkg.ecosystem}</Cell>
+                <Cell hiddenOnPhone>{pkg.manifestPath}</Cell>
+              </AskRow>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+export interface DependencyTableProps extends DependencyFilter {
+  readonly limit?: number | undefined;
+}
+
+export function DependencyTableBody({
+  facts,
+  ...filter
+}: {
+  readonly facts: AnswerFacts;
+} & DependencyTableProps): ReactNode {
+  const { name, kind, ecosystem, packageName, limit } = filter;
+  const rows = useMemo(
+    () =>
+      filterDependencies(
+        facts.view.dependencies,
+        { name, kind, ecosystem, packageName },
+        facts.view.packages,
+      ),
+    [facts.view.dependencies, facts.view.packages, name, kind, ecosystem, packageName],
+  );
+  const window = limitRows(rows, limit);
+
+  return (
+    <section aria-label="Dependencies" className="flex flex-col gap-2">
+      <TruncatedNote facts={facts} />
+      <CountNote
+        shown={window.rows.length}
+        total={window.total}
+        noun="dependencies"
+        singular="dependency"
+      />
+      {window.total === 0 ? (
+        <EmptyNote>No dependencies match this filter.</EmptyNote>
+      ) : (
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="text-[var(--card-muted)]">
+              <HeadCell>Dependency</HeadCell>
+              <HeadCell>Kind</HeadCell>
+              <HeadCell hiddenOnPhone>Ecosystem</HeadCell>
+              <HeadCell>Package</HeadCell>
+              <HeadCell hiddenOnPhone>Manifest</HeadCell>
+            </tr>
+          </thead>
+          <tbody>
+            {window.rows.map((dependency) => (
+              <AskRow
+                key={`${dependency.ecosystem}\u0000${dependency.packageRootPath}\u0000${dependency.manifestPath}\u0000${dependency.name}\u0000${dependency.kind}`}
+                question={dependencyQuestion(dependency.name)}
+                onAsk={facts.ask}
+              >
+                <Cell strong>
+                  {dependency.name}
+                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
+                    {dependency.manifestPath}
+                  </span>
+                </Cell>
+                <Cell>{dependency.kind}</Cell>
+                <Cell hiddenOnPhone>{dependency.ecosystem}</Cell>
+                <Cell>{owningPackageLabel(dependency, facts.view.packages)}</Cell>
+                <Cell hiddenOnPhone>{dependency.manifestPath}</Cell>
+              </AskRow>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+export function TopDependenciesBody({
+  facts,
+  limit,
+}: {
+  readonly facts: AnswerFacts;
+  readonly limit?: number | undefined;
+}): ReactNode {
+  const rows = useMemo(
+    () => sharedDependencies(facts.view.dependencies),
+    [facts.view.dependencies],
+  );
+  const window = limitRows(rows, limit);
+
+  return (
+    <section aria-label="Dependencies shared by the most packages" className="flex flex-col gap-2">
+      <TruncatedNote facts={facts} />
+      <CountNote
+        shown={window.rows.length}
+        total={window.total}
+        noun="shared dependencies"
+        singular="shared dependency"
+      />
+      {window.total === 0 ? (
+        <EmptyNote>No dependencies were recorded in this analysis.</EmptyNote>
+      ) : (
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="text-[var(--card-muted)]">
+              <HeadCell>Dependency</HeadCell>
+              <HeadCell>Ecosystem</HeadCell>
+              <HeadCell alignRight>Packages</HeadCell>
+            </tr>
+          </thead>
+          <tbody>
+            {window.rows.map((row) => (
+              <AskRow
+                key={`${row.ecosystem}\u0000${normalizeDependencyName(row.ecosystem, row.name)}`}
+                question={dependencyQuestion(row.name)}
+                onAsk={facts.ask}
+              >
+                <Cell strong>{row.name}</Cell>
+                <Cell>{row.ecosystem}</Cell>
+                <Cell alignRight>{row.packages.toLocaleString()}</Cell>
+              </AskRow>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
