@@ -164,7 +164,8 @@ test.describe('ask gitg', () => {
 
   test('a mid-stream failure offers a retry for that answer only', async ({ page, request }) => {
     const analysis = await analyzeMockRepository(request);
-    const question = 'How many files were indexed? fail once';
+    // The fake fails once per distinct prompt, so each project gets its own.
+    const question = `How many files were indexed? fail once ${test.info().project.name}`;
 
     await page.goto(`/analyses/${analysis.id}`);
     const dialog = await openAsk(page);
