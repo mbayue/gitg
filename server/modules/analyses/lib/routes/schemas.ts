@@ -89,6 +89,55 @@ export const cancelAnalysisResponseSchema = z.object({
   meta: z.object({ requestId: z.string().min(1) }),
 });
 
+export const worldSubfolderSchema = z.object({
+  path: z.string(),
+  label: z.string(),
+  files: z.number().int().nonnegative(),
+});
+
+export const worldIslandSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  kind: z.enum(['package', 'folder', 'root', 'other']),
+  path: z.string(),
+  files: z.number().int().nonnegative(),
+  subfolders: z.array(worldSubfolderSchema),
+});
+
+export const worldBridgeSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  weight: z.number().int().positive(),
+});
+
+export const worldDiagnosticCountSchema = z.object({
+  island: z.string(),
+  count: z.number().int().nonnegative(),
+});
+
+/**
+ * The World of one analysis. Island positions are computed in the browser from
+ * these keys, so the payload stays small and the same analysis always draws
+ * the same sea chart.
+ */
+export const worldSchema = z
+  .object({
+    level: z.enum(['packages', 'folders']),
+    islands: z.array(worldIslandSchema),
+    bridges: z.array(worldBridgeSchema),
+    diagnosticsByIsland: z.array(worldDiagnosticCountSchema),
+    truncated: z.boolean(),
+  })
+  .meta({
+    description:
+      'Package or folder level, up to twelve islands with their file counts and largest sub-folders, bridges between them, and a diagnostic count per island.',
+  });
+
+export const worldResponseSchema = z.object({
+  data: worldSchema,
+  meta: z.object({ requestId: z.string().min(1) }),
+});
+
 export const graphExportSchema = z.object({
   options: z.record(z.string(), z.unknown()),
   attributes: z.record(z.string(), z.unknown()),

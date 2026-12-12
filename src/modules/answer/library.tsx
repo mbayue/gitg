@@ -5,6 +5,7 @@ import { DiagnosticGroupsView } from './diagnostic-groups';
 import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
 import { MissingAnalysis } from './parts';
 import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
+import { BridgeTableView, IslandTableView } from './world-parts';
 
 /**
  * The one `Answer` component library: the browser renders with it and the
@@ -106,7 +107,13 @@ export const Note = defineComponent({
   },
 });
 
-/** `FollowUps` — tappable chips that ask a new independent question. */
+/**
+ * `FollowUps` — tappable chips that ask a new independent question.
+ *
+ * #63 turns each chip into a fixed question template (kind plus Island); the
+ * props stay free text until then so every model program written today keeps
+ * working. This component is the seam, not a second schema.
+ */
 export const FollowUps = defineComponent({
   name: 'FollowUps',
   description:
@@ -229,6 +236,66 @@ export const DiagnosticGroups = defineComponent({
   ),
 });
 
+/**
+ * Stage directions. They name what to show; the World resolves which islands.
+ * #62 wires their effect on the camera and the haze; here they are valid
+ * components that render nothing, so a model program using them never breaks.
+ */
+export const Focus = defineComponent({
+  name: 'Focus',
+  description:
+    'Point the World at one subject: the dependents of a named island, what a named island depends on, the largest islands, or one named island. It never writes coordinates.',
+  props: z.object({
+    subject: z
+      .string()
+      .min(1)
+      .max(80)
+      .describe('An island name copied from the question, or the word largest.'),
+    direction: z
+      .enum(['dependents', 'dependencies', 'largest', 'island'])
+      .optional()
+      .describe('What relationship to show. Defaults to the island itself.'),
+  }),
+  component: () => null,
+});
+
+/** `Haze` — show where parsing went wrong, without naming a path. */
+export const Haze = defineComponent({
+  name: 'Haze',
+  description: 'Haze the islands that hold diagnostics. Do not write paths or counts.',
+  props: z.object({
+    what: z.enum(['diagnostics']).describe('The only weather gitg can show today.'),
+  }),
+  component: () => null,
+});
+
+/** `IslandTable` — islands with their file counts, or one island's sub-folders. */
+export const IslandTable = defineComponent({
+  name: 'IslandTable',
+  description:
+    'A table of islands with their file counts, read from the World. Name one island to show what it contains instead.',
+  props: z.object({
+    island: selector.describe('Only this island, by name. Omit for the largest islands.'),
+    limit: rowLimit,
+  }),
+  component: ({ props }) => <IslandTableView island={props.island} limit={props.limit} />,
+});
+
+/** `BridgeTable` — the islands joined to one island, read from the World. */
+export const BridgeTable = defineComponent({
+  name: 'BridgeTable',
+  description:
+    'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on.',
+  props: z.object({
+    island: selector.describe('Only bridges touching this island, by name.'),
+    direction: z
+      .enum(['in', 'out', 'both'])
+      .optional()
+      .describe('Bridges into the island, out of it, or both. Defaults to both.'),
+  }),
+  component: ({ props }) => <BridgeTableView island={props.island} direction={props.direction} />,
+});
+
 /** `Stack` — the root and the only container. */
 export const Stack = defineComponent({
   name: 'Stack',
@@ -244,6 +311,10 @@ export const Stack = defineComponent({
         TopDependencies.ref,
         DependencyBreakdown.ref,
         DiagnosticGroups.ref,
+        Focus.ref,
+        Haze.ref,
+        IslandTable.ref,
+        BridgeTable.ref,
         FollowUps.ref,
       ]),
     ),
@@ -266,6 +337,10 @@ export const answerLibrary = createLibrary({
     TopDependencies,
     DependencyBreakdown,
     DiagnosticGroups,
+    Focus,
+    Haze,
+    IslandTable,
+    BridgeTable,
     FollowUps,
   ],
 });

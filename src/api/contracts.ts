@@ -77,6 +77,43 @@ export interface AnalyzeAccepted {
   readonly status: AnalysisStatus;
 }
 
+/** One Island of a World: a Package (or, later, a folder or the repository root). */
+export interface WorldSubfolder {
+  readonly path: string;
+  readonly label: string;
+  readonly files: number;
+}
+
+export interface WorldIsland {
+  /** Stable key; positions are derived from it in the browser. */
+  readonly key: string;
+  readonly label: string;
+  readonly kind: 'package' | 'folder' | 'root' | 'other';
+  readonly path: string;
+  readonly files: number;
+  readonly subfolders: WorldSubfolder[];
+}
+
+export interface WorldBridge {
+  readonly from: string;
+  readonly to: string;
+  readonly weight: number;
+}
+
+export interface WorldDiagnosticCount {
+  readonly island: string;
+  readonly count: number;
+}
+
+/** `GET /api/v1/analyses/:id/world` payload. */
+export interface WorldView {
+  readonly level: 'packages' | 'folders';
+  readonly islands: WorldIsland[];
+  readonly bridges: WorldBridge[];
+  readonly diagnosticsByIsland: WorldDiagnosticCount[];
+  readonly truncated: boolean;
+}
+
 export interface RepositoryAnalysisSummary {
   readonly id: string;
   /** The Revision the analysis was produced at (branch, tag or commit). */
@@ -118,4 +155,5 @@ export interface RepositoryListResponse {
 }
 
 export type AnalysisResponse = SuccessEnvelope<AnalysisView>;
+export type WorldResponse = SuccessEnvelope<WorldView>;
 export type AnalyzeAcceptedResponse = SuccessEnvelope<AnalyzeAccepted>;

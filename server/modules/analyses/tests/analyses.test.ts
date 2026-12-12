@@ -574,6 +574,7 @@ describe('GET /analyses/:id and OpenAPI', () => {
       requestAnalysis: unreachable,
       cancelAnalysis: unreachable,
       getGraph: unreachable,
+      getWorld: unreachable,
       listRepositories: unreachable,
       getRepositoryDetail: unreachable,
       runCleanup: unreachable,

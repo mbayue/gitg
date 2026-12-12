@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext } from 'react';
-import type { AnalysisView } from '@/api/contracts';
+import type { AnalysisView, WorldView } from '@/api/contracts';
 
 /**
  * The one place an `Answer component` reads the stored `Analysis`.
@@ -14,6 +14,12 @@ export interface AnswerFacts {
   readonly view: AnalysisView;
   /** Asks a new, independent `Question` (a follow-up chip or a table row tap). */
   readonly ask: (question: string) => void;
+  /**
+   * The `World` this answer is staged on, or `null` outside one. Stage
+   * directions and the Island/Bridge cards read it here, so every fact stays
+   * by reference.
+   */
+  readonly world: WorldView | null;
 }
 
 const AnswerFactsContext = createContext<AnswerFacts | null>(null);
@@ -21,14 +27,18 @@ const AnswerFactsContext = createContext<AnswerFacts | null>(null);
 export function AnswerFactsProvider({
   view,
   ask,
+  world = null,
   children,
 }: {
   readonly view: AnalysisView;
   readonly ask: (question: string) => void;
+  readonly world?: WorldView | null;
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <AnswerFactsContext.Provider value={{ view, ask }}>{children}</AnswerFactsContext.Provider>
+    <AnswerFactsContext.Provider value={{ view, ask, world }}>
+      {children}
+    </AnswerFactsContext.Provider>
   );
 }
 

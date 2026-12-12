@@ -1,0 +1,166 @@
+[
+  {
+    "project": "mobile",
+    "theme": "dark",
+    "state": "summary",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "overflowX": 0,
+    "pageHeight": 1433,
+    "transitionDuration": "none",
+    "answer": null,
+    "askForm": null,
+    "history": null,
+    "canvas": null,
+    "labels": [],
+    "cardOverlapsAskForm": false,
+    "smallestTapTarget": 36,
+    "firstFrameDifference": null
+  },
+  {
+    "project": "mobile",
+    "theme": "dark",
+    "state": "world-summary",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "overflowX": 0,
+    "pageHeight": 844,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 12,
+      "y": 459.3,
+      "width": 366,
+      "height": 234.8
+    },
+    "askForm": {
+      "x": 12,
+      "y": 752,
+      "width": 366,
+      "height": 58
+    },
+    "history": {
+      "x": 12,
+      "y": 68,
+      "width": 366,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 844
+    },
+    "labels": [
+      {
+        "label": "repository root28",
+        "x": 140.3,
+        "y": 175.9,
+        "width": 109.3,
+        "height": 52.3
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  },
+  {
+    "project": "mobile",
+    "theme": "dark",
+    "state": "world-island",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "overflowX": 0,
+    "pageHeight": 844,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 12,
+      "y": 440.8,
+      "width": 366,
+      "height": 253.2
+    },
+    "askForm": {
+      "x": 12,
+      "y": 752,
+      "width": 366,
+      "height": 58
+    },
+    "history": {
+      "x": 12,
+      "y": 68,
+      "width": 366,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 844
+    },
+    "labels": [
+      {
+        "label": "repository root28",
+        "x": 140.3,
+        "y": 175.6,
+        "width": 109.3,
+        "height": 52.3
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  },
+  {
+    "project": "mobile",
+    "theme": "dark",
+    "state": "world-typed",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "overflowX": 0,
+    "pageHeight": 844,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 12,
+      "y": 440.8,
+      "width": 366,
+      "height": 253.2
+    },
+    "askForm": {
+      "x": 12,
+      "y": 752,
+      "width": 366,
+      "height": 58
+    },
+    "history": {
+      "x": 12,
+      "y": 68,
+      "width": 366,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 844
+    },
+    "labels": [
+      {
+        "label": "repository root28",
+        "x": 140.3,
+        "y": 175.6,
+        "width": 109.3,
+        "height": 52.3
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  }
+]

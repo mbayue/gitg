@@ -22,6 +22,8 @@ export type {
   AnalyzeAcceptedPayload,
   RepositoryListBody,
   RepositoryListPayload,
+  WorldPayload,
+  WorldResponseBody,
 } from './lib/routes/contracts';
 export { PUBLIC_SCOPE } from './lib/scope';
 export {

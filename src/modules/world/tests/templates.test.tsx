@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'bun:test';
+import { createParser, Renderer } from '@openuidev/react-lang';
+import type { ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { AnswerFactsProvider, answerLibrary } from '@/modules/answer';
+import {
+  mostDependedOn,
+  programForTemplate,
+  questionForTemplate,
+  starterTemplates,
+  templateForIsland,
+  type WorldQuestionTemplate,
+} from '@/modules/world';
+import { VIEW, WORLD } from './fixtures';
+
+function render(program: string): string {
+  return renderToStaticMarkup(<Program program={program} />);
+}
+
+function Program({ program }: { readonly program: string }): ReactElement {
+  return (
+    <AnswerFactsProvider view={VIEW} ask={() => undefined} world={WORLD}>
+      <Renderer response={program} library={answerLibrary} />
+    </AnswerFactsProvider>
+  );
+}
+
+function parseErrors(program: string): number {
+  const parser = createParser(answerLibrary.toJSONSchema(), 'Stack');
+  return parser.parse(program).meta.errors.length;
+}
+
+const ROOT = WORLD.islands[1];
+const MINI = WORLD.islands[0];
+if (ROOT === undefined || MINI === undefined) throw new Error('fixture is missing islands');
+
+function programFor(template: WorldQuestionTemplate): string {
+  return programForTemplate(VIEW, template);
+}
+
+describe('the fixed question menu', () => {
+  it('taps a package island for what it depends on, and a folder for what it contains', () => {
+    expect(templateForIsland(ROOT).kind).toBe('dependencies');
+    expect(templateForIsland({ ...MINI, kind: 'folder' }).kind).toBe('contains');
+    expect(questionForTemplate({ kind: 'dependencies', island: ROOT })).toBe(
+      'What does repository root depend on?',
+    );
+  });
+
+  it('writes a dependencies program that renders the island bridge and its declared rows', () => {
+    const program = programFor({ kind: 'dependencies', island: ROOT });
+    expect(parseErrors(program)).toBe(0);
+
+    const html = render(program);
+    expect(html).toContain('Declared dependencies');
+    expect(html).toContain('Bridges of repository root');
+    expect(html).toContain('react');
+  });
+
+  it('writes a dependents program naming the island tapped', () => {
+    const program = programFor({ kind: 'dependents', island: MINI });
+    expect(parseErrors(program)).toBe(0);
+
+    const html = render(program);
+    expect(html).toContain('Bridges of @zod/mini');
+    expect(html).toContain('repository root');
+  });
+
+  it('writes a contains program with the island sub-folders', () => {
+    const program = programFor({ kind: 'contains', island: ROOT });
+    expect(parseErrors(program)).toBe(0);
+
+    const html = render(program);
+    expect(html).toContain('Sub-folders of repository root');
+    expect(html).toContain('src');
+    expect(html).toContain('18');
+  });
+
+  it('writes the largest and diagnostics programs gitg answers itself', () => {
+    const largest = programFor({ kind: 'largest' });
+    const diagnostics = programFor({ kind: 'diagnostics' });
+
+    expect(parseErrors(largest)).toBe(0);
+    expect(parseErrors(diagnostics)).toBe(0);
+    expect(render(largest)).toContain('Islands');
+    expect(render(largest)).toContain('21');
+    expect(render(diagnostics)).toContain('Parsing diagnostics');
+  });
+
+  it('pairs stage directions with the world cards in one program', () => {
+    const program = [
+      'root = Stack([focus, haze, islands, bridges])',
+      'focus = Focus("repository root", "dependencies")',
+      'haze = Haze("diagnostics")',
+      'islands = IslandTable()',
+      'bridges = BridgeTable("repository root", "both")',
+    ].join('\n');
+
+    expect(parseErrors(program)).toBe(0);
+    const html = render(program);
+    // Stage directions render nothing harmful; the cards still show facts.
+    expect(html).not.toContain('Focus');
+    expect(html).not.toContain('Haze');
+    expect(html).toContain('Islands');
+    expect(html).toContain('Bridges of repository root');
+  });
+
+  it('picks four deterministic starters with the most depended-on island first', () => {
+    const starters = starterTemplates(WORLD);
+    expect(mostDependedOn(WORLD)?.key).toBe(MINI.key);
+    expect(starters.map(questionForTemplate)).toEqual([
+      'Who depends on @zod/mini?',
+      'Where do the most files live?',
+      'What went wrong during parsing?',
+      'What does repository root depend on?',
+    ]);
+
+    for (const template of starters) {
+      expect(parseErrors(programFor(template))).toBe(0);
+    }
+  });
+});

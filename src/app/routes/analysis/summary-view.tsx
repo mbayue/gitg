@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import { Card, Screen, useFitLayout } from '@/app/screen';
+import { Card, Screen } from '@/app/screen';
 import { useCredentialStore } from '@/modules/credential';
 import {
   CountUp,
@@ -18,7 +18,8 @@ import {
   summaryView,
   wasWatched,
 } from '@/modules/summary';
-import { AskBar, AskPanel } from './ask-panel';
+import { AskBar } from './ask-bar';
+import { WorldView } from './world-view';
 
 /**
  * The completed analysis. Everything shown comes from the stored analysis
@@ -31,22 +32,21 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
   useSkyLift(SKY_LIFT_COMPLETE);
   // Ask sends the question and a digest to a provider: never for private data.
   const hasToken = useCredentialStore((state) => state.hasToken);
-  // The placement is chosen when Ask opens and then held, so crossing the
-  // breakpoint never remounts an open session and loses its feed.
-  const fits = useFitLayout();
-  const [askPlacement, setAskPlacement] = useState<'closed' | 'inline' | 'sheet'>('closed');
+  // Entering the World replaces the summary; leaving returns to this exact
+  // card and puts focus back on the bar that opened it.
+  const [worldOpen, setWorldOpen] = useState(false);
+  const returnFocus = useRef(false);
   const askBarRef = useRef<HTMLButtonElement | null>(null);
-  const closeAsk = useCallback(() => {
-    setAskPlacement('closed');
-    askBarRef.current?.focus();
+  const enterWorld = useCallback(() => setWorldOpen(true), []);
+  const leaveWorld = useCallback(() => {
+    returnFocus.current = true;
+    setWorldOpen(false);
   }, []);
-  const toggleAsk = useCallback(() => {
-    if (askPlacement !== 'closed') {
-      closeAsk();
-      return;
-    }
-    setAskPlacement(fits ? 'inline' : 'sheet');
-  }, [askPlacement, fits, closeAsk]);
+  useEffect(() => {
+    if (worldOpen || !returnFocus.current) return;
+    returnFocus.current = false;
+    askBarRef.current?.focus();
+  }, [worldOpen]);
   // Only the progress screen counts as watching: a result that finished after
   // this page opened but was reopened from the recent list was not watched.
   const pageLoadedAt = useRef(
@@ -54,6 +54,8 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
   ).current;
   const model = summaryView(view, { pageLoadedAt, watched: wasWatched(view.id) });
   const completed = formatCompletedAt(model.completedAt);
+
+  if (worldOpen) return <WorldView view={view} model={model} onLeave={leaveWorld} />;
 
   return (
     <Screen width="wide" heading="Analysis summary" fit>
@@ -110,25 +112,17 @@ export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNod
                   Ask gitg is public-only, so it is hidden while a GitHub token is in use.
                 </p>
               ) : (
-                <AskBar
-                  buttonRef={askBarRef}
-                  expanded={askPlacement !== 'closed'}
-                  onToggle={toggleAsk}
-                />
+                <AskBar buttonRef={askBarRef} onOpen={enterWorld} />
               )}
 
               <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 fit:min-h-0 fit:grid-rows-[minmax(0,1fr)]">
-                <PackagesTable rows={model.packages} condensed={askPlacement === 'inline'} />
+                <PackagesTable rows={model.packages} />
                 <DiagnosticsList rows={model.diagnostics} />
               </div>
             </Card>
-            {askPlacement === 'inline' ? (
-              <AskPanel view={view} modal={false} onClose={closeAsk} />
-            ) : null}
           </div>
         </MotionReveal>
       </MotionEntrance>
-      {askPlacement === 'sheet' ? <AskPanel view={view} modal onClose={closeAsk} /> : null}
     </Screen>
   );
 }
@@ -208,22 +202,11 @@ function PlainRow({ children }: { readonly children: ReactNode }): ReactNode {
   return <tr>{children}</tr>;
 }
 
-function PackagesTable({
-  rows,
-  condensed = false,
-}: {
-  readonly rows: readonly SummaryPackageRow[];
-  /**
-   * The Ask column is docked beside the card, so the table has about a third
-   * less width. Drop the Path column there instead of letting paths break
-   * mid-word; a phone already repeats the path under the name.
-   */
-  readonly condensed?: boolean;
-}): ReactNode {
+function PackagesTable({ rows }: { readonly rows: readonly SummaryPackageRow[] }): ReactNode {
   const animated = rows.length <= MAX_ANIMATED_ROWS;
   const Body = animated ? MotionTableBody : PlainBody;
   const Row = animated ? MotionTableRow : PlainRow;
-  const pathCell = condensed ? 'hidden' : 'hidden sm:table-cell';
+  const pathCell = 'hidden sm:table-cell';
   return (
     <section className="fit:flex fit:min-h-0 fit:flex-col">
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Packages</h2>

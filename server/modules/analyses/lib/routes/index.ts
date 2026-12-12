@@ -8,6 +8,7 @@ import { registerGetAnalysisRoute } from './get-analysis-route';
 import { registerGetRepositoryRoute } from './get-repository-route';
 import { registerGraphRoute } from './graph-route';
 import { registerListRepositoriesRoute } from './list-repositories-route';
+import { registerWorldRoute } from './world-route';
 
 export interface AnalysisRoutesOptions {
   readonly analysisService: AnalysisService;
@@ -29,6 +30,7 @@ export const ANALYSIS_ROUTE_REGISTRATIONS: readonly AnalysisRouteRegistrar[] = [
   registerCancelAnalysisRoute,
   registerAnalysisEventsRoute,
   registerGraphRoute,
+  registerWorldRoute,
   registerListRepositoriesRoute,
   registerGetRepositoryRoute,
 ];
