@@ -186,8 +186,6 @@ export function createAskService(options: AskServiceOptions): AskService {
 
   return {
     async ask(request: AskRequest): Promise<Response> {
-      if (options.model === undefined) throw askUnavailable();
-
       // Scope first: a private or unknown analysis never reaches the cache or
       // the model, and no token is forwarded here.
       const view = await options.readAnalysis(request.analysisId);
@@ -196,11 +194,15 @@ export function createAskService(options: AskServiceOptions): AskService {
       const question = normalizeQuestion(request.question);
       const key = cacheKey(request.analysisId, question, modelId);
 
+      // A cached answer needs no provider, so the starters keep answering when
+      // Ask is not configured. Only an uncached question is unavailable.
       const cached = cache.get(key);
       if (cached !== undefined) {
         options.logger.debug({ analysisId: request.analysisId }, 'ask: cache hit');
         return textResponse(cached);
       }
+
+      if (options.model === undefined) throw askUnavailable();
 
       // Cache hits spend no quota; everything else counts for this client.
       options.quota?.consume(request.clientKey);
