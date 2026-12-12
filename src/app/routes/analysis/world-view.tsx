@@ -13,6 +13,7 @@ import type { AnalysisView, WorldView as WorldData, WorldIsland } from '@/api/co
 import {
   AnswerFactsProvider,
   answerLibrary,
+  type QuestionRequest,
   type StatMetric,
   statLabel,
   statValue,
@@ -239,6 +240,24 @@ export function WorldView({
     [addEntry, announce, view, world],
   );
 
+  /**
+   * A `FollowUps` chip resolves its Island by the World's own key; this maps it
+   * back to the template registry and writes the program with no model call.
+   */
+  const askTemplateQuestion = useCallback(
+    (question: QuestionRequest): void => {
+      if (world === undefined) return;
+      if (question.islandKey === undefined) {
+        askTemplate({ kind: question.kind });
+        return;
+      }
+      const island = world.islands.find((entry) => entry.key === question.islandKey);
+      if (island === undefined) return;
+      askTemplate({ kind: question.kind, island });
+    },
+    [askTemplate, world],
+  );
+
   const askTyped = useCallback(
     async (raw: string, scene: WorldScene, replaceId?: number): Promise<void> => {
       const trimmed = raw.trim();
@@ -419,6 +438,7 @@ export function WorldView({
           onRetry={(entry) => void askTyped(entry.question, entry.scene, entry.id)}
           onStop={(entry) => controllersRef.current.get(entry.id)?.abort()}
           onAsk={(asked) => void askTyped(asked, active.scene)}
+          onAskTemplate={askTemplateQuestion}
         />
       </section>
 
@@ -520,6 +540,7 @@ function AnswerCard({
   onRetry,
   onStop,
   onAsk,
+  onAskTemplate,
 }: {
   readonly view: AnalysisView;
   readonly model: SummaryModel;
@@ -529,6 +550,7 @@ function AnswerCard({
   readonly onRetry: (entry: WorldAnswer) => void;
   readonly onStop: (entry: WorldAnswer) => void;
   readonly onAsk: (question: string) => void;
+  readonly onAskTemplate: (question: QuestionRequest) => void;
 }): ReactNode {
   const streaming = entry.status === 'streaming';
 
@@ -598,7 +620,12 @@ function AnswerCard({
       ) : null}
 
       {entry.program !== null && entry.program.length > 0 ? (
-        <AnswerFactsProvider view={view} ask={onAsk} world={world ?? null}>
+        <AnswerFactsProvider
+          view={view}
+          ask={onAsk}
+          askTemplate={onAskTemplate}
+          world={world ?? null}
+        >
           <Renderer response={entry.program} library={answerLibrary} isStreaming={streaming} />
         </AnswerFactsProvider>
       ) : null}

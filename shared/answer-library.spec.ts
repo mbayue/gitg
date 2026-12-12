@@ -67,17 +67,18 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
     IslandTable: {
       signature: 'IslandTable(island?: string, limit?: number)',
       description:
-        'A table of islands with their file counts, read from the World. Name one island to show what it contains instead.',
+        'A table of islands with their file counts, largest first, read from the World. Name one island to show its largest sub-folders instead. Every count is read, never written.',
     },
     BridgeTable: {
       signature: 'BridgeTable(island?: string, direction?: "in" | "out" | "both")',
       description:
-        'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on.',
+        'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on. In a folder World the last column is how many imports make the bridge.',
     },
     FollowUps: {
-      signature: 'FollowUps(questions: string[])',
+      signature:
+        'FollowUps(questions: {kind: "dependencies" | "dependents" | "contains" | "largest" | "diagnostics", island?: string}[])',
       description:
-        'Tappable follow-up questions under an answer. Each chip asks a new independent question. Never contains a number.',
+        'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
     },
   },
   schema: {
@@ -390,7 +391,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         },
         additionalProperties: false,
         description:
-          'A table of islands with their file counts, read from the World. Name one island to show what it contains instead.',
+          'A table of islands with their file counts, largest first, read from the World. Name one island to show its largest sub-folders instead. Every count is read, never written.',
       },
       BridgeTable: {
         type: 'object',
@@ -407,7 +408,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         },
         additionalProperties: false,
         description:
-          'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on.',
+          'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on. In a folder World the last column is how many imports make the bridge.',
       },
       FollowUps: {
         type: 'object',
@@ -417,17 +418,27 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
             maxItems: 4,
             type: 'array',
             items: {
-              type: 'string',
-              minLength: 1,
-              maxLength: 120,
-              pattern: '^[^0-9]*$',
+              type: 'object',
+              properties: {
+                kind: {
+                  type: 'string',
+                  enum: ['dependencies', 'dependents', 'contains', 'largest', 'diagnostics'],
+                },
+                island: {
+                  type: 'string',
+                  minLength: 1,
+                  maxLength: 80,
+                },
+              },
+              required: ['kind'],
+              additionalProperties: false,
             },
           },
         },
         required: ['questions'],
         additionalProperties: false,
         description:
-          'Tappable follow-up questions under an answer. Each chip asks a new independent question. Never contains a number.',
+          'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
       },
     },
   },
@@ -438,14 +449,19 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
     additionalRules: [
       'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
       'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
-      'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable questions.',
-      'Keep every Heading, Note and FollowUps label short and free of digits.',
+      'The World is already on screen. Focus points it at one subject (the dependents of a named island, what it depends on, the largest islands, or one island) and Haze shows where parsing went wrong. Stage directions name what to show, never where to draw it; a program with none leaves the World as it is.',
+      'Use IslandTable for islands and their file counts, or one island’s sub-folders, and BridgeTable for what depends on or is depended on by an island. In a folder World the bridge weight is a count of imports.',
+      'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest or diagnostics) plus the island name copied from the question for the island kinds.',
+      'Copy an island name only from the question; never invent one. An island the World does not hold is dropped.',
+      'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
+      'Keep every Heading, Note and label short and free of digits.',
       'The root must be Stack. Do not use tools, queries or prose outside the program.',
     ],
     examples: [
       'root = Stack([title, total])\ntitle = Heading("Files indexed")\ntotal = Stat("files")',
       'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
-      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps(["How many packages are there?"])',
+      'root = Stack([focus, islands, next])\nfocus = Focus("the largest islands", "largest")\nislands = IslandTable(null, 3)\nnext = FollowUps([{kind: "diagnostics"}])',
+      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "largest"}, {kind: "diagnostics"}])',
     ],
   },
 };

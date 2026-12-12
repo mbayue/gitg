@@ -78,39 +78,3 @@ describe('Heading and Note label rule', () => {
     expect(parseErrors('root = Stack([h])\nh = Heading("Dependency mix")')).toBe(0);
   });
 });
-
-describe('FollowUps chips', () => {
-  it('renders one native, focusable button per question', () => {
-    const html = render(
-      'root = Stack([f])\nf = FollowUps(["How many packages?", "What went wrong?"])',
-    );
-
-    expect(html.match(/<button type="button"/g)).toHaveLength(2);
-    expect(html).toContain('How many packages?');
-    expect(html).toContain('What went wrong?');
-    // Native buttons are keyboard reachable; nothing removes them from the tab order.
-    expect(html).not.toContain('tabindex="-1"');
-  });
-
-  it('drops an invalid chip and keeps the valid ones', () => {
-    const html = render('root = Stack([f])\nf = FollowUps(["How many packages?", "2 files"])');
-
-    expect(html.match(/<button type="button"/g)).toHaveLength(1);
-    expect(html).toContain('How many packages?');
-    expect(html).not.toContain('2 files');
-  });
-
-  it('renders nothing when every chip is invalid', () => {
-    const html = render('root = Stack([f])\nf = FollowUps(["2 files", "3 packages"])');
-
-    expect(html).not.toContain('<button');
-  });
-
-  it('rejects digits in the questions schema', () => {
-    const def = answerLibrary.toJSONSchema().$defs?.FollowUps as
-      | { properties?: { questions?: { items?: { pattern?: string } } } }
-      | undefined;
-
-    expect(def?.properties?.questions?.items?.pattern).toBe('^[^0-9]*$');
-  });
-});

@@ -26,6 +26,18 @@ export {
   IslandTable,
 } from './library';
 export {
+  type AskedQuestion,
+  findIsland,
+  needsIsland,
+  QUESTION_KINDS,
+  type QuestionKind,
+  type QuestionRequest,
+  type QuestionTemplate,
+  questionFor,
+  questionTemplateSchema,
+  resolveQuestions,
+} from './question-template';
+export {
   type DependencyFilter,
   type DependencyTableProps,
   dependencyNameMatches,
@@ -40,8 +52,4 @@ export {
   type SharedDependency,
   sharedDependencies,
 } from './tables';
-export {
-  BridgeTableView,
-  findIsland,
-  IslandTableView,
-} from './world-parts';
+export { BridgeTableView, IslandTableView } from './world-parts';

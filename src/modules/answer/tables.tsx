@@ -171,7 +171,7 @@ export function dependencyQuestion(name: string): string {
 }
 
 /** The row-count line: a table never hides rows silently. */
-function CountNote({
+export function CountNote({
   shown,
   total,
   noun,
@@ -243,7 +243,7 @@ function AskRow({
   );
 }
 
-function HeadCell({
+export function HeadCell({
   children,
   hiddenOnPhone = false,
   alignRight = false,
@@ -264,7 +264,7 @@ function HeadCell({
   );
 }
 
-function Cell({
+export function Cell({
   children,
   hiddenOnPhone = false,
   alignRight = false,
