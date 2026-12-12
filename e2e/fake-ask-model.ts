@@ -22,7 +22,7 @@ const PROGRAMS = {
     'root = Stack([title, total, next])',
     'title = Heading("Files indexed")',
     'total = Stat("files")',
-    'next = FollowUps(["What went wrong during parsing?", "Which packages exist?"])',
+    'next = FollowUps([{kind: "diagnostics"}, {kind: "largest"}])',
   ].join('\n'),
 
   /** Starter: the mix of dependencies by ecosystem. */
@@ -30,7 +30,7 @@ const PROGRAMS = {
     'root = Stack([title, chart, next])',
     'title = Heading("Dependencies by ecosystem")',
     'chart = DependencyBreakdown("ecosystem")',
-    'next = FollowUps(["Which dependencies are shared by the most packages?"])',
+    'next = FollowUps([{kind: "largest"}])',
   ].join('\n'),
 
   /** Starter: the ranking of dependencies shared by the most packages. */
@@ -38,7 +38,7 @@ const PROGRAMS = {
     'root = Stack([title, rows, next])',
     'title = Heading("Most shared dependencies")',
     'rows = TopDependencies(10)',
-    'next = FollowUps(["What went wrong during parsing?"])',
+    'next = FollowUps([{kind: "diagnostics"}])',
   ].join('\n'),
 
   /** Starter: what went wrong while parsing. */
@@ -46,7 +46,7 @@ const PROGRAMS = {
     'root = Stack([title, groups, next])',
     'title = Heading("Parsing diagnostics")',
     'groups = DiagnosticGroups()',
-    'next = FollowUps(["Which packages exist?"])',
+    'next = FollowUps([{kind: "largest"}])',
   ].join('\n'),
 
   /** Starter: which packages exist. */
@@ -61,7 +61,7 @@ const PROGRAMS = {
     'root = Stack([title, rows, next])',
     'title = Heading("Dependents")',
     'rows = DependencyTable()',
-    'next = FollowUps(["Which packages exist?"])',
+    'next = FollowUps([{kind: "largest"}])',
   ].join('\n'),
 
   /** A typed question that re-stages the World: the largest Islands. */

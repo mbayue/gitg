@@ -173,7 +173,9 @@ test('a typed question re-stages the World and fills the card', async ({ page, r
   await page.getByRole('button', { name: 'Send' }).click();
 
   const card = page.getByRole('region', { name: 'Answer' });
-  await expect(card.getByRole('heading', { name: 'Largest islands' })).toBeVisible();
+  await expect(
+    card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+  ).toBeVisible();
 
   // The program's Focus lights the largest Islands and badges their file counts,
   // exactly the counts the card's IslandTable reads from the same World.

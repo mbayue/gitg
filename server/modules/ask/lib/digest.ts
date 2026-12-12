@@ -1,3 +1,4 @@
+import type { WorldLevel } from '@server/engines/graph';
 import type { AnalysisView } from '@server/modules/analyses';
 
 /**
@@ -7,6 +8,11 @@ import type { AnalysisView } from '@server/modules/analyses';
  */
 export interface AnalysisDigest {
   readonly repository: string;
+  /**
+   * The World's level word, when the analysis still has a stored World. It is
+   * one of two fixed words, never an Island name or a path.
+   */
+  readonly worldLevel?: WorldLevel;
   readonly ecosystems: readonly string[];
   readonly dependencyKinds: readonly string[];
   readonly diagnosticCodes: readonly string[];
@@ -43,9 +49,10 @@ function repositoryName(fullName: string): string {
     : UNKNOWN_REPOSITORY;
 }
 
-export function buildDigest(view: AnalysisView): AnalysisDigest {
+export function buildDigest(view: AnalysisView, worldLevel?: WorldLevel | null): AnalysisDigest {
   return {
     repository: repositoryName(view.repository.fullName),
+    ...(worldLevel === 'packages' || worldLevel === 'folders' ? { worldLevel } : {}),
     ecosystems: vocabulary((view.dependencies ?? []).map((dependency) => dependency.ecosystem)),
     dependencyKinds: vocabulary((view.dependencies ?? []).map((dependency) => dependency.kind)),
     diagnosticCodes: vocabulary((view.diagnostics ?? []).map((diagnostic) => diagnostic.code)),

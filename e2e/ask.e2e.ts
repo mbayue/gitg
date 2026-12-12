@@ -1,5 +1,5 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
-import type { AnalysisView } from '@/api/contracts';
+import { type APIRequestContext, expect, type Locator, type Page, test } from '@playwright/test';
+import type { AnalysisView, WorldIsland, WorldView } from '@/api/contracts';
 import { analyzeMockRepository } from './helpers';
 
 /**
@@ -43,6 +43,52 @@ function problem(type: string, status: number): string {
   return JSON.stringify({ type, title: 'Ask', status });
 }
 
+/** The success envelope `GET /analyses/:id/world` returns; its shape is route-tested there. */
+interface WorldBody {
+  readonly data: WorldView;
+}
+
+/** The World the screen draws, read from the same route the app reads. */
+async function readWorld(request: APIRequestContext, analysisId: string): Promise<WorldView> {
+  const response = await request.get(`/api/v1/analyses/${analysisId}/world`);
+  expect(response.status()).toBe(200);
+  const body = (await response.json()) as WorldBody;
+  return body.data;
+}
+
+/** The Island the fixed starters pick first: most dependents, then largest. */
+function mostDependedOn(world: WorldView): WorldIsland {
+  const incoming = new Map<string, number>();
+  for (const bridge of world.bridges) incoming.set(bridge.to, (incoming.get(bridge.to) ?? 0) + 1);
+  const island = [...world.islands].sort(
+    (left, right) =>
+      (incoming.get(right.key) ?? 0) - (incoming.get(left.key) ?? 0) ||
+      right.files - left.files ||
+      left.key.localeCompare(right.key),
+  )[0];
+  if (island === undefined) throw new Error('the fixture World has no islands');
+  return island;
+}
+
+function largestIsland(world: WorldView): WorldIsland {
+  const island = [...world.islands].sort(
+    (left, right) => right.files - left.files || left.key.localeCompare(right.key),
+  )[0];
+  if (island === undefined) throw new Error('the fixture World has no islands');
+  return island;
+}
+
+/**
+ * What `BridgeTable` says for the named Island, from the World data: every
+ * bridge into it in a package World is one package; in a folder World each
+ * bridge is one import link.
+ */
+function bridgeCountText(world: WorldView, count: number): string {
+  if (count === 0) return 'No bridges connect this island.';
+  if (world.level === 'packages') return `${count} ${count === 1 ? 'package' : 'packages'}.`;
+  return `${count} ${count === 1 ? 'bridge' : 'bridges'}.`;
+}
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`ask gitg in the world (${theme})`, () => {
     test.beforeEach(async ({ page }) => {
@@ -78,23 +124,60 @@ for (const theme of ['light', 'dark'] as const) {
 
     test('answers every fixed starter without a model call', async ({ page, request }) => {
       const analysis = await analyzeMockRepository(request);
+      const world = await readWorld(request, analysis.id);
+      const dependedOn = mostDependedOn(world);
+      const largest = largestIsland(world);
+      const incoming = world.bridges.filter((bridge) => bridge.to === dependedOn.key).length;
+      const islandQuestion =
+        largest.kind === 'package' || largest.kind === 'root'
+          ? `What does ${largest.label} depend on?`
+          : `What does ${largest.label} contain?`;
+      const islandHeading =
+        largest.kind === 'package' || largest.kind === 'root'
+          ? 'Declared dependencies'
+          : 'Inside the island';
+
       await page.goto(`/analyses/${analysis.id}`);
       await openWorld(page, theme);
       const calls = recordAskRequests(page);
-      const starters = page.getByRole('region', { name: 'Next questions' });
+      const starters = nextQuestions(page);
       const card = answerCard(page);
 
-      await starters.getByRole('button', { name: 'Who depends on repository root?' }).click();
-      await expect(card.getByText('No bridges connect this island.')).toBeVisible();
+      await starters.getByRole('button', { name: `Who depends on ${dependedOn.label}?` }).click();
+      await expect(
+        card.getByRole('heading', {
+          level: 2,
+          name: `Who depends on ${dependedOn.label}?`,
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(card.getByText(bridgeCountText(world, incoming))).toBeVisible();
 
       await starters.getByRole('button', { name: 'Where do the most files live?' }).click();
-      await expect(card.getByRole('heading', { name: 'Largest islands' })).toBeVisible();
+      await expect(
+        card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+      ).toBeVisible();
+      await expect(
+        card.getByText(
+          `${world.islands.length.toLocaleString()} ${
+            world.islands.length === 1 ? 'island' : 'islands'
+          }.`,
+        ),
+      ).toBeVisible();
+      await expect(card.getByText(largest.label, { exact: true })).toBeVisible();
 
       await starters.getByRole('button', { name: 'What went wrong during parsing?' }).click();
-      await expect(card.getByRole('heading', { name: 'Parsing diagnostics' })).toBeVisible();
+      await expect(
+        card.getByRole('heading', { level: 3, name: 'Parsing diagnostics', exact: true }),
+      ).toBeVisible();
 
-      await starters.getByRole('button', { name: 'What does repository root depend on?' }).click();
-      await expect(card.getByRole('heading', { name: 'Declared dependencies' })).toBeVisible();
+      await starters.getByRole('button', { name: islandQuestion }).click();
+      await expect(
+        card.getByRole('heading', { level: 2, name: islandQuestion, exact: true }),
+      ).toBeVisible();
+      await expect(
+        card.getByRole('heading', { level: 3, name: islandHeading, exact: true }),
+      ).toBeVisible();
 
       expect(calls).toEqual([]);
     });
@@ -248,7 +331,9 @@ for (const theme of ['light', 'dark'] as const) {
       await nextQuestions(page)
         .getByRole('button', { name: 'Where do the most files live?' })
         .click();
-      await expect(card.getByRole('heading', { name: 'Largest islands' })).toBeVisible();
+      await expect(
+        card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+      ).toBeVisible();
     });
 
     test('is hidden with a public-only explanation when a GitHub token is in use', async ({

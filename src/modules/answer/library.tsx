@@ -4,6 +4,7 @@ import { DependencyBreakdownView } from './breakdown';
 import { DiagnosticGroupsView } from './diagnostic-groups';
 import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
 import { MissingAnalysis } from './parts';
+import { questionTemplateSchema, resolveQuestions } from './question-template';
 import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
 import { BridgeTableView, IslandTableView } from './world-parts';
 
@@ -108,35 +109,47 @@ export const Note = defineComponent({
 });
 
 /**
- * `FollowUps` — tappable chips that ask a new independent question.
+ * `FollowUps` — tappable chips that ask one of gitg's fixed questions.
  *
- * #63 turns each chip into a fixed question template (kind plus Island); the
- * props stay free text until then so every model program written today keeps
- * working. This component is the seam, not a second schema.
+ * The model chooses a question kind and, for an island question, the island it
+ * copied from the question. gitg writes the chip wording from the World, so a
+ * chip can never contain model text; unknown kinds, free text and islands the
+ * World does not hold are dropped by the schema and the resolver.
  */
 export const FollowUps = defineComponent({
   name: 'FollowUps',
   description:
-    'Tappable follow-up questions under an answer. Each chip asks a new independent question. Never contains a number.',
+    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
   props: z.object({
-    questions: z.array(shortLabel).min(1).max(4).describe('Questions to offer, one per chip.'),
+    questions: z
+      .array(questionTemplateSchema)
+      .min(1)
+      .max(4)
+      .describe('One fixed question template per chip.'),
   }),
   component: ({ props }) => {
     const facts = useAnswerFacts();
-    const questions = props.questions
-      .map(readLabel)
-      .filter((question): question is string => question !== null);
+    const questions = resolveQuestions(facts?.world ?? null, props.questions);
     if (questions.length === 0) return null;
     return (
       <ul className="flex flex-wrap gap-2">
         {questions.map((question) => (
-          <li key={question}>
+          <li key={`${question.kind}\u0000${question.islandKey ?? ''}`}>
             <button
               type="button"
-              onClick={() => facts?.ask(question)}
+              onClick={() => {
+                if (facts?.askTemplate !== undefined) {
+                  facts.askTemplate({
+                    kind: question.kind,
+                    ...(question.islandKey !== undefined ? { islandKey: question.islandKey } : {}),
+                  });
+                  return;
+                }
+                facts?.ask(question.label);
+              }}
               className="inline-flex min-h-11 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-[var(--card-ink)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
             >
-              {question}
+              {question.label}
             </button>
           </li>
         ))}
@@ -273,10 +286,10 @@ export const Haze = defineComponent({
 export const IslandTable = defineComponent({
   name: 'IslandTable',
   description:
-    'A table of islands with their file counts, read from the World. Name one island to show what it contains instead.',
+    'A table of islands with their file counts, largest first, read from the World. Name one island to show its largest sub-folders instead. Every count is read, never written.',
   props: z.object({
     island: selector.describe('Only this island, by name. Omit for the largest islands.'),
-    limit: rowLimit,
+    limit: rowLimit.describe('Maximum islands to show. Defaults to every island, largest first.'),
   }),
   component: ({ props }) => <IslandTableView island={props.island} limit={props.limit} />,
 });
@@ -285,7 +298,7 @@ export const IslandTable = defineComponent({
 export const BridgeTable = defineComponent({
   name: 'BridgeTable',
   description:
-    'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on.',
+    'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on. In a folder World the last column is how many imports make the bridge.',
   props: z.object({
     island: selector.describe('Only bridges touching this island, by name.'),
     direction: z
@@ -355,14 +368,19 @@ export const answerPromptOptions: PromptOptions = {
   additionalRules: [
     'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
     'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
-    'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable questions.',
-    'Keep every Heading, Note and FollowUps label short and free of digits.',
+    'The World is already on screen. Focus points it at one subject (the dependents of a named island, what it depends on, the largest islands, or one island) and Haze shows where parsing went wrong. Stage directions name what to show, never where to draw it; a program with none leaves the World as it is.',
+    'Use IslandTable for islands and their file counts, or one island’s sub-folders, and BridgeTable for what depends on or is depended on by an island. In a folder World the bridge weight is a count of imports.',
+    'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest or diagnostics) plus the island name copied from the question for the island kinds.',
+    'Copy an island name only from the question; never invent one. An island the World does not hold is dropped.',
+    'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
+    'Keep every Heading, Note and label short and free of digits.',
     'The root must be Stack. Do not use tools, queries or prose outside the program.',
   ],
   examples: [
     'root = Stack([title, total])\ntitle = Heading("Files indexed")\ntotal = Stat("files")',
     'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
-    'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps(["How many packages are there?"])',
+    'root = Stack([focus, islands, next])\nfocus = Focus("the largest islands", "largest")\nislands = IslandTable(null, 3)\nnext = FollowUps([{kind: "diagnostics"}])',
+    'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "largest"}, {kind: "diagnostics"}])',
   ],
 };
 

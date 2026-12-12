@@ -1,23 +1,18 @@
 import type { AnalysisPackage, AnalysisView, WorldIsland, WorldView } from '@/api/contracts';
-import { packageLabel } from '@/modules/answer';
+import { packageLabel, type QuestionKind, questionFor } from '@/modules/answer';
 import type { WorldScene } from './engine';
 
 /**
  * The fixed question menu. gitg writes these `Answer program`s itself from
  * stored facts, so a chip, a row tap or an Island tap costs no model call and
  * can never invent a number. The model only chooses a template for typed
- * questions (#63 owns the template schema on the wire).
+ * questions; the kind and the wording live in the Answer library.
  */
 
-export type WorldQuestionKind =
-  | 'dependencies'
-  | 'dependents'
-  | 'contains'
-  | 'largest'
-  | 'diagnostics';
+export type WorldQuestionKind = QuestionKind;
 
 export interface WorldQuestionTemplate {
-  readonly kind: WorldQuestionKind;
+  readonly kind: QuestionKind;
   /** The Island a question is about; absent for `largest` and `diagnostics`. */
   readonly island?: WorldIsland;
 }
@@ -31,18 +26,7 @@ export function templateForIsland(island: WorldIsland): WorldQuestionTemplate {
 }
 
 export function questionForTemplate(template: WorldQuestionTemplate): string {
-  switch (template.kind) {
-    case 'dependencies':
-      return `What does ${template.island?.label ?? 'the repository'} depend on?`;
-    case 'dependents':
-      return `Who depends on ${template.island?.label ?? 'the repository'}?`;
-    case 'contains':
-      return `What does ${template.island?.label ?? 'the repository'} contain?`;
-    case 'largest':
-      return 'Where do the most files live?';
-    case 'diagnostics':
-      return 'What went wrong during parsing?';
-  }
+  return questionFor(template.kind, template.island?.label);
 }
 
 /** The `AnalysisPackage` an Island stands for, if the stored analysis names one. */

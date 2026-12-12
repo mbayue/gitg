@@ -167,6 +167,7 @@ export function createApp(deps: AppDependencies) {
       ? undefined
       : createAskService({
           readAnalysis: (id) => analysisService.getAnalysis(id),
+          readWorldLevel: async (id) => (await analysisService.getWorld(id)).level,
           model: deps.askModel,
           logger: deps.logger,
           now: deps.now,

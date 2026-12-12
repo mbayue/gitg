@@ -1,37 +1,82 @@
 import type { ReactNode } from 'react';
-import type { WorldIsland, WorldView } from '@/api/contracts';
-import { useAnswerFacts } from './facts';
-import { EmptyState, MissingAnalysis } from './parts';
+import type { WorldBridge, WorldView } from '@/api/contracts';
+import { limitRows, useAnswerFacts } from './facts';
+import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
+import { findIsland } from './question-template';
+import { CountNote } from './tables';
 
 /**
  * The World cards: `IslandTable` and `BridgeTable` read the `World` the answer
- * is staged on through {@link useAnswerFacts}, never from the model. They are
- * the first working versions; ticket #63 owns their final template chips.
+ * is staged on through {@link useAnswerFacts}, never from the model (ADR 0009).
+ * A missing World, an empty result and a capped projection each say so in
+ * words, and no table hides rows silently.
  */
 
-/** Finds an Island by its key, label or path, case-insensitively. */
-export function findIsland(world: WorldView, name: string): WorldIsland | undefined {
-  const wanted = name.trim().toLowerCase();
-  if (wanted.length === 0) return undefined;
+/** The smallest row window a bridge list uses; the card scrolls further. */
+const BRIDGE_ROW_LIMIT = 10;
+
+/**
+ * The card is narrow (a third of a desktop, the bottom third of a phone), so a
+ * count column keeps its own width and the label columns take the rest; a
+ * label breaks between words, never inside one, unless it is wider than the
+ * whole card on its own.
+ */
+function WorldHead({
+  children,
+  numeric = false,
+}: {
+  readonly children: ReactNode;
+  readonly numeric?: boolean;
+}): ReactNode {
   return (
-    world.islands.find((island) => island.key.toLowerCase() === wanted) ??
-    world.islands.find((island) => island.label.toLowerCase() === wanted) ??
-    world.islands.find((island) => island.path.toLowerCase() === wanted) ??
-    world.islands.find((island) => island.label.toLowerCase().includes(wanted))
+    <th
+      scope="col"
+      className={`border-[var(--card-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
+        numeric ? 'w-0 whitespace-nowrap text-right' : ''
+      }`}
+    >
+      {children}
+    </th>
   );
 }
 
-function CountRow({ label, value }: { readonly label: string; readonly value: number }): ReactNode {
+function WorldCell({
+  children,
+  numeric = false,
+  strong = false,
+}: {
+  readonly children: ReactNode;
+  readonly numeric?: boolean;
+  readonly strong?: boolean;
+}): ReactNode {
   return (
-    <tr>
-      <td className="border-[var(--card-line)] border-b py-2 pr-3 [overflow-wrap:anywhere]">
-        {label}
-      </td>
-      <td className="border-[var(--card-line)] border-b py-2 text-right tabular-nums">
-        {value.toLocaleString()}
-      </td>
-    </tr>
+    <td
+      className={`border-[var(--card-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 ${
+        numeric ? 'w-0 whitespace-nowrap text-right tabular-nums' : 'break-words [hyphens:none]'
+      } ${strong ? 'font-semibold' : ''}`}
+    >
+      {children}
+    </td>
   );
+}
+
+/**
+ * The World-level cap: the projection merges the smallest Islands so a World
+ * never has more than twelve. The card says that instead of quietly omitting.
+ */
+function WorldCapNote({ world }: { readonly world: WorldView }): ReactNode {
+  if (!world.truncated) return null;
+  return (
+    <p className="text-[var(--card-muted)] text-xs">
+      This repository has more islands than gitg draws, so the smallest were merged into everything
+      else.
+    </p>
+  );
+}
+
+/** The heading a single-Island table announces to assistive tech. */
+function TableCaption({ children }: { readonly children: string }): ReactNode {
+  return <caption className="sr-only">{children}</caption>;
 }
 
 /** `IslandTable` — every Island with its file count, or one Island's sub-folders. */
@@ -39,39 +84,43 @@ export function IslandTableView({
   island,
   limit,
 }: {
-  readonly island?: string | undefined;
-  readonly limit?: number | undefined;
+  readonly island?: string | null | undefined;
+  readonly limit?: number | null | undefined;
 }): ReactNode {
   const facts = useAnswerFacts();
   if (facts === null) return <MissingAnalysis />;
   const world = facts.world;
   if (world === null) return <EmptyState>This answer is not staged on a World.</EmptyState>;
 
-  if (island !== undefined) {
+  if (island !== undefined && island !== null) {
     const found = findIsland(world, island);
     if (found === undefined) return <EmptyState>That island is not in this world.</EmptyState>;
     if (found.subfolders.length === 0) {
       return <EmptyState>{found.label} has no sub-folders to show.</EmptyState>;
     }
     return (
-      <section aria-label={`Sub-folders of ${found.label}`}>
-        <table className="w-full border-collapse text-left text-sm">
+      <section aria-label={`Sub-folders of ${found.label}`} className="flex flex-col gap-2">
+        <TruncationNote view={facts.view} />
+        <CountNote
+          shown={found.subfolders.length}
+          total={found.subfolders.length}
+          noun="largest sub-folders"
+          singular="largest sub-folder"
+        />
+        <table className="w-full border-collapse text-left">
+          <TableCaption>{`Largest sub-folders of ${found.label}`}</TableCaption>
           <thead>
             <tr className="text-[var(--card-muted)]">
-              <th scope="col" className="border-[var(--card-line)] border-b py-2 pr-3 font-medium">
-                Folder
-              </th>
-              <th
-                scope="col"
-                className="border-[var(--card-line)] border-b py-2 text-right font-medium"
-              >
-                Files
-              </th>
+              <WorldHead>Folder</WorldHead>
+              <WorldHead numeric>Files</WorldHead>
             </tr>
           </thead>
           <tbody>
             {found.subfolders.map((folder) => (
-              <CountRow key={folder.path} label={folder.path} value={folder.files} />
+              <tr key={folder.path}>
+                <WorldCell strong>{folder.label}</WorldCell>
+                <WorldCell numeric>{folder.files.toLocaleString()}</WorldCell>
+              </tr>
             ))}
           </tbody>
         </table>
@@ -79,26 +128,28 @@ export function IslandTableView({
     );
   }
 
-  const rows = world.islands.slice(0, Math.max(1, Math.min(limit ?? 10, 12)));
+  if (world.islands.length === 0) return <EmptyState>This world has no islands.</EmptyState>;
+
+  const window = limitRows(world.islands, limit ?? world.islands.length);
   return (
-    <section aria-label="Islands">
-      <table className="w-full border-collapse text-left text-sm">
+    <section aria-label="Islands" className="flex flex-col gap-2">
+      <TruncationNote view={facts.view} />
+      <WorldCapNote world={world} />
+      <CountNote shown={window.rows.length} total={window.total} noun="islands" singular="island" />
+      <table className="w-full border-collapse text-left">
+        <TableCaption>Islands and their file counts</TableCaption>
         <thead>
           <tr className="text-[var(--card-muted)]">
-            <th scope="col" className="border-[var(--card-line)] border-b py-2 pr-3 font-medium">
-              Island
-            </th>
-            <th
-              scope="col"
-              className="border-[var(--card-line)] border-b py-2 text-right font-medium"
-            >
-              Files
-            </th>
+            <WorldHead>Island</WorldHead>
+            <WorldHead numeric>Files</WorldHead>
           </tr>
         </thead>
         <tbody>
-          {rows.map((entry) => (
-            <CountRow key={entry.key} label={entry.label} value={entry.files} />
+          {window.rows.map((entry) => (
+            <tr key={entry.key}>
+              <WorldCell strong>{entry.label}</WorldCell>
+              <WorldCell numeric>{entry.files.toLocaleString()}</WorldCell>
+            </tr>
           ))}
         </tbody>
       </table>
@@ -109,65 +160,82 @@ export function IslandTableView({
 /** `BridgeTable` — the Islands joined to one Island, or every bridge. */
 export function BridgeTableView({
   island,
-  direction = 'both',
+  direction,
 }: {
-  readonly island?: string | undefined;
-  readonly direction?: 'in' | 'out' | 'both' | undefined;
+  readonly island?: string | null | undefined;
+  readonly direction?: 'in' | 'out' | 'both' | null | undefined;
 }): ReactNode {
   const facts = useAnswerFacts();
   if (facts === null) return <MissingAnalysis />;
   const world = facts.world;
   if (world === null) return <EmptyState>This answer is not staged on a World.</EmptyState>;
 
-  let bridges = world.bridges;
-  let title = 'Bridges';
-  if (island !== undefined) {
+  const side = direction ?? 'both';
+  let bridges: readonly WorldBridge[] = world.bridges;
+  let named: string | undefined;
+  if (island !== undefined && island !== null) {
     const found = findIsland(world, island);
     if (found === undefined) return <EmptyState>That island is not in this world.</EmptyState>;
-    title = `Bridges of ${found.label}`;
+    named = found.label;
     bridges = bridges.filter(
       (bridge) =>
-        ((direction === 'both' || direction === 'in') && bridge.to === found.key) ||
-        ((direction === 'both' || direction === 'out') && bridge.from === found.key),
+        ((side === 'both' || side === 'in') && bridge.to === found.key) ||
+        ((side === 'both' || side === 'out') && bridge.from === found.key),
     );
   }
 
   if (bridges.length === 0) {
-    return <EmptyState>No bridges connect this island.</EmptyState>;
+    return (
+      <EmptyState>
+        {named === undefined ? 'No bridges join these islands.' : 'No bridges connect this island.'}
+      </EmptyState>
+    );
   }
 
+  // A folder World weights a bridge by imports, so the heaviest floats first; a
+  // package World holds one bridge per dependency pair, ordered by name.
+  const ordered = [...bridges].sort((left, right) =>
+    world.level === 'folders'
+      ? right.weight - left.weight ||
+        left.from.localeCompare(right.from) ||
+        left.to.localeCompare(right.to)
+      : left.from.localeCompare(right.from) || left.to.localeCompare(right.to),
+  );
+  const showWeight = world.level === 'folders';
+  const window = limitRows(ordered, BRIDGE_ROW_LIMIT);
   const labels = new Map(world.islands.map((entry) => [entry.key, entry.label]));
+  const noun = named !== undefined && world.level === 'packages' ? 'packages' : 'bridges';
+
   return (
-    <section aria-label={title}>
-      <table className="w-full border-collapse text-left text-sm">
+    <section
+      aria-label={named === undefined ? 'Bridges' : `Bridges of ${named}`}
+      className="flex flex-col gap-2"
+    >
+      <TruncationNote view={facts.view} />
+      <WorldCapNote world={world} />
+      <CountNote
+        shown={window.rows.length}
+        total={window.total}
+        noun={noun}
+        singular={noun === 'packages' ? 'package' : 'bridge'}
+      />
+      <table className="w-full border-collapse text-left">
+        <TableCaption>
+          {named === undefined ? 'Bridges between islands' : `Islands joined to ${named}`}
+        </TableCaption>
         <thead>
           <tr className="text-[var(--card-muted)]">
-            <th scope="col" className="border-[var(--card-line)] border-b py-2 pr-3 font-medium">
-              From
-            </th>
-            <th scope="col" className="border-[var(--card-line)] border-b py-2 pr-3 font-medium">
-              To
-            </th>
-            <th
-              scope="col"
-              className="border-[var(--card-line)] border-b py-2 text-right font-medium"
-            >
-              Weight
-            </th>
+            <WorldHead>From</WorldHead>
+            <WorldHead>To</WorldHead>
+            {showWeight ? <WorldHead numeric>Imports</WorldHead> : null}
           </tr>
         </thead>
         <tbody>
-          {bridges.slice(0, 12).map((bridge) => (
+          {window.rows.map((bridge) => (
             <tr key={`${bridge.from}\u0000${bridge.to}`}>
-              <td className="border-[var(--card-line)] border-b py-2 pr-3 [overflow-wrap:anywhere]">
-                {labels.get(bridge.from) ?? bridge.from}
-              </td>
-              <td className="border-[var(--card-line)] border-b py-2 pr-3 [overflow-wrap:anywhere]">
-                {labels.get(bridge.to) ?? bridge.to}
-              </td>
-              <td className="border-[var(--card-line)] border-b py-2 text-right tabular-nums">
-                {bridge.weight.toLocaleString()}
-              </td>
+              <WorldCell strong>{labels.get(bridge.from) ?? bridge.from}</WorldCell>
+              <WorldCell>{labels.get(bridge.to) ?? bridge.to}</WorldCell>
+              {showWeight ? <WorldCell numeric>{bridge.weight.toLocaleString()}</WorldCell> : null}
             </tr>
           ))}
         </tbody>

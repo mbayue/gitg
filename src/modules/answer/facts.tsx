@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { AnalysisView, WorldView } from '@/api/contracts';
+import type { QuestionRequest } from './question-template';
 
 /**
  * The one place an `Answer component` reads the stored `Analysis`.
@@ -20,6 +21,12 @@ export interface AnswerFacts {
    * by reference.
    */
   readonly world: WorldView | null;
+  /**
+   * Asks one fixed question template. gitg writes the program from the World,
+   * so a follow-up chip costs no model call; a surface without this seam falls
+   * back to {@link ask} with gitg's own wording.
+   */
+  readonly askTemplate?: (question: QuestionRequest) => void;
 }
 
 const AnswerFactsContext = createContext<AnswerFacts | null>(null);
@@ -28,15 +35,19 @@ export function AnswerFactsProvider({
   view,
   ask,
   world = null,
+  askTemplate,
   children,
 }: {
   readonly view: AnalysisView;
   readonly ask: (question: string) => void;
   readonly world?: WorldView | null;
+  readonly askTemplate?: (question: QuestionRequest) => void;
   readonly children: ReactNode;
 }): ReactNode {
   return (
-    <AnswerFactsContext.Provider value={{ view, ask, world }}>
+    <AnswerFactsContext.Provider
+      value={{ view, ask, world, ...(askTemplate ? { askTemplate } : {}) }}
+    >
       {children}
     </AnswerFactsContext.Provider>
   );

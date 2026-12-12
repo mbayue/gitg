@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { WorldLevel } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import type { AnalysisView } from '@server/modules/analyses';
 import { answerLibrarySpec } from '@shared/answer-library.spec';
@@ -35,6 +36,12 @@ export interface AskServiceOptions {
    * shared neutral 404 before any cache lookup or provider call.
    */
   readonly readAnalysis: (analysisId: string) => Promise<AnalysisView>;
+  /**
+   * Reads the World level word for the digest. The model needs to know whether
+   * an Island is a package or a folder; a missing reader (or a World that no
+   * longer exists) just leaves the word out of the digest.
+   */
+  readonly readWorldLevel?: (analysisId: string) => Promise<WorldLevel | null>;
   /** The provider model. Absent when the Gateway key is not configured. */
   readonly model?: LanguageModel;
   readonly logger: Logger;
@@ -225,29 +232,44 @@ export function createAskService(options: AskServiceOptions): AskService {
       }
 
       dailyCap.consume();
-      const timeout = AbortSignal.timeout(requestTimeoutMs);
-      const signal = AbortSignal.any([request.signal, timeout]);
-      const generation = startGeneration({
-        model: options.model,
-        system,
-        prompt: askUserMessage(question, buildDigest(view)),
-        signal,
-      });
 
+      // Claim the key before the first await: an identical question that
+      // arrives while the World level is read shares this one generation.
+      const pending = Promise.withResolvers<string>();
+      pending.promise.catch(() => undefined);
       // Keep the map bounded; the oldest entry simply stops being shared.
       if (inflight.size >= MAX_INFLIGHT) {
         const oldest = inflight.keys().next();
         if (oldest.done !== true) inflight.delete(oldest.value);
       }
-      inflight.set(key, generation.text);
+      inflight.set(key, pending.promise);
       const forget = (): void => {
-        if (inflight.get(key) === generation.text) inflight.delete(key);
+        if (inflight.get(key) === pending.promise) inflight.delete(key);
       };
+
+      // The level word is one of two fixed vocabulary words; a World read that
+      // fails (no stored graph, or no reader) simply leaves it out.
+      const worldLevel =
+        options.readWorldLevel === undefined
+          ? null
+          : await options.readWorldLevel(request.analysisId).catch(() => null);
+      const timeout = AbortSignal.timeout(requestTimeoutMs);
+      const signal = AbortSignal.any([request.signal, timeout]);
+      const generation = startGeneration({
+        model: options.model,
+        system,
+        prompt: askUserMessage(question, buildDigest(view, worldLevel)),
+        signal,
+      });
+
       generation.text
         .then((text) => {
           cache.set(key, text);
+          pending.resolve(text);
         })
-        .catch(() => undefined)
+        .catch((error: unknown) => {
+          pending.reject(error);
+        })
         .finally(forget);
 
       try {
