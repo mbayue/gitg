@@ -225,6 +225,8 @@ test('the layout keeps every visible label clear of the card with 44px targets',
   await openWorld(page);
 
   const check = async (): Promise<{ labels: Box[]; card: Box; ask: Box }> => {
+    // The first canvas frame places and unhides the framed labels.
+    await expect(page.locator('.world-label:visible').first()).toBeVisible();
     const card = await cardBox(page);
     const labels = await visibleBoxes(page, '.world-label');
     expect(labels.length).toBeGreaterThan(0);

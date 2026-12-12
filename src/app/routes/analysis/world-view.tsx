@@ -62,6 +62,11 @@ interface WorldAnswer {
   readonly source: 'gitg' | 'model';
   /** The fixed template gitg answered, when gitg wrote this program. */
   readonly template?: WorldQuestionTemplate;
+  /**
+   * Badges already on screen when a model answer without stage directions was
+   * asked. Such an answer leaves the World as it was, badges included.
+   */
+  readonly inheritedBadges?: ReadonlyMap<string, string>;
   readonly error?: string;
 }
 
@@ -152,7 +157,7 @@ export function WorldView({
   const activeScene = stagePlan?.scene ?? baseScene;
   const badges =
     directions.length === 0
-      ? (templateStage?.badges ?? EMPTY_BADGES)
+      ? (templateStage?.badges ?? active.inheritedBadges ?? EMPTY_BADGES)
       : (stagePlan?.badges ?? EMPTY_BADGES);
   // The engine reads this when it mounts; later changes glide through setScene.
   const sceneRef = useRef<WorldScene>(activeScene);
@@ -351,7 +356,12 @@ export function WorldView({
   );
 
   const askTyped = useCallback(
-    async (raw: string, scene: WorldScene, replaceId?: number): Promise<void> => {
+    async (
+      raw: string,
+      scene: WorldScene,
+      inheritedBadges?: ReadonlyMap<string, string>,
+      replaceId?: number,
+    ): Promise<void> => {
       const trimmed = raw.trim();
       if (trimmed.length === 0 || trimmed.length > MAX_QUESTION_LENGTH) return;
 
@@ -371,6 +381,9 @@ export function WorldView({
             status: 'streaming',
             scene,
             source: 'model',
+            ...(inheritedBadges === undefined || inheritedBadges.size === 0
+              ? {}
+              : { inheritedBadges }),
           },
         ]);
         setCurrent(id);
@@ -441,7 +454,7 @@ export function WorldView({
     }
     const asked = question;
     setQuestion('');
-    void askTyped(asked, activeScene);
+    void askTyped(asked, activeScene, badges);
   }
 
   const asked = useMemo(() => new Set(entries.map((entry) => entry.question)), [entries]);
@@ -456,6 +469,7 @@ export function WorldView({
 
   return (
     <section aria-label="Repository world" className="fixed inset-0 z-20 overflow-hidden">
+      <h1 className="sr-only">{model.repository} repository world</h1>
       <canvas
         ref={canvasRef}
         data-testid="world"
@@ -518,7 +532,7 @@ export function WorldView({
       <section
         ref={cardRef}
         aria-label="Answer"
-        className="absolute z-[6] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card)] p-4 text-[var(--card-ink)] shadow-[var(--shadow)] [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent] max-sm:inset-x-3 max-sm:bottom-[calc(150px+env(safe-area-inset-bottom))] max-sm:max-h-[30dvh] sm:top-[116px] sm:right-[22px] sm:max-h-[calc(100dvh-260px)] sm:w-[340px]"
+        className="absolute z-[6] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card)] p-4 text-[var(--card-ink)] shadow-[var(--shadow)] [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent] max-sm:inset-x-3 max-sm:bottom-[calc(150px+env(safe-area-inset-bottom))] max-sm:max-h-[30dvh] sm:top-[116px] sm:right-[22px] sm:max-h-[calc(100dvh-260px)] sm:w-[340px]"
       >
         <AnswerCard
           view={view}
@@ -529,9 +543,9 @@ export function WorldView({
           misses={stagePlan?.misses ?? NO_MISSES}
           asked={asked}
           onStage={(result) => handleParseResult(active.id, result)}
-          onRetry={(entry) => void askTyped(entry.question, entry.scene, entry.id)}
+          onRetry={(entry) => void askTyped(entry.question, entry.scene, undefined, entry.id)}
           onStop={(entry) => controllersRef.current.get(entry.id)?.abort()}
-          onAsk={(asked) => void askTyped(asked, activeScene)}
+          onAsk={(asked) => void askTyped(asked, activeScene, badges)}
           onAskTemplate={askTemplateQuestion}
         />
       </section>
@@ -584,11 +598,10 @@ export function WorldView({
             Send
           </button>
         </form>
-        <p
-          id="world-ask-count"
-          className="w-full max-w-[660px] text-right text-[var(--card-muted)] text-xs tabular-nums"
-        >
-          {question.length}/{MAX_QUESTION_LENGTH}
+        <p id="world-ask-count" className="w-full max-w-[660px] text-right text-xs tabular-nums">
+          <span className="inline-block rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-2 py-0.5 text-[var(--fg)]">
+            {question.length}/{MAX_QUESTION_LENGTH}
+          </span>
         </p>
         <p id="world-announcer" aria-live="polite" aria-atomic="true" className="sr-only">
           {live}

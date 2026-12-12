@@ -411,6 +411,9 @@ test('the history strip restores the exact World and card with no model call', a
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(card.getByRole('heading', { name: 'Files indexed', level: 3 })).toBeVisible();
   await expect(card.getByText('Written by the model')).toBeVisible();
+  // No stage directions: the World stays where the largest answer left it,
+  // badges included.
+  await expect(page.locator('.world-badge')).toHaveCount(lit);
   expect(asks).toHaveLength(1);
 
   await page.getByRole('button', { name: /^v1Where do the most files live\?$/ }).click();
@@ -420,11 +423,13 @@ test('the history strip restores the exact World and card with no model call', a
   await expect(card.getByText('Written by gitg')).toBeVisible();
   await expect(page.locator('.world-label-glow:visible')).toHaveCount(lit);
   expect(await page.locator('.world-label-dim:visible').count()).toBeGreaterThan(0);
+  await expect(page.locator('.world-badge')).toHaveCount(lit);
   expect(asks).toHaveLength(1);
 
   await page.getByRole('button', { name: /^v2How many files were indexed\?$/ }).click();
   await expect(card.getByRole('heading', { name: 'Files indexed', level: 3 })).toBeVisible();
   await expect(card.getByText('Written by the model')).toBeVisible();
+  await expect(page.locator('.world-badge')).toHaveCount(lit);
   expect(asks).toHaveLength(1);
 });
 

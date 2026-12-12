@@ -64,46 +64,36 @@ its value) when a required secret is missing.
 
 ## Ask gitg
 
-Ask turns a question about a completed public analysis into a small interface
-composed from fixed `Answer components` (`Stat`, tables, a breakdown chart,
-diagnostic groups). The model chooses components and tells each one what to
-show; every count, name and path is read by the component from the stored
-analysis, never written by the model (ADR 0009). Answers stream in and each
-question is independent.
+Ask turns a completed public analysis into a pixel-art **World** of the
+repository. Press **Ask gitg** on the summary and the screen becomes a Sea chart:
+islands are packages (or folders), and bridges are workspace dependencies (or
+imports between folders). Every question re-stages the World — the camera
+moves, islands light up, a card pins the facts — and the history strip keeps the
+answers from this visit. Escape, Back or the Summary entry returns to the
+unchanged summary.
 
-- **Setup:** set `THESYS_API_KEY` (a server-only `sk-th-...` secret) in `.env`.
-  Ask uses OpenUI Gateway at `https://api.thesys.dev/v1`. With the key blank the
-  rest of the summary works and the Ask route answers `503`.
-- **Scope:** public analyses only. Ask is hidden while a GitHub token is in use,
-  and the server never forwards a token to the model.
-- **Cost control:** identical questions come from a bounded in-process cache,
-  a per-IP quota, and a global daily cap below the free tier. A cached starter
-  question still answers after a quota is spent.
-- **No real provider in tests:** unit and browser tests inject a fake model
-  (`ai/test`); the real Gateway model is built only in `server/bootstrap.ts`.
+- **Type a question** and the model composes the answer with OpenUI: which
+  islands to focus, where to haze, and which cards to show. **Tap an island, a
+  table row or a starter chip** and gitg writes the same kind of answer itself,
+  instantly, without a model call.
+- **The facts are the analysis's.** Every number, name and path is read from the
+  stored `Analysis` by the component; the model only chooses what to show and
+  never receives the counts (ADR 0009). Ask reads public analyses only, and it
+  is hidden while a GitHub token is in use.
+- **Setup:** put one line, `THESYS_API_KEY=sk-th-…`, in `.env`. It is a
+  server-only secret and is never sent to the browser. With it blank the rest of
+  gitg works and Ask answers `503`.
+- **Cost control:** typed questions come from a bounded in-process cache, a
+  per-IP quota and a global daily cap below the free tier. Starters, Island
+  taps, table rows and follow-up chips are gitg-written programs, so they never
+  call the model and keep working after a quota is spent. The question and a
+  short digest go to the AI provider — ecosystems, dependency kinds, diagnostic
+  codes and the world level, never dependency names, paths, messages, counts or
+  a token.
 
-The browser library and the committed server spec must stay in sync:
-
-```sh
-bun scripts/generate-answer-spec.ts   # rewrites shared/answer-library.spec.ts
-```
-
-`bun run check` fails when the committed spec is stale. The five-question demo
-for the buildathon video, with the exact starter taps and the one typed
-question, is written down in [`docs/design/m5.5/demo.md`](docs/design/m5.5/demo.md).
-It uses only a completed public analysis, so no token is ever involved.
-
-To verify one real call in your own shell, with the API running and
-`THESYS_API_KEY` set in `.env`, open a completed public analysis and run:
-
-```sh
-GITG_BASE_URL=http://localhost:3000 \
-  bun scripts/smoke-ask.ts <analysisId> "How many files were indexed?"
-```
-
-`scripts/smoke-ask.ts` never reads the key, and a real Gateway call is never
-part of `bun run check` or `bun run test:e2e`; the manual result is recorded in
-the demo doc.
+The one-minute buildathon demo on `colinhacks/zod`, with the exact typed
+questions and the cache-warm script, is in
+[`docs/design/m5.5/demo.md`](docs/design/m5.5/demo.md).
 
 ## Running and testing the frontend
 
