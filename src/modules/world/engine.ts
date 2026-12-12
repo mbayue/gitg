@@ -163,6 +163,26 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
     });
   }
 
+  /**
+   * An Island is framed when its whole coast and shallow ring sit inside the
+   * area the camera must leave free. Anything outside it is either off-screen
+   * or under the answer card, the history strip or the ask bar, so it is not
+   * painted and gets no label: every Island on screen is clear of the card.
+   */
+  function framedIslands(positioned: readonly PositionedIsland[]): PositionedIsland[] {
+    const rect = worldFreeRect(viewport);
+    const epsilon = 1;
+    return positioned.filter((entry) => {
+      const reach = entry.r * 1.5;
+      return (
+        entry.x - reach >= rect.x - epsilon &&
+        entry.x + reach <= rect.x + rect.width + epsilon &&
+        entry.y - reach >= rect.y - epsilon &&
+        entry.y + reach <= rect.y + rect.height + epsilon
+      );
+    });
+  }
+
   function bridgeGeometries(positioned: readonly PositionedIsland[]): WorldPaintBridge[] {
     const byKey = new Map(positioned.map((entry) => [entry.item.key, entry]));
     const geometries: WorldPaintBridge[] = [];
@@ -193,7 +213,7 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
 
   function draw(timeMs: number): void {
     if (context === null || image === null) return;
-    const positioned = positionIslands();
+    const framed = framedIslands(positionIslands());
     renderWorldFrame(
       {
         width: image.width,
@@ -201,7 +221,7 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
         theme,
         time: timeMs / 1000,
         reducedMotion,
-        islands: positioned.map((entry) => ({
+        islands: framed.map((entry) => ({
           key: entry.item.key,
           x: entry.x / pixel,
           y: entry.y / pixel,
@@ -209,7 +229,7 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
           seed: entry.item.seed,
           ...islandState(entry.item.key),
         })),
-        bridges: bridgeGeometries(positioned),
+        bridges: bridgeGeometries(framed),
         dimUnlitBridges: scene.dim,
       },
       image.data,
@@ -217,7 +237,7 @@ export function createWorldEngine(options: WorldEngineOptions): WorldEngine {
     context.putImageData(image, 0, 0);
     frameCount += 1;
     options.onFrame?.({
-      islands: positioned.map((entry) => ({
+      islands: framed.map((entry) => ({
         key: entry.item.key,
         label: entry.item.label,
         x: entry.x,

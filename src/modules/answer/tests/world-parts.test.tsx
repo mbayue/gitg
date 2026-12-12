@@ -210,6 +210,24 @@ describe('BridgeTable', () => {
     expect(html).toContain('aria-label="Ask: What does example depend on?"');
   });
 
+  it('drops the target column when a filtered list repeats the same target', () => {
+    const html = render('root = Stack([bridges])\nbridges = BridgeTable("@zod/mini", "in")');
+
+    expect(html).toContain('>Island</th>');
+    expect(html).not.toContain('>To</th>');
+    expect(html).toContain('repository root');
+    expect(html).not.toContain('>@zod/mini</td>');
+  });
+
+  it('drops the source column when a list of one island’s dependencies repeats it', () => {
+    const html = render('root = Stack([bridges])\nbridges = BridgeTable("repository root", "out")');
+
+    expect(html).toContain('>Island</th>');
+    expect(html).not.toContain('>From</th>');
+    expect(html).toContain('@zod/mini');
+    expect(html).not.toContain('>repository root</td>');
+  });
+
   it('drops an island the World does not hold', () => {
     const html = render('root = Stack([bridges])\nbridges = BridgeTable("not-an-island")');
 

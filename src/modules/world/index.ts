@@ -61,7 +61,7 @@ export {
   packageForIsland,
   programForTemplate,
   questionForTemplate,
-  sceneForTemplate,
+  stageForTemplate,
   starterTemplates,
   templateForIsland,
   type WorldQuestionKind,

@@ -13,6 +13,7 @@ import type { AnalysisView, WorldView as WorldData, WorldIsland } from '@/api/co
 import {
   AnswerFactsProvider,
   answerLibrary,
+  islandQuestionKind,
   type QuestionRequest,
   type StatMetric,
   statLabel,
@@ -28,8 +29,8 @@ import {
   programForTemplate,
   questionForTemplate,
   resolveStage,
-  sceneForTemplate,
   stageDirectionsFromResult,
+  stageForTemplate,
   starterTemplates,
   templateForIsland,
   WORLD_SCENE_SUMMARY,
@@ -48,6 +49,7 @@ import {
 
 const MAX_QUESTION_LENGTH = 300;
 const SUMMARY_ID = 0;
+const EMPTY_BADGES: ReadonlyMap<string, string> = new Map();
 
 type AnswerStatus = 'ready' | 'streaming' | 'error' | 'cancelled';
 
@@ -58,6 +60,8 @@ interface WorldAnswer {
   readonly status: AnswerStatus;
   readonly scene: WorldScene;
   readonly source: 'gitg' | 'model';
+  /** The fixed template gitg answered, when gitg wrote this program. */
+  readonly template?: WorldQuestionTemplate;
   readonly error?: string;
 }
 
@@ -117,6 +121,11 @@ export function WorldView({
   const engineRef = useRef<WorldEngine | null>(null);
   const labelsRef = useRef(new Map<string, HTMLButtonElement>());
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const historyRef = useRef<HTMLElement | null>(null);
+  const askClusterRef = useRef<HTMLDivElement | null>(null);
+  /** Screen boxes a label must not cover: the card, history strip and ask bar. */
+  const blockedRef = useRef<readonly DOMRect[]>([]);
   const controllersRef = useRef(new Map<number, AbortController>());
   const nextId = useRef(1);
   const reducedMotion = useReducedMotion();
@@ -126,11 +135,25 @@ export function WorldView({
   const active = entries.find((entry) => entry.id === current) ?? SUMMARY_ENTRY;
   const starters = useMemo(() => (world === undefined ? [] : starterTemplates(world)), [world]);
   const directions = stage.entry === active.id ? stage.directions : NO_DIRECTIONS;
-  const stagePlan = useMemo(
-    () => (world === undefined ? null : resolveStage(world, directions, active.scene)),
-    [world, directions, active.scene],
+  // A template answer is staged by the same resolver as a model direction, so
+  // its Island badges and counts match what a model-written answer would show.
+  const templateStage = useMemo(
+    () =>
+      world === undefined || active.template === undefined
+        ? null
+        : stageForTemplate(view, world, active.template),
+    [world, active.template, view],
   );
-  const activeScene = stagePlan?.scene ?? active.scene;
+  const baseScene = templateStage?.scene ?? active.scene;
+  const stagePlan = useMemo(
+    () => (world === undefined ? null : resolveStage(world, directions, baseScene)),
+    [world, directions, baseScene],
+  );
+  const activeScene = stagePlan?.scene ?? baseScene;
+  const badges =
+    directions.length === 0
+      ? (templateStage?.badges ?? EMPTY_BADGES)
+      : (stagePlan?.badges ?? EMPTY_BADGES);
   // The engine reads this when it mounts; later changes glide through setScene.
   const sceneRef = useRef<WorldScene>(activeScene);
   sceneRef.current = activeScene;
@@ -171,22 +194,62 @@ export function WorldView({
     };
   }, []);
 
+  // The card, history strip and ask bar change size as answers arrive; measuring
+  // them here keeps the per-frame label placement free of layout reads.
+  useEffect(() => {
+    const targets = [cardRef.current, historyRef.current, askClusterRef.current].filter(
+      (element): element is HTMLElement => element !== null,
+    );
+    const measure = (): void => {
+      blockedRef.current = targets.map((element) => element.getBoundingClientRect());
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const element of targets) observer.observe(element);
+    globalThis.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      globalThis.removeEventListener('resize', measure);
+    };
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (world === undefined || canvas === null) return undefined;
 
     const placeLabels = (frame: WorldFrameInfo): void => {
+      const framed = new Set(frame.islands.map((island) => island.key));
+      // An Island the camera no longer frames gets no label and leaves the tab
+      // order, so nothing is clickable while hidden under the card.
+      for (const [key, element] of labelsRef.current) {
+        const visible = framed.has(key);
+        element.hidden = !visible;
+        if (visible) continue;
+        element.classList.remove('world-label-dim', 'world-label-glow', 'world-label-fog');
+      }
+
       for (const island of frame.islands) {
         const element = labelsRef.current.get(island.key);
         if (element === undefined) continue;
-        // Keep the whole label on screen, below the header and history strip,
-        // even when the camera focuses an Island near the edge.
         const halfWidth = element.offsetWidth / 2;
-        const x = Math.min(
-          Math.max(island.x, halfWidth + 4),
-          globalThis.innerWidth - halfWidth - 4,
+        let x = Math.min(Math.max(island.x, halfWidth + 8), globalThis.innerWidth - halfWidth - 8);
+        let y = Math.min(
+          Math.max(island.y - island.r * 1.15, element.offsetHeight + 120),
+          globalThis.innerHeight - 8,
         );
-        const y = Math.max(island.y - island.r * 1.15, element.offsetHeight + 104);
+        // Keep the whole label clear of the card, the history strip and the ask
+        // bar; move it beside or above the box it would cover.
+        for (const rect of blockedRef.current) {
+          const half = element.offsetWidth / 2;
+          const overlaps =
+            x + half + 6 > rect.left &&
+            x - half - 6 < rect.right &&
+            y + 6 > rect.top &&
+            y - element.offsetHeight - 6 < rect.bottom;
+          if (!overlaps) continue;
+          if (rect.left > x && rect.left - half - 8 > 4) x = rect.left - half - 8;
+          else y = Math.max(element.offsetHeight + 120, rect.top - 8);
+        }
         element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
         element.classList.toggle('world-label-dim', island.dim);
         element.classList.toggle('world-label-glow', island.glow);
@@ -260,8 +323,9 @@ export function WorldView({
         question: asked,
         program: programForTemplate(view, template),
         status: 'ready',
-        scene: sceneForTemplate(world, template),
+        scene: stageForTemplate(view, world, template).scene,
         source: 'gitg',
+        template,
       });
       announce(`Answer ready for “${asked}”.`);
     },
@@ -407,7 +471,7 @@ export function WorldView({
           <IslandLabel
             key={island.key}
             island={island}
-            badge={stagePlan?.badges.get(island.key)}
+            badge={badges.get(island.key)}
             register={(element) => {
               if (element === null) labelsRef.current.delete(island.key);
               else labelsRef.current.set(island.key, element);
@@ -421,6 +485,7 @@ export function WorldView({
       </div>
 
       <nav
+        ref={historyRef}
         aria-label="Answer history"
         className="absolute inset-x-3 top-[68px] z-[6] flex gap-1.5 overflow-x-auto sm:inset-x-5 [scrollbar-width:none]"
       >
@@ -451,8 +516,8 @@ export function WorldView({
       </nav>
 
       <section
+        ref={cardRef}
         aria-label="Answer"
-        aria-live="polite"
         className="absolute z-[6] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card)] p-4 text-[var(--card-ink)] shadow-[var(--shadow)] [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent] max-sm:inset-x-3 max-sm:bottom-[calc(150px+env(safe-area-inset-bottom))] max-sm:max-h-[30dvh] sm:top-[116px] sm:right-[22px] sm:max-h-[calc(100dvh-260px)] sm:w-[340px]"
       >
         <AnswerCard
@@ -471,7 +536,10 @@ export function WorldView({
         />
       </section>
 
-      <div className="absolute inset-x-0 bottom-0 z-[7] flex flex-col items-center gap-2 px-3 pb-[max(10px,env(safe-area-inset-bottom))]">
+      <div
+        ref={askClusterRef}
+        className="absolute inset-x-0 bottom-0 z-[7] flex flex-col items-center gap-2 px-3 pb-[max(10px,env(safe-area-inset-bottom))]"
+      >
         {nextQuestions.length > 0 ? (
           <section
             aria-label="Next questions"
@@ -489,7 +557,6 @@ export function WorldView({
             ))}
           </section>
         ) : null}
-
         <form
           onSubmit={onSubmit}
           className="flex w-full max-w-[660px] items-end gap-2 rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card)] p-1.5 shadow-[var(--shadow)]"
@@ -523,7 +590,7 @@ export function WorldView({
         >
           {question.length}/{MAX_QUESTION_LENGTH}
         </p>
-        <p aria-live="polite" aria-atomic="true" className="sr-only">
+        <p id="world-announcer" aria-live="polite" aria-atomic="true" className="sr-only">
           {live}
         </p>
       </div>
@@ -542,14 +609,15 @@ function IslandLabel({
   readonly register: (element: HTMLButtonElement | null) => void;
   readonly onAsk: () => void;
 }): ReactNode {
+  const asksDependencies = islandQuestionKind(island) === 'dependencies';
   return (
     <button
       ref={register}
       type="button"
       onClick={onAsk}
-      aria-label={`${island.label}: ask what it depends on`}
+      aria-label={`${island.label}: ask ${asksDependencies ? 'what it depends on' : 'what it contains'}`}
       style={{ transform: 'translate(-9999px, -9999px)' }}
-      className="world-label pointer-events-auto absolute left-0 top-0 flex min-h-11 max-w-[42vw] flex-col items-center gap-1 rounded-lg px-2 py-1 text-center font-semibold text-[var(--fg)] text-sm [text-shadow:0_1px_0_rgba(0,0,0,0.35)] transition-opacity duration-200 ease-[var(--ease)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+      className="world-label pointer-events-auto absolute left-0 top-0 flex min-h-11 max-w-[42vw] flex-col items-center gap-1 rounded-lg px-2 py-1 text-center font-semibold text-[var(--fg)] text-sm motion-safe:transition-opacity motion-safe:duration-200 ease-[var(--ease)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
     >
       <span className="break-words [overflow-wrap:anywhere]">{island.label}</span>
       {badge !== undefined ? (
@@ -591,10 +659,10 @@ function AnswerCard({
   const streaming = entry.status === 'streaming';
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="@container flex flex-col gap-3">
       {notice !== null ? (
         <p
-          role={notice.kind === 'rate-limit' ? 'alert' : 'status'}
+          role="alert"
           className="rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3 py-2 text-[var(--warn)] text-sm"
         >
           {notice.message}
@@ -641,7 +709,7 @@ function AnswerCard({
               type="button"
               onClick={() => onStop(entry)}
               aria-label={`Stop answering “${entry.question}”`}
-              className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-[var(--card-line)] px-3 text-[var(--card-muted)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+              className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-[var(--card-line)] px-3 text-[var(--card-muted)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
             >
               Stop
             </button>
@@ -684,7 +752,7 @@ function AnswerCard({
           <button
             type="button"
             onClick={() => onRetry(entry)}
-            className="mt-1 inline-flex min-h-9 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+            className="mt-1 inline-flex min-h-11 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
           >
             Try again
           </button>
@@ -697,7 +765,7 @@ function AnswerCard({
           <button
             type="button"
             onClick={() => onRetry(entry)}
-            className="inline-flex min-h-9 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+            className="inline-flex min-h-11 items-center font-medium text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
           >
             Ask again
           </button>
@@ -706,7 +774,9 @@ function AnswerCard({
 
       {entry.program !== null && entry.program.length > 0 && !streaming ? (
         <details className="text-[var(--card-muted)] text-xs">
-          <summary className="cursor-pointer">Show the program</summary>
+          <summary className="inline-flex min-h-11 cursor-pointer items-center">
+            Show the program
+          </summary>
           <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] bg-[var(--accent-soft)] p-2 text-[var(--card-ink)]">
             {entry.program}
           </pre>

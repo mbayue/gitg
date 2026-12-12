@@ -39,6 +39,7 @@ interface Measurements {
   readonly canvas: Box | null;
   readonly labels: ReadonlyArray<{ readonly label: string } & Box>;
   readonly cardOverlapsAskForm: boolean;
+  readonly labelOverlapsCard: boolean;
   readonly smallestTapTarget: number | null;
   readonly firstFrameDifference: number | null;
 }
@@ -72,11 +73,17 @@ async function measure(
     const askForm = document.querySelector('form');
     const history = document.querySelector('nav[aria-label="Answer history"]');
     const canvas = document.querySelector('canvas[data-testid="world"]');
-    const labels = [...document.querySelectorAll('.world-label')].map((label) => ({
-      label: (label.textContent ?? '').trim(),
-      ...(boxOf(label) ?? { x: 0, y: 0, width: 0, height: 0 }),
-    }));
-    const taps = [...document.querySelectorAll('button')]
+    const labels = [...document.querySelectorAll('.world-label')]
+      .filter((label) => (label as HTMLElement).offsetParent !== null)
+      .map((label) => ({
+        label: (label.textContent ?? '').trim(),
+        ...(boxOf(label) ?? { x: 0, y: 0, width: 0, height: 0 }),
+      }));
+    const taps = [
+      ...document.querySelectorAll(
+        'section[aria-label="Repository world"] button, section[aria-label="Repository world"] summary',
+      ),
+    ]
       .map((button) => button.getBoundingClientRect().height)
       .filter((height) => height > 0);
     const canvasBox = canvas?.getBoundingClientRect();
@@ -95,6 +102,16 @@ async function measure(
     }
     const answerBox = boxOf(answer);
     const formBox = boxOf(askForm);
+    const overlaps = (
+      left: { x: number; y: number; width: number; height: number } | null,
+      right: { x: number; y: number; width: number; height: number } | null,
+    ): boolean =>
+      left !== null &&
+      right !== null &&
+      left.x < right.x + right.width &&
+      right.x < left.x + left.width &&
+      left.y < right.y + right.height &&
+      right.y < left.y + left.height;
     return {
       viewport: { width: window.innerWidth, height: window.innerHeight },
       overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -105,13 +122,8 @@ async function measure(
       history: boxOf(history),
       canvas: canvasBox === undefined ? null : boxOf(canvas),
       labels,
-      cardOverlapsAskForm:
-        answerBox !== null &&
-        formBox !== null &&
-        answerBox.x < formBox.x + formBox.width &&
-        formBox.x < answerBox.x + answerBox.width &&
-        answerBox.y < formBox.y + formBox.height &&
-        formBox.y < answerBox.y + answerBox.height,
+      cardOverlapsAskForm: overlaps(answerBox, formBox),
+      labelOverlapsCard: labels.some((label) => overlaps(label, answerBox)),
       smallestTapTarget: taps.length === 0 ? null : Math.round(Math.min(...taps)),
       firstFrameDifference,
     };
@@ -164,6 +176,16 @@ for (const theme of THEMES) {
       const card = page.getByRole('region', { name: 'Answer' });
       await expect(card.getByRole('heading', { name: 'Declared dependencies' })).toBeVisible();
       await capture(page, project, theme, 'world-island', measurements);
+
+      // Largest Islands: gitg-written badges, and the rest of the World dimmed.
+      await page
+        .getByRole('region', { name: 'Next questions' })
+        .getByRole('button', { name: 'Where do the most files live?' })
+        .click();
+      await expect(
+        card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
+      ).toBeVisible();
+      await capture(page, project, theme, 'world-largest', measurements);
 
       await page.getByLabel('Your question').fill('How many files were indexed?');
       await page.getByRole('button', { name: 'Send' }).click();

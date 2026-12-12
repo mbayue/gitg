@@ -45,6 +45,10 @@
   --ok: #0f766e;
   --disabled: #dfe6e4;
   --shadow: 0 24px 60px -24px rgba(8, 40, 70, 0.45);
+  /* The plate behind an Island label keeps its text AA against every sea stop;
+     the translucent edge reads as a chart annotation, not a button. */
+  --label-plate: rgba(255, 255, 255, 0.82);
+  --label-plate-line: rgba(15, 30, 40, 0.12);
 
   --radius-sm: 10px;
   --radius-md: 16px;
@@ -108,6 +112,8 @@
   --ok: #2dd4bf;
   --disabled: #10222d;
   --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.6);
+  --label-plate: rgba(6, 17, 25, 0.84);
+  --label-plate-line: rgba(255, 255, 255, 0.16);
 }
 
 @theme inline {
@@ -191,13 +197,14 @@
 
 /* World labels sit over the canvas; the engine toggles these state classes. */
 .world-label {
-  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+  background: var(--label-plate);
+  box-shadow: 0 0 0 1px var(--label-plate-line);
 }
-[data-theme="light"] .world-label {
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
-}
+/* Secondary is a quieter colour, never a low opacity: a dimmed label still
+   reads at AA against the plate over the lightest and darkest sea stops. */
 .world-label-dim {
-  opacity: 0.38;
+  color: var(--fg-muted);
+  font-weight: 500;
 }
 .world-label-glow .world-badge {
   border-color: var(--accent);
