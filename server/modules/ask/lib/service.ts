@@ -10,6 +10,7 @@ import { type AskDailyCap, type AskQuotaGate, createDailyCap } from './limits';
 import { askAnalysisNotFound, askUnavailable, askUpstreamFailure } from './problems';
 import { askSystemPrompt, askUserMessage } from './prompt';
 import { providerProblem } from './provider-errors';
+import { normalizeQuestion } from './question';
 
 /**
  * The Ask deep `Module`: one small entry point that owns the analysis lookup,
@@ -69,10 +70,6 @@ const SPEC_VERSION = createHash('sha256')
   .update(JSON.stringify(answerLibrarySpec))
   .digest('hex')
   .slice(0, 16);
-
-function normalizeQuestion(question: string): string {
-  return question.trim().replace(/\s+/g, ' ');
-}
 
 function cacheKey(analysisId: string, question: string, modelId: string): string {
   return [SPEC_VERSION, modelId, analysisId, question].join('\u0000');
