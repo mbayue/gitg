@@ -1,0 +1,1404 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>gitg world prototype</title>
+<style>
+  :root {
+    --bg: #040d14; --fg: #f4f9f8; --fg-muted: #d3e6e8;
+    --card: rgba(6, 17, 25, 0.92); --card-line: rgba(255, 255, 255, 0.13);
+    --card-ink: #e9f1f2; --card-muted: #a7b8bd;
+    --pill: rgba(6, 17, 25, 0.78); --pill-line: rgba(255, 255, 255, 0.16); --pill-hover: rgba(6, 17, 25, 0.94);
+    --accent: #2dd4bf; --accent-ink: #04201c; --accent-soft: #0f2e33;
+    --warn: #f2c15c; --warn-soft: #33290f;
+    --radius-sm: 10px; --radius-md: 16px;
+    --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    color-scheme: dark;
+  }
+  [data-theme="light"] {
+    --bg: #e9f4ee; --fg: #0b1f2a; --fg-muted: #1f3a47;
+    --card: rgba(255, 255, 255, 0.95); --card-line: rgba(15, 30, 40, 0.12);
+    --card-ink: #17181a; --card-muted: #5a5f66;
+    --pill: rgba(255, 255, 255, 0.66); --pill-line: rgba(255, 255, 255, 0.85); --pill-hover: rgba(255, 255, 255, 0.92);
+    --accent: #0f766e; --accent-ink: #ffffff; --accent-soft: #dff0ec;
+    --warn: #7a4f00; --warn-soft: #fbf1dc;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font-sans); overflow: hidden; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; }
+  #stage { position: fixed; inset: 0; }
+  canvas.world { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+
+  .hdr { position: absolute; z-index: 6; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 14px; padding: 16px 22px; pointer-events: none; }
+  .hdr > * { pointer-events: auto; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; color: var(--fg); }
+  .brand span { color: var(--accent); }
+  .repo { display: flex; flex-direction: column; line-height: 1.2; }
+  .repo b { font-size: 15px; color: var(--fg); }
+  .repo small { font-size: 12px; color: var(--fg-muted); opacity: .85; }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--pill-line); background: var(--pill); color: var(--fg); font-size: 13px; cursor: pointer; transition: background-color 140ms var(--ease); }
+  .pill:hover { background: var(--pill-hover); }
+  .pill:focus-visible, .chip:focus-visible, .lbl:focus-visible, .ask button:focus-visible, .ask input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .history { position: absolute; z-index: 6; top: 70px; left: 22px; right: 22px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .history button { flex: none; min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--pill-line); background: var(--pill); color: var(--fg-muted); font-size: 12px; cursor: pointer; }
+  .history button[aria-current="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .history .v { opacity: .7; margin-right: 6px; font-variant-numeric: tabular-nums; }
+
+  .labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .lbl { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); pointer-events: auto; display: inline-flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 8px; border: 0; background: transparent; color: var(--fg); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; text-shadow: 0 1px 0 rgba(0,0,0,.35); transition: opacity 200ms var(--ease); }
+  [data-theme="light"] .lbl { text-shadow: 0 1px 0 rgba(255,255,255,.55); }
+  .lbl:hover .nm { text-decoration: underline; text-underline-offset: 3px; }
+  .lbl.dim { opacity: .38; }
+  .lbl .badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--card); color: var(--card-ink); border: 1px solid var(--card-line); text-shadow: none; font-variant-numeric: tabular-nums; }
+  .lbl.glow .badge { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .lbl.fog .badge { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+
+  .card { position: absolute; z-index: 5; right: 22px; top: 116px; width: 340px; max-height: calc(100% - 230px); overflow: auto; padding: 16px 18px; border-radius: var(--radius-md); background: var(--card); color: var(--card-ink); border: 1px solid var(--card-line); box-shadow: 0 18px 40px rgba(0,0,0,.28); opacity: 0; transform: translateY(6px); transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+  .card.on { opacity: 1; transform: none; }
+  .card h2 { margin: 0 0 2px; font-size: 17px; letter-spacing: -0.01em; }
+  .card .q { margin: 0 0 12px; font-size: 12px; color: var(--card-muted); }
+  .card .stat { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--card-line); }
+  .card .stat:first-of-type { border-top: 0; }
+  .card .stat span { font-size: 13px; color: var(--card-muted); }
+  .card .stat b { font-size: 22px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .card table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .card th { text-align: left; font-weight: 500; color: var(--card-muted); padding: 4px 0; }
+  .card td { padding: 6px 0; border-top: 1px solid var(--card-line); }
+  .card td.n, .card th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .card tr.tap { cursor: pointer; }
+  .card tr.tap:hover td { color: var(--accent); }
+  .card .bar { height: 6px; border-radius: 3px; background: var(--card-line); margin-top: 4px; overflow: hidden; }
+  .card .bar i { display: block; height: 100%; background: var(--accent); }
+  .card .note { font-size: 13px; color: var(--card-muted); }
+  .card .src { margin-top: 12px; font-size: 11px; color: var(--card-muted); display: flex; gap: 6px; align-items: center; }
+  .card .src::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+  .card .prog { margin-top: 10px; }
+  .card .prog summary { font-size: 11px; color: var(--card-muted); cursor: pointer; }
+  .card pre { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--card-ink); font: 11px/1.5 ui-monospace, "JetBrains Mono", Consolas, monospace; white-space: pre-wrap; }
+  .card pre .ln { display: block; opacity: 0; transition: opacity 120ms linear; }
+  .card pre .ln.on { opacity: 1; }
+
+  .ask { position: absolute; z-index: 6; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(660px, calc(100% - 28px)); }
+  .ask form { display: flex; gap: 8px; padding: 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--card-line); box-shadow: 0 14px 34px rgba(0,0,0,.25); }
+  .ask input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--card-line); background: transparent; color: var(--card-ink); font-size: 15px; }
+  .ask input::placeholder { color: var(--card-muted); }
+  .ask button[type="submit"] { height: 44px; padding: 0 18px; border-radius: 11px; border: 0; background: var(--accent); color: var(--accent-ink); font-weight: 650; cursor: pointer; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 10px; }
+  .chips .lead { width: 100%; text-align: center; font-size: 12px; color: var(--fg-muted); }
+  .chip { min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--pill-line); background: var(--pill); color: var(--fg); font-size: 13px; cursor: pointer; transition: background-color 140ms var(--ease); }
+  .chip:hover { background: var(--pill-hover); }
+  .status { position: absolute; z-index: 6; left: 50%; bottom: 96px; transform: translateX(-50%); font-size: 12px; color: var(--fg-muted); opacity: 0; transition: opacity 160ms linear; }
+  .status.on { opacity: 1; }
+
+  @media (max-width: 640px) {
+    .hdr { padding: 64px 14px 0; }
+    .history { top: 112px; left: 14px; right: 14px; }
+    .card { left: 12px; right: 12px; width: auto; top: auto; bottom: 140px; max-height: 30vh; padding: 12px 14px; }
+    .ask { bottom: 12px; }
+    .chips { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
+    .chips .lead { display: none; }
+    .chip { flex: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card, .lbl, .chip, .pill, .card pre .ln { transition: none; }
+  }
+
+  /* Picker: verbatim from the prototype skill. */
+  .proto-picker { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2147483647; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; background: rgba(10, 10, 10, 0.82); -webkit-backdrop-filter: blur(12px) saturate(1.4); backdrop-filter: blur(12px) saturate(1.4); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset, 0 8px 24px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.12); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-size: 13px; line-height: 1; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+  .proto-picker-highlight { position: absolute; top: 4px; left: 0; height: 28px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); will-change: transform; }
+  .proto-picker[data-ready] .proto-picker-highlight { transition: transform 250ms cubic-bezier(0.23, 1, 0.32, 1), width 250ms cubic-bezier(0.23, 1, 0.32, 1); }
+  @media (prefers-reduced-motion: reduce) { .proto-picker[data-ready] .proto-picker-highlight { transition: none; } }
+  .proto-picker-item { position: relative; display: flex; align-items: center; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: rgba(255, 255, 255, 0.55); font: inherit; cursor: pointer; transition: color 150ms ease-out; }
+  .proto-picker-item:hover { color: rgba(255, 255, 255, 0.85); }
+  .proto-picker-item:active { transform: scale(0.97); }
+  .proto-picker-item:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.4); outline-offset: 2px; }
+  .proto-picker-item[data-active] { color: #fff; }
+  .proto-picker-divider { width: 1px; height: 16px; margin: 0 4px; background: rgba(255, 255, 255, 0.12); }
+  .proto-picker-replay { padding: 0 10px; font-size: 14px; }
+  .proto-picker[data-position="top"] { bottom: auto; top: 24px; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<nav class="proto-picker" data-position="top" aria-label="Prototype variants">
+  <span class="proto-picker-highlight" aria-hidden="true"></span>
+  <button class="proto-picker-item" data-active aria-current="true">Archipelago</button>
+  <button class="proto-picker-item">Sea chart</button>
+  <button class="proto-picker-item">Constellation</button>
+  <span class="proto-picker-divider" aria-hidden="true"></span>
+  <button class="proto-picker-item proto-picker-replay" aria-label="Replay animation (R)">↻</button>
+</nav>
+
+<script>
+window.WORLD = {
+ "repository": "colinhacks/zod",
+ "revision": "main",
+ "sha": "9758cb6",
+ "counts": {
+  "files": 741,
+  "packages": 9,
+  "dependencies": 106,
+  "diagnostics": 4
+ },
+ "islands": [
+  {
+   "id": "package:packages/bench",
+   "root": "packages/bench",
+   "name": "@zod/benchmarks",
+   "ecosystem": "npm",
+   "files": 80,
+   "deps": 10
+  },
+  {
+   "id": "package:packages/docs",
+   "root": "packages/docs",
+   "name": "@zod/docs",
+   "ecosystem": "npm",
+   "files": 137,
+   "deps": 26
+  },
+  {
+   "id": "package:packages/integration",
+   "root": "packages/integration",
+   "name": "@zod/integration",
+   "ecosystem": "npm",
+   "files": 13,
+   "deps": 6
+  },
+  {
+   "id": "package:packages/mini",
+   "root": "packages/mini",
+   "name": "@zod/mini",
+   "ecosystem": "npm",
+   "files": 10,
+   "deps": 0
+  },
+  {
+   "id": "package:packages/resolution",
+   "root": "packages/resolution",
+   "name": "@zod/resolution",
+   "ecosystem": "npm",
+   "files": 11,
+   "deps": 3
+  },
+  {
+   "id": "package:packages/treeshake",
+   "root": "packages/treeshake",
+   "name": "@zod/treeshaking",
+   "ecosystem": "npm",
+   "files": 29,
+   "deps": 11
+  },
+  {
+   "id": "package:packages/tsc",
+   "root": "packages/tsc",
+   "name": "@zod/tsc-perftest",
+   "ecosystem": "npm",
+   "files": 14,
+   "deps": 7
+  },
+  {
+   "id": "package:packages/zod",
+   "root": "packages/zod",
+   "name": "zod",
+   "ecosystem": "npm",
+   "files": 342,
+   "deps": 0
+  },
+  {
+   "id": "repo:colinhacks/zod",
+   "root": "",
+   "name": "colinhacks/zod",
+   "ecosystem": "npm",
+   "files": 105,
+   "deps": 33
+  }
+ ],
+ "bridges": [
+  {
+   "from": "package:packages/bench",
+   "to": "package:packages/zod"
+  },
+  {
+   "from": "package:packages/integration",
+   "to": "package:packages/mini"
+  },
+  {
+   "from": "package:packages/integration",
+   "to": "package:packages/zod"
+  },
+  {
+   "from": "package:packages/mini",
+   "to": "package:packages/zod"
+  },
+  {
+   "from": "package:packages/resolution",
+   "to": "package:packages/mini"
+  },
+  {
+   "from": "package:packages/resolution",
+   "to": "package:packages/zod"
+  },
+  {
+   "from": "package:packages/treeshake",
+   "to": "package:packages/zod"
+  },
+  {
+   "from": "package:packages/tsc",
+   "to": "package:packages/zod"
+  },
+  {
+   "from": "repo:colinhacks/zod",
+   "to": "package:packages/zod"
+  }
+ ],
+ "dependencies": [
+  {
+   "name": "@arethetypeswrong/cli",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@biomejs/biome",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@seriousme/openapi-schema-validator",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/benchmark",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/semver",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@web-std/file",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "arktype",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "benchmark",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "chalk",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "console-table-printer",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "esbuild",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "execa",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "globby",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "husky",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "jsr",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "lint-staged",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "madge",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "mitata",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "prettier",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "recheck",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "rolldown",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "rollup",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "semver",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "supershy",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "tinybench",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "ts-morph",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "tsdown",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "tslib",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "typescript",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "vite",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "vitest",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod3",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zshy",
+   "kind": "dev",
+   "pkg": "",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@sinclair/typebox",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/node",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "arktype",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "effect",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "typia",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "valibot",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "yup",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod3",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod4",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod443",
+   "kind": "dev",
+   "pkg": "packages/bench",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@inkeep/cxkit-react",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@radix-ui/react-accordion",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@tailwindcss/postcss",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/mdx",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/node",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/react",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/react-dom",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@vercel/analytics",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@vercel/og",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "fumadocs-core",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "fumadocs-mdx",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "fumadocs-ui",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "gray-matter",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "lucide-react",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "next",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "postcss",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "react",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "react-dom",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "react-tweet",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "remark",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "remark-gfm",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "remark-mdx",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "remark-stringify",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "shiki",
+   "kind": "prod",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "tailwindcss",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "typescript",
+   "kind": "dev",
+   "pkg": "packages/docs",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@ai-sdk/openai",
+   "kind": "dev",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/node",
+   "kind": "dev",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@zod/mini",
+   "kind": "prod",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "ai",
+   "kind": "dev",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "drizzle-orm",
+   "kind": "dev",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "drizzle-zod",
+   "kind": "dev",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "typescript",
+   "kind": "dev",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "prod",
+   "pkg": "packages/integration",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "dev",
+   "pkg": "packages/mini",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "peer",
+   "pkg": "packages/mini",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/node",
+   "kind": "dev",
+   "pkg": "packages/resolution",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@zod/mini",
+   "kind": "prod",
+   "pkg": "packages/resolution",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "execa",
+   "kind": "dev",
+   "pkg": "packages/resolution",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "typescript",
+   "kind": "dev",
+   "pkg": "packages/resolution",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "prod",
+   "pkg": "packages/resolution",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@rollup/plugin-commonjs",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@rollup/plugin-node-resolve",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@rollup/plugin-terser",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@rollup/plugin-typescript",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/node",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "rollup",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "rollup-plugin-bundle-size",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "rollup-plugin-filesize",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "valibot",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod3",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod4",
+   "kind": "dev",
+   "pkg": "packages/treeshake",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@types/node",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "@typescript/analyze-trace",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "arktype",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "execa",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "valibot",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod3",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  },
+  {
+   "name": "zod4",
+   "kind": "dev",
+   "pkg": "packages/tsc",
+   "ecosystem": "npm"
+  }
+ ],
+ "diagnostics": [
+  {
+   "code": "source_parse_partial",
+   "path": "packages/zod/src/v4/classic/schemas.ts"
+  },
+  {
+   "code": "source_parse_partial",
+   "path": "packages/zod/src/v4/core/checks.ts"
+  },
+  {
+   "code": "source_parse_partial",
+   "path": "packages/zod/src/v4/core/schemas.ts"
+  },
+  {
+   "code": "source_parse_partial",
+   "path": "packages/zod/src/v4/mini/schemas.ts"
+  }
+ ]
+};
+</script>
+<script>
+(() => {
+  const DATA = window.WORLD;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let theme = localStorage.getItem('gitg-proto-theme') || 'dark';
+  document.documentElement.dataset.theme = theme;
+
+  // ---------- colour ----------
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const RAW = {
+    dark: {
+      sky: ['#040d14', '#07202c', '#0d3a48', '#17606b', '#3f9a9a', '#d8ece6'],
+      land: ['#06120f', '#12291f', '#21452f', '#3f6b45', '#8ea56f', '#dccf98'],
+      accent: '#2dd4bf', warn: '#f2c15c', line: '#5f8f94', star: '#e6f4f1',
+    },
+    light: {
+      sky: ['#2f86b8', '#5aa9d2', '#8fc9e0', '#bfe2e6', '#e0f1ec', '#ffe8a8'],
+      land: ['#2a4f36', '#3f7046', '#679657', '#a8be72', '#e3d79e', '#fff3cf'],
+      accent: '#0f766e', warn: '#a86a00', line: '#2b6a86', star: '#0b3a4f',
+    },
+  };
+  let P;
+  function prep() {
+    const r = RAW[theme];
+    P = { sky: r.sky.map(rgb), land: r.land.map(rgb), accent: rgb(r.accent), warn: rgb(r.warn), line: rgb(r.line), star: rgb(r.star) };
+  }
+  prep();
+  const clamp = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  function pick(pal, v, x, y) {
+    const last = pal.length - 1;
+    const s = clamp(v) * last;
+    const lo = Math.floor(s);
+    const th = (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+    return pal[s - lo > th ? Math.min(lo + 1, last) : lo];
+  }
+  const bayer = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+
+  // ---------- data ----------
+  const islands = DATA.islands.map((i) => ({ ...i, label: i.root === '' ? 'repository root' : i.name }));
+  const byId = Object.fromEntries(islands.map((i) => [i.id, i]));
+  const bridges = DATA.bridges.filter((b) => byId[b.from] && byId[b.to]);
+  const indeg = {};
+  bridges.forEach((b) => (indeg[b.to] = (indeg[b.to] || 0) + 1));
+  const core = islands.slice().sort((a, b) => (indeg[b.id] || 0) - (indeg[a.id] || 0))[0];
+  const maxFiles = Math.max(...islands.map((i) => i.files), 1);
+  const hash = (s) => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const rest = islands.filter((i) => i !== core).sort((a, b) => a.root.localeCompare(b.root));
+  core.x = 0; core.y = 0.02;
+  rest.forEach((i, k) => {
+    const h = hash(i.name);
+    const a = (k / rest.length) * Math.PI * 2 - Math.PI / 2 + ((h % 100) / 100 - 0.5) * 0.35;
+    const rad = 0.58 + ((h >>> 8) % 100) / 100 * 0.22;
+    i.x = Math.cos(a) * rad * 1.25;
+    i.y = Math.sin(a) * rad * 0.8;
+  });
+  islands.forEach((i) => {
+    const h = hash(i.id);
+    i.r = 0.06 + 0.12 * Math.sqrt(i.files / maxFiles);
+    i.s1 = (h % 628) / 100; i.s2 = ((h >>> 9) % 628) / 100; i.s3 = ((h >>> 17) % 628) / 100;
+  });
+  function islandForPath(path) {
+    if (path == null) return islands.find((i) => i.root === '');
+    let best = islands.find((i) => i.root === '');
+    for (const i of islands) if (i.root && path.startsWith(i.root + '/') && (!best || i.root.length > best.root.length)) best = i;
+    return best;
+  }
+  const diagBy = {};
+  DATA.diagnostics.forEach((d) => { const i = islandForPath(d.path); if (i) (diagBy[i.id] ||= []).push(d); });
+  const fmt = (n) => n.toLocaleString();
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const findIsland = (text) => {
+    const t = text.toLowerCase();
+    return islands.slice().sort((a, b) => b.name.length - a.name.length).find((i) => t.includes(i.name.toLowerCase()) || (i.root && t.includes(i.root.toLowerCase())));
+  };
+
+  // ---------- scenes (what the model would compose; facts come from DATA) ----------
+  function sceneSummary() {
+    return {
+      q: 'Summary', focus: islands.map((i) => i.id), glow: [], lit: [], dim: false, fog: [], badges: {},
+      card: `<h2>${esc(DATA.repository)}</h2><p class="q">A package is an island, sized by its files. A bridge is a workspace dependency.</p>
+        <div class="stat"><span>Files indexed</span><b>${fmt(DATA.counts.files)}</b></div>
+        <div class="stat"><span>Packages</span><b>${fmt(DATA.counts.packages)}</b></div>
+        <div class="stat"><span>Package dependencies</span><b>${fmt(DATA.counts.dependencies)}</b></div>
+        <div class="stat"><span>Diagnostics</span><b>${fmt(DATA.counts.diagnostics)}</b></div>`,
+      next: [`Who depends on ${core.name}?`, 'Where do the most files live?', 'What went wrong during parsing?'],
+      program: ['root = World([summary, next])', 'summary = Stats(["files", "packages", "dependencies", "diagnostics"])', 'next = FollowUps(…)'],
+    };
+  }
+  function sceneDependents(target) {
+    const into = bridges.map((b, k) => [b, k]).filter(([b]) => b.to === target.id);
+    const src = into.map(([b]) => byId[b.from]);
+    const badges = {}; src.forEach((s) => (badges[s.id] = 'depends'));
+    badges[target.id] = `${fmt(src.length)} dependents`;
+    return {
+      q: `Who depends on ${target.name}?`, focus: [target.id, ...src.map((s) => s.id)], glow: [target.id, ...src.map((s) => s.id)], lit: into.map(([, k]) => k), dim: true, fog: [], badges,
+      card: `<h2>Depend on ${esc(target.name)}</h2><p class="q">Who depends on ${esc(target.name)}?</p>
+        <div class="stat"><span>Packages</span><b>${fmt(src.length)}</b></div>
+        ${src.length === 0 ? '<p class="note">No workspace package depends on it.</p>' : `<table><thead><tr><th>Package</th><th class="n">Files</th></tr></thead><tbody>${src.map((s) => `<tr class="tap" data-ask="What does ${esc(s.name)} depend on?"><td>${esc(s.label)}</td><td class="n">${fmt(s.files)}</td></tr>`).join('')}</tbody></table>`}`,
+      next: ['Where do the most files live?', src[0] ? `What does ${src[0].name} depend on?` : 'What went wrong during parsing?'],
+      program: ['root = World([focus, card, next])', `focus = Focus("${target.root || '/'}", "dependents")`, `card = Dependents("${target.name}")`, 'next = FollowUps(…)'],
+    };
+  }
+  function sceneFiles() {
+    const top = islands.slice().sort((a, b) => b.files - a.files).slice(0, 3);
+    const badges = {}; top.forEach((i) => (badges[i.id] = `${fmt(i.files)} files`));
+    return {
+      q: 'Where do the most files live?', focus: top.map((i) => i.id), glow: top.map((i) => i.id), lit: [], dim: true, fog: [], badges,
+      card: `<h2>Largest packages</h2><p class="q">Where do the most files live?</p>
+        <table><thead><tr><th>Package</th><th class="n">Files</th></tr></thead><tbody>${top.map((i) => `<tr class="tap" data-ask="What does ${esc(i.name)} depend on?"><td>${esc(i.label)}<div class="bar"><i style="width:${(i.files / top[0].files) * 100}%"></i></div></td><td class="n">${fmt(i.files)}</td></tr>`).join('')}</tbody></table>`,
+      next: [`Who depends on ${top[0].name}?`, 'What went wrong during parsing?'],
+      program: ['root = World([focus, card, next])', 'focus = Focus(Largest(3), "size")', 'card = PackageTable(null, null, 3, "files")', 'next = FollowUps(…)'],
+    };
+  }
+  function sceneDiagnostics() {
+    const ids = Object.keys(diagBy);
+    const groups = {}; DATA.diagnostics.forEach((d) => (groups[d.code] ||= []).push(d));
+    const badges = {}; ids.forEach((id) => (badges[id] = `${fmt(diagBy[id].length)} issues`));
+    return {
+      q: 'What went wrong during parsing?', focus: ids.length ? ids : islands.map((i) => i.id), glow: [], lit: [], dim: ids.length > 0, fog: ids, badges,
+      card: `<h2>Parsing diagnostics</h2><p class="q">What went wrong during parsing?</p>
+        ${DATA.diagnostics.length === 0 ? '<p class="note">No diagnostics were reported for this analysis.</p>' : Object.entries(groups).map(([code, list]) => `<div class="stat"><span>${esc(code)}</span><b>${fmt(list.length)}</b></div><p class="note" style="margin:-4px 0 8px">${list.slice(0, 2).map((d) => esc(d.path ?? 'whole repository')).join('<br>')}</p>`).join('')}`,
+      next: ['Where do the most files live?', `Who depends on ${core.name}?`],
+      program: ['root = World([weather, card, next])', 'weather = Fog("diagnostics")', 'card = DiagnosticGroups(null, 10, true)', 'next = FollowUps(…)'],
+    };
+  }
+  function sceneDependsOn(pkg) {
+    const out = bridges.map((b, k) => [b, k]).filter(([b]) => b.from === pkg.id);
+    const deps = DATA.dependencies.filter((d) => d.pkg === pkg.root);
+    const kinds = {}; deps.forEach((d) => (kinds[d.kind] = (kinds[d.kind] || 0) + 1));
+    const badges = { [pkg.id]: `${fmt(deps.length)} deps` }; out.forEach(([b]) => (badges[b.to] = 'used'));
+    return {
+      q: `What does ${pkg.name} depend on?`, focus: [pkg.id, ...out.map(([b]) => b.to)], glow: [pkg.id, ...out.map(([b]) => b.to)], lit: out.map(([, k]) => k), dim: true, fog: [], badges,
+      card: `<h2>${esc(pkg.label)}</h2><p class="q">What does ${esc(pkg.name)} depend on?</p>
+        <div class="stat"><span>Declared dependencies</span><b>${fmt(deps.length)}</b></div>
+        ${Object.entries(kinds).map(([k, n]) => `<div style="font-size:13px;margin-top:6px">${esc(k)} <span style="float:right;font-variant-numeric:tabular-nums">${fmt(n)}</span><div class="bar"><i style="width:${(n / deps.length) * 100}%"></i></div></div>`).join('')}
+        ${deps.length ? `<table style="margin-top:10px"><tbody>${deps.slice(0, 8).map((d) => `<tr><td>${esc(d.name)}</td><td class="n" style="color:var(--card-muted)">${esc(d.kind)}</td></tr>`).join('')}</tbody></table>${deps.length > 8 ? `<p class="note">Showing 8 of ${fmt(deps.length)}.</p>` : ''}` : '<p class="note">This package declares no dependencies.</p>'}`,
+      next: [`Who depends on ${core.name}?`, 'Where do the most files live?'],
+      program: ['root = World([focus, card, next])', `focus = Focus("${pkg.root || '/'}", "outgoing")`, `card = DependencyTable(null, null, null, "${pkg.root}", 8)`, 'next = FollowUps(…)'],
+    };
+  }
+  function sceneUnknown(q, prev) {
+    return {
+      ...prev, q,
+      card: `<h2>Not in this analysis yet</h2><p class="q">${esc(q)}</p><p class="note">gitg answers from what it found in the repository: packages, dependencies and parsing problems. Try one of these.</p>`,
+      next: [`Who depends on ${core.name}?`, 'Where do the most files live?', 'What went wrong during parsing?'],
+      program: ['root = World([note, next])', 'note = Note("gitg cannot answer that from this analysis yet.")', 'next = FollowUps(…)'],
+    };
+  }
+  function route(q) {
+    const t = q.toLowerCase();
+    const named = findIsland(q);
+    if (/summary|overview|start over|back/.test(t)) return sceneSummary();
+    if (/what does .* depend|depends? on what|dependencies of/.test(t) && named) return sceneDependsOn(named);
+    if (/who|depend|uses|use /.test(t)) return sceneDependents(named || core);
+    if (/files|largest|biggest|most code|size/.test(t)) return sceneFiles();
+    if (/wrong|diagnos|pars|error|problem/.test(t)) return sceneDiagnostics();
+    return null;
+  }
+
+  // ---------- variants: projection + painting ----------
+  function skyValue(x, y, W, H, t, hy, body) {
+    if (y < hy) {
+      const d = Math.hypot(x - body.x, y - body.y);
+      const band = 1 - Math.abs(y / hy - 0.55) * 1.6 > 0 ? 1 : 0;
+      const cloud = Math.max(0, Math.sin((x + t * 2.2) * 0.09 + Math.sin(y * 0.21) * 1.5) * Math.sin((x + t * 1.3) * 0.031 - y * 0.13)) * 0.16 * band;
+      let v = (y / hy) * 0.78 + Math.max(0, 1 - d / (body.r * 3)) * (0.2 + Math.sin(t * 0.5) * 0.04) + cloud;
+      if (d < body.r) v = 1;
+      return v;
+    }
+    const depth = (y - hy) / (H - hy);
+    const shimmer = Math.sin(y * 1.7 + x * 0.05 - t * 2.4) > -0.2 ? 1 : 0.3;
+    return 0.12 + depth * 0.1 + Math.max(0, 1 - Math.abs(x - body.x + Math.sin(y * 0.9 + t * 1.3) * 1.2) / (body.r * (1.2 + depth * 2))) * (0.5 - depth * 0.35) * shimmer;
+  }
+  function coast(i, th) { return 1 + 0.16 * Math.sin(3 * th + i.s1) + 0.09 * Math.sin(5 * th + i.s2) + 0.05 * Math.sin(9 * th + i.s3); }
+  function put(buf, W, H, x, y, c) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return; const o = (y * W + x) * 4; buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = 255; }
+  function blend(buf, W, H, x, y, c, a) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return; if (a < bayer(x, y)) return; put(buf, W, H, x, y, c); }
+  function dotted(buf, W, H, ax, ay, bx, by, c, offset, every, on) {
+    const len = Math.hypot(bx - ax, by - ay); if (len < 1) return;
+    for (let s = 0; s <= len; s += 1) { if ((Math.floor(s + offset) % every) >= on) continue; put(buf, W, H, ax + ((bx - ax) * s) / len, ay + ((by - ay) * s) / len, c); }
+  }
+
+  const VARIANTS = [
+    {
+      name: 'Archipelago',
+      // Side-on dusk view: islands sit on the sea, nearer ones lower and larger; bridges arc above the water.
+      project(i, v) {
+        const hy = v.H * 0.44;
+        const d = clamp((i.y - v.cam.y) * v.cam.z * 0.55 + 0.5);
+        const scale = (0.55 + d * 0.9) * v.cam.z;
+        return { x: v.vcx * v.W + (i.x - v.cam.x) * v.S * 1.1 * v.cam.z + v.cam.ox, y: hy + (0.1 + d * 0.78) * (v.H - hy) * 0.92 + v.cam.oy, R: i.r * v.S * 0.75 * scale };
+      },
+      paint(buf, v, s, t) {
+        const { W, H } = v; const hy = H * 0.44; const body = { x: W * 0.82, y: hy * 0.42, r: Math.max(5, Math.min(W, H) * 0.045) };
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) put(buf, W, H, x, y, pick(P.sky, skyValue(x, y, W, H, t, hy, body), x, y));
+        if (theme === 'dark') v.stars.forEach((st) => { if (st.y < hy * 0.7 && 0.5 + 0.5 * Math.sin(t * st.sp + st.ph) > 0.55) put(buf, W, H, st.x * W, st.y, P.star); });
+        const pos = islands.map((i) => ({ i, p: this.project(i, v) })).sort((a, b) => a.p.y - b.p.y);
+        const posBy = Object.fromEntries(pos.map((o) => [o.i.id, o.p]));
+        pos.forEach(({ i, p }) => {
+          const st = v.state(i);
+          const rx = p.R * 1.35, ry = p.R * 0.62;
+          for (let y = Math.floor(p.y - ry - 3); y <= p.y + ry * 0.7; y++) for (let x = Math.floor(p.x - rx - 3); x <= p.x + rx + 3; x++) {
+            const dx = (x - p.x) / rx;
+            if (y <= p.y) {
+              const dy = (p.y - y) / ry; const th = Math.atan2(dy, dx); const q = Math.hypot(dx, dy) / coast(i, th * 2);
+              if (q < 1) {
+                let val = q > 0.86 && dy < 0.25 ? 0.95 : 0.3 + (1 - q) * 0.45 + dy * 0.2;
+                if (st.dim) val *= 0.5;
+                put(buf, W, H, x, y, pick(P.land, val, x, y));
+                if (st.fog) blend(buf, W, H, x, y, P.warn, 0.35 + 0.25 * Math.sin(x * 0.7 + t * 1.5) * Math.sin(y * 0.9 - t));
+              } else if (st.glow && q < 1.14) blend(buf, W, H, x, y, P.accent, 0.9);
+            } else {
+              const dy = (y - p.y) / (ry * 0.7); if (Math.hypot(dx, dy) < 0.95 && Math.sin(y * 1.9 - t * 3) > -0.3) put(buf, W, H, x, y, pick(P.land, st.dim ? 0.08 : 0.18, x, y));
+            }
+          }
+        });
+        bridges.forEach((b, k) => {
+          const a = posBy[b.from], c = posBy[b.to]; if (!a || !c) return;
+          const lit = s.lit.includes(k); if (s.dim && !lit) return;
+          const ax = a.x, ay = a.y - a.R * 0.62, cx = c.x, cy = c.y - c.R * 0.62;
+          const mx = (ax + cx) / 2, my = Math.min(ay, cy) - Math.abs(cx - ax) * 0.25 - 4;
+          const col = lit ? P.accent : P.line; const off = lit && !reduced ? t * 10 : 0;
+          for (let u = 0; u <= 1; u += 1 / 140) { if (Math.floor(u * 140 - off) % 4 >= 2) continue; const x = (1 - u) * (1 - u) * ax + 2 * (1 - u) * u * mx + u * u * cx; const y = (1 - u) * (1 - u) * ay + 2 * (1 - u) * u * my + u * u * cy; put(buf, W, H, x, y, col); }
+        });
+      },
+      labelY(p) { return p.y - p.R * 0.62 - 2; },
+    },
+    {
+      name: 'Sea chart',
+      // Top-down nautical chart: islands with coastlines and shallows, a moving chart grid, dotted sea lanes.
+      project(i, v) { return { x: v.vcx * v.W + (i.x - v.cam.x) * v.S * v.cam.z + v.cam.ox, y: v.vcy * v.H + (i.y - v.cam.y) * v.S * v.cam.z + v.cam.oy, R: i.r * v.S * v.cam.z }; },
+      paint(buf, v, s, t) {
+        const { W, H } = v;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+          const wx = (x - v.cam.ox - v.vcx * W) / (v.S * v.cam.z) + v.cam.x, wy = (y - v.cam.oy - v.vcy * H) / (v.S * v.cam.z) + v.cam.y;
+          let val = 0.16 + 0.05 * Math.sin(x * 0.23 + t * 0.9 + Math.sin(y * 0.31) * 2) + 0.03 * Math.sin(y * 0.5 - t * 0.7);
+          const gx = Math.abs(wx * 4 - Math.round(wx * 4)), gy = Math.abs(wy * 4 - Math.round(wy * 4));
+          if (gx < 0.012 * v.cam.z * 4 || gy < 0.012 * v.cam.z * 4) val += theme === 'dark' ? 0.12 : 0.05;
+          put(buf, W, H, x, y, pick(P.sky, val, x, y));
+        }
+        const posBy = {}; islands.forEach((i) => (posBy[i.id] = this.project(i, v)));
+        bridges.forEach((b, k) => {
+          const a = posBy[b.from], c = posBy[b.to]; const lit = s.lit.includes(k); if (s.dim && !lit) return;
+          const ang = Math.atan2(c.y - a.y, c.x - a.x);
+          dotted(buf, W, H, a.x + Math.cos(ang) * a.R * 1.05, a.y + Math.sin(ang) * a.R * 1.05, c.x - Math.cos(ang) * c.R * 1.15, c.y - Math.sin(ang) * c.R * 1.15, lit ? P.accent : P.line, lit && !reduced ? -t * 10 : 0, 4, 2);
+        });
+        islands.forEach((i) => {
+          const p = posBy[i.id]; const st = v.state(i); const R = p.R;
+          for (let y = Math.floor(p.y - R * 1.45); y <= p.y + R * 1.45; y++) for (let x = Math.floor(p.x - R * 1.45); x <= p.x + R * 1.45; x++) {
+            const dx = x - p.x, dy = y - p.y; const q = Math.hypot(dx, dy) / (R * coast(i, Math.atan2(dy, dx)));
+            if (q < 1) {
+              let val = q > 0.8 ? 0.93 : 0.28 + (1 - q) * 0.55 + 0.06 * Math.sin(x * 0.9 + i.s1) * Math.sin(y * 0.8 + i.s2);
+              if (st.dim) val *= 0.5;
+              put(buf, W, H, x, y, pick(P.land, val, x, y));
+              if (st.fog) blend(buf, W, H, x, y, P.warn, 0.35 + 0.3 * Math.sin(x * 0.6 + t * 1.4) * Math.sin(y * 0.7 - t));
+            } else if (q < 1.32) {
+              if (st.glow && q > 1.1 && q < 1.24) blend(buf, W, H, x, y, P.accent, 0.95);
+              else if (!st.dim) put(buf, W, H, x, y, pick(P.sky, 0.36 - (q - 1) * 0.5, x, y));
+            }
+          }
+        });
+      },
+      labelY(p) { return p.y - p.R * 1.15; },
+    },
+    {
+      name: 'Constellation',
+      // The night sky is the map: packages are stars sized by files, bridges are constellation lines; a thin sea below.
+      project(i, v) { return { x: v.vcx * v.W + (i.x - v.cam.x) * v.S * v.cam.z + v.cam.ox, y: v.vcy * v.H * 0.92 + (i.y - v.cam.y) * v.S * 0.9 * v.cam.z + v.cam.oy, R: i.r * v.S * v.cam.z }; },
+      paint(buf, v, s, t) {
+        const { W, H } = v; const hy = H * 0.9; const body = { x: W * 0.9, y: H * 0.16, r: Math.max(4, Math.min(W, H) * 0.03) };
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) put(buf, W, H, x, y, pick(P.sky, skyValue(x, y, W, H, t, hy, body) * 0.75, x, y));
+        if (theme === 'dark') v.stars.forEach((st) => { if (st.y < hy && 0.5 + 0.5 * Math.sin(t * st.sp + st.ph) > 0.6) put(buf, W, H, st.x * W, st.y, P.line); });
+        const posBy = {}; islands.forEach((i) => (posBy[i.id] = this.project(i, v)));
+        bridges.forEach((b, k) => {
+          const a = posBy[b.from], c = posBy[b.to]; const lit = s.lit.includes(k); if (s.dim && !lit) return;
+          dotted(buf, W, H, a.x, a.y, c.x, c.y, lit ? P.accent : P.line, lit && !reduced ? -t * 8 : 0, lit ? 3 : 5, lit ? 2 : 1);
+        });
+        islands.forEach((i) => {
+          const p = posBy[i.id]; const st = v.state(i);
+          const core = Math.max(1.5, p.R * 0.28); const halo = core * (st.glow ? 4.2 : 3);
+          const tw = reduced ? 1 : 0.85 + 0.15 * Math.sin(t * 2 + i.s1);
+          for (let y = Math.floor(p.y - halo); y <= p.y + halo; y++) for (let x = Math.floor(p.x - halo); x <= p.x + halo; x++) {
+            const dx = Math.abs(x - p.x), dy = Math.abs(y - p.y); const d = Math.hypot(dx, dy);
+            if (dx + dy <= core * 1.25 * tw || (dx < 0.6 && dy < core * 2.2 * tw) || (dy < 0.6 && dx < core * 2.2 * tw)) put(buf, W, H, x, y, st.dim ? P.line : st.fog ? P.warn : st.glow ? P.accent : P.star);
+            else if (d < halo && !st.dim) blend(buf, W, H, x, y, st.glow ? P.accent : st.fog ? P.warn : P.star, (1 - d / halo) * 0.55);
+          }
+        });
+      },
+      labelY(p) { return p.y - Math.max(2, p.R * 0.28) * 2.4; },
+    },
+  ];
+
+  // ---------- mount ----------
+  let stop = () => {};
+  function mount(index) {
+    stop();
+    const stage = document.getElementById('stage');
+    stage.innerHTML = `
+      <canvas class="world" aria-hidden="true"></canvas>
+      <header class="hdr"><div class="brand">git<span>g</span></div><div class="repo"><b>${esc(DATA.repository)}</b><small>${esc(DATA.revision)} @ ${esc(DATA.sha)}</small></div><div class="spacer"></div><button class="pill" data-theme-toggle>${theme === 'dark' ? 'Light' : 'Dark'}</button></header>
+      <div class="history" aria-label="Earlier answers"></div>
+      <div class="labels"></div>
+      <section class="card" aria-live="polite"></section>
+      <div class="status" role="status"></div>
+      <div class="ask"><div class="chips"></div><form><input aria-label="Ask about this repository" placeholder="Ask about this repository…" maxlength="300" /><button type="submit">Ask</button></form></div>`;
+    const variant = VARIANTS[index];
+    const canvas = stage.querySelector('canvas');
+    const ctx = canvas.getContext('2d');
+    const labelsEl = stage.querySelector('.labels');
+    const cardEl = stage.querySelector('.card');
+    const chipsEl = stage.querySelector('.chips');
+    const historyEl = stage.querySelector('.history');
+    const statusEl = stage.querySelector('.status');
+    const form = stage.querySelector('form');
+    const input = form.querySelector('input');
+
+    const v = { W: 0, H: 0, S: 0, ps: 6, vcx: 0.5, vcy: 0.5, cam: { x: 0, y: 0, z: 0.55, ox: 0, oy: 0 }, target: { x: 0, y: 0, z: 1, ox: 0, oy: 0 }, stars: [], state: () => ({}) };
+    let image, scene, history = [], current = -1, mobile = false, dirty = true;
+    const labels = {};
+    islands.forEach((i) => {
+      const b = document.createElement('button');
+      b.className = 'lbl';
+      b.innerHTML = `<span class="nm">${esc(i.label)}</span>`;
+      b.setAttribute('aria-label', `${i.label}: ask what it depends on`);
+      b.addEventListener('click', () => ask(`What does ${i.name} depend on?`));
+      labelsEl.appendChild(b);
+      labels[i.id] = b;
+    });
+
+    function resize() {
+      mobile = innerWidth < 640;
+      v.ps = mobile ? 8 : 6;
+      v.W = Math.ceil(innerWidth / v.ps); v.H = Math.ceil(innerHeight / v.ps);
+      canvas.width = v.W; canvas.height = v.H;
+      image = ctx.createImageData(v.W, v.H);
+      v.S = Math.min(v.W, v.H) * (mobile ? 0.5 : 0.42);
+      let seed = 20251208; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+      v.stars = Array.from({ length: Math.round((v.W * v.H) / 900) }, () => ({ x: rnd(), y: Math.floor(rnd() * v.H * 0.8), ph: rnd() * 6.28, sp: 0.6 + rnd() * 1.6 }));
+      fit(false); dirty = true;
+    }
+    function fit(animate) {
+      if (!scene) return;
+      const ids = scene.focus.length ? scene.focus : islands.map((i) => i.id);
+      const pts = ids.map((id) => byId[id]);
+      const cx = (Math.min(...pts.map((p) => p.x - p.r)) + Math.max(...pts.map((p) => p.x + p.r))) / 2;
+      const cy = (Math.min(...pts.map((p) => p.y - p.r)) + Math.max(...pts.map((p) => p.y + p.r))) / 2;
+      v.vcx = 0.5; v.vcy = 0.5;
+      // The free rectangle, in coarse pixels: clear of the header, the card and the ask bar.
+      const ps = v.ps;
+      const box = mobile
+        ? { l: 10 / ps, r: v.W - 10 / ps, t: 150 / ps, b: v.H - (innerHeight * 0.3 + 160) / ps }
+        : { l: 30 / ps, r: v.W - 400 / ps, t: 130 / ps, b: v.H - 170 / ps };
+      const saved = v.cam;
+      let z = 1, bb;
+      const measure = () => {
+        const pr = pts.map((p) => variant.project(p, v));
+        return {
+          minX: Math.min(...pr.map((p) => p.x - p.R * 1.5)), maxX: Math.max(...pr.map((p) => p.x + p.R * 1.5)),
+          minY: Math.min(...pr.map((p) => p.y - p.R * 1.2 - 30 / ps)), maxY: Math.max(...pr.map((p) => p.y + p.R * 1.2)),
+        };
+      };
+      for (let k = 0; k < 5; k++) {
+        v.cam = { x: cx, y: cy, z, ox: 0, oy: 0 };
+        bb = measure();
+        const s = Math.min((box.r - box.l) / Math.max(1, bb.maxX - bb.minX), (box.b - box.t) / Math.max(1, bb.maxY - bb.minY));
+        z = Math.max(0.3, Math.min(2.2, z * s));
+      }
+      v.cam = { x: cx, y: cy, z, ox: 0, oy: 0 };
+      bb = measure();
+      v.target = { x: cx, y: cy, z, ox: (box.l + box.r) / 2 - (bb.minX + bb.maxX) / 2, oy: (box.t + box.b) / 2 - (bb.minY + bb.maxY) / 2 };
+      v.cam = animate && !reduced ? saved : { ...v.target };
+    }
+    v.state = (i) => ({
+      glow: scene.glow.includes(i.id),
+      dim: scene.dim && !scene.glow.includes(i.id) && !scene.fog.includes(i.id),
+      fog: scene.fog.includes(i.id),
+    });
+
+    function renderCard(sc, stream) {
+      cardEl.classList.remove('on');
+      cardEl.innerHTML = `${sc.card}<p class="src">Every number here is read from the stored analysis.</p><details class="prog"><summary>OpenUI program</summary><pre>${sc.program.map((l) => `<span class="ln">${esc(l)}</span>`).join('')}</pre></details>`;
+      cardEl.querySelectorAll('tr.tap').forEach((tr) => {
+        tr.tabIndex = 0;
+        tr.addEventListener('click', () => ask(tr.dataset.ask));
+        tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(tr.dataset.ask); });
+      });
+      const lines = [...cardEl.querySelectorAll('.ln')];
+      if (!stream || reduced) { lines.forEach((l) => l.classList.add('on')); cardEl.classList.add('on'); return; }
+      lines.forEach((l, k) => setTimeout(() => l.classList.add('on'), 110 * k));
+      setTimeout(() => cardEl.classList.add('on'), 260);
+    }
+    function renderChips(sc) {
+      const asked = new Set(history.map((h) => h.q));
+      const list = (current <= 0 ? [`Who depends on ${core.name}?`, 'Where do the most files live?', 'What went wrong during parsing?', `What does ${islands.find((i) => i.name.includes('docs'))?.name ?? core.name} depend on?`] : sc.next).filter((q) => !asked.has(q)).slice(0, 3);
+      chipsEl.innerHTML = `<span class="lead">${current <= 0 ? 'Tap a question, or tap any island' : 'Try next'}</span>` + list.map((q) => `<button class="chip" type="button">${esc(q)}</button>`).join('');
+      chipsEl.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => ask(c.textContent)));
+    }
+    function renderHistory() {
+      historyEl.innerHTML = history.map((h, k) => `<button type="button" ${k === current ? 'aria-current="true"' : ''}><span class="v">v${k}</span>${esc(h.q)}</button>`).join('');
+      historyEl.querySelectorAll('button').forEach((b, k) => b.addEventListener('click', () => show(k, false)));
+    }
+    function show(k, stream) {
+      current = k; scene = history[k];
+      fit(true); renderCard(scene, stream); renderChips(scene); renderHistory(); dirty = true;
+    }
+    function ask(q) {
+      q = q.trim(); if (!q) return;
+      const existing = history.findIndex((h) => h.q.toLowerCase() === q.toLowerCase());
+      if (existing >= 0) { show(existing, false); return; }
+      const next = route(q) ?? sceneUnknown(q, scene);
+      statusEl.textContent = 'Composing the answer…'; statusEl.classList.add('on');
+      setTimeout(() => statusEl.classList.remove('on'), reduced ? 0 : 520);
+      history.push(next); show(history.length - 1, true);
+      input.value = '';
+    }
+    form.addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
+    stage.querySelector('[data-theme-toggle]').addEventListener('click', (e) => {
+      theme = theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('gitg-proto-theme', theme);
+      document.documentElement.dataset.theme = theme; prep();
+      e.currentTarget.textContent = theme === 'dark' ? 'Light' : 'Dark'; dirty = true;
+    });
+
+    history.push(sceneSummary()); resize(); show(0, true);
+    if (reduced) v.cam = { ...v.target };
+    addEventListener('resize', resize);
+
+    let raf = 0, last = -1e9; const t0 = performance.now();
+    function frame(now) {
+      raf = requestAnimationFrame(frame);
+      const moving = Math.abs(v.cam.x - v.target.x) + Math.abs(v.cam.y - v.target.y) + Math.abs(v.cam.z - v.target.z) + Math.abs(v.cam.ox - v.target.ox) / 50 + Math.abs(v.cam.oy - v.target.oy) / 50 > 0.001;
+      if (reduced && !dirty && !moving) return;
+      if (now - last < 50) return; last = now;
+      const k = reduced ? 1 : 0.16;
+      for (const key of ['x', 'y', 'z', 'ox', 'oy']) v.cam[key] += (v.target[key] - v.cam[key]) * k;
+      const t = reduced ? 0 : (now - t0) / 1000;
+      variant.paint(image.data, v, scene, t);
+      ctx.putImageData(image, 0, 0);
+      islands.forEach((i) => {
+        const p = variant.project(i, v); const el = labels[i.id]; const st = v.state(i);
+        el.style.transform = `translate(${(p.x * v.ps).toFixed(1)}px, ${(variant.labelY(p) * v.ps).toFixed(1)}px) translate(-50%, -100%)`;
+        el.classList.toggle('dim', st.dim); el.classList.toggle('glow', st.glow); el.classList.toggle('fog', st.fog);
+        const badge = scene.badges[i.id];
+        const html = `<span class="nm">${esc(i.label)}</span>${badge ? `<span class="badge">${esc(badge)}</span>` : ''}`;
+        if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+      });
+      dirty = false;
+    }
+    raf = requestAnimationFrame(frame);
+    stop = () => { cancelAnimationFrame(raf); removeEventListener('resize', resize); };
+  }
+
+  // ---------- picker wiring (verbatim behaviour) ----------
+  const picker = document.querySelector('.proto-picker');
+  const highlight = picker.querySelector('.proto-picker-highlight');
+  const items = [...picker.querySelectorAll('.proto-picker-item:not(.proto-picker-replay)')];
+  const replay = picker.querySelector('.proto-picker-replay');
+  let currentVariant = 0;
+  function moveHighlight() { const el = items[currentVariant]; highlight.style.width = el.offsetWidth + 'px'; highlight.style.transform = `translateX(${el.offsetLeft}px)`; }
+  function remount(i) { document.getElementById('stage').innerHTML = ''; requestAnimationFrame(() => mount(i)); }
+  function setActive(i) {
+    if (i < 0 || i >= VARIANTS.length) return;
+    currentVariant = i;
+    items.forEach((el, j) => { el.toggleAttribute('data-active', j === i); if (j === i) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current'); });
+    moveHighlight();
+    const url = new URL(location); url.searchParams.set('v', i + 1); history.replaceState(null, '', url);
+    remount(i);
+  }
+  items.forEach((el, i) => el.addEventListener('click', () => setActive(i)));
+  replay?.addEventListener('click', () => remount(currentVariant));
+  addEventListener('resize', moveHighlight);
+  document.addEventListener('keydown', (e) => {
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const num = parseInt(e.key, 10);
+    if (num >= 1 && num <= VARIANTS.length) setActive(num - 1);
+    else if (e.key === 'ArrowRight') setActive((currentVariant + 1) % VARIANTS.length);
+    else if (e.key === 'ArrowLeft') setActive((currentVariant - 1 + VARIANTS.length) % VARIANTS.length);
+    else if (e.key === 'r' || e.key === 'R') remount(currentVariant);
+  });
+  setActive((parseInt(new URLSearchParams(location.search).get('v'), 10) || 1) - 1);
+  requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute('data-ready', '')));
+})();
+</script>
+</body>
+</html>

@@ -104,9 +104,25 @@ The interface composed in reply to one `Question`, built from `Answer components
 _Avoid_: Response, reply, chat message
 
 **Answer program**:
-The OpenUI Lang text a model writes to compose one `Answer`. It chooses components and what each should show, and carries no repository facts.
+The OpenUI Lang text that composes one `Answer`: written by a model for a typed `Question`, or by gitg for a `Question` picked from a fixed menu. It chooses components and what each should show, and carries no repository facts.
 _Avoid_: Response, markup, generated UI
 
 **Answer component**:
-A building block the model may use in an `Answer program`. Each one is told what to show (a package name, a diagnostic code) and reads that fact from the `Analysis` itself.
+A building block an `Answer program` may use. Each one is told what to show (a package name, a diagnostic code) and reads that fact from the `Analysis` itself.
 _Avoid_: Widget, card, block
+
+**World**:
+The picture of one `Analysis` that `Answers` are staged on: `Islands` joined by `Bridges` on a sea. Every `Repository` gets one, at a level chosen by a fixed rule.
+_Avoid_: Map, scene, graph view
+
+**Island**:
+One part of a `World`: a `Package` in a monorepo, otherwise a folder (or a kind of file when folders cannot give at least three). Its size is its file count.
+_Avoid_: Node, cluster, region
+
+**Bridge**:
+A link between two `Islands` of a `World`: a workspace `Dependency` between `Packages`, or `Imports` from files in one folder to files in another, weighted by how many.
+_Avoid_: Edge, connection, lane
+
+**Stage direction**:
+The part of an `Answer program` that tells the `World` what to show (focus on these `Islands`, haze where diagnostics are), never where to draw it.
+_Avoid_: Camera command, animation, layout
