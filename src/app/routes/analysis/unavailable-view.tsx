@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
@@ -91,12 +92,12 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
               </Button>
             )}
 
-            <a
-              href="/"
+            <Link
+              to="/"
               className="inline-flex h-12 items-center rounded-[var(--radius-sm)] bg-[var(--accent)] px-5 font-semibold text-[var(--accent-ink)]"
             >
               Back to search
-            </a>
+            </Link>
           </Card>
         </MotionReveal>
       </MotionEntrance>

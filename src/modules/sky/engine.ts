@@ -164,10 +164,16 @@ export function createSkyEngine(options: SkyEngineOptions): SkyEngine {
 
   function setLift(next: number): void {
     targetLift = clamp01(next);
+    // Reduced motion draws no later frames, so jump to the target and repaint now.
+    if (running && reducedMotion) {
+      lift = targetLift;
+      draw(now());
+    }
   }
 
   function setTheme(next: SkyTheme): void {
     theme = next;
+    if (running && reducedMotion) draw(now());
   }
 
   function resize(next: { readonly width: number; readonly height: number }): void {

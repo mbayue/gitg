@@ -68,9 +68,9 @@ The app is a single-page React build served by the same server as the API. In
 development Vite proxies `/api` and `/openapi` to the API on the same origin, so
 there are no cross-origin calls.
 
-Prerequisites for every command below: the `gitg-postgres` container must be
-running and reachable on the port in `DATABASE_URL` (`5433` in this local
-setup), and `.env` must exist with both database URLs pointing at it:
+Prerequisites for the API, migration and database-backed test commands below: the
+`gitg-postgres` container must be running and reachable on the port in
+`DATABASE_URL` (`5432` by default, `5433` in some local setups), and `.env` must exist with both database URLs pointing at it:
 
 ```sh
 docker compose up -d --wait

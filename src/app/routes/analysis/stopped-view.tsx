@@ -1,4 +1,4 @@
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
@@ -74,12 +74,12 @@ export function StoppedView({
               >
                 {pending ? 'Starting…' : 'Analyze again'}
               </Button>
-              <a
-                href="/"
+              <Link
+                to="/"
                 className="inline-flex h-11 items-center rounded-[var(--radius-sm)] border border-[var(--card-line)] px-5 font-semibold text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)]"
               >
                 Change repository
-              </a>
+              </Link>
             </div>
 
             <p className="mt-4 text-[var(--card-muted)] text-sm">

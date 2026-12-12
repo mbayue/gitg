@@ -90,7 +90,7 @@ describe('theme store', () => {
     expect(systemTheme()).toBe('dark');
   });
 
-  it('remembers an explicit choice', () => {
+  it('remembers an explicit choice, stops following the system and applies it to the document', () => {
     useThemeStore.getState().setTheme('dark');
 
     expect(writes).toEqual([['gitg-theme', 'dark']]);

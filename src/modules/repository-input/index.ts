@@ -30,7 +30,7 @@ const MESSAGES = {
   badName: 'That does not look like a GitHub repository. Use owner/repo.',
 } as const;
 
-const OWNER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+const OWNER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 const REPO_PATTERN = /^[A-Za-z0-9._-]+$/;
 const SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
 /** A bare `host.tld/path` input, e.g. `github.com/owner/repo`. */
@@ -61,7 +61,8 @@ function valid(owner: string, repo: string, ref: string | null): ParsedRepositor
     !REPO_PATTERN.test(name) ||
     name === '.' ||
     name === '..' ||
-    name.length === 0
+    name.length === 0 ||
+    name.length > 100
   ) {
     return invalid(MESSAGES.badName);
   }

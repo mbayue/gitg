@@ -116,11 +116,13 @@ test.describe('end-to-end journeys', () => {
 
     // Let the run finish, then drop this one fixture so `progress.e2e.ts` (which
     // uses the same `develop` commit) always starts a fresh analysis.
-    await page
-      .getByRole('region', { name: 'Analysis summary' })
-      .waitFor({ state: 'visible', timeout: 20_000 })
-      .catch(() => undefined);
-    if (analysisId !== undefined) await deleteAnalysis(analysisId);
+    try {
+      await page
+        .getByRole('region', { name: 'Analysis summary' })
+        .waitFor({ state: 'visible', timeout: 20_000 });
+    } finally {
+      if (analysisId !== undefined) await deleteAnalysis(analysisId);
+    }
   });
 
   test('opens a saved result instantly without opening a live stream', async ({

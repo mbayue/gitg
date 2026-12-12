@@ -1,5 +1,5 @@
 import { animate, motion, Reorder, type Transition } from 'motion/react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Children, type ReactNode, useEffect, useRef, useState } from 'react';
 
 /**
  * The shared motion language: an entrance (fade and rise, staggered), a
@@ -66,7 +66,12 @@ export function MotionEntrance({
       className={className}
       initial="hidden"
       animate="visible"
-      variants={{ hidden: {}, visible: { transition: entranceContainer(stagger, delay) } }}
+      variants={{
+        hidden: {},
+        visible: {
+          transition: entranceContainer(cappedStagger(stagger, Children.count(children)), delay),
+        },
+      }}
     >
       {children}
     </motion.div>
@@ -90,6 +95,15 @@ export function MotionReveal({
   );
 }
 
+/** The longest a whole row stagger may take, however many rows there are. */
+const MAX_TOTAL_STAGGER_SECONDS = 0.6;
+
+/** The per-row delay, shrunk so a long table never takes longer than the cap. */
+export function cappedStagger(stagger: number, rows: number): number {
+  if (rows <= 1) return stagger;
+  return Math.min(stagger, MAX_TOTAL_STAGGER_SECONDS / rows);
+}
+
 /**
  * A table body whose rows rise in order. A `<tbody>` cannot be wrapped in the
  * block-level `MotionEntrance`, so the stagger lives on the body itself.
@@ -109,7 +123,12 @@ export function MotionTableBody({
     <motion.tbody
       initial="hidden"
       animate="visible"
-      variants={{ hidden: {}, visible: { transition: entranceContainer(stagger, delay) } }}
+      variants={{
+        hidden: {},
+        visible: {
+          transition: entranceContainer(cappedStagger(stagger, Children.count(children)), delay),
+        },
+      }}
     >
       {children}
     </motion.tbody>
@@ -171,12 +190,13 @@ export function MotionListItem<T>({
   readonly className?: string;
 }): ReactNode {
   const reduced = useReducedMotion();
+  if (reduced) return <li className={className}>{children}</li>;
   return (
     <Reorder.Item
       as="li"
       value={value}
       className={className}
-      drag={reduced ? false : 'y'}
+      drag="y"
       transition={MOTION_TRANSITION}
     >
       {children}

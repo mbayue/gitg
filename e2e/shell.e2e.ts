@@ -36,28 +36,31 @@ test.describe('app shell', () => {
       localStorage.setItem('gitg-theme', 'dark');
     });
 
-    const seen: Array<string | undefined> = [];
+    // Sample the root element on every frame from the start of the page. The
+    // init script runs before <html> exists, so the first samples come from
+    // animation frames, not from the script itself.
     await page.addInitScript(() => {
-      const record = (): void => {
-        const value = document.documentElement.dataset.theme;
-        (window as unknown as { __themes?: string[] }).__themes ??= [];
-        (window as unknown as { __themes: string[] }).__themes.push(value ?? 'unset');
+      const themes: string[] = [];
+      (window as unknown as { __themes: string[] }).__themes = themes;
+      const sample = (): void => {
+        const root = document.documentElement;
+        if (root !== null) themes.push(root.dataset.theme ?? 'unset');
+        if (themes.length < 30) requestAnimationFrame(sample);
       };
-      record();
-      document.addEventListener('DOMContentLoaded', record);
+      requestAnimationFrame(sample);
     });
 
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-
-    seen.push(
-      ...((await page.evaluate(
-        () => (window as unknown as { __themes?: string[] }).__themes ?? [],
-      )) as string[]),
+    await page.waitForFunction(
+      () => ((window as unknown as { __themes: string[] }).__themes ?? []).length >= 3,
     );
+
+    const seen = await page.evaluate(() => (window as unknown as { __themes: string[] }).__themes);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[0]).toBe('dark');
     expect(seen.every((value) => value === 'dark')).toBe(true);
   });
-
   test('serves a deep link and keeps it after a refresh', async ({ page }) => {
     const response = await page.goto('/analyses/2f9a0c1e-1111-4222-8333-444455556666');
     expect(response?.status()).toBe(200);

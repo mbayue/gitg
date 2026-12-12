@@ -219,6 +219,17 @@ describe('summary view model', () => {
     expect(model.alreadySaved).toBe(false);
   });
 
+  it('says already saved for an unwatched result even when it finished after the page loaded', () => {
+    const afterLoad = Date.parse('2026-12-11T14:35:00.000Z');
+
+    expect(summaryView(analysis(), { pageLoadedAt: afterLoad, watched: false }).alreadySaved).toBe(
+      true,
+    );
+    expect(summaryView(analysis(), { pageLoadedAt: afterLoad, watched: true }).alreadySaved).toBe(
+      false,
+    );
+  });
+
   it('never claims an already-saved result when there is no completion time', () => {
     const model = summaryView(analysis({ completedAt: null }), { pageLoadedAt: PAGE_LOADED_AT });
 

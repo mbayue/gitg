@@ -78,19 +78,20 @@ test.describe('analysis summary', () => {
     await expect(page.getByRole('heading', { name: analysis.repository.fullName })).toBeVisible();
     await expect(page.getByText(`${analysis.ref} @ ${shortSha(analysis.commitSha)}`)).toBeVisible();
 
-    // The four counts, read from the same stored analysis the screen read.
-    // Each is matched exactly: `28` must not satisfy a lookup for `8`.
-    await expect(page.getByText('Files indexed')).toBeVisible();
-    const counts = [
-      analysis.counts?.files ?? 0,
-      analysis.packages?.length ?? 0,
-      analysis.dependencies?.length ?? 0,
-      analysis.diagnostics?.length ?? 0,
+    // The four counts, read from the same stored analysis the screen read. Each
+    // value is checked against its own label, so a swap of two equal numbers fails.
+    const counts: ReadonlyArray<readonly [string, number]> = [
+      ['Files indexed', analysis.counts?.files ?? 0],
+      ['Packages', analysis.packages?.length ?? 0],
+      ['Package dependencies', analysis.dependencies?.length ?? 0],
+      ['Diagnostics', analysis.diagnostics?.length ?? 0],
     ];
-    for (const value of counts) {
-      await expect(
-        page.locator('dd', { hasText: new RegExp(`^${value.toLocaleString()}$`) }),
-      ).toBeVisible();
+    for (const [label, value] of counts) {
+      const term = page.locator('dt', { hasText: new RegExp(`^${label}$`) });
+      await expect(term).toBeVisible();
+      await expect(term.locator('xpath=following-sibling::dd[1]')).toHaveText(
+        value.toLocaleString(),
+      );
     }
   });
 
@@ -104,9 +105,21 @@ test.describe('analysis summary', () => {
 
     const table = page.getByRole('table');
     await expect(table).toBeVisible();
-    for (const pkg of analysis.packages ?? []) {
+    for (const [index, pkg] of (analysis.packages ?? []).entries()) {
       const label = pkg.name ?? pkg.manifestPath;
-      await expect(table.getByText(label, { exact: true })).toBeVisible();
+      const dependencyCount = (analysis.dependencies ?? []).filter(
+        (dependency) => dependency.manifestPath === pkg.manifestPath,
+      ).length;
+      const row = table.locator('tbody tr').nth(index);
+      // Plain `td` locators: the path cell is hidden on narrow screens and the
+      // name cell repeats the path there, so role-based cells would differ by width.
+      const cells = row.locator('td');
+      await expect(cells.nth(0).locator('span').first()).toHaveText(label);
+      await expect(cells.nth(1)).toHaveText(
+        pkg.rootPath.length === 0 ? 'Repository root' : pkg.rootPath,
+      );
+      await expect(cells.nth(2)).toHaveText(pkg.ecosystem);
+      await expect(cells.nth(3)).toHaveText(String(dependencyCount));
     }
   });
 
@@ -119,9 +132,7 @@ test.describe('analysis summary', () => {
 
     await page.goto(`/analyses/${analysis.id}`);
 
-    await expect(
-      page.getByText('No parser diagnostics. Every indexed file was read in full.'),
-    ).toBeVisible();
+    await expect(page.getByText('No analysis issues were reported.')).toBeVisible();
   });
 
   test('warns about a capped snapshot and shows the indexed file count', async ({

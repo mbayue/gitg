@@ -52,12 +52,13 @@ function failureMessageFor(failure: StartFailure, retryRemaining: number): strin
     case 'queue-full':
     case 'other':
       return failure.message;
-    case 'rate-limit':
-      return retryRemaining > 0
-        ? `Too many analyses from this network right now. Try again in ${retryRemaining} ${
-            retryRemaining === 1 ? 'second' : 'seconds'
-          }.`
-        : 'The wait is over. Try again.';
+    case 'rate-limit': {
+      if (retryRemaining === 0) return 'The wait is over. Try again.';
+      const wait = `in ${retryRemaining} ${retryRemaining === 1 ? 'second' : 'seconds'}`;
+      return failure.source === 'quota'
+        ? `Too many analyses from this network right now. Try again ${wait}.`
+        : `GitHub is rate limiting requests. Try again ${wait}.`;
+    }
   }
 }
 
@@ -110,7 +111,11 @@ export function EntryScreen(): ReactNode {
   // A rate limit counts down visibly until the server's Retry-After elapses.
   useEffect(() => {
     if (retryUntil === null) return;
-    const timer = setInterval(() => setNowMs(Date.now()), 500);
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      if (now >= retryUntil) clearInterval(timer);
+    }, 500);
     return () => clearInterval(timer);
   }, [retryUntil]);
 

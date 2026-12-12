@@ -27,7 +27,10 @@ function hexOf(pixels: Uint8ClampedArray, width: number, x: number, y: number): 
     .join('')}`;
 }
 
-const COLOURS = new Set([...SKY_PALETTES.dark, ...SKY_PALETTES.light]);
+const COLOURS = {
+  dark: new Set(SKY_PALETTES.dark),
+  light: new Set(SKY_PALETTES.light),
+};
 
 describe('sky palette', () => {
   it('is six stops per theme, dark to light', () => {
@@ -60,7 +63,7 @@ describe('sky frame', () => {
       for (let y = 0; y < SIZE.height; y += 1) {
         for (let x = 0; x < SIZE.width; x += 1) {
           expect(pixels[(y * SIZE.width + x) * 4 + 3]).toBe(255);
-          expect(COLOURS.has(hexOf(pixels, SIZE.width, x, y))).toBe(true);
+          expect(COLOURS[theme].has(hexOf(pixels, SIZE.width, x, y))).toBe(true);
         }
       }
     }

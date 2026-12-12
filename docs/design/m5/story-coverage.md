@@ -50,7 +50,7 @@ automated assertion.
 | 40 | `e2e/recovery.e2e.ts` repository-not-found start error | |
 | 41 | `e2e/recovery.e2e.ts` rate-limit countdown test | |
 | 42 | `e2e/recovery.e2e.ts` full-queue test | |
-| 43 | All recovery tests assert the upstream marker is absent | No stack traces or upstream bodies. |
+| 43 | The three start-error recovery tests assert the upstream marker is absent | No stack traces or upstream bodies. |
 | 44 | `e2e/shell.e2e.ts` toggle and persistence test | |
 | 45 | `e2e/shell.e2e.ts` saved theme before first paint; system-setting test | |
 | 46 | `e2e/sky.e2e.ts` reduced-motion still frame; `e2e/accessibility.e2e.ts` reduced-motion entrance | |

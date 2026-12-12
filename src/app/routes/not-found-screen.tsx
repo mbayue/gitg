@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { Card, Screen } from '@/app/screen';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
@@ -15,12 +16,12 @@ export function NotFoundScreen(): ReactNode {
             <p className="mb-5 text-[var(--card-muted)]">
               That address does not match anything in gitg. Start with a repository instead.
             </p>
-            <a
-              href="/"
+            <Link
+              to="/"
               className="inline-flex h-12 items-center rounded-[var(--radius-sm)] bg-[var(--accent)] px-5 font-semibold text-[var(--accent-ink)]"
             >
               Back to search
-            </a>
+            </Link>
           </Card>
         </MotionReveal>
       </MotionEntrance>

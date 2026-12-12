@@ -193,6 +193,14 @@ describe('parseRepositoryInput: rejected forms', () => {
     expect(invalidMessage('https://github.com/owner/.git')).toBe(INVALID_MESSAGES.badName);
     expect(invalidMessage('https://github.com/owner/repo%2Fextra')).toBe(INVALID_MESSAGES.badName);
   });
+
+  it('enforces GitHub owner and repository length and hyphen rules', () => {
+    expect(invalidMessage('owner-/repo')).toBe(INVALID_MESSAGES.badName);
+    expect(invalidMessage('own--er/repo')).toBe(INVALID_MESSAGES.badName);
+    expect(invalidMessage(`${'a'.repeat(40)}/repo`)).toBe(INVALID_MESSAGES.badName);
+    expect(invalidMessage(`owner/${'r'.repeat(101)}`)).toBe(INVALID_MESSAGES.badName);
+    expect(parseRepositoryInput(`${'a'.repeat(39)}/${'r'.repeat(100)}`).kind).toBe('valid');
+  });
 });
 
 describe('prefillRepository', () => {

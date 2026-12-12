@@ -43,7 +43,7 @@ export function RecentList(): ReactNode {
         </h2>
         {query.isPending ? (
           <RecentPlaceholder />
-        ) : query.isError ? (
+        ) : query.isError && pages === undefined ? (
           <div className="pb-3">
             <p role="alert" className="px-1 pb-1 text-[var(--card-ink)]">
               Recent analyses could not be loaded.
@@ -68,8 +68,13 @@ export function RecentList(): ReactNode {
                 <RecentRowLink key={row.analysisId} row={row} />
               ))}
             </ul>
-            {query.hasNextPage ? (
+            {query.hasNextPage || query.isError ? (
               <div className="border-[var(--card-line)] border-t px-1 py-2">
+                {query.isError ? (
+                  <p role="alert" className="pb-1 text-[var(--card-ink)]">
+                    Could not load more.
+                  </p>
+                ) : null}
                 <Button
                   type="button"
                   variant="ghost"

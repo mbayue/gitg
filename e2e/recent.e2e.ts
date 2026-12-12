@@ -264,6 +264,50 @@ test.describe('recently analyzed list', () => {
     }
   });
 
+  test('keeps the loaded rows and says so when a later page fails', async ({ page }) => {
+    const client = new Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    const names = Array.from({ length: 13 }, (_, index) => `${SEED_PREFIX}fail-${index}`);
+    const pageOwner = `${SEED_PREFIX}failpage`;
+    try {
+      for (const [index, name] of names.entries()) {
+        await seedCompleted(client, pageOwner, {
+          name,
+          completedInMs: 86_400_000 - index * 60_000,
+          commitSha: String(index % 10).repeat(40),
+        });
+      }
+
+      await page.route('**/api/v1/repositories?*cursor=*', async (route) => {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/problem+json',
+          body: JSON.stringify({
+            type: 'about:blank',
+            title: 'Internal Server Error',
+            status: 500,
+            detail: 'upstream-secret-body',
+            instance: '/api/v1/repositories',
+            requestId: 'page-two-fixture',
+          }),
+        });
+      });
+
+      await page.goto('/');
+      const list = page.getByRole('region', { name: 'Recently analyzed' });
+      await expect(row(list, `${pageOwner}/${names[0]}`)).toBeVisible();
+
+      await page.getByRole('button', { name: 'Show more' }).click();
+      await expect(list.getByRole('alert')).toHaveText('Could not load more.');
+      // The first page stays on screen and the button can try again.
+      await expect(row(list, `${pageOwner}/${names[0]}`)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Show more' })).toBeVisible();
+      await expect(list).not.toContainText('upstream-secret-body');
+    } finally {
+      await cleanup(client);
+      await client.end();
+    }
+  });
   test('never lists a private analysis', async ({ page }) => {
     const client = new Client({ connectionString: DATABASE_URL });
     await client.connect();

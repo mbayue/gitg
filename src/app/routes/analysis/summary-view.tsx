@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
@@ -14,6 +15,7 @@ import {
   type SummaryDiagnosticRow,
   type SummaryPackageRow,
   summaryView,
+  wasWatched,
 } from '@/modules/summary';
 
 /**
@@ -25,24 +27,24 @@ import {
  */
 export function SummaryView({ view }: { readonly view: AnalysisView }): ReactNode {
   useSkyLift(SKY_LIFT_COMPLETE);
-  // The document's own start time, not this component's mount time: a result
-  // watched live finished after the page opened, while a reopened one did not.
+  // Only the progress screen counts as watching: a result that finished after
+  // this page opened but was reopened from the recent list was not watched.
   const pageLoadedAt = useRef(
     typeof performance === 'undefined' ? Date.now() : performance.timeOrigin,
   ).current;
-  const model = summaryView(view, { pageLoadedAt });
+  const model = summaryView(view, { pageLoadedAt, watched: wasWatched(view.id) });
   const completed = formatCompletedAt(model.completedAt);
 
   return (
     <Screen width="wide" heading="Analysis summary">
       <MotionEntrance className="text-left" stagger={0.07}>
         <MotionReveal>
-          <a
-            href="/"
+          <Link
+            to="/"
             className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
             ← New analysis
-          </a>
+          </Link>
         </MotionReveal>
 
         <MotionReveal>
@@ -130,8 +132,7 @@ function Stat({
   value,
 }: {
   readonly label: string;
-  /** 
-ull renders a dash: a value the stored analysis does not carry is never shown as 0. */
+  /** `null` renders a dash: a value the stored analysis does not carry is never shown as 0. */
   readonly value: number | null;
 }): ReactNode {
   return (
@@ -227,12 +228,11 @@ function DiagnosticsList({ rows }: { readonly rows: readonly SummaryDiagnosticRo
     <section>
       <h2 className="mb-1 font-semibold text-[1.375rem] tracking-[-0.02em]">Diagnostics</h2>
       <p className="mb-3 text-[var(--card-muted)] text-sm">
-        Files the parser could only read in part. The result is still usable.
+        Issues found while analyzing this repository. Some results may be incomplete. The result is
+        still usable.
       </p>
       {rows.length === 0 ? (
-        <p className="text-[var(--card-muted)] text-sm">
-          No parser diagnostics. Every indexed file was read in full.
-        </p>
+        <p className="text-[var(--card-muted)] text-sm">No analysis issues were reported.</p>
       ) : (
         <ul className="border-[var(--card-line)] border-t">
           {rows.map((row) => (

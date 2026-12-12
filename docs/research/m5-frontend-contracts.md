@@ -11,7 +11,7 @@ Verified against `main` at `2376e55` on 2026-12-08. Sources are the server code 
 
 ## Taken from the earlier discovery transcript (re-verify when the ticket starts)
 
-- SSE: `id` is the sequence number, `event: stage`, heartbeat comments, first event advertises `retry: 3000`, `Last-Event-ID` replays, terminal events close the stream. Progress 100 also appears on failed and cancelled analyses, so completion is read from `GET /analyses/:id`.
+- SSE: `id` is the sequence number, the `event:` field is the stage name (for example `analysis.queued`), heartbeat comments, first event advertises `retry: 3000`, `Last-Event-ID` replays, terminal events close the stream. Progress 100 also appears on failed and cancelled analyses, so completion is read from `GET /analyses/:id`.
 - Eden Treaty 1.4.9 supports custom headers and fetch-based SSE generators but does not reconnect, and its parser is not a full WHATWG SSE parser. Prove the framing with tests before adding an adapter.
 - Unknown, inaccessible and expired analyses all return the same 404. Private analyses expire one hour after reaching a terminal state.
 

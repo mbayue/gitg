@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   CountUp,
+  cappedStagger,
   MotionEntrance,
   MotionList,
   MotionListItem,
@@ -107,5 +108,13 @@ describe('list reorder', () => {
 
     expect(markup).toContain('draggable="false"');
     expect(markup).toContain('touch-action:pan-x');
+  });
+});
+
+describe('table stagger', () => {
+  it('keeps the per-row delay for short tables and caps the total for long ones', () => {
+    expect(cappedStagger(0.04, 5)).toBe(0.04);
+    expect(cappedStagger(0.04, 100) * 100).toBeCloseTo(0.6, 5);
+    expect(cappedStagger(0.04, 0)).toBe(0.04);
   });
 });

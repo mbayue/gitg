@@ -1,5 +1,11 @@
 import type { AnalysisStatus, AnalysisView } from '@/api/contracts';
-import { ApiError, problemKind, type StartAnalysisResponse, startAnalysis } from '@/modules/api';
+import {
+  ANALYZE_QUOTA_EXCEEDED_PROBLEM,
+  ApiError,
+  problemKind,
+  type StartAnalysisResponse,
+  startAnalysis,
+} from '@/modules/api';
 import { currentToken } from '@/modules/credential';
 
 /**
@@ -162,7 +168,7 @@ export function progressStageLabel(stage: string): string {
 
 /** A running update derived from one stream event. */
 export interface ProgressUpdate {
-  readonly status: 'running';
+  readonly status?: 'running';
   readonly stage: string;
   readonly progress: number;
 }
@@ -177,6 +183,8 @@ export function progressUpdate(event: {
   readonly progress: number;
 }): ProgressUpdate | null {
   if (terminalStatusForStage(event.stage) !== null) return null;
+  // The stream replays the queued event first; it must not flip a queued analysis to running.
+  if (event.stage === 'analysis.queued') return { stage: event.stage, progress: event.progress };
   return { status: 'running', stage: event.stage, progress: event.progress };
 }
 
@@ -193,7 +201,13 @@ export function unreconciledTerminalStatus(stage: string): 'failed' | 'cancelled
 /** What the entry screen should do with a failed start, in calm user terms. */
 export type StartFailure =
   | { readonly kind: 'private-access'; readonly message: string }
-  | { readonly kind: 'rate-limit'; readonly message: string; readonly retryAfterSeconds: number }
+  | {
+      readonly kind: 'rate-limit';
+      readonly message: string;
+      readonly retryAfterSeconds: number;
+      /** `quota` is this app's per-network limit; `upstream` is GitHub rate limiting. */
+      readonly source: 'quota' | 'upstream';
+    }
   | { readonly kind: 'queue-full'; readonly message: string }
   | { readonly kind: 'other'; readonly message: string };
 
@@ -227,6 +241,7 @@ export function startFailure(error: unknown): StartFailure {
       kind: 'rate-limit',
       message: error.message,
       retryAfterSeconds: error.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_SECONDS,
+      source: error.code === ANALYZE_QUOTA_EXCEEDED_PROBLEM ? 'quota' : 'upstream',
     };
   }
   if (kind === 'queue-full') {

@@ -122,6 +122,19 @@ describe('sky engine', () => {
     expect(box.painted()).toBe(1);
   });
 
+  it('repaints the still frame when the theme or lift changes under reduced motion', () => {
+    const box = harness();
+    const engine = engineFor(box, { reducedMotion: true });
+    engine.start();
+    expect(box.painted()).toBe(1);
+
+    engine.setTheme('light');
+    expect(box.painted()).toBe(2);
+
+    engine.setLift(0.9);
+    expect(box.painted()).toBe(3);
+  });
+
   it('pauses while the tab is hidden and resumes on return', () => {
     const box = harness();
     engineFor(box).start();

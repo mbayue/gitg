@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { z } from 'zod';
+import { useCredentialStore } from '@/modules/credential';
 import { SkyCanvas } from '@/modules/sky';
 import { AnalysisScreen } from './routes/analysis-screen';
 import { EntryScreen } from './routes/entry-screen';
@@ -86,6 +87,16 @@ const queryClient = new QueryClient({
     // Creating an analysis is a mutation that spends quota, so never retry it.
     mutations: { retry: 0 },
   },
+});
+
+// A credential change removes everything fetched under an older epoch, not just
+// hides it. Living next to the client means it works on every screen.
+useCredentialStore.subscribe((state, previous) => {
+  if (state.epoch === previous.epoch) return;
+  queryClient.removeQueries({
+    queryKey: ['analysis'],
+    predicate: (query) => query.queryKey[2] !== state.epoch,
+  });
 });
 
 export function App(): ReactNode {

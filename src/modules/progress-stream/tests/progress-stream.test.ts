@@ -473,4 +473,12 @@ describe('frame parser bounds', () => {
       for (let i = 0; i < 8; i += 1) parser.push(chunk);
     }).toThrow(RangeError);
   });
+
+  it('refuses an event whose data lines add up past the limit', () => {
+    const parser = createFrameParser();
+    const line = new TextEncoder().encode(`data: ${'x'.repeat(100 * 1024)}\n`);
+    expect(() => {
+      for (let i = 0; i < 12; i += 1) parser.push(line);
+    }).toThrow(RangeError);
+  });
 });

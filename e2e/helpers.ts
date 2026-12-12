@@ -56,7 +56,10 @@ export async function waitForAnalysis(
 
   let last: AnalysisView | undefined;
   while (Date.now() < deadline) {
-    const response = await request.get(`/api/v1/analyses/${analysisId}`, { headers });
+    const response = await request.get(`/api/v1/analyses/${analysisId}`, {
+      headers,
+      timeout: Math.max(1, deadline - Date.now()),
+    });
     expect(response.status()).toBe(200);
     const body = (await response.json()) as { data: AnalysisView };
     last = body.data;
@@ -76,5 +79,7 @@ export async function waitForAnalysis(
 /** Starts `mock/gitg` and waits for the completed `Analysis`. */
 export async function analyzeMockRepository(request: APIRequestContext): Promise<AnalysisView> {
   const { analysisId } = await startAnalysis(request);
-  return waitForAnalysis(request, analysisId);
+  const analysis = await waitForAnalysis(request, analysisId);
+  expect(analysis.status).toBe('completed');
+  return analysis;
 }

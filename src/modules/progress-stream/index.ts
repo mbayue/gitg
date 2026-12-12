@@ -143,12 +143,14 @@ export function createFrameParser(): FrameParser {
   const decoder = new TextDecoder();
   let buffer = '';
   let pending = emptyFrame();
+  let pendingDataChars = 0;
 
   function consumeLine(line: string, out: SseFrame[]): void {
     if (line.length === 0) {
       const frame = dispatch(pending);
       if (frame !== null) out.push(frame);
       pending = emptyFrame();
+      pendingDataChars = 0;
       return;
     }
     if (line.startsWith(':')) {
@@ -164,7 +166,15 @@ export function createFrameParser(): FrameParser {
     if (field === 'id') pending.id = value;
     else if (field === 'event') pending.name = value;
     else if (field === 'retry') pending.retry = value;
-    else if (field === 'data') pending.data.push(value);
+    else if (field === 'data') {
+      pendingDataChars += value.length;
+      if (pendingDataChars > MAX_PENDING_CHARS) {
+        pending = emptyFrame();
+        pendingDataChars = 0;
+        throw new RangeError('The event stream sent an event that is too large.');
+      }
+      pending.data.push(value);
+    }
   }
 
   function drain(out: SseFrame[]): void {

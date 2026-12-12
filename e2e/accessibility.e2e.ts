@@ -204,7 +204,8 @@ test.describe('reduced motion', () => {
 
     const entrance = await page.evaluate(() => {
       const heading = document.querySelector('h1');
-      const wrapper = heading?.parentElement ?? null;
+      // h1 sits in the card; the entrance wrapper is the card's parent reveal.
+      const wrapper = heading?.parentElement?.parentElement ?? null;
       if (wrapper === null) return null;
       const style = getComputedStyle(wrapper);
       return { opacity: style.opacity, transform: style.transform };

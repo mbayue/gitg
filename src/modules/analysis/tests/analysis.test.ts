@@ -216,6 +216,19 @@ describe('start failures', () => {
       kind: 'rate-limit',
       message: 'Too many analyses from this network right now. Try again shortly.',
       retryAfterSeconds: 42,
+      source: 'quota',
+    });
+  });
+
+  it('marks a rate limit that is not the analyze quota as upstream', () => {
+    const failure = startFailure(new ApiError('about:blank', 429, 'slow down', null));
+    expect(failure).toMatchObject({ kind: 'rate-limit', source: 'upstream' });
+  });
+
+  it('does not flip a queued analysis to running on the replayed queued event', () => {
+    expect(progressUpdate({ stage: 'analysis.queued', progress: 0 })).toEqual({
+      stage: 'analysis.queued',
+      progress: 0,
     });
   });
 

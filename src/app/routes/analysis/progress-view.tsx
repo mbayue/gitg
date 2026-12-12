@@ -1,4 +1,5 @@
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,7 @@ import {
 import { useCredentialStore } from '@/modules/credential';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import { skyLiftForProgress, useSkyLift } from '@/modules/sky';
+import { markWatched } from '@/modules/summary';
 import { useAnalysisProgress } from './use-analysis-progress';
 
 /**
@@ -27,6 +29,7 @@ import { useAnalysisProgress } from './use-analysis-progress';
  */
 export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNode {
   const { reconnect, gaveUp, retry } = useAnalysisProgress(view.id);
+  useEffect(() => markWatched(view.id), [view.id]);
   // Decoration only: the bar and the stage list stay the real indicators.
   useSkyLift(skyLiftForProgress(view.progress));
 
@@ -38,12 +41,12 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
     <Screen width="mid" heading="Analysis progress">
       <MotionEntrance stagger={0.06}>
         <MotionReveal>
-          <a
-            href="/"
+          <Link
+            to="/"
             className="mb-4 inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-[var(--fg)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
             ← New analysis
-          </a>
+          </Link>
         </MotionReveal>
         <MotionReveal>
           <Card>

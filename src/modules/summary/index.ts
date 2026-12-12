@@ -78,6 +78,23 @@ function diagnosticRows(diagnostics: AnalysisView['diagnostics']): readonly Summ
 export interface SummaryOptions {
   /** When this page was opened, in epoch milliseconds. */
   readonly pageLoadedAt: number;
+  /**
+   * Whether this session watched the analysis run. When known it decides the
+   * wording; when omitted the completion time is compared with the page load.
+   */
+  readonly watched?: boolean;
+}
+
+const watchedAnalyses = new Set<string>();
+
+/** Records that this session watched the analysis progress screen. */
+export function markWatched(analysisId: string): void {
+  watchedAnalyses.add(analysisId);
+}
+
+/** Whether this session watched the analysis progress screen. */
+export function wasWatched(analysisId: string): boolean {
+  return watchedAnalyses.has(analysisId);
 }
 
 /** Maps the stored analysis to the summary screen's view model. */
@@ -109,7 +126,9 @@ export function summaryView(view: AnalysisView, options: SummaryOptions): Summar
     truncated: view.truncated,
     // Completed before this document loaded: the visitor opened a saved
     // result. A result that finishes while the page is open was watched.
-    alreadySaved: completedMs !== null && completedMs < options.pageLoadedAt,
+    alreadySaved:
+      completedMs !== null &&
+      (options.watched === undefined ? completedMs < options.pageLoadedAt : !options.watched),
   };
 }
 
