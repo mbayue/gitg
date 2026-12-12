@@ -88,7 +88,7 @@ export interface WorldIsland {
   /** Stable key; positions are derived from it in the browser. */
   readonly key: string;
   readonly label: string;
-  readonly kind: 'package' | 'folder' | 'root' | 'other';
+  readonly kind: 'package' | 'folder' | 'root' | 'kind' | 'other';
   readonly path: string;
   readonly files: number;
   readonly subfolders: WorldSubfolder[];
