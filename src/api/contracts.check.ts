@@ -1,0 +1,52 @@
+import type { problemDetailsSchema } from '@server/lib/http/problem';
+import type {
+  AnalysisPayload,
+  AnalysisResponseBody,
+  AnalyzeAcceptedBody,
+  AnalyzeAcceptedPayload,
+  RepositoryListBody,
+} from '@server/modules/analyses';
+import type { z } from 'zod';
+import type {
+  AnalysisResponse,
+  AnalyzeAcceptedResponse,
+  ProblemDetails,
+  RepositoryListResponse,
+} from './contracts';
+
+/**
+ * Compile-time proof that the client contracts match the server's Zod schemas.
+ *
+ * `Exact` is bidirectional: if the server adds, removes, or narrows a field
+ * the client has not followed, the corresponding `expect…` const fails to
+ * compile and `bun run typecheck` fails with it. Nothing here runs.
+ */
+
+// Mutual assignability alone lets a server-added optional field pass, because
+// `{ a }` and `{ a; b?: X }` assign to each other. Making every field required
+// first turns that extra optional field into a mismatch.
+type DeepRequired<T> = T extends readonly (infer Item)[]
+  ? DeepRequired<Item>[]
+  : T extends object
+    ? { [Key in keyof T]-?: DeepRequired<T[Key]> }
+    : T;
+
+type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+type Exact<Client, Server> =
+  Mutual<Client, Server> extends true ? Mutual<DeepRequired<Client>, DeepRequired<Server>> : false;
+const expectAnalysis: Exact<AnalysisResponse, AnalysisResponseBody> = true;
+const expectAnalysisPayload: Exact<AnalysisResponse['data'], AnalysisPayload> = true;
+const expectAccepted: Exact<AnalyzeAcceptedResponse, AnalyzeAcceptedBody> = true;
+const expectAcceptedPayload: Exact<AnalyzeAcceptedResponse['data'], AnalyzeAcceptedPayload> = true;
+const expectRepositoryList: Exact<RepositoryListResponse, RepositoryListBody> = true;
+const expectProblem: Exact<ProblemDetails, z.infer<typeof problemDetailsSchema>> = true;
+
+export {
+  expectAccepted,
+  expectAcceptedPayload,
+  expectAnalysis,
+  expectAnalysisPayload,
+  expectProblem,
+  expectRepositoryList,
+};

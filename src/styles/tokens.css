@@ -1,0 +1,190 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
+
+/* shadcn/ui resolves its dark variant from the theme attribute, not a class. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* A desktop window tall enough for a one-screen layout with scrolling panels. */
+@custom-variant fit (@media (min-width: 64rem) and (min-height: 47.5rem));
+
+/*
+ * Design tokens. One source of truth for both palettes: components only ever
+ * use these variables (directly or through Tailwind's theme mapping), never a
+ * raw colour. Values follow the committed M5 design reference.
+ */
+:root {
+  color-scheme: light;
+  --bg: #e9f4ee;
+  --sky-horizon: #ffe8a8;
+  --fg: #0b1f2a;
+  --fg-muted: #1f3a47;
+  --card: rgba(255, 255, 255, 0.96);
+  /* Opaque card colour for sticky headers, so rows never show through. */
+  --card-solid: #ffffff;
+  /* Panel scrollbars: a thumb on a transparent track, so the track never
+     paints a solid strip over the translucent card. */
+  --scroll-thumb: rgba(15, 30, 40, 0.28);
+  --card-line: rgba(15, 30, 40, 0.12);
+  --card-ink: #17181a;
+  --card-muted: #5a5f66;
+  --field: #eef1f0;
+  --pill: rgba(255, 255, 255, 0.62);
+  --pill-line: rgba(255, 255, 255, 0.8);
+  --pill-hover: rgba(255, 255, 255, 0.92);
+  --chrome: rgba(255, 255, 255, 0.7);
+  --accent: #0f766e;
+  --accent-ink: #ffffff;
+  --accent-soft: #dff0ec;
+  /* The logo's "g" sits on the sky, not a card: white reads on the day sky. */
+  --brand-mark: #ffffff;
+  --danger: #b42318;
+  --danger-soft: #fdecea;
+  --warn: #7a4f00;
+  --warn-soft: #fbf1dc;
+  --ok: #0f766e;
+  --disabled: #dfe6e4;
+  --shadow: 0 24px 60px -24px rgba(8, 40, 70, 0.45);
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Three-step text scale: body, small, display. */
+  --text-sm: 0.8125rem;
+  --text-body: 0.9375rem;
+  --text-display: 1.75rem;
+  /* shadcn/ui semantic slots, mapped onto the tokens above. */
+  --background: var(--bg);
+  --foreground: var(--fg);
+  --card-foreground: var(--card-ink);
+  --popover: var(--card);
+  --popover-foreground: var(--card-ink);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-ink);
+  --secondary: var(--field);
+  --secondary-foreground: var(--card-ink);
+  --muted: var(--field);
+  --muted-foreground: var(--card-muted);
+  --accent-foreground: var(--card-ink);
+  --destructive: var(--danger);
+  --border: var(--card-line);
+  --input: var(--card-line);
+  --ring: var(--accent);
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #040d14;
+  --sky-horizon: #d8ece6;
+  --fg: #f4f9f8;
+  --fg-muted: #d3e6e8;
+  --card: rgba(6, 17, 25, 0.94);
+  --card-solid: #061119;
+  --scroll-thumb: rgba(216, 236, 230, 0.24);
+  --card-line: rgba(255, 255, 255, 0.13);
+  --card-ink: #e9f1f2;
+  --card-muted: #a7b8bd;
+  --field: #10222d;
+  --pill: rgba(6, 17, 25, 0.78);
+  --pill-line: rgba(255, 255, 255, 0.16);
+  --pill-hover: rgba(6, 17, 25, 0.94);
+  --chrome: rgba(6, 17, 25, 0.6);
+  --accent: #2dd4bf;
+  --accent-ink: #04201c;
+  --accent-soft: #0f2e33;
+  --brand-mark: #2dd4bf;
+  --danger: #ff8f85;
+  --danger-soft: #3a1c1a;
+  --warn: #f2c15c;
+  --warn-soft: #33290f;
+  --ok: #2dd4bf;
+  --disabled: #10222d;
+  --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.6);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-card: var(--card);
+  --color-card-line: var(--card-line);
+  --color-card-ink: var(--card-ink);
+  --color-card-muted: var(--card-muted);
+  --color-field: var(--field);
+  --color-pill: var(--pill);
+  --color-pill-line: var(--pill-line);
+  --color-pill-hover: var(--pill-hover);
+  --color-chrome: var(--chrome);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-disabled: var(--disabled);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --font-sans: var(--font-sans);
+  --text-sm: var(--text-sm);
+  --text-body: var(--text-body);
+  --text-display: var(--text-display);
+  --shadow-card: var(--shadow);
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    min-height: 100%;
+    overflow-x: hidden;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Reduced motion is honoured per component with explicit properties rather
+     than a blanket override, so an interrupted animation still ends visible. */
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}

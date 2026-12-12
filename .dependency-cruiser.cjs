@@ -58,6 +58,7 @@ module.exports = {
   forbidden: [
     ...deepModuleRules('server/modules'),
     ...deepModuleRules('server/engines'),
+    ...deepModuleRules('src/modules'),
     {
       name: 'db-entrypoint-boundary',
       comment:
@@ -82,6 +83,28 @@ module.exports = {
       comment: 'Engine implementations must not import the Bun runtime or its built-in modules.',
       severity: 'error',
       from: { path: '^server/engines/', pathNot: '^server/engines/[^/]+/tests/' },
+      to: { path: '^bun' },
+    },
+    {
+      name: 'frontend-no-server-values',
+      comment:
+        'The browser bundle may import the server only as a type: a value import would pull server code into the client.',
+      severity: 'error',
+      from: { path: '^src/' },
+      to: { path: '^server/', dependencyTypesNot: ['type-only'] },
+    },
+    {
+      name: 'frontend-no-node-runtime',
+      comment: 'Browser code must not import Node/Bun runtime built-ins.',
+      severity: 'error',
+      from: { path: '^src/', pathNot: '^src/[^/]+/[^/]+/tests/' },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'frontend-no-bun-runtime',
+      comment: 'Browser code must not import the Bun runtime or its built-in modules.',
+      severity: 'error',
+      from: { path: '^src/', pathNot: '^src/[^/]+/[^/]+/tests/' },
       to: { path: '^bun' },
     },
     {

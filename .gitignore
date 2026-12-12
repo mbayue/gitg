@@ -9,3 +9,6 @@ test-results/
 !.env.example
 *.log
 .DS_Store
+
+# Throwaway probe scripts (Biome reads this file too)
+/_probe*.ts

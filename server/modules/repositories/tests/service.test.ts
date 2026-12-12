@@ -684,3 +684,34 @@ describe('review regression invariants', () => {
     expect(problem.status).toBe(502);
   });
 });
+
+describe('lifecycle scenario snapshots', () => {
+  function recordingLogger(messages: string[]) {
+    const record = (...args: unknown[]): void => {
+      const message = args.find((arg) => typeof arg === 'string');
+      if (typeof message === 'string') messages.push(message);
+    };
+    const logger = { debug: record, info: record, warn: record, error: record, trace: record };
+    return { ...logger, child: () => logger } as never;
+  }
+
+  it('downloads a scenario repository every time, so its timing is never skipped', async () => {
+    const messages: string[] = [];
+    const service = createRepositoryService({
+      hmacSecret: SECRET,
+      fetch: forbiddenFetch,
+      enableMockScenarios: true,
+      logger: recordingLogger(messages),
+    });
+
+    await service.getSnapshot({ owner: 'mock', repo: 'gitg-slow', ref: 'develop' });
+    await service.getSnapshot({ owner: 'mock', repo: 'gitg-slow', ref: 'develop' });
+    expect(messages.filter((m) => m === 'downloading repository snapshot')).toHaveLength(2);
+    expect(messages).not.toContain('served repository snapshot from cache');
+
+    // The plain fixture keeps its normal cache.
+    await service.getSnapshot({ owner: 'mock', repo: 'gitg' });
+    await service.getSnapshot({ owner: 'mock', repo: 'gitg' });
+    expect(messages).toContain('served repository snapshot from cache');
+  }, 15_000);
+});

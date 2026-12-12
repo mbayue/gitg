@@ -1,0 +1,91 @@
+/**
+ * Playwright's `webServer`: the real server against the `gitg_test` database,
+ * serving the built app, with the deterministic `mock/gitg` adapter and the
+ * test-only lifecycle scenarios enabled.
+ *
+ * This is test wiring, never production wiring: it sets `enableMockScenarios`
+ * and drops the analyze quota so a suite can start many analyses. It touches no
+ * network and no application database.
+ */
+import { join } from 'node:path';
+import { createApp } from '@server/app';
+import { parseEnv } from '@server/config/env';
+import { createDatabase, createDatabaseHealthCheck, runMigrations } from '@server/db';
+import { createLogger } from '@server/lib/logger';
+import { createAnalysisService } from '@server/modules/analyses';
+import { createRepositoryService } from '@server/modules/repositories';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
+
+const port = Number(process.env.E2E_PORT ?? 4173);
+const databaseUrl = resolveTestDatabaseUrl();
+
+const env = parseEnv({
+  NODE_ENV: 'test',
+  PORT: String(port),
+  DATABASE_URL: databaseUrl,
+  CORS_ORIGINS: `http://127.0.0.1:${port}`,
+  LOG_LEVEL: process.env.E2E_LOG_LEVEL ?? 'warn',
+  RATE_LIMIT_MAX: '100000',
+  ANALYZE_RATE_LIMIT_MAX: '100000',
+  ANALYZE_RATE_LIMIT_WINDOW_MS: '3600000',
+  MAX_EVENT_STREAMS_PER_IP: '100',
+  MAX_EVENT_STREAMS_PER_PROCESS: '100',
+  WORKER_MODE: 'inline',
+  TOKEN_HMAC_SECRET: 'e2e-hmac-secret-at-least-32-characters-long',
+  TOKEN_ENCRYPTION_KEY: 'e2e-encryption-key-at-least-32-characters',
+});
+
+const logger = createLogger({ level: env.LOG_LEVEL });
+const database = createDatabase(databaseUrl, { logger });
+
+await runMigrations(databaseUrl);
+
+// Serves the API process only. Analysis jobs run in the compute worker, which
+// builds its own repository service (server/modules/analyses/lib/compute.worker.ts),
+// so options set here (cache, fetch) never reach a job.
+const repositoryService = createRepositoryService({
+  hmacSecret: env.TOKEN_HMAC_SECRET,
+  serverToken: env.GITHUB_TOKEN,
+  logger,
+  enableMockScenarios: true,
+  // The suite is offline: anything but the mock repositories must fail loudly.
+  fetch: (async () => {
+    throw new Error('Unexpected GitHub request in the offline E2E server');
+  }) as unknown as typeof fetch,
+});
+
+const analysisService = createAnalysisService({
+  database,
+  databaseUrl,
+  repositoryService,
+  logger,
+  hmacSecret: env.TOKEN_HMAC_SECRET,
+  workerMode: env.WORKER_MODE,
+  tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY,
+  enableMockScenarios: true,
+});
+
+await analysisService.start();
+
+const app = createApp({
+  env,
+  logger,
+  checkHealth: createDatabaseHealthCheck(database),
+  staticDir: join(import.meta.dir, '..', 'dist'),
+  repositoryService,
+  analysisService,
+});
+
+app.listen(port);
+
+const shutdown = async (): Promise<void> => {
+  await app.stop().catch(() => undefined);
+  await analysisService.stop().catch(() => undefined);
+  await database.close().catch(() => undefined);
+  process.exit(0);
+};
+
+process.on('SIGTERM', () => void shutdown());
+process.on('SIGINT', () => void shutdown());
+
+logger.info({ port }, 'e2e server listening');

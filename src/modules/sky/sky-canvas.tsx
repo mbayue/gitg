@@ -1,0 +1,75 @@
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useThemeStore } from '@/modules/theme';
+import { createSkyEngine, documentVisibility, type SkyEngine } from './engine';
+import { currentSkyLift, onSkyLift } from './lift';
+
+/**
+ * The animated sky behind every screen. Decoration only: it is hidden from
+ * assistive technology, never intercepts input and never carries meaning. It
+ * reads the theme, pauses while the tab is hidden, draws one still frame under
+ * reduced motion, and uses a coarser pixel grid on phones.
+ */
+export function SkyCanvas(): ReactNode {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<SkyEngine | null>(null);
+  const theme = useThemeStore((state) => state.theme);
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    const query = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (query === undefined) return undefined;
+    const onChange = (): void => setReducedMotion(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas === null) return undefined;
+
+    const engine = createSkyEngine({
+      canvas,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      theme: useThemeStore.getState().theme,
+      reducedMotion,
+      lift: currentSkyLift(),
+      visibility: documentVisibility(),
+    });
+    engineRef.current = engine;
+    engine.start();
+    const stopLift = onSkyLift((lift) => engine.setLift(lift));
+
+    let resizeTimer: number | undefined;
+    const onResize = (): void => {
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        engine.resize({ width: window.innerWidth, height: window.innerHeight });
+      }, 120);
+    };
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
+      stopLift();
+      engine.stop();
+      engineRef.current = null;
+    };
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    // A live theme change repaints the next frame; it never restarts the scene.
+    engineRef.current?.setTheme(theme);
+  }, [theme]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      tabIndex={-1}
+      aria-hidden="true"
+      data-testid="sky"
+      className="pointer-events-none fixed inset-0 z-0 h-full w-full [image-rendering:pixelated]"
+    />
+  );
+}

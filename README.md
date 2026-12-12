@@ -18,7 +18,7 @@ This is a from-scratch Bun-native rewrite designed to surpass `gitSdm` v3 (kept 
 ## Stack at a Glance
 
 - **Backend:** Bun 1.4.x · Elysia · Zod v4 · `@elysiajs/openapi` · `@elysiajs/eden` · PostgreSQL + `pgvector` · Drizzle ORM · `pg-boss` · `@octokit/rest` · `web-tree-sitter` · Vercel `ai` SDK · Biome · `pino`
-- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · `react-resizable-panels` · `@tanstack/react-virtual` · isolated Zustand stores · `graphology` · Sigma.js v3 · `d3-hierarchy` · CodeMirror 6
+- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · Motion · `react-resizable-panels` · `@tanstack/react-virtual` · isolated Zustand stores · `graphology` · Sigma.js v3 · `d3-hierarchy` · CodeMirror 6
 
 ## Local Database
 
@@ -62,6 +62,64 @@ or `WORKER_MODE=off`, and by the worker; only inline development may omit them
 and generate per-boot random values. Startup fails with the variable name (not
 its value) when a required secret is missing.
 
-## Next Step
+## Running and testing the frontend
 
-Implement **M1** (Project Scaffold, Database & API Shell) sub-issues in dependency order.
+The app is a single-page React build served by the same server as the API. In
+development Vite proxies `/api` and `/openapi` to the API on the same origin, so
+there are no cross-origin calls.
+
+Prerequisites for the API, migration and database-backed test commands below: the
+`gitg-postgres` container must be running and reachable on the port in
+`DATABASE_URL` (`5432` by default, `5433` in some local setups), and `.env` must exist with both database URLs pointing at it:
+
+```sh
+docker compose up -d --wait
+bun run db:migrate             # apply versioned migrations once
+```
+
+On Windows PowerShell, set the port in both URLs as environment variables, for
+example `$env:DATABASE_URL='postgresql://gitg:gitg@localhost:5433/gitg'` and
+`$env:TEST_DATABASE_URL='postgresql://gitg:gitg@localhost:5433/gitg_test'`.
+
+```sh
+bun run dev:all    # API on :3000 plus Vite on :5173, one terminal, Ctrl+C stops both
+bun run dev        # API only (inline analysis consumer)
+bun run dev:web    # Vite only, proxying /api to :3000
+bun run build      # production bundle into dist/
+bun start          # API + built app on one origin; deep links fall back to the app
+```
+
+`dev:all` is a small Bun script, not a shell `&`, so it works the same in
+PowerShell and POSIX shells.
+
+Pure frontend modules (repository parsing, event-stream framing, credential
+store, problem mapping, motion and sky math) run with the server suite:
+
+```sh
+bun test
+```
+
+The browser suite builds `dist/`, boots `e2e/server.ts` on `:4173` against
+`gitg_test` and the offline `mock/gitg` adapter, and runs Playwright in the
+`desktop` (1440x900) and `mobile` (390x844) projects:
+
+```sh
+bunx playwright install chromium   # once per machine
+bun run test:e2e
+```
+
+`bun run check` is the fast, non-browser gate:
+
+- included: Biome (`lint`), dependency boundaries for the server and
+  `src/modules` (`lint:boundaries`), repository-specific pattern checks
+  (`lint:patterns`), both TypeScript projects (`typecheck`), and the unit and
+  database integration tests (`bun test`).
+- not included: Playwright (`test:e2e`), the production `build`, starting the
+  API, or the standalone `db:migrate` command. The unit and integration tests still need the
+  Docker `gitg_test` database; they are not fully offline.
+
+Visual acceptance screenshots of the entry, progress, summary, failed and
+private-token states are written by `e2e/visual-acceptance.e2e.ts` to
+`m5-final-shots` under `$TEMP` when it is set, otherwise under the system temp
+directory (never into the repository).
+
