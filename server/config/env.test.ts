@@ -36,6 +36,7 @@ describe('parseEnv', () => {
       RATE_LIMIT_MAX: '250',
       RATE_LIMIT_WINDOW_MS: '15000',
       GITHUB_TOKEN: 'ghp_example_token',
+      THESYS_API_KEY: undefined,
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
       TOKEN_ENCRYPTION_KEY: 'y'.repeat(40),
     });
@@ -55,6 +56,7 @@ describe('parseEnv', () => {
       MAX_EVENT_STREAMS_PER_PROCESS: 500,
       ANALYSIS_QUEUE_NAME: 'analysis',
       GITHUB_TOKEN: 'ghp_example_token',
+      THESYS_API_KEY: undefined,
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
       WORKER_MODE: 'inline',
       TOKEN_ENCRYPTION_KEY: 'y'.repeat(40),

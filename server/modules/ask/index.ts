@@ -1,0 +1,32 @@
+/**
+ * Public entrypoint for the Ask `Module` (ADR-0001). The module owns the ask
+ * service, its prompt and digest, the cache and quotas, the provider error
+ * mapping, and the ask route. It imports no browser code.
+ */
+
+export { type AskCache, type AskCacheOptions, createMemoryAskCache } from './lib/cache';
+export { type AnalysisDigest, buildDigest } from './lib/digest';
+export {
+  type AskDailyCap,
+  type AskQuotaGate,
+  createAskQuotaGate,
+  createDailyCap,
+} from './lib/limits';
+export {
+  ASK_RATE_LIMITED_TYPE,
+  ASK_UNAVAILABLE_TYPE,
+  ASK_UPSTREAM_FAILURE_TYPE,
+  askAnalysisNotFound,
+  askRateLimited,
+  askUnavailable,
+  askUpstreamFailure,
+} from './lib/problems';
+export { askSystemPrompt, askUserMessage } from './lib/prompt';
+export { providerProblem } from './lib/provider-errors';
+export { registerAskRoutes } from './lib/routes';
+export {
+  type AskRequest,
+  type AskService,
+  type AskServiceOptions,
+  createAskService,
+} from './lib/service';

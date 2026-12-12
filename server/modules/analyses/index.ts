@@ -13,7 +13,7 @@ export {
 } from './lib/compute-pool';
 export type { ComputeJobInput } from './lib/compute-protocol';
 export { reportStage } from './lib/events';
-export { ANALYZER_VERSION } from './lib/model';
+export { ANALYZER_VERSION, type AnalysisView } from './lib/model';
 export { registerAnalysisRoutes } from './lib/routes';
 export type {
   AnalysisPayload,
