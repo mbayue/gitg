@@ -1,0 +1,117 @@
+import { createContext, type ReactNode, useContext } from 'react';
+import type { AnalysisView } from '@/api/contracts';
+
+/**
+ * The one place an `Answer component` reads the stored `Analysis`.
+ *
+ * Components never receive facts from the model: the panel provides the
+ * analysis it already loaded, and every value on screen is read from it here.
+ * One provider keeps the "analysis not loaded", truncation and row-window
+ * rules in a single module instead of repeating them per component.
+ */
+export interface AnswerFacts {
+  /** The stored analysis the panel is showing. */
+  readonly view: AnalysisView;
+  /** Asks a new, independent `Question` (a follow-up chip or a table row tap). */
+  readonly ask: (question: string) => void;
+}
+
+const AnswerFactsContext = createContext<AnswerFacts | null>(null);
+
+export function AnswerFactsProvider({
+  view,
+  ask,
+  children,
+}: {
+  readonly view: AnalysisView;
+  readonly ask: (question: string) => void;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <AnswerFactsContext.Provider value={{ view, ask }}>{children}</AnswerFactsContext.Provider>
+  );
+}
+
+/**
+ * The stored analysis, or `null` when a component was rendered without one.
+ * Components render a calm placeholder instead of a fact in that case.
+ */
+export function useAnswerFacts(): AnswerFacts | null {
+  return useContext(AnswerFactsContext);
+}
+
+export type StatMetric = 'files' | 'folders' | 'packages' | 'dependencies' | 'diagnostics';
+
+export const STAT_METRICS: readonly StatMetric[] = [
+  'files',
+  'folders',
+  'packages',
+  'dependencies',
+  'diagnostics',
+];
+
+const STAT_LABELS: Readonly<Record<StatMetric, string>> = {
+  files: 'Files indexed',
+  folders: 'Folders',
+  packages: 'Packages',
+  dependencies: 'Package dependencies',
+  diagnostics: 'Diagnostics',
+};
+
+export function statLabel(metric: StatMetric): string {
+  return STAT_LABELS[metric];
+}
+
+/**
+ * Reads one count from the stored analysis. `null` means the analysis does not
+ * carry the value (not completed, or never recorded); it is never shown as 0.
+ */
+export function statValue(view: AnalysisView, metric: StatMetric): number | null {
+  switch (metric) {
+    case 'files':
+      return view.counts?.files ?? null;
+    case 'folders':
+      return view.counts?.folders ?? null;
+    case 'packages':
+      return view.packages?.length ?? null;
+    case 'dependencies':
+      return view.dependencies?.length ?? null;
+    case 'diagnostics':
+      return view.diagnostics?.length ?? null;
+    default:
+      return null;
+  }
+}
+
+/** The row limit every data component uses when the model does not set one. */
+export const DEFAULT_ROW_LIMIT = 10;
+export const MAX_ROW_LIMIT = 50;
+
+export interface RowWindow<T> {
+  readonly rows: readonly T[];
+  readonly total: number;
+  readonly hidden: number;
+}
+
+/**
+ * The one row-window rule: show at most `limit`, and report how many rows exist
+ * in total so a component can say how many more there are instead of hiding
+ * them silently.
+ */
+export function limitRows<T>(rows: readonly T[] | null, limit: number | undefined): RowWindow<T> {
+  const all = rows ?? [];
+  const requested = limit ?? DEFAULT_ROW_LIMIT;
+  const bounded = Math.min(Math.max(1, requested), MAX_ROW_LIMIT);
+  return {
+    rows: all.slice(0, bounded),
+    total: all.length,
+    hidden: Math.max(0, all.length - bounded),
+  };
+}
+
+/** The `Analysis`-level cap notice every data component shows when capped. */
+export function truncationNotice(view: AnalysisView): string | null {
+  return view.truncated
+    ? 'This repository is large, so some analysis limits were reached and these results may be incomplete.'
+    : null;
+}
