@@ -91,8 +91,9 @@ export function useAnalysisProgress(analysisId: string): AnalysisProgress {
             () => true,
             () => false,
           );
-        // If the full record cannot be read, the stored status is still known.
-        if (!settled) patch({ status: conclusion.status });
+        // Without the full record the progress view stays (a progress-shaped
+        // record must never render as an empty summary); offer a manual retry.
+        if (!settled && !controller.signal.aborted) setGaveUp(true);
         return;
       }
 

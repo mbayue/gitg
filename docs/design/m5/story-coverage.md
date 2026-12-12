@@ -61,7 +61,8 @@ automated assertion.
 | 51 | `e2e/shell.e2e.ts` deep-link refresh; `e2e/journeys.e2e.ts` deep link with content | |
 | 52 | `e2e/sky.e2e.ts` pause/resume and coarser phone grid; `sky` engine unit tests | Frame-rate measurement on a phone is a manual release check. |
 
-Nothing is uncovered. The three manual items are visual-only properties that a
-headless assertion cannot judge: the exact stage-dot styling, the count-up
-motion itself (its final values and reduced-motion path are automated), and
-phone frame-rate.
+Nothing is uncovered. The manual items are properties that a headless assertion
+cannot judge: the exact stage-dot styling, the count-up motion itself (its
+final values and reduced-motion path are automated), tap-target sizes beyond the
+44 px recent rows, the dev-server check through the Vite proxy, and phone
+frame-rate.

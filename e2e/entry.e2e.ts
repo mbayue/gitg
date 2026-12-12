@@ -139,10 +139,10 @@ test.describe('entry form', () => {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
 
-    // A second press must never produce a second request.
-    await analyzeButton(page)
-      .click({ force: true })
-      .catch(() => undefined);
+    // While the request is pending the button is disabled, the token and revision
+    // fields are locked, and a second Enter from the field sends nothing.
+    await expect(analyzeButton(page)).toBeDisabled();
+    await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('/api/v1/repositories/honojs/hono/analyze');

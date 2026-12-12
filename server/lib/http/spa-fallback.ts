@@ -14,7 +14,18 @@ function isApiPath(pathname: string): boolean {
   );
 }
 
-/** A miss for a file (its last segment has an extension) is a genuine 404. */
+/** A browser page load asks for HTML or sets the document fetch destination. */
+function isDocumentNavigation(request: Request): boolean {
+  return (
+    request.headers.get('sec-fetch-dest') === 'document' ||
+    (request.headers.get('accept') ?? '').includes('text/html')
+  );
+}
+
+/**
+ * A miss for a file (its last segment has an extension) is a genuine 404, unless
+ * the request is a page load: then the app's own not-found screen answers.
+ */
 function looksLikeFile(pathname: string): boolean {
   return pathname.slice(pathname.lastIndexOf('/') + 1).includes('.');
 }
@@ -41,7 +52,8 @@ export function spaFallback(options: SpaFallbackOptions) {
 
   return new Elysia({ name: 'spa-fallback' }).get('/*', async ({ request }) => {
     const { pathname } = new URL(request.url);
-    if (isApiPath(pathname) || looksLikeFile(pathname)) throw new NotFoundError();
+    if (isApiPath(pathname) || (looksLikeFile(pathname) && !isDocumentNavigation(request)))
+      throw new NotFoundError();
 
     document ??= Bun.file(options.indexPath).text();
 

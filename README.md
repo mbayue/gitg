@@ -115,7 +115,7 @@ bun run test:e2e
   (`lint:patterns`), both TypeScript projects (`typecheck`), and the unit and
   database integration tests (`bun test`).
 - not included: Playwright (`test:e2e`), the production `build`, starting the
-  API, or applying migrations. The unit and integration tests still need the
+  API, or the standalone `db:migrate` command. The unit and integration tests still need the
   Docker `gitg_test` database; they are not fully offline.
 
 Visual acceptance screenshots of the entry, progress, summary, failed and

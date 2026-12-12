@@ -45,6 +45,10 @@ const repositoryService = createRepositoryService({
   serverToken: env.GITHUB_TOKEN,
   logger,
   enableMockScenarios: true,
+  // The suite is offline: anything but the mock repositories must fail loudly.
+  fetch: (async () => {
+    throw new Error('Unexpected GitHub request in the offline E2E server');
+  }) as unknown as typeof fetch,
 });
 
 const analysisService = createAnalysisService({

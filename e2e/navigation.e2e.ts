@@ -22,7 +22,7 @@ async function markDocument(page: Page): Promise<void> {
 }
 
 async function expectSameDocument(page: Page): Promise<void> {
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL((url) => url.pathname === '/');
   expect(await page.evaluate(() => window.__documentSentinel === true)).toBe(true);
   await expect(page.locator('canvas[data-probe="kept"]')).toHaveCount(1);
 }

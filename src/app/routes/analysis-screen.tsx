@@ -3,7 +3,7 @@ import { useParams } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { Card, Screen } from '@/app/screen';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
-import { getAnalysis } from '@/modules/api';
+import { ApiError, getAnalysis } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { ProgressView } from './analysis/progress-view';
 import { StoppedView } from './analysis/stopped-view';
@@ -38,7 +38,15 @@ export function AnalysisScreen(): ReactNode {
     );
   }
 
-  if (analysis.isError) return <UnavailableView error={analysis.error} />;
+  // A failed background refetch keeps the cached view; only a first failure or
+  // an authoritative 404 replaces it with the neutral unavailable view.
+  if (
+    analysis.isError &&
+    (analysis.data === undefined ||
+      (analysis.error instanceof ApiError && analysis.error.status === 404))
+  ) {
+    return <UnavailableView error={analysis.error} />;
+  }
 
   const view = analysis.data.data;
   const kind = analysisViewKind(view.status);

@@ -101,6 +101,13 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
     {
+      name: 'frontend-no-bun-runtime',
+      comment: 'Browser code must not import the Bun runtime or its built-in modules.',
+      severity: 'error',
+      from: { path: '^src/', pathNot: '^src/[^/]+/[^/]+/tests/' },
+      to: { path: '^bun' },
+    },
+    {
       name: 'no-circular',
       comment: 'No dependency cycles across server/.',
       severity: 'error',

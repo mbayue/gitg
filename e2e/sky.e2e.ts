@@ -48,10 +48,11 @@ test.describe('animated sky', () => {
       const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="sky"]');
       const style = canvas === null ? null : getComputedStyle(canvas);
       const content = document.querySelector('main');
+      const contentLayer = content === null ? Number.NaN : Number(getComputedStyle(content).zIndex);
       return {
         gridWidth: canvas?.width ?? 0,
         viewportWidth: window.innerWidth,
-        behindContent: style?.zIndex === '0' && content !== null,
+        behindContent: style?.zIndex === '0' && Number(style.zIndex) < contentLayer,
         pointerEvents: style?.pointerEvents ?? '',
       };
     });
@@ -115,15 +116,25 @@ test.describe('animated sky', () => {
     expect(later.digest).toBe(first.digest);
 
     // The entrance is a plain element: fully opaque, no transform offset.
+    // Every element from the heading up to <main> is at rest, including the
+    // entrance wrapper around the heading.
     const entrance = await page.evaluate(() => {
-      const heading = document.querySelector('h1');
-      const wrapper = heading?.closest('main')?.parentElement ?? null;
-      if (wrapper === null) return null;
-      const style = getComputedStyle(wrapper);
-      return { opacity: style.opacity, transform: style.transform };
+      const found: Array<{ opacity: string; transform: string }> = [];
+      for (
+        let node: HTMLElement | null = document.querySelector('h1');
+        node !== null && node.tagName !== 'MAIN';
+        node = node.parentElement
+      ) {
+        const style = getComputedStyle(node);
+        found.push({ opacity: style.opacity, transform: style.transform });
+      }
+      return found;
     });
-    expect(entrance?.opacity).toBe('1');
-    expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(entrance?.transform);
+    expect(entrance.length).toBeGreaterThan(1);
+    for (const state of entrance) {
+      expect(state.opacity).toBe('1');
+      expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(state.transform);
+    }
   });
 
   test('adds no progress semantics: the lift is decoration only', async ({ page }) => {

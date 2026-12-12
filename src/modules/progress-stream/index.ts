@@ -351,12 +351,15 @@ export function openProgressSession(options: ProgressSessionOptions): ProgressSe
 
     const body = response.body;
     if (!response.ok || body === null) {
-      if (response.status >= 500) {
-        // A transient gateway or server failure; its Retry-After decides the wait.
+      if (response.status >= 500 || response.status === 429) {
+        // A transient gateway failure or a full stream capacity (429); its
+        // Retry-After decides the wait.
         cursor.retryAfterMs = retryAfterMillis(response.headers.get('retry-after'));
       }
       await body?.cancel().catch(() => undefined);
-      return !response.ok && response.status >= 500 ? 'transient' : 'refused';
+      return !response.ok && (response.status >= 500 || response.status === 429)
+        ? 'transient'
+        : 'refused';
     }
 
     options.onReconnected?.();

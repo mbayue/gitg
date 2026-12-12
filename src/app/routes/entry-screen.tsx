@@ -233,6 +233,7 @@ export function EntryScreen(): ReactNode {
                     id="revision"
                     value={revision}
                     onChange={(event) => setRevision(event.target.value)}
+                    disabled={pending}
                     placeholder="Branch, tag or commit (optional)…"
                     autoComplete="off"
                     spellCheck={false}
@@ -246,6 +247,7 @@ export function EntryScreen(): ReactNode {
                     ref={tokenRef}
                     type="password"
                     onChange={(event) => setToken(event.target.value)}
+                    disabled={pending}
                     placeholder="GitHub token, private repos only…"
                     autoComplete="off"
                     spellCheck={false}

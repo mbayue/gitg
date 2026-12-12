@@ -72,16 +72,24 @@ export function RecentList(): ReactNode {
               <div className="border-[var(--card-line)] border-t px-1 py-2">
                 {query.isError ? (
                   <p role="alert" className="pb-1 text-[var(--card-ink)]">
-                    Could not load more.
+                    {query.isFetchNextPageError ? 'Could not load more.' : 'Could not refresh.'}
                   </p>
                 ) : null}
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => void query.fetchNextPage()}
-                  disabled={query.isFetchingNextPage}
+                  onClick={() =>
+                    void (query.isError && !query.isFetchNextPageError
+                      ? query.refetch()
+                      : query.fetchNextPage())
+                  }
+                  disabled={query.isFetchingNextPage || query.isFetching}
                 >
-                  {query.isFetchingNextPage ? 'Loading more…' : 'Show more'}
+                  {query.isFetchingNextPage
+                    ? 'Loading more…'
+                    : query.isError && !query.isFetchNextPageError
+                      ? 'Try again'
+                      : 'Show more'}
                 </Button>
               </div>
             ) : null}

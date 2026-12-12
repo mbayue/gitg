@@ -117,7 +117,9 @@ test.describe('analysis progress', () => {
     expect(starts).toBe(1);
     const address = page.url();
 
+    const reopened = page.waitForRequest((sent) => /\/analyses\/[^/]+\/events/.test(sent.url()));
     await page.reload();
+    await reopened;
 
     // The same address reads the stored analysis and reopens the stream; it
     // never creates a second analysis.

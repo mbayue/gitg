@@ -413,6 +413,40 @@ describe('reconnect timing', () => {
     expect(plans).toEqual([{ attempt: 1, maxAttempts: 2, delayMs: 0 }]);
   });
 
+  it('reconnects after a full stream capacity (429), honouring Retry-After', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ type: 'about:blank' }), {
+          status: 429,
+          headers: { 'content-type': 'application/problem+json', 'retry-after': '0' },
+        });
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(frame(1, 'analysis.completed', 100)));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as unknown as typeof fetch;
+    const plans: ReconnectPlan[] = [];
+
+    const session = openProgressSession({
+      analysisId: 'abc',
+      fetchImpl,
+      retryDelayMs: 3000,
+      maxRetries: 2,
+      onReconnect: (plan) => plans.push(plan),
+    });
+    const events = await collect(session);
+
+    expect(events.map((event) => event.stage)).toEqual(['analysis.completed']);
+    expect(calls).toBe(2);
+    expect(plans).toEqual([{ attempt: 1, maxAttempts: 2, delayMs: 0 }]);
+  });
+
   it('reconnects with bounded backoff and gives up after the last attempt', async () => {
     jest.useFakeTimers();
     try {

@@ -420,8 +420,14 @@ test.describe('private access and the neutral unavailable page', () => {
     const wrong = page.getByRole('region', { name: 'Analysis unavailable' });
     await expect(wrong.getByRole('heading', { name: 'Analysis unavailable' })).toBeVisible();
     await wrong.getByRole('textbox', { name: 'GitHub token' }).fill(WRONG_TOKEN);
+    // The wrong token is sent with the analysis read, and the server refuses it.
+    const refused = page.waitForResponse(
+      (response) =>
+        response.url().includes(`/api/v1/analyses/${fixtures.privateComplete}`) &&
+        response.request().headers()['x-github-token'] === WRONG_TOKEN,
+    );
     await wrong.getByRole('button', { name: 'Use token' }).click();
-    // The form comes back only after the server refused the wrong token.
+    expect((await refused).status()).toBe(404);
     await expect(wrong.getByRole('button', { name: 'Use token' })).toBeVisible();
     await expect(wrong.getByRole('heading', { name: 'Analysis unavailable' })).toBeVisible();
     expect(await wrong.textContent()).toBe(unknownText);
