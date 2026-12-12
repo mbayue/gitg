@@ -124,6 +124,8 @@ function makeService(options: {
   readonly cache?: AskCache;
   readonly now?: () => number;
   readonly onRead?: (analysisId: string) => void;
+  /** The World level the digest fixture reports; `null` exercises a missing World. */
+  readonly worldLevel?: 'packages' | 'folders' | null;
 }): AskService {
   return createAskService({
     readAnalysis: async (id) => {
@@ -137,6 +139,7 @@ function makeService(options: {
       }
       return view;
     },
+    readWorldLevel: async () => options.worldLevel ?? null,
     ...(options.model !== undefined ? { model: options.model } : {}),
     logger: options.logger ?? silentLogger(),
     ...(options.quota !== undefined ? { quota: options.quota } : {}),
@@ -375,7 +378,7 @@ describe('POST /analyses/:id/ask', () => {
 
   it('streams only Note and FollowUps for a question the components cannot show', async () => {
     const redirect =
-      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps(["How many packages are there?"])';
+      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "largest"}])';
     const model = fakeModel(redirect);
     const app = await appOf(makeService({ model }));
 
@@ -559,6 +562,67 @@ describe('POST /analyses/:id/ask', () => {
     // The committed library spec is the system prompt.
     expect(prompt).toContain(']]>openui:config');
     expect(prompt).toContain('Stat');
+  });
+
+  it('adds the World level word to the digest, never an island name or path', async () => {
+    const model = fakeModel();
+    const app = await appOf(
+      makeService({
+        model,
+        worldLevel: 'folders',
+        view: analysis({
+          packages: [
+            {
+              ecosystem: 'npm',
+              manager: 'bun',
+              name: '@zod/mini',
+              rootPath: 'packages/mini',
+              manifestPath: 'packages/mini/package.json',
+            },
+          ],
+          diagnostics: [
+            {
+              path: 'packages/mini/src/index.ts',
+              code: 'source_parse_partial',
+              message: 'island secret message',
+            },
+          ],
+        }),
+      }),
+    );
+
+    await app.handle(askRequest('Where do the most files live?'));
+
+    const { user } = messagesOf(model);
+    const block = user.slice(
+      user.indexOf('<untrusted_analysis>') + '<untrusted_analysis>'.length,
+      user.indexOf('</untrusted_analysis>'),
+    );
+    // The digest carries fixed vocabulary only: no Island name, path or message.
+    expect(JSON.parse(block)).toEqual({
+      repository: 'mock/gitg',
+      worldLevel: 'folders',
+      ecosystems: ['npm'],
+      dependencyKinds: ['prod'],
+      diagnosticCodes: ['source_parse_partial'],
+    });
+    expect(user).not.toContain('@zod/mini');
+    expect(user).not.toContain('packages/mini');
+    expect(user).not.toContain('island secret message');
+  });
+
+  it('leaves the level word out when the analysis has no readable World', async () => {
+    const model = fakeModel();
+    const app = await appOf(makeService({ model, worldLevel: null }));
+
+    await app.handle(askRequest('How many files were indexed?'));
+
+    const { user } = messagesOf(model);
+    const block = user.slice(
+      user.indexOf('<untrusted_analysis>') + '<untrusted_analysis>'.length,
+      user.indexOf('</untrusted_analysis>'),
+    );
+    expect(JSON.parse(block)).not.toHaveProperty('worldLevel');
   });
 
   it('never forwards a caller GitHub token to the analysis lookup', async () => {
