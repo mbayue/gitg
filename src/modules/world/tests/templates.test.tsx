@@ -8,12 +8,13 @@ import {
   mostDependedOn,
   programForTemplate,
   questionForTemplate,
-  sceneForTemplate,
+  resolveStage,
+  stageForTemplate,
   starterTemplates,
   templateForIsland,
   type WorldQuestionTemplate,
 } from '@/modules/world';
-import { VIEW, WORLD } from './fixtures';
+import { VIEW, WORLD, ZOD_WORLD } from './fixtures';
 
 /** A single-package repository: folders joined by weighted import bridges. */
 const FOLDER_WORLD: WorldView = {
@@ -182,6 +183,46 @@ describe('the folder World starters', () => {
   });
 });
 
+describe('the badges on a gitg-written answer', () => {
+  it('counts dependents and marks each dependent exactly as a model direction would', () => {
+    const { badges } = stageForTemplate(VIEW, WORLD, { kind: 'dependents', island: MINI });
+
+    expect(badges.get(MINI.key)).toBe('1 dependent');
+    expect(badges.get(ROOT.key)).toBe('depends');
+  });
+
+  it('counts the declared dependencies the card shows, and marks partners as used', () => {
+    const root = stageForTemplate(VIEW, WORLD, { kind: 'dependencies', island: ROOT });
+    const mini = stageForTemplate(VIEW, WORLD, { kind: 'dependencies', island: MINI });
+
+    // The root card lists every declared dependency; a package card only its own.
+    expect(root.badges.get(ROOT.key)).toBe('2 dependencies');
+    expect(mini.badges.get(MINI.key)).toBe('1 dependency');
+  });
+
+  it('shows the file counts of the largest Islands and the issue counts of diagnostics', () => {
+    const largest = stageForTemplate(VIEW, WORLD, { kind: 'largest' });
+    const diagnostics = stageForTemplate(VIEW, WORLD, { kind: 'diagnostics' });
+
+    expect(largest.badges.get(ROOT.key)).toBe('21 files');
+    expect(largest.badges.get(MINI.key)).toBe('5 files');
+    expect(diagnostics.badges.get(ROOT.key)).toBe('1 issue');
+  });
+
+  it('keeps the resolver dogfooded: a template badge equals resolveStage for the same focus', () => {
+    const template = stageForTemplate(VIEW, ZOD_WORLD, {
+      kind: 'dependents',
+      island: ZOD_WORLD.islands[0],
+    });
+    const direct = resolveStage(ZOD_WORLD, [
+      { kind: 'focus', subject: 'zod', direction: 'dependents' },
+    ]);
+
+    expect([...template.badges]).toEqual([...direct.badges]);
+    expect([...template.scene.focus].sort()).toEqual([...direct.scene.focus].sort());
+  });
+});
+
 describe('the imports most template', () => {
   it('writes a program that lists the bridges, heaviest first', () => {
     const program = programFor({ kind: 'imports' });
@@ -196,16 +237,17 @@ describe('the imports most template', () => {
   });
 
   it('stages the heaviest bridge: its two islands and its lane', () => {
-    const scene = sceneForTemplate(FOLDER_WORLD, { kind: 'imports' });
+    const { scene, badges } = stageForTemplate(VIEW, FOLDER_WORLD, { kind: 'imports' });
 
     expect([...scene.focus].sort()).toEqual(['folder:src', 'folder:test']);
     expect([...scene.litBridges]).toEqual([0]);
     expect(scene.dim).toBe(true);
     expect(scene.fog.size).toBe(0);
+    expect(badges.size).toBe(0);
   });
 
   it('leaves the camera still when the World has no bridges', () => {
-    const scene = sceneForTemplate({ ...FOLDER_WORLD, bridges: [] }, { kind: 'imports' });
+    const { scene } = stageForTemplate(VIEW, { ...FOLDER_WORLD, bridges: [] }, { kind: 'imports' });
 
     expect(scene.focus.size).toBe(0);
     expect(scene.dim).toBe(false);

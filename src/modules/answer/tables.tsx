@@ -245,18 +245,18 @@ function AskRow({
 
 export function HeadCell({
   children,
-  hiddenOnPhone = false,
+  hiddenInNarrow = false,
   alignRight = false,
 }: {
   readonly children: ReactNode;
-  readonly hiddenOnPhone?: boolean;
+  readonly hiddenInNarrow?: boolean;
   readonly alignRight?: boolean;
 }): ReactNode {
   return (
     <th
       scope="col"
       className={`border-[var(--card-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
-        hiddenOnPhone ? 'hidden sm:table-cell' : ''
+        hiddenInNarrow ? 'hidden @md:table-cell' : ''
       } ${alignRight ? 'text-right' : ''}`}
     >
       {children}
@@ -266,19 +266,19 @@ export function HeadCell({
 
 export function Cell({
   children,
-  hiddenOnPhone = false,
+  hiddenInNarrow = false,
   alignRight = false,
   strong = false,
 }: {
   readonly children: ReactNode;
-  readonly hiddenOnPhone?: boolean;
+  readonly hiddenInNarrow?: boolean;
   readonly alignRight?: boolean;
   readonly strong?: boolean;
 }): ReactNode {
   return (
     <td
-      className={`border-[var(--card-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 [overflow-wrap:anywhere] ${
-        hiddenOnPhone ? 'hidden sm:table-cell' : ''
+      className={`border-[var(--card-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 break-words [hyphens:none] ${
+        hiddenInNarrow ? 'hidden @md:table-cell' : ''
       } ${alignRight ? 'text-right tabular-nums' : ''} ${strong ? 'font-semibold' : ''}`}
     >
       {children}
@@ -320,7 +320,7 @@ export function PackageTableBody({
             <tr className="text-[var(--card-muted)]">
               <HeadCell>Name</HeadCell>
               <HeadCell>Ecosystem</HeadCell>
-              <HeadCell hiddenOnPhone>Manifest</HeadCell>
+              <HeadCell hiddenInNarrow>Manifest</HeadCell>
             </tr>
           </thead>
           <tbody>
@@ -332,12 +332,12 @@ export function PackageTableBody({
               >
                 <Cell strong>
                   {packageLabel(pkg)}
-                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
+                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-xs @md:hidden">
                     {pkg.manifestPath}
                   </span>
                 </Cell>
                 <Cell>{pkg.ecosystem}</Cell>
-                <Cell hiddenOnPhone>{pkg.manifestPath}</Cell>
+                <Cell hiddenInNarrow>{pkg.manifestPath}</Cell>
               </AskRow>
             ))}
           </tbody>
@@ -368,6 +368,13 @@ export function DependencyTableBody({
     [facts.view.dependencies, facts.view.packages, name, kind, ecosystem, packageName],
   );
   const window = limitRows(rows, limit);
+  // The card is one column wide on a phone and a third of a desktop, so four
+  // data columns would break words mid-word. The narrow layout merges Kind,
+  // Ecosystem and (when it varies) the owning Package under the name; a wide
+  // card shows them as columns. A Package filter makes that column constant,
+  // so it is dropped rather than repeated on every row.
+  const owners = new Set(window.rows.map((row) => owningPackageLabel(row, facts.view.packages)));
+  const showOwner = (packageName ?? '') === '' && owners.size > 1;
 
   return (
     <section aria-label="Dependencies" className="flex flex-col gap-2">
@@ -385,31 +392,35 @@ export function DependencyTableBody({
           <thead>
             <tr className="text-[var(--card-muted)]">
               <HeadCell>Dependency</HeadCell>
-              <HeadCell>Kind</HeadCell>
-              <HeadCell hiddenOnPhone>Ecosystem</HeadCell>
-              <HeadCell>Package</HeadCell>
-              <HeadCell hiddenOnPhone>Manifest</HeadCell>
+              <HeadCell hiddenInNarrow>Kind</HeadCell>
+              <HeadCell hiddenInNarrow>Ecosystem</HeadCell>
+              {showOwner ? <HeadCell hiddenInNarrow>Package</HeadCell> : null}
+              <HeadCell hiddenInNarrow>Manifest</HeadCell>
             </tr>
           </thead>
           <tbody>
-            {window.rows.map((dependency) => (
-              <AskRow
-                key={`${dependency.ecosystem}\u0000${dependency.packageRootPath}\u0000${dependency.manifestPath}\u0000${dependency.name}\u0000${dependency.kind}`}
-                question={dependencyQuestion(dependency.name)}
-                onAsk={facts.ask}
-              >
-                <Cell strong>
-                  {dependency.name}
-                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-sm sm:hidden">
-                    {dependency.manifestPath}
-                  </span>
-                </Cell>
-                <Cell>{dependency.kind}</Cell>
-                <Cell hiddenOnPhone>{dependency.ecosystem}</Cell>
-                <Cell>{owningPackageLabel(dependency, facts.view.packages)}</Cell>
-                <Cell hiddenOnPhone>{dependency.manifestPath}</Cell>
-              </AskRow>
-            ))}
+            {window.rows.map((dependency) => {
+              const owner = owningPackageLabel(dependency, facts.view.packages);
+              return (
+                <AskRow
+                  key={`${dependency.ecosystem}\u0000${dependency.packageRootPath}\u0000${dependency.manifestPath}\u0000${dependency.name}\u0000${dependency.kind}`}
+                  question={dependencyQuestion(dependency.name)}
+                  onAsk={facts.ask}
+                >
+                  <Cell strong>
+                    {dependency.name}
+                    <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-xs @md:hidden">
+                      {dependency.kind} · {dependency.ecosystem}
+                      {showOwner ? ` · ${owner}` : null}
+                    </span>
+                  </Cell>
+                  <Cell hiddenInNarrow>{dependency.kind}</Cell>
+                  <Cell hiddenInNarrow>{dependency.ecosystem}</Cell>
+                  {showOwner ? <Cell hiddenInNarrow>{owner}</Cell> : null}
+                  <Cell hiddenInNarrow>{dependency.manifestPath}</Cell>
+                </AskRow>
+              );
+            })}
           </tbody>
         </table>
       )}

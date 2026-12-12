@@ -1,5 +1,11 @@
 # M5.5 Ask visual and accessibility audit
 
+> **Superseded by the World.** The Ask panel and its feed were replaced by the
+> World in #60; the current screenshots, measurements and audit live in
+> [`world/README.md`](./world/README.md). This file is kept as the record of the
+> states and copy that moved into the World card (#58, still verified by
+> `e2e/ask.e2e.ts`).
+
 Scope: the Ask bar, the desktop docked panel and the `390x844` phone sheet, and
 every `Answer component` (Stat, PackageTable, DependencyTable, TopDependencies,
 DependencyBreakdown, DiagnosticGroups, Heading, Note, FollowUps), at 1440x900

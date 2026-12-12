@@ -51,7 +51,7 @@
       },
       {
         "label": "repository root",
-        "x": 3.8,
+        "x": 7.8,
         "y": 296.9,
         "width": 109.3,
         "height": 44
@@ -65,6 +65,7 @@
       }
     ],
     "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
     "smallestTapTarget": 44,
     "firstFrameDifference": 1
   },
@@ -105,35 +106,36 @@
     },
     "labels": [
       {
-        "label": "@scope/core",
-        "x": 150.4,
-        "y": 239.3,
-        "width": 100.4,
-        "height": 44
+        "label": "@scope/core3 dependents",
+        "x": 146.9,
+        "y": 231,
+        "width": 107.5,
+        "height": 52.3
       },
       {
-        "label": "@scope/ui",
+        "label": "@scope/uidepends",
         "x": 291.8,
-        "y": 310.3,
+        "y": 302,
         "width": 83.7,
-        "height": 44
+        "height": 52.3
       },
       {
-        "label": "repository root",
-        "x": 3.8,
-        "y": 296.9,
+        "label": "repository rootdepends",
+        "x": 7.8,
+        "y": 288.6,
         "width": 109.3,
-        "height": 44
+        "height": 52.3
       },
       {
-        "label": "@scope/tools",
+        "label": "@scope/toolsdepends",
         "x": 131.7,
-        "y": 135.6,
+        "y": 127.4,
         "width": 103.2,
-        "height": 44
+        "height": 52.3
       }
     ],
     "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
     "smallestTapTarget": 44,
     "firstFrameDifference": 1
   }

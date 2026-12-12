@@ -303,7 +303,7 @@ for (const theme of ['light', 'dark'] as const) {
 
       await page.getByLabel('Your question').fill('Is Ask unavailable?');
       await page.getByRole('button', { name: 'Send' }).click();
-      await expect(card.getByRole('status')).toContainText(
+      await expect(card.getByRole('alert')).toContainText(
         'Ask is not available on this server right now. The rest of the summary still works.',
       );
 

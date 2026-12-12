@@ -12,7 +12,8 @@ import {
   questionFor,
   type WorldLevel,
 } from '@/modules/answer';
-import type { WorldScene } from './engine';
+import { WORLD_SCENE_SUMMARY } from './engine';
+import { resolveStage, type WorldStage, type WorldStageDirection } from './stage';
 
 /**
  * The fixed question menu. gitg writes these `Answer program`s itself from
@@ -189,57 +190,93 @@ function heaviestBridge(
 }
 
 /**
- * The stage directions a fixed template implies: which Islands to light, which
- * Bridges to glow, and whether the rest should dim. Ticket #62 turns the model's
- * `Focus`/`Haze` into the same shape.
+ * The stage a fixed template implies, resolved through the same resolver the
+ * model's `Focus`/`Haze` directions use. That keeps a chip's badges identical
+ * to a model answer's: the dependents' target says how many depend on it and
+ * every dependent says "depends", both counted from the same Bridges as the card.
  */
-export function sceneForTemplate(world: WorldView, template: WorldQuestionTemplate): WorldScene {
-  const focus = new Set<string>();
-  const fog = new Set<string>();
-  const litBridges = new Set<number>();
-  const island = template.island;
-
-  switch (template.kind) {
-    case 'dependencies':
-    case 'dependents': {
-      if (island === undefined) break;
-      focus.add(island.key);
-      world.bridges.forEach((bridge, index) => {
-        const matches =
-          template.kind === 'dependencies' ? bridge.from === island.key : bridge.to === island.key;
-        if (!matches) return;
-        focus.add(template.kind === 'dependencies' ? bridge.to : bridge.from);
-        litBridges.add(index);
-      });
-      break;
+export function stageForTemplate(
+  view: AnalysisView,
+  world: WorldView,
+  template: WorldQuestionTemplate,
+): WorldStage {
+  const direction = templateDirection(template);
+  if (direction === undefined) {
+    return {
+      directed: false,
+      scene: WORLD_SCENE_SUMMARY,
+      badges: new Map(),
+      misses: [],
+    };
+  }
+  if (direction !== 'imports') {
+    const stage = resolveStage(world, [direction]);
+    // The dependencies card counts declared dependencies (it may show no
+    // bridge at all), so the target badge must read the same count, not the
+    // bridge count; the partner badges still say "used".
+    if (template.kind === 'dependencies' && template.island !== undefined) {
+      const count = declaredDependencies(view, template.island);
+      const badges = new Map(stage.badges);
+      badges.set(
+        template.island.key,
+        `${count.toLocaleString()} ${count === 1 ? 'dependency' : 'dependencies'}`,
+      );
+      return { ...stage, badges };
     }
-    case 'contains':
-      if (island !== undefined) focus.add(island.key);
-      break;
-    case 'imports': {
-      const heaviest = heaviestBridge(world);
-      if (heaviest === undefined) break;
-      focus.add(heaviest.bridge.from);
-      focus.add(heaviest.bridge.to);
-      litBridges.add(heaviest.index);
-      break;
-    }
-    case 'largest': {
-      const largest = [...world.islands]
-        .sort((left, right) => right.files - left.files || left.key.localeCompare(right.key))
-        .slice(0, 3);
-      for (const entry of largest) focus.add(entry.key);
-      break;
-    }
-    case 'diagnostics': {
-      for (const entry of world.diagnosticsByIsland) {
-        if (entry.count === 0) continue;
-        focus.add(entry.island);
-        fog.add(entry.island);
-      }
-      break;
-    }
+    return stage;
   }
 
-  return { focus, dim: focus.size > 0, fog, litBridges };
+  // No model direction maps to "which folders import each other most", so this
+  // one keeps its own scene: the heaviest lane and both Islands it joins.
+  const focus = new Set<string>();
+  const litBridges = new Set<number>();
+  const heaviest = heaviestBridge(world);
+  if (heaviest !== undefined) {
+    focus.add(heaviest.bridge.from);
+    focus.add(heaviest.bridge.to);
+    litBridges.add(heaviest.index);
+  }
+  return {
+    directed: focus.size > 0,
+    scene: { ...WORLD_SCENE_SUMMARY, focus, dim: focus.size > 0, litBridges },
+    badges: new Map(),
+    misses: [],
+  };
+}
+
+/** The dependency rows the card shows for an Island (all rows for the root). */
+function declaredDependencies(view: AnalysisView, island: WorldIsland): number {
+  const dependencies = view.dependencies ?? [];
+  // The root Island stands for every package, and its card lists every row.
+  if (island.kind === 'root') return dependencies.length;
+  const pkg = packageForIsland(view, island);
+  if (pkg === undefined) return dependencies.length;
+  return dependencies.filter(
+    (dependency) =>
+      dependency.packageRootPath === pkg.rootPath && dependency.ecosystem === pkg.ecosystem,
+  ).length;
+}
+
+/** The model-equivalent direction a template stands for, or `imports`. */
+function templateDirection(
+  template: WorldQuestionTemplate,
+): WorldStageDirection | 'imports' | undefined {
+  const island = template.island;
+  switch (template.kind) {
+    case 'dependencies':
+    case 'dependents':
+    case 'contains':
+      if (island === undefined) return undefined;
+      return {
+        kind: 'focus',
+        subject: island.label,
+        direction: template.kind === 'contains' ? 'island' : template.kind,
+      };
+    case 'largest':
+      return { kind: 'focus', subject: 'largest', direction: 'largest' };
+    case 'diagnostics':
+      return { kind: 'haze', what: 'diagnostics' };
+    case 'imports':
+      return 'imports';
+  }
 }

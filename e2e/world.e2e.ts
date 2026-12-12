@@ -185,8 +185,18 @@ test('a typed question re-stages the World and fills the card', async ({ page, r
     const count = badge.replace(/\s*files?$/, '').trim();
     expect(rowText).toMatch(new RegExp(`(^|\\D)${count}(\\D|$)`));
   }
-  await expect(page.locator('.world-label-glow')).toHaveCount(lit);
-  await expect(page.locator('.world-label-dim')).toHaveCount(islandCount - lit);
+  await expect(page.locator('.world-label-glow:visible')).toHaveCount(lit);
+  expect(await page.locator('.world-label-dim:visible').count()).toBeGreaterThan(0);
+  const staged = await page
+    .locator('.world-label:visible')
+    .evaluateAll((labels) =>
+      labels.every(
+        (label) =>
+          label.classList.contains('world-label-glow') ||
+          label.classList.contains('world-label-dim'),
+      ),
+    );
+  expect(staged).toBe(true);
 });
 
 test('the starters are fixed templates that cost no model call', async ({ page, request }) => {
@@ -378,7 +388,6 @@ test('the history strip restores the exact World and card with no model call', a
   const response = await request.get(`/api/v1/analyses/${analysis.id}/world`);
   const world = ((await response.json()) as WorldBody).data;
   const lit = Math.min(3, world.islands.length);
-  const dimmed = world.islands.length - lit;
 
   await page.goto(`/analyses/${analysis.id}`);
   await openWorld(page);
@@ -393,8 +402,8 @@ test('the history strip restores the exact World and card with no model call', a
     card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
   ).toBeVisible();
   await expect(card.getByText('Written by gitg')).toBeVisible();
-  await expect(page.locator('.world-label-glow')).toHaveCount(lit);
-  await expect(page.locator('.world-label-dim')).toHaveCount(dimmed);
+  await expect(page.locator('.world-label-glow:visible')).toHaveCount(lit);
+  expect(await page.locator('.world-label-dim:visible').count()).toBeGreaterThan(0);
   await card.getByText('Show the program').click();
   await expect(card.locator('pre')).toContainText('IslandTable()');
 
@@ -409,8 +418,8 @@ test('the history strip restores the exact World and card with no model call', a
     card.getByRole('heading', { level: 3, name: 'Largest islands', exact: true }),
   ).toBeVisible();
   await expect(card.getByText('Written by gitg')).toBeVisible();
-  await expect(page.locator('.world-label-glow')).toHaveCount(lit);
-  await expect(page.locator('.world-label-dim')).toHaveCount(dimmed);
+  await expect(page.locator('.world-label-glow:visible')).toHaveCount(lit);
+  expect(await page.locator('.world-label-dim:visible').count()).toBeGreaterThan(0);
   expect(asks).toHaveLength(1);
 
   await page.getByRole('button', { name: /^v2How many files were indexed\?$/ }).click();

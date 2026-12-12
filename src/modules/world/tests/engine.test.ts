@@ -205,4 +205,24 @@ describe('the World engine', () => {
       expect(island.x).toBeLessThan(800);
     }
   });
+
+  it('frames only the focused Island when the rest fall outside the card-free area', () => {
+    const focus = new Set([WORLD.islands[0]?.key ?? '']);
+    const frames = new Map<string, number>();
+    const { engine, frames: scheduler } = engineWith({
+      scene: { focus, dim: true, fog: new Set(), litBridges: new Set() },
+      onFrame: (frame) => {
+        for (const island of frame.islands)
+          frames.set(island.key, (frames.get(island.key) ?? 0) + 1);
+      },
+    });
+
+    engine.start();
+    for (let index = 0; index < 20; index += 1) scheduler.run(index * 50);
+    engine.stop();
+
+    // The camera zoomed onto the focused Island; the other one is under the
+    // card/outside the free area, so it is neither painted nor given a label.
+    expect([...frames.keys()]).toEqual([WORLD.islands[0]?.key ?? '']);
+  });
 });

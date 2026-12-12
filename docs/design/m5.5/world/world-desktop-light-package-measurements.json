@@ -65,6 +65,7 @@
       }
     ],
     "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
     "smallestTapTarget": 44,
     "firstFrameDifference": 1
   },
@@ -83,7 +84,7 @@
       "x": 1078,
       "y": 116,
       "width": 340,
-      "height": 331.3
+      "height": 359.3
     },
     "askForm": {
       "x": 390,
@@ -105,35 +106,36 @@
     },
     "labels": [
       {
-        "label": "@scope/core",
-        "x": 498.4,
-        "y": 351.3,
-        "width": 100.4,
-        "height": 44
+        "label": "@scope/core3 dependents",
+        "x": 494.9,
+        "y": 343,
+        "width": 107.5,
+        "height": 52.3
       },
       {
-        "label": "@scope/ui",
+        "label": "@scope/uidepends",
         "x": 781.6,
-        "y": 497.9,
+        "y": 489.6,
         "width": 83.7,
-        "height": 44
+        "height": 52.3
       },
       {
-        "label": "repository root",
+        "label": "repository rootdepends",
         "x": 184.2,
-        "y": 470.2,
+        "y": 462,
         "width": 109.3,
-        "height": 44
+        "height": 52.3
       },
       {
-        "label": "@scope/tools",
+        "label": "@scope/toolsdepends",
         "x": 461.3,
-        "y": 137.2,
+        "y": 128.9,
         "width": 103.2,
-        "height": 44
+        "height": 52.3
       }
     ],
     "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
     "smallestTapTarget": 44,
     "firstFrameDifference": 1
   }

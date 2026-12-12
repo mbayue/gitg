@@ -230,10 +230,12 @@ export function BridgeTableView({
   const side = direction ?? 'both';
   let bridges: readonly WorldBridge[] = world.bridges;
   let named: string | undefined;
+  let namedKey: string | undefined;
   if (island !== undefined && island !== null) {
     const found = findIsland(world, island);
     if (found === undefined) return <EmptyState>That island is not in this world.</EmptyState>;
     named = found.label;
+    namedKey = found.key;
     bridges = bridges.filter(
       (bridge) =>
         ((side === 'both' || side === 'in') && bridge.to === found.key) ||
@@ -262,6 +264,16 @@ export function BridgeTableView({
   const window = limitRows(ordered, BRIDGE_ROW_LIMIT);
   const labels = new Map(world.islands.map((entry) => [entry.key, entry.label]));
   const noun = named !== undefined && world.level === 'packages' ? 'packages' : 'bridges';
+  // A list filtered by one Island repeats that Island in every row. Drop that
+  // repeated side and keep the column that varies; an unfiltered list keeps
+  // both, because a shared target there is a fact.
+  const dropTo = namedKey !== undefined && window.rows.every((bridge) => bridge.to === namedKey);
+  const dropFrom =
+    namedKey !== undefined && window.rows.every((bridge) => bridge.from === namedKey);
+  const showTo = !dropTo;
+  const showFrom = !dropFrom || !showTo;
+  const fromHeading = dropTo ? 'Island' : 'From';
+  const toHeading = dropFrom ? 'Island' : 'To';
 
   return (
     <section
@@ -282,23 +294,28 @@ export function BridgeTableView({
         </TableCaption>
         <thead>
           <tr className="text-[var(--card-muted)]">
-            <WorldHead>From</WorldHead>
-            <WorldHead>To</WorldHead>
+            {showFrom ? <WorldHead>{fromHeading}</WorldHead> : null}
+            {showTo ? <WorldHead>{toHeading}</WorldHead> : null}
             {showWeight ? <WorldHead numeric>Imports</WorldHead> : null}
           </tr>
         </thead>
         <tbody>
           {window.rows.map((bridge) => {
             const fromLabel = labels.get(bridge.from) ?? bridge.from;
+            const toLabel = labels.get(bridge.to) ?? bridge.to;
+            // The row asks about the Island that varies in this list, so two
+            // rows never ask the same question.
+            const tapKey = showFrom ? bridge.from : bridge.to;
+            const tapLabel = showFrom ? fromLabel : toLabel;
             return (
               <WorldAskRow
                 key={`${bridge.from}\u0000${bridge.to}`}
-                islandKey={bridge.from}
+                islandKey={tapKey}
                 kind="dependencies"
-                question={questionFor('dependencies', fromLabel)}
+                question={questionFor('dependencies', tapLabel)}
               >
-                <WorldCell strong>{fromLabel}</WorldCell>
-                <WorldCell>{labels.get(bridge.to) ?? bridge.to}</WorldCell>
+                {showFrom ? <WorldCell strong>{fromLabel}</WorldCell> : null}
+                {showTo ? <WorldCell strong={!showFrom}>{toLabel}</WorldCell> : null}
                 {showWeight ? (
                   <WorldCell numeric>{bridge.weight.toLocaleString()}</WorldCell>
                 ) : null}
