@@ -36,10 +36,15 @@ export const entranceContainer = (stagger: number, delay = 0): Transition => ({
   delayChildren: delay,
 });
 
-/** A revealing child's hidden and visible states, opacity and transform only. */
+/**
+ * A revealing child's hidden and visible states, opacity and transform only.
+ * Once at rest the transform is removed, so a finished entrance leaves no
+ * compositor layer per row behind: dozens of idle layers over the repainting
+ * sky made fast scrolling drop tiles and flash the page background.
+ */
 export const revealStates = {
   hidden: { opacity: 0, transform: 'translateY(12px)' },
-  visible: { opacity: 1, transform: 'translateY(0px)' },
+  visible: { opacity: 1, transform: 'translateY(0px)', transitionEnd: { transform: 'none' } },
 } as const;
 
 interface EntranceProps {

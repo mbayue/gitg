@@ -45,7 +45,17 @@ function getRepositoryService(enableMockScenarios: boolean): Promise<RepositoryS
     const repositories = await import('@server/modules/repositories');
     return repositories.createRepositoryService({
       hmacSecret: 'compute-worker-scope',
-      ...(enableMockScenarios ? { enableMockScenarios: true } : {}),
+      // Scenarios are enabled only by test wiring, which is offline: any
+      // repository other than the mock fixtures must fail instead of reaching
+      // GitHub from the worker.
+      ...(enableMockScenarios
+        ? {
+            enableMockScenarios: true,
+            fetch: (async () => {
+              throw new Error('Unexpected GitHub request from a test-mode compute worker');
+            }) as unknown as typeof fetch,
+          }
+        : {}),
     });
   })().catch((error: unknown) => {
     repositoryServicePromise = undefined;

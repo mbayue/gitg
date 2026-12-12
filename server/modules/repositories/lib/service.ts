@@ -369,7 +369,11 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     const key = cacheKey(query.owner, query.repo, revision.sha, scope);
     const ttlMs = repository.private ? privateTtlMs : publicTtlMs;
 
-    const cached = cache.get(key, clock());
+    // A lifecycle scenario (slow, flaky, fail-3) is defined by reaching the
+    // download, so its snapshots are never cached; a cache hit would skip the
+    // very behaviour a test is waiting for.
+    const cacheable = !(enableMockScenarios && isMockScenarioRepository(query.owner, query.repo));
+    const cached = cacheable ? cache.get(key, clock()) : undefined;
     if (cached !== undefined) {
       logger?.debug(
         { owner: query.owner, repo: query.repo, sha: revision.sha, private: repository.private },
@@ -404,7 +408,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       return toSnapshotResult(repository, resolvedRevision, extracted);
     })()
       .then((result) => {
-        cache.set(key, result, clock() + ttlMs);
+        if (cacheable) cache.set(key, result, clock() + ttlMs);
         return result;
       })
       .finally(() => {
