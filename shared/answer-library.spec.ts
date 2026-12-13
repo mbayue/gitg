@@ -11,7 +11,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
   components: {
     Stack: {
       signature:
-        'Stack(children: (Heading | Note | Stat | PackageTable | DependencyTable | TopDependencies | DependencyBreakdown | DiagnosticGroups | Focus | Haze | IslandTable | BridgeTable | FollowUps)[])',
+        'Stack(children: (Heading | Note | Stat | PackageTable | DependencyTable | TopDependencies | DependencyBreakdown | DiagnosticGroups | FocusGraph | HubFilesTable | BlastRadiusTable | CommunityTable | FileKindBreakdown | FollowUps)[])',
       description: 'The root of every answer. Stacks the answer components top to bottom.',
     },
     Heading: {
@@ -54,31 +54,37 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       description:
         'Diagnostics from parsing, grouped by code with example paths. Use when the question asks what went wrong.',
     },
-    Focus: {
+    FocusGraph: {
       signature:
-        'Focus(subject: string, direction?: "dependents" | "dependencies" | "largest" | "island")',
+        'FocusGraph(kind: "hubs" | "blastRadius" | "package" | "folder" | "fileClass" | "community" | "diagnostics" | "isolated", target?: string, community?: number, limit?: number)',
       description:
-        'Point the World at one subject: the dependents of a named island, what a named island depends on, the largest islands, or one named island. It never writes coordinates.',
+        'Point the Sigma graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
     },
-    Haze: {
-      signature: 'Haze(what: "diagnostics")',
-      description: 'Haze the islands that hold diagnostics. Do not write paths or counts.',
-    },
-    IslandTable: {
-      signature: 'IslandTable(island?: string, limit?: number)',
+    HubFilesTable: {
+      signature: 'HubFilesTable(fileClass?: string, limit?: number)',
       description:
-        'A table of islands with their file counts, largest first, read from the World. Name one island to show its largest sub-folders instead. Every count is read, never written.',
+        'Files ranked by how many imports touch them, most connected first, read from the graph. Every count is read, never written. Tapping a row flies the graph straight to that file.',
     },
-    BridgeTable: {
-      signature: 'BridgeTable(island?: string, direction?: "in" | "out" | "both")',
+    BlastRadiusTable: {
+      signature: 'BlastRadiusTable(target?: string, maxDepth?: number, limit?: number)',
       description:
-        'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on. In a folder World the last column is how many imports make the bridge.',
+        'Files impacted by one file, grouped by how many import hops away they are, read from the graph. Name the file copied from the question, or omit it to use the most connected file. Tapping a row flies the graph straight to that file.',
+    },
+    CommunityTable: {
+      signature: 'CommunityTable(limit?: number)',
+      description:
+        'Communities of tightly coupled files with their file counts and each hub file, read from the graph. Tapping a row focuses that community on the graph.',
+    },
+    FileKindBreakdown: {
+      signature: 'FileKindBreakdown()',
+      description:
+        'How many files fall in each file class, largest first, read from the graph. Tapping a row focuses that kind of file on the graph.',
     },
     FollowUps: {
       signature:
-        'FollowUps(questions: {kind: "dependencies" | "dependents" | "contains" | "largest" | "imports" | "diagnostics", island?: string}[])',
+        'FollowUps(questions: {kind: "hubs" | "communities" | "file-kinds" | "packages" | "shared-deps" | "diagnostics" | "blast-radius" | "package-deps", target?: string}[])',
       description:
-        'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest, imports and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
+        'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps), plus for blast-radius and package-deps the target copied from the question. gitg writes the wording, so never write a question yourself. Never contains a number.',
     },
   },
   schema: {
@@ -112,17 +118,20 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       DiagnosticGroups: {
         $ref: '#/$defs/DiagnosticGroups',
       },
-      Focus: {
-        $ref: '#/$defs/Focus',
+      FocusGraph: {
+        $ref: '#/$defs/FocusGraph',
       },
-      Haze: {
-        $ref: '#/$defs/Haze',
+      HubFilesTable: {
+        $ref: '#/$defs/HubFilesTable',
       },
-      IslandTable: {
-        $ref: '#/$defs/IslandTable',
+      BlastRadiusTable: {
+        $ref: '#/$defs/BlastRadiusTable',
       },
-      BridgeTable: {
-        $ref: '#/$defs/BridgeTable',
+      CommunityTable: {
+        $ref: '#/$defs/CommunityTable',
+      },
+      FileKindBreakdown: {
+        $ref: '#/$defs/FileKindBreakdown',
       },
       FollowUps: {
         $ref: '#/$defs/FollowUps',
@@ -138,10 +147,11 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       'TopDependencies',
       'DependencyBreakdown',
       'DiagnosticGroups',
-      'Focus',
-      'Haze',
-      'IslandTable',
-      'BridgeTable',
+      'FocusGraph',
+      'HubFilesTable',
+      'BlastRadiusTable',
+      'CommunityTable',
+      'FileKindBreakdown',
       'FollowUps',
     ],
     additionalProperties: false,
@@ -178,16 +188,19 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
                   $ref: '#/$defs/DiagnosticGroups',
                 },
                 {
-                  $ref: '#/$defs/Focus',
+                  $ref: '#/$defs/FocusGraph',
                 },
                 {
-                  $ref: '#/$defs/Haze',
+                  $ref: '#/$defs/HubFilesTable',
                 },
                 {
-                  $ref: '#/$defs/IslandTable',
+                  $ref: '#/$defs/BlastRadiusTable',
                 },
                 {
-                  $ref: '#/$defs/BridgeTable',
+                  $ref: '#/$defs/CommunityTable',
+                },
+                {
+                  $ref: '#/$defs/FileKindBreakdown',
                 },
                 {
                   $ref: '#/$defs/FollowUps',
@@ -345,40 +358,47 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         description:
           'Diagnostics from parsing, grouped by code with example paths. Use when the question asks what went wrong.',
       },
-      Focus: {
+      FocusGraph: {
         type: 'object',
         properties: {
-          subject: {
+          kind: {
+            type: 'string',
+            enum: [
+              'hubs',
+              'blastRadius',
+              'package',
+              'folder',
+              'fileClass',
+              'community',
+              'diagnostics',
+              'isolated',
+            ],
+          },
+          target: {
             type: 'string',
             minLength: 1,
             maxLength: 80,
           },
-          direction: {
-            type: 'string',
-            enum: ['dependents', 'dependencies', 'largest', 'island'],
+          community: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 9007199254740991,
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
           },
         },
-        required: ['subject'],
+        required: ['kind'],
         additionalProperties: false,
         description:
-          'Point the World at one subject: the dependents of a named island, what a named island depends on, the largest islands, or one named island. It never writes coordinates.',
+          'Point the Sigma graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
       },
-      Haze: {
+      HubFilesTable: {
         type: 'object',
         properties: {
-          what: {
-            type: 'string',
-            enum: ['diagnostics'],
-          },
-        },
-        required: ['what'],
-        additionalProperties: false,
-        description: 'Haze the islands that hold diagnostics. Do not write paths or counts.',
-      },
-      IslandTable: {
-        type: 'object',
-        properties: {
-          island: {
+          fileClass: {
             type: 'string',
             minLength: 1,
             maxLength: 80,
@@ -391,24 +411,50 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         },
         additionalProperties: false,
         description:
-          'A table of islands with their file counts, largest first, read from the World. Name one island to show its largest sub-folders instead. Every count is read, never written.',
+          'Files ranked by how many imports touch them, most connected first, read from the graph. Every count is read, never written. Tapping a row flies the graph straight to that file.',
       },
-      BridgeTable: {
+      BlastRadiusTable: {
         type: 'object',
         properties: {
-          island: {
+          target: {
             type: 'string',
             minLength: 1,
             maxLength: 80,
           },
-          direction: {
-            type: 'string',
-            enum: ['in', 'out', 'both'],
+          maxDepth: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 10,
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
           },
         },
         additionalProperties: false,
         description:
-          'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on. In a folder World the last column is how many imports make the bridge.',
+          'Files impacted by one file, grouped by how many import hops away they are, read from the graph. Name the file copied from the question, or omit it to use the most connected file. Tapping a row flies the graph straight to that file.',
+      },
+      CommunityTable: {
+        type: 'object',
+        properties: {
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
+          },
+        },
+        additionalProperties: false,
+        description:
+          'Communities of tightly coupled files with their file counts and each hub file, read from the graph. Tapping a row focuses that community on the graph.',
+      },
+      FileKindBreakdown: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false,
+        description:
+          'How many files fall in each file class, largest first, read from the graph. Tapping a row focuses that kind of file on the graph.',
       },
       FollowUps: {
         type: 'object',
@@ -423,15 +469,17 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
                 kind: {
                   type: 'string',
                   enum: [
-                    'dependencies',
-                    'dependents',
-                    'contains',
-                    'largest',
-                    'imports',
+                    'hubs',
+                    'communities',
+                    'file-kinds',
+                    'packages',
+                    'shared-deps',
                     'diagnostics',
+                    'blast-radius',
+                    'package-deps',
                   ],
                 },
-                island: {
+                target: {
                   type: 'string',
                   minLength: 1,
                   maxLength: 80,
@@ -445,7 +493,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         required: ['questions'],
         additionalProperties: false,
         description:
-          'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest, imports and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
+          'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps), plus for blast-radius and package-deps the target copied from the question. gitg writes the wording, so never write a question yourself. Never contains a number.',
       },
     },
   },
@@ -456,10 +504,10 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
     additionalRules: [
       'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
       'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
-      'The World is already on screen. Focus points it at one subject (the dependents of a named island, what it depends on, the largest islands, or one island) and Haze shows where parsing went wrong. Stage directions name what to show, never where to draw it; a program with none leaves the World as it is.',
-      'Use IslandTable for islands and their file counts, or one island’s sub-folders, and BridgeTable for what depends on or is depended on by an island. In a folder World the bridge weight is a count of imports.',
-      'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest, imports or diagnostics) plus the island name copied from the question for the island kinds.',
-      'Copy an island name only from the question; never invent one. An island the World does not hold is dropped.',
+      'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
+      'Use HubFilesTable for the most connected files, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
+      'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps) plus the target copied from the question for blast-radius and package-deps.',
+      'Copy a target name only from the question; never invent one. A target the graph does not hold is dropped.',
       'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
       'Keep every Heading, Note and label short and free of digits.',
       'The root must be Stack. Do not use tools, queries or prose outside the program.',
@@ -467,8 +515,9 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
     examples: [
       'root = Stack([title, total])\ntitle = Heading("Files indexed")\ntotal = Stat("files")',
       'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
-      'root = Stack([focus, islands, next])\nfocus = Focus("the largest islands", "largest")\nislands = IslandTable(null, 3)\nnext = FollowUps([{kind: "diagnostics"}])',
-      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "largest"}, {kind: "diagnostics"}])',
+      'root = Stack([focus, hubs, next])\nfocus = FocusGraph("hubs")\nhubs = HubFilesTable()\nnext = FollowUps([{kind: "diagnostics"}])',
+      'root = Stack([focus, impact, groups, next])\nfocus = FocusGraph("blastRadius", "src/a.ts")\nimpact = BlastRadiusTable("src/a.ts")\ngroups = CommunityTable()\nnext = FollowUps([{kind: "communities"}])',
+      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "hubs"}, {kind: "diagnostics"}])',
     ],
   },
 };

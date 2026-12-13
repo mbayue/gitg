@@ -65,21 +65,101 @@ test.describe('ask rail', () => {
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     const calls = recordAskRequests(page);
 
-    await starters(page).getByRole('button', { name: 'Where do the most files live?' }).click();
+    await starters(page)
+      .getByRole('button', { name: 'Which files are the most connected?' })
+      .click();
     await expect(rail(page).getByText('Written by gitg').first()).toBeVisible();
     await expect(
-      rail(page).getByRole('heading', { name: 'Largest islands' }).first(),
+      rail(page).getByRole('heading', { name: 'Most connected files' }).first(),
+    ).toBeVisible();
+    await expect(
+      rail(page)
+        .getByRole('row', { name: /^Select / })
+        .first(),
     ).toBeVisible();
 
     await starters(page)
-      .getByRole('button', { name: 'Which folders import each other most?' })
+      .getByRole('button', { name: 'How do files group into communities?' })
       .click();
     await expect(
-      rail(page).getByRole('heading', { name: 'Bridges between islands' }),
+      rail(page).getByRole('heading', { name: 'Communities', exact: true }),
+    ).toBeVisible();
+    await expect(
+      rail(page)
+        .getByRole('row', { name: /^Focus community / })
+        .first(),
+    ).toBeVisible();
+
+    await starters(page)
+      .getByRole('button', { name: 'What kinds of files are in this repository?' })
+      .click();
+    await expect(rail(page).getByRole('heading', { name: 'Files by kind' })).toBeVisible();
+    await expect(
+      rail(page)
+        .getByRole('row', { name: /^Focus .* files$/ })
+        .first(),
     ).toBeVisible();
 
     await starters(page).getByRole('button', { name: 'What went wrong during parsing?' }).click();
     await expect(rail(page).getByRole('heading', { name: 'Parsing diagnostics' })).toBeVisible();
+
+    await expect(rail(page)).not.toContainText('not staged on a World');
+    expect(calls).toEqual([]);
+  });
+
+  test('a typed FocusGraph question drives the live graph focus state', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await page.goto(`/analyses/${analysis.id}`);
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    const calls = recordAskRequests(page);
+
+    await page
+      .getByLabel('Ask a question about this analysis')
+      .fill('Show the blast radius of the biggest hub');
+    await page.getByRole('button', { name: 'Ask' }).click();
+
+    await expect(
+      rail(page).getByRole('heading', { name: 'Blast radius', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('graph table rows select and focus locally without a model call', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await page.goto(`/analyses/${analysis.id}`);
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    const calls = recordAskRequests(page);
+
+    await starters(page)
+      .getByRole('button', { name: 'Which files are the most connected?' })
+      .click();
+    await expect(rail(page).getByRole('heading', { name: 'Most connected files' })).toBeVisible();
+    await rail(page)
+      .getByRole('row', { name: /^Select / })
+      .first()
+      .click();
+    await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-selected-node', /.+/);
+
+    await starters(page)
+      .getByRole('button', { name: 'How do files group into communities?' })
+      .click();
+    await expect(
+      rail(page).getByRole('heading', { name: 'Communities', exact: true }),
+    ).toBeVisible();
+    await rail(page)
+      .getByRole('row', { name: /^Focus community / })
+      .first()
+      .click();
+    await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
 
     expect(calls).toEqual([]);
   });
@@ -235,8 +315,10 @@ test.describe('ask rail', () => {
       'Ask is not available on this server right now. The rest of the summary still works.',
     );
 
-    await starters(page).getByRole('button', { name: 'Where do the most files live?' }).click();
-    await expect(rail(page).getByRole('heading', { name: 'Largest islands' })).toBeVisible();
+    await starters(page)
+      .getByRole('button', { name: 'Which files are the most connected?' })
+      .click();
+    await expect(rail(page).getByRole('heading', { name: 'Most connected files' })).toBeVisible();
   });
 
   test('is hidden with a public-only explanation when a GitHub token is in use', async ({

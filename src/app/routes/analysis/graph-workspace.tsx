@@ -122,9 +122,15 @@ export function GraphWorkspace({
         (view.diagnostics ?? []).map((diagnostic) => diagnostic.path ?? '').filter(Boolean),
       );
       const result = resolveFocusGraph(graph, request.direction, { diagnosticPaths });
+      // A miss leaves the camera stationary: clear any stale slice instead
+      // of highlighting nothing under a focused label.
+      if (result.ids.length === 0) {
+        clearFocus();
+        return;
+      }
       setFocus(result.ids, result.label);
     },
-    [graph, setFocus, view.diagnostics],
+    [graph, setFocus, clearFocus, view.diagnostics],
   );
 
   const selectedLabel =
@@ -187,7 +193,7 @@ export function GraphWorkspace({
           </button>
         </div>
       )}
-      <AskRail view={view} onFocusGraph={onFocusGraph} />
+      <AskRail view={view} graph={graph} onFocusGraph={onFocusGraph} />
     </section>
   );
 

@@ -1,113 +1,128 @@
 import { z } from 'zod';
-import type { WorldIsland, WorldView } from './islands';
+import type { AnalysisView } from '@/api/contracts';
+import type { ParsedGraph } from '@/modules/graph';
+import { findGraphNode } from './graph-facts';
 
 /**
- * The fixed question menu a `FollowUps` chip may ask: a kind plus, for an
- * Island question, the Island named in the person's question. gitg writes the
- * wording, so a chip can never carry model text or invent a subject (ADR 0009).
+ * The fixed question menu a `FollowUps` chip may ask: a kind plus, for a
+ * targeted question, the name copied from the person's question. gitg
+ * writes the wording and resolves the target against the loaded graph or
+ * the stored analysis, so a chip can never carry model text or invent a
+ * subject (ADR 0009). `FollowUps` never accepts free-text questions.
  */
 
-/** Every question gitg can answer from the World without a model call. */
+/** Every question gitg can answer from the stored analysis and graph without a model call. */
 export const QUESTION_KINDS = [
-  'dependencies',
-  'dependents',
-  'contains',
-  'largest',
-  'imports',
+  'hubs',
+  'communities',
+  'file-kinds',
+  'packages',
+  'shared-deps',
   'diagnostics',
+  'blast-radius',
+  'package-deps',
 ] as const;
 
 export type QuestionKind = (typeof QUESTION_KINDS)[number];
 
-/** The level a World draws, which decides the folders/packages wording. */
-export type WorldLevel = WorldView['level'];
-
-/** The wire shape of one chip: a kind and the Island the model named. */
+/** The wire shape of one chip: a kind and the optional target copied from the question. */
 export const questionTemplateSchema = z.object({
   kind: z
     .enum(QUESTION_KINDS)
     .describe('The fixed question gitg answers for this chip. Never write the question yourself.'),
-  island: z
+  target: z
     .string()
     .min(1)
     .max(80)
     .optional()
     .describe(
-      'The Island name copied from the question. Required for dependencies, dependents and contains; omit it for largest, imports and diagnostics.',
+      'A file, folder or package name copied from the question. Required for blast-radius and package-deps; omit it for every other kind.',
     ),
 });
 
 export type QuestionTemplate = z.infer<typeof questionTemplateSchema>;
 
-/** A chip resolved against the World, ready for gitg to write its program. */
+/** A chip resolved against the graph/analysis, ready for gitg to write its program. */
 export interface QuestionRequest {
   readonly kind: QuestionKind;
-  /** The Island's stable key; absent for the world-wide kinds. */
-  readonly islandKey?: string;
+  /** The resolved target (a node path or a package label); absent for repository-wide kinds. */
+  readonly target?: string;
 }
 
-/** One chip ready to render: gitg's wording and the Island it resolved to. */
+/** One chip ready to render: gitg's wording and the target it resolved to. */
 export interface AskedQuestion extends QuestionRequest {
   readonly label: string;
 }
 
-/** `largest`, `imports` and `diagnostics` ask about the whole World, not one Island. */
-export function needsIsland(kind: QuestionKind): boolean {
-  return kind !== 'largest' && kind !== 'imports' && kind !== 'diagnostics';
-}
-
-/** The fixed question an Island tap asks: what it depends on, or what it contains. */
-export function islandQuestionKind(island: Pick<WorldIsland, 'kind'>): QuestionKind {
-  return island.kind === 'package' || island.kind === 'root' ? 'dependencies' : 'contains';
+/** `blast-radius` and `package-deps` ask about one named file or package. */
+export function needsTarget(kind: QuestionKind): boolean {
+  return kind === 'blast-radius' || kind === 'package-deps';
 }
 
 /** gitg's own wording for one question; the model never writes it. */
-export function questionFor(
-  kind: QuestionKind,
-  islandLabel?: string,
-  level: WorldLevel = 'folders',
-): string {
-  const subject = islandLabel ?? 'the repository';
+export function questionFor(kind: QuestionKind, targetLabel?: string): string {
   switch (kind) {
-    case 'dependencies':
-      return `What does ${subject} depend on?`;
-    case 'dependents':
-      return `Who depends on ${subject}?`;
-    case 'contains':
-      return `What does ${subject} contain?`;
-    case 'largest':
-      return 'Where do the most files live?';
-    case 'imports':
-      return level === 'packages'
-        ? 'Which packages depend on each other most?'
-        : 'Which folders import each other most?';
+    case 'hubs':
+      return 'Which files are the most connected?';
+    case 'communities':
+      return 'How do files group into communities?';
+    case 'file-kinds':
+      return 'What kinds of files are in this repository?';
+    case 'packages':
+      return 'Which packages are in this repository?';
+    case 'shared-deps':
+      return 'Which dependencies are shared by the most packages?';
     case 'diagnostics':
       return 'What went wrong during parsing?';
+    case 'blast-radius':
+      return `What is the blast radius of ${targetLabel ?? 'the most connected file'}?`;
+    case 'package-deps':
+      return `What does ${targetLabel ?? 'this repository'} depend on?`;
   }
 }
 
-/**
- * Finds an Island by its key, label or path, case-insensitively. A partial
- * label resolves too, so a name the person typed loosely still lands.
- */
-export function findIsland(world: WorldView, name: string): WorldIsland | undefined {
-  const wanted = name.trim().toLowerCase();
-  if (wanted.length === 0) return undefined;
-  return (
-    world.islands.find((island) => island.key.toLowerCase() === wanted) ??
-    world.islands.find((island) => island.label.toLowerCase() === wanted) ??
-    world.islands.find((island) => island.path.toLowerCase() === wanted) ??
-    world.islands.find((island) => island.label.toLowerCase().includes(wanted))
-  );
+/** The name a package row shows; mirrors `packageLabel` in `tables.tsx`. */
+function viewPackageLabel(pkg: NonNullable<AnalysisView['packages']>[number]): string {
+  if (pkg.name !== undefined && pkg.name !== '') return pkg.name;
+  return pkg.rootPath === '' ? pkg.manifestPath : pkg.rootPath;
 }
 
 /**
- * Resolves every template the model chose against the World. A template whose
- * kind or Island is unknown is dropped, and a chip never repeats another; the
- * renderer drops text that is not a template before this runs.
+ * Resolves a `package-deps` target against the stored packages first (the
+ * analysis is authoritative for package names), then against package nodes
+ * in the loaded graph. Returns the canonical label gitg should use.
+ */
+function resolvePackageTarget(
+  graph: ParsedGraph | null,
+  view: AnalysisView | null,
+  target: string,
+): string | undefined {
+  const wanted = target.trim().toLowerCase();
+  if (wanted.length === 0) return undefined;
+  const packages = view?.packages ?? [];
+  const found =
+    packages.find((pkg) => viewPackageLabel(pkg).toLowerCase() === wanted) ??
+    packages.find((pkg) => (pkg.name ?? '').toLowerCase() === wanted) ??
+    packages.find((pkg) => pkg.rootPath.toLowerCase() === wanted) ??
+    packages.find((pkg) => viewPackageLabel(pkg).toLowerCase().includes(wanted));
+  if (found !== undefined) return viewPackageLabel(found);
+
+  if (graph === null) return undefined;
+  const node = findGraphNode(graph, target);
+  if (node === undefined || node.attributes.kind !== 'package') return undefined;
+  return node.attributes.label;
+}
+
+/**
+ * Resolves every template the model chose against the loaded graph and the
+ * stored analysis. A template whose kind is unknown, whose target is
+ * missing, or whose target matches nothing is dropped, and a chip never
+ * repeats another; the renderer drops text that is not a template before
+ * this runs.
  */
 export function resolveQuestions(
-  world: WorldView | null,
+  graph: ParsedGraph | null,
+  view: AnalysisView | null,
   templates: readonly QuestionTemplate[],
 ): AskedQuestion[] {
   const asked: AskedQuestion[] = [];
@@ -116,21 +131,32 @@ export function resolveQuestions(
   for (const template of templates) {
     const parsed = questionTemplateSchema.safeParse(template);
     if (!parsed.success) continue;
-    const { kind, island } = parsed.data;
+    const { kind, target } = parsed.data;
 
-    const found = needsIsland(kind)
-      ? world === null || island === undefined
-        ? undefined
-        : findIsland(world, island)
-      : undefined;
-    if (needsIsland(kind) && found === undefined) continue;
+    let resolvedTarget: string | undefined;
+    let displayLabel: string | undefined;
+    if (needsTarget(kind)) {
+      if (target === undefined) continue;
+      if (kind === 'blast-radius') {
+        const node = findGraphNode(graph, target);
+        if (node === undefined) continue;
+        // The path is the precise program target; the label words the chip.
+        resolvedTarget = node.attributes.path === '' ? node.attributes.label : node.attributes.path;
+        displayLabel = node.attributes.label;
+      } else {
+        const label = resolvePackageTarget(graph, view, target);
+        if (label === undefined) continue;
+        resolvedTarget = label;
+        displayLabel = label;
+      }
+    }
 
-    const label = questionFor(kind, found?.label, world?.level);
+    const label = questionFor(kind, displayLabel);
     if (seen.has(label)) continue;
     seen.add(label);
     asked.push({
       kind,
-      ...(found !== undefined ? { islandKey: found.key } : {}),
+      ...(resolvedTarget !== undefined ? { target: resolvedTarget } : {}),
       label,
     });
   }

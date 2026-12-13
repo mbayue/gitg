@@ -382,7 +382,7 @@ describe('POST /analyses/:id/ask', () => {
 
   it('streams only Note and FollowUps for a question the components cannot show', async () => {
     const redirect =
-      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "largest"}])';
+      'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "hubs"}])';
     const model = fakeModel(redirect);
     const app = await appOf(makeService({ model }));
 

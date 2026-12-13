@@ -4,12 +4,9 @@ export type { FocusGraphDirection };
 
 /**
  * Pre-registered graph extension points (root slice G1, Spec #67): the
- * `FocusGraph` stage direction and the four graph-backed tables the fan-out
- * slices add. These names are intentionally NOT in `answerLibrary` or the
- * committed spec yet — the OpenUI component slice adds the `defineComponent`
- * definitions, wires them into `Stack`, and regenerates
- * `shared/answer-library.spec.ts`, so parallel slices never collide on the
- * library or the spec.
+ * `FocusGraph` stage direction and the four graph-backed tables defined in
+ * `graph-parts.tsx` and registered in `library.tsx` (slice G4, #71), which
+ * also regenerates `shared/answer-library.spec.ts`.
  */
 export const GRAPH_ANSWER_COMPONENT_NAMES = [
   'FocusGraph',

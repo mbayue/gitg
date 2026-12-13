@@ -1,7 +1,7 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { AnalysisView } from '@/api/contracts';
+import type { ParsedGraph } from '@/modules/graph';
 import type { GraphFocusRequest } from './extensions';
-import type { WorldView } from './islands';
 import type { QuestionRequest } from './question-template';
 
 /**
@@ -22,15 +22,16 @@ export interface AnswerFacts {
   /** Asks a new, independent `Question` (a follow-up chip or a table row tap). */
   readonly ask: (question: string) => void;
   /**
-   * The legacy island staging this answer was composed for, or `null` on the
-   * Graph workspace. Island/Bridge cards read it here; with `null` they
-   * render their empty state until the graph tables replace them.
+   * The loaded graph snapshot the graph-backed components read, or `null`
+   * while it is still loading (or on a surface with no graph). They render
+   * an honest loading/empty state instead of a fact in that case.
    */
-  readonly world: WorldView | null;
+  readonly graph: ParsedGraph | null;
   /**
-   * Asks one fixed question template. gitg writes the program from the World,
-   * so a follow-up chip costs no model call; a surface without this seam falls
-   * back to {@link ask} with gitg's own wording.
+   * Asks one fixed question template. gitg writes the program from the
+   * stored analysis and graph, so a follow-up chip costs no model call; a
+   * surface without this seam falls back to {@link ask} with gitg's own
+   * wording.
    */
   readonly askTemplate?: (question: QuestionRequest) => void;
   /**
@@ -62,7 +63,7 @@ const AnswerFactsContext = createContext<AnswerFacts | null>(null);
 export function AnswerFactsProvider({
   view,
   ask,
-  world = null,
+  graph = null,
   askTemplate,
   askTableRow,
   focusGraph,
@@ -72,7 +73,7 @@ export function AnswerFactsProvider({
 }: {
   readonly view: AnalysisView;
   readonly ask: (question: string) => void;
-  readonly world?: WorldView | null;
+  readonly graph?: ParsedGraph | null;
   readonly askTemplate?: (question: QuestionRequest) => void;
   readonly askTableRow?: (request: TableRowRequest) => void;
   readonly focusGraph?: (request: GraphFocusRequest) => void;
@@ -85,7 +86,7 @@ export function AnswerFactsProvider({
       value={{
         view,
         ask,
-        world,
+        graph,
         ...(askTemplate ? { askTemplate } : {}),
         ...(askTableRow ? { askTableRow } : {}),
         ...(focusGraph ? { focusGraph } : {}),

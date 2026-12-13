@@ -335,11 +335,14 @@ export function PackageTableBody({
                 <AskRow
                   key={`${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`}
                   question={question}
-                  onAsk={() =>
-                    facts.askTableRow !== undefined
-                      ? facts.askTableRow({ kind: 'package-dependencies', packageName: label })
-                      : facts.ask(question)
-                  }
+                  onAsk={() => {
+                    facts.focusGraph?.({ direction: { kind: 'package', name: label } });
+                    if (facts.askTableRow !== undefined) {
+                      facts.askTableRow({ kind: 'package-dependencies', packageName: label });
+                      return;
+                    }
+                    facts.ask(question);
+                  }}
                 >
                   <Cell strong>
                     {label}

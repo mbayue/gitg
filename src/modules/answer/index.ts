@@ -25,26 +25,45 @@ export {
   truncationNotice,
   useAnswerFacts,
 } from './facts';
-export type {
-  WorldBridge,
-  WorldDiagnosticCount,
-  WorldIsland,
-  WorldSubfolder,
-  WorldView,
-} from './islands';
+export {
+  type BlastRadiusResult,
+  type BlastRadiusRow,
+  type BlastRadiusSeed,
+  type CommunityRow,
+  FILE_KINDS,
+  type FileKind,
+  type FileKindRow,
+  findGraphNode,
+  type HubFileRow,
+  hubNode,
+  normalizeFileClass,
+  selectBlastRadiusRows,
+  selectCommunityRows,
+  selectFileKindBreakdown,
+  selectHubFiles,
+} from './graph-facts';
+export {
+  buildFocusDirection,
+  type FocusGraphKind,
+  type FocusGraphViewProps,
+  focusBlastRow,
+  focusCommunityRow,
+  focusFileKindRow,
+  focusHubRow,
+  NO_MATCHING_NODES,
+} from './graph-parts';
 export {
   answerLibrary,
   answerPromptOptions,
-  BridgeTable,
-  Focus,
-  Haze,
-  IslandTable,
+  BlastRadiusTable,
+  CommunityTable,
+  FileKindBreakdown,
+  FocusGraph,
+  HubFilesTable,
 } from './library';
 export {
   type AskedQuestion,
-  findIsland,
-  islandQuestionKind,
-  needsIsland,
+  needsTarget,
   QUESTION_KINDS,
   type QuestionKind,
   type QuestionRequest,
@@ -52,7 +71,6 @@ export {
   questionFor,
   questionTemplateSchema,
   resolveQuestions,
-  type WorldLevel,
 } from './question-template';
 export {
   type DependencyFilter,
@@ -70,4 +88,3 @@ export {
   type SharedDependency,
   sharedDependencies,
 } from './tables';
-export { BridgeTableView, IslandTableView } from './world-parts';
