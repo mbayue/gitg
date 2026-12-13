@@ -72,6 +72,14 @@ async function nodeScreenPosition(
     const stageHeight = host?.clientHeight ?? 0;
     let best: { key: string; x: number; y: number; gx: number; gy: number; size: number } | null =
       null;
+    let fallback: {
+      key: string;
+      x: number;
+      y: number;
+      gx: number;
+      gy: number;
+      size: number;
+    } | null = null;
     for (const key of graph.nodes()) {
       if (graph.getNodeAttribute(key, 'kind') !== 'file') continue;
       const size = sigma.getNodeDisplayData(key)?.size ?? 0;

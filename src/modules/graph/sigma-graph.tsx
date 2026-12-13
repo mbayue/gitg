@@ -16,6 +16,7 @@ import {
   isEdgeVisible,
   isNodeVisible,
   neighborsOf,
+  nodesByKey,
   type ParsedGraph,
   type SigmaEdgeAttrs,
   type SigmaNodeAttrs,
