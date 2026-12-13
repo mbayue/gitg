@@ -111,18 +111,6 @@ _Avoid_: Response, markup, generated UI
 A building block an `Answer program` may use. Each one is told what to show (a package name, a diagnostic code) and reads that fact from the `Analysis` itself.
 _Avoid_: Widget, card, block
 
-**World**:
-The picture of one `Analysis` that `Answers` are staged on: `Islands` joined by `Bridges` on a sea. Every `Repository` gets one, at a level chosen by a fixed rule.
-_Avoid_: Map, scene, graph view
-
-**Island**:
-One part of a `World`: a `Package` in a monorepo, otherwise a folder (or a kind of file when folders cannot give at least three). Its size is its file count.
-_Avoid_: Node, cluster, region
-
-**Bridge**:
-A link between two `Islands` of a `World`: a workspace `Dependency` between `Packages`, or `Imports` from files in one folder to files in another, weighted by how many.
-_Avoid_: Edge, connection, lane
-
 **Stage direction**:
-The part of an `Answer program` that tells the `World` what to show (focus on these `Islands`, haze where diagnostics are), never where to draw it.
+The part of an `Answer program` that directs the `Graph` `Workspace` on what to focus or highlight (hubs, `Blast radius`, `Package`, folder, file class, `Community`, diagnostics, or isolated files), never where to place nodes or what facts to state.
 _Avoid_: Camera command, animation, layout
