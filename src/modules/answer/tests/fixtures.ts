@@ -3,7 +3,9 @@ import type {
   AnalysisDiagnostic,
   AnalysisPackage,
   AnalysisView,
+  StoredGraphNode,
 } from '@/api/contracts';
+import type { ParsedGraph } from '@/modules/graph';
 
 /**
  * Fixture analyses for the Answer component tests. Every value mirrors what
@@ -173,3 +175,80 @@ export function analysisView(overrides: Partial<AnalysisView> = {}): AnalysisVie
     ...overrides,
   });
 }
+
+function graphNode(
+  key: string,
+  kind: StoredGraphNode['attributes']['kind'],
+  path: string,
+  extra: Partial<StoredGraphNode['attributes']> = {},
+): StoredGraphNode {
+  return { key, attributes: { kind, path, label: path.split('/').pop() ?? path, ...extra } };
+}
+
+/**
+ * A small stored graph for the graph-backed components: `c` imports `b`,
+ * `b` and the test file import `a`, so the blast radius of `a.ts` is hop 1
+ * (`b.ts`, `a.test.ts`) then hop 2 (`c.ts`). Degrees: a=3, b=c=2, test=1.
+ */
+export const GRAPH_FIXTURE: ParsedGraph = {
+  analysisId: '11111111-2222-4333-8444-555555555555',
+  sha: 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678',
+  truncated: false,
+  nodes: [
+    graphNode('repo', 'repo', ''),
+    graphNode('pkg-app', 'package', 'apps/web', {
+      packages: [
+        { ecosystem: 'npm', manager: 'npm', name: 'web', manifestPath: 'apps/web/package.json' },
+      ],
+    }),
+    graphNode('folder-src', 'folder', 'src'),
+    graphNode('file-a', 'file', 'src/a.ts', {
+      fileClass: 'source',
+      community: 0,
+      importsIn: 2,
+      importsOut: 1,
+      metrics: { path: 'src/a.ts', loc: 10, importCount: 1, exportCount: 2, complexityScore: 0.5 },
+    }),
+    graphNode('file-b', 'file', 'src/b.ts', {
+      fileClass: 'source',
+      community: 0,
+      importsIn: 1,
+      importsOut: 1,
+      metrics: { path: 'src/b.ts', loc: 5, importCount: 1, exportCount: 1, complexityScore: 0.2 },
+    }),
+    graphNode('file-c', 'file', 'src/c.ts', {
+      fileClass: 'source',
+      community: 1,
+      importsIn: 0,
+      importsOut: 2,
+    }),
+    graphNode('file-test', 'file', 'src/a.test.ts', {
+      fileClass: 'test',
+      community: 0,
+      importsIn: 0,
+      importsOut: 1,
+    }),
+    graphNode('file-doc', 'file', 'docs/guide.md', {
+      fileClass: 'doc',
+      community: 1,
+      importsIn: 0,
+      importsOut: 0,
+    }),
+    graphNode('file-lonely', 'file', 'lonely.ts', {
+      fileClass: 'source',
+      community: 1,
+      importsIn: 0,
+      importsOut: 0,
+    }),
+  ],
+  edges: [
+    { key: 'e1', source: 'repo', target: 'folder-src', attributes: { type: 'contains' } },
+    { key: 'e2', source: 'folder-src', target: 'file-a', attributes: { type: 'contains' } },
+    { key: 'e3', source: 'folder-src', target: 'file-b', attributes: { type: 'contains' } },
+    { key: 'e4', source: 'folder-src', target: 'file-c', attributes: { type: 'contains' } },
+    { key: 'e5', source: 'file-c', target: 'file-b', attributes: { type: 'imports' } },
+    { key: 'e6', source: 'file-b', target: 'file-a', attributes: { type: 'imports' } },
+    { key: 'e7', source: 'file-test', target: 'file-a', attributes: { type: 'imports' } },
+    { key: 'e8', source: 'pkg-app', target: 'repo', attributes: { type: 'depends_on' } },
+  ],
+};

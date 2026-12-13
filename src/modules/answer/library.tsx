@@ -3,10 +3,16 @@ import { z } from 'zod';
 import { DependencyBreakdownView } from './breakdown';
 import { DiagnosticGroupsView } from './diagnostic-groups';
 import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
+import {
+  BlastRadiusTableView,
+  CommunityTableView,
+  FileKindBreakdownView,
+  FocusGraphView,
+  HubFilesTableView,
+} from './graph-parts';
 import { MissingAnalysis } from './parts';
 import { questionTemplateSchema, resolveQuestions } from './question-template';
 import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
-import { BridgeTableView, IslandTableView } from './world-parts';
 
 /**
  * The one `Answer` component library: the browser renders with it and the
@@ -111,15 +117,16 @@ export const Note = defineComponent({
 /**
  * `FollowUps` — tappable chips that ask one of gitg's fixed questions.
  *
- * The model chooses a question kind and, for an island question, the island it
- * copied from the question. gitg writes the chip wording from the World, so a
- * chip can never contain model text; unknown kinds, free text and islands the
- * World does not hold are dropped by the schema and the resolver.
+ * The model chooses a question kind and, for a targeted kind, the target it
+ * copied from the question. gitg writes the chip wording and resolves the
+ * target against the loaded graph and stored analysis, so a chip can never
+ * contain model text; unknown kinds, free text and targets the graph does
+ * not hold are dropped by the schema and the resolver.
  */
 export const FollowUps = defineComponent({
   name: 'FollowUps',
   description:
-    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind, plus for dependencies, dependents and contains the island name copied from the question (omit it for largest, imports and diagnostics). gitg writes the wording, so never write a question yourself. Never contains a number.',
+    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps), plus for blast-radius and package-deps the target copied from the question. gitg writes the wording, so never write a question yourself. Never contains a number.',
   props: z.object({
     questions: z
       .array(questionTemplateSchema)
@@ -129,7 +136,7 @@ export const FollowUps = defineComponent({
   }),
   component: ({ props }) => {
     const facts = useAnswerFacts();
-    const resolved = resolveQuestions(facts?.world ?? null, props.questions);
+    const resolved = resolveQuestions(facts?.graph ?? null, facts?.view ?? null, props.questions);
     // A chip never repeats a question already asked in this visit.
     const asked = facts?.asked;
     const questions = asked === undefined ? resolved : resolved.filter((q) => !asked.has(q.label));
@@ -137,14 +144,14 @@ export const FollowUps = defineComponent({
     return (
       <ul className="flex flex-wrap gap-2">
         {questions.map((question) => (
-          <li key={`${question.kind}\u0000${question.islandKey ?? ''}`}>
+          <li key={`${question.kind}\u0000${question.target ?? ''}`}>
             <button
               type="button"
               onClick={() => {
                 if (facts?.askTemplate !== undefined) {
                   facts.askTemplate({
                     kind: question.kind,
-                    ...(question.islandKey !== undefined ? { islandKey: question.islandKey } : {}),
+                    ...(question.target !== undefined ? { target: question.target } : {}),
                   });
                   return;
                 }
@@ -253,63 +260,98 @@ export const DiagnosticGroups = defineComponent({
 });
 
 /**
- * Stage directions. They name what to show; the World resolves which islands.
- * The components render nothing themselves: the World reads them from the
- * Renderer's parsed program and stages the camera, rings, dimming and haze.
+ * Stage direction. It names what to show on the Sigma graph; the browser
+ * resolves which nodes match. It renders nothing itself on a hit.
  */
-export const Focus = defineComponent({
-  name: 'Focus',
+export const FocusGraph = defineComponent({
+  name: 'FocusGraph',
   description:
-    'Point the World at one subject: the dependents of a named island, what a named island depends on, the largest islands, or one named island. It never writes coordinates.',
+    'Point the Sigma graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
   props: z.object({
-    subject: z
-      .string()
+    kind: z
+      .enum([
+        'hubs',
+        'blastRadius',
+        'package',
+        'folder',
+        'fileClass',
+        'community',
+        'diagnostics',
+        'isolated',
+      ])
+      .describe('Which slice of the graph to show.'),
+    target: selector.describe(
+      'A file, package, folder or file-class name copied from the question. Required for blastRadius, package, folder and fileClass when the question names one; omit for hubs, community, diagnostics and isolated.',
+    ),
+    community: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('Community id, for kind community.'),
+    limit: rowLimit.describe('For hubs: maximum hub files to show.'),
+  }),
+  component: ({ props }) => (
+    <FocusGraphView
+      kind={props.kind}
+      target={props.target}
+      community={props.community}
+      limit={props.limit}
+    />
+  ),
+});
+
+/** `HubFilesTable` — file nodes ranked by import degree. */
+export const HubFilesTable = defineComponent({
+  name: 'HubFilesTable',
+  description:
+    'Files ranked by how many imports touch them, most connected first, read from the graph. Every count is read, never written. Tapping a row flies the graph straight to that file.',
+  props: z.object({
+    fileClass: selector.describe(
+      'Only files of this class, e.g. source or test. Omit for every class.',
+    ),
+    limit: rowLimit,
+  }),
+  component: ({ props }) => <HubFilesTableView fileClass={props.fileClass} limit={props.limit} />,
+});
+
+/** `BlastRadiusTable` — impacted files grouped/ordered by hop depth. */
+export const BlastRadiusTable = defineComponent({
+  name: 'BlastRadiusTable',
+  description:
+    'Files impacted by one file, grouped by how many import hops away they are, read from the graph. Name the file copied from the question, or omit it to use the most connected file. Tapping a row flies the graph straight to that file.',
+  props: z.object({
+    target: selector.describe('The file to measure impact from, copied from the question.'),
+    maxDepth: z
+      .number()
+      .int()
       .min(1)
-      .max(80)
-      .describe('An island name copied from the question, or the word largest.'),
-    direction: z
-      .enum(['dependents', 'dependencies', 'largest', 'island'])
+      .max(10)
       .optional()
-      .describe('What relationship to show. Defaults to the island itself.'),
+      .describe('Maximum import hops from the target file.'),
+    limit: rowLimit,
   }),
-  component: () => null,
+  component: ({ props }) => (
+    <BlastRadiusTableView target={props.target} maxDepth={props.maxDepth} limit={props.limit} />
+  ),
 });
 
-/** `Haze` — show where parsing went wrong, without naming a path. */
-export const Haze = defineComponent({
-  name: 'Haze',
-  description: 'Haze the islands that hold diagnostics. Do not write paths or counts.',
-  props: z.object({
-    what: z.enum(['diagnostics']).describe('The only weather gitg can show today.'),
-  }),
-  component: () => null,
-});
-
-/** `IslandTable` — islands with their file counts, or one island's sub-folders. */
-export const IslandTable = defineComponent({
-  name: 'IslandTable',
+/** `CommunityTable` — Louvain clusters with file counts and hub files. */
+export const CommunityTable = defineComponent({
+  name: 'CommunityTable',
   description:
-    'A table of islands with their file counts, largest first, read from the World. Name one island to show its largest sub-folders instead. Every count is read, never written.',
-  props: z.object({
-    island: selector.describe('Only this island, by name. Omit for the largest islands.'),
-    limit: rowLimit.describe('Maximum islands to show. Defaults to every island, largest first.'),
-  }),
-  component: ({ props }) => <IslandTableView island={props.island} limit={props.limit} />,
+    'Communities of tightly coupled files with their file counts and each hub file, read from the graph. Tapping a row focuses that community on the graph.',
+  props: z.object({ limit: rowLimit }),
+  component: ({ props }) => <CommunityTableView limit={props.limit} />,
 });
 
-/** `BridgeTable` — the islands joined to one island, read from the World. */
-export const BridgeTable = defineComponent({
-  name: 'BridgeTable',
+/** `FileKindBreakdown` — file counts by file class. */
+export const FileKindBreakdown = defineComponent({
+  name: 'FileKindBreakdown',
   description:
-    'A table of bridges between islands, read from the World. Name one island and a direction to show what depends on it or what it depends on. In a folder World the last column is how many imports make the bridge.',
-  props: z.object({
-    island: selector.describe('Only bridges touching this island, by name.'),
-    direction: z
-      .enum(['in', 'out', 'both'])
-      .optional()
-      .describe('Bridges into the island, out of it, or both. Defaults to both.'),
-  }),
-  component: ({ props }) => <BridgeTableView island={props.island} direction={props.direction} />,
+    'How many files fall in each file class, largest first, read from the graph. Tapping a row focuses that kind of file on the graph.',
+  props: z.object({}),
+  component: () => <FileKindBreakdownView />,
 });
 
 /** `Stack` — the root and the only container. */
@@ -327,10 +369,11 @@ export const Stack = defineComponent({
         TopDependencies.ref,
         DependencyBreakdown.ref,
         DiagnosticGroups.ref,
-        Focus.ref,
-        Haze.ref,
-        IslandTable.ref,
-        BridgeTable.ref,
+        FocusGraph.ref,
+        HubFilesTable.ref,
+        BlastRadiusTable.ref,
+        CommunityTable.ref,
+        FileKindBreakdown.ref,
         FollowUps.ref,
       ]),
     ),
@@ -353,10 +396,11 @@ export const answerLibrary = createLibrary({
     TopDependencies,
     DependencyBreakdown,
     DiagnosticGroups,
-    Focus,
-    Haze,
-    IslandTable,
-    BridgeTable,
+    FocusGraph,
+    HubFilesTable,
+    BlastRadiusTable,
+    CommunityTable,
+    FileKindBreakdown,
     FollowUps,
   ],
 });
@@ -371,10 +415,10 @@ export const answerPromptOptions: PromptOptions = {
   additionalRules: [
     'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
     'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
-    'The World is already on screen. Focus points it at one subject (the dependents of a named island, what it depends on, the largest islands, or one island) and Haze shows where parsing went wrong. Stage directions name what to show, never where to draw it; a program with none leaves the World as it is.',
-    'Use IslandTable for islands and their file counts, or one island’s sub-folders, and BridgeTable for what depends on or is depended on by an island. In a folder World the bridge weight is a count of imports.',
-    'FollowUps takes fixed question templates, never free text: a kind (dependents, dependencies, contains, largest, imports or diagnostics) plus the island name copied from the question for the island kinds.',
-    'Copy an island name only from the question; never invent one. An island the World does not hold is dropped.',
+    'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
+    'Use HubFilesTable for the most connected files, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
+    'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps) plus the target copied from the question for blast-radius and package-deps.',
+    'Copy a target name only from the question; never invent one. A target the graph does not hold is dropped.',
     'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
     'Keep every Heading, Note and label short and free of digits.',
     'The root must be Stack. Do not use tools, queries or prose outside the program.',
@@ -382,8 +426,9 @@ export const answerPromptOptions: PromptOptions = {
   examples: [
     'root = Stack([title, total])\ntitle = Heading("Files indexed")\ntotal = Stat("files")',
     'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
-    'root = Stack([focus, islands, next])\nfocus = Focus("the largest islands", "largest")\nislands = IslandTable(null, 3)\nnext = FollowUps([{kind: "diagnostics"}])',
-    'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "largest"}, {kind: "diagnostics"}])',
+    'root = Stack([focus, hubs, next])\nfocus = FocusGraph("hubs")\nhubs = HubFilesTable()\nnext = FollowUps([{kind: "diagnostics"}])',
+    'root = Stack([focus, impact, groups, next])\nfocus = FocusGraph("blastRadius", "src/a.ts")\nimpact = BlastRadiusTable("src/a.ts")\ngroups = CommunityTable()\nnext = FollowUps([{kind: "communities"}])',
+    'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "hubs"}, {kind: "diagnostics"}])',
   ],
 };
 

@@ -18,11 +18,12 @@ import {
   type QuestionKind,
   type QuestionRequest,
   questionFor,
+  resolveQuestions,
   type TableRowRequest,
 } from '@/modules/answer';
 import { ApiError, askAnalysis, problemKind } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
-import { useGraphUiStore } from '@/modules/graph';
+import { type ParsedGraph, useGraphUiStore } from '@/modules/graph';
 
 /**
  * The docked Ask rail of the Graph workspace. Typed `Question`s stream an
@@ -59,48 +60,62 @@ function program(components: ReadonlyArray<readonly [string, string]>): string {
 }
 
 /**
- * The fixed-template program for one question kind (M5.5 `programForTemplate`
- * without an Island subject): every digit still comes from a component
- * reading the stored analysis; these strings only name components.
+ * The fixed-template program for one question kind: every digit still comes
+ * from a component reading the stored analysis or graph; these strings only
+ * name components (and, for targeted kinds, the resolved target).
  */
-function programForKind(kind: QuestionKind): string {
+function programForKind(kind: QuestionKind, target?: string): string {
+  const quoted = target === undefined ? 'null' : JSON.stringify(target);
   switch (kind) {
-    case 'dependencies':
+    case 'hubs':
       return program([
-        ['h', 'Heading("Declared dependencies")'],
-        ['b', 'BridgeTable("repository root", "out")'],
-        ['t', 'DependencyTable()'],
+        ['h', 'Heading("Most connected files")'],
+        ['f', 'FocusGraph("hubs")'],
+        ['t', 'HubFilesTable()'],
       ]);
-    case 'dependents':
+    case 'communities':
       return program([
-        ['h', 'Heading("Who depends on it")'],
-        ['t', 'BridgeTable("repository root", "in")'],
+        ['h', 'Heading("Communities")'],
+        ['t', 'CommunityTable()'],
       ]);
-    case 'contains':
+    case 'file-kinds':
       return program([
-        ['h', 'Heading("Inside the island")'],
-        ['t', 'IslandTable("repository root")'],
+        ['h', 'Heading("Files by kind")'],
+        ['t', 'FileKindBreakdown()'],
       ]);
-    case 'largest':
+    case 'packages':
       return program([
-        ['h', 'Heading("Largest islands")'],
-        ['t', 'IslandTable()'],
+        ['h', 'Heading("Packages")'],
+        ['t', 'PackageTable()'],
       ]);
-    case 'imports':
+    case 'shared-deps':
       return program([
-        ['h', 'Heading("Bridges between islands")'],
-        ['t', 'BridgeTable()'],
+        ['h', 'Heading("Most shared dependencies")'],
+        ['t', 'TopDependencies()'],
       ]);
     case 'diagnostics':
       return program([
         ['h', 'Heading("Parsing diagnostics")'],
+        ['f', 'FocusGraph("diagnostics")'],
         ['t', 'DiagnosticGroups()'],
+      ]);
+    case 'blast-radius':
+      return program([
+        ['h', 'Heading("Blast radius")'],
+        ['f', `FocusGraph("blastRadius", ${quoted})`],
+        ['t', `BlastRadiusTable(${quoted})`],
+      ]);
+    case 'package-deps':
+      return program([
+        ['h', 'Heading("Declared dependencies")'],
+        ['f', `FocusGraph("package", ${quoted})`],
+        ['t', `DependencyTable(null, null, null, ${quoted})`],
       ]);
   }
 }
 
 /** The fixed starter menu: whole-repository templates, no model call. */
-const STARTER_KINDS: readonly QuestionKind[] = ['largest', 'imports', 'diagnostics'];
+const STARTER_KINDS: readonly QuestionKind[] = ['hubs', 'communities', 'file-kinds', 'diagnostics'];
 
 /** The reset time: a relative wait plus the clock time it points at. */
 function rateLimitedMessage(retryAfterSeconds: number | null): string {
@@ -129,9 +144,11 @@ function globalNotice(error: ApiError): string | null {
 
 export function AskRail({
   view,
+  graph = null,
   onFocusGraph,
 }: {
   readonly view: AnalysisView;
+  readonly graph?: ParsedGraph | null;
   readonly onFocusGraph?: (request: GraphFocusRequest) => void;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
@@ -182,9 +199,15 @@ export function AskRail({
 
   const askTemplate = useCallback(
     (request: QuestionRequest): void => {
-      askLocal(questionFor(request.kind), programForKind(request.kind));
+      const resolved = resolveQuestions(graph, view, [
+        { kind: request.kind, ...(request.target !== undefined ? { target: request.target } : {}) },
+      ])[0];
+      askLocal(
+        resolved?.label ?? questionFor(request.kind, request.target),
+        programForKind(request.kind, request.target),
+      );
     },
-    [askLocal],
+    [askLocal, graph, view],
   );
 
   const askTableRow = useCallback(
@@ -416,6 +439,7 @@ export function AskRail({
               <div className="mt-3">
                 <AnswerFactsProvider
                   view={view}
+                  graph={graph}
                   ask={(next) => void ask(next)}
                   askTemplate={askTemplate}
                   askTableRow={askTableRow}

@@ -53,27 +53,31 @@ describe('the Ask system prompt', () => {
   it('teaches stage directions that name what to show, never where', () => {
     const text = promptText();
 
-    expect(text).toContain('The World is already on screen');
-    expect(text).toContain('Focus points it at one subject');
-    expect(text).toContain('Haze shows where parsing went wrong');
+    expect(text).toContain('The Sigma graph is already on screen');
+    expect(text).toContain('FocusGraph points it at one slice');
+    expect(text).toContain('hubs, the blast radius of a named file');
     expect(text).toContain('never where to draw it');
-    expect(text).toContain('leaves the World as it is');
+    expect(text).toContain('leaves the graph as it is');
   });
 
-  it('teaches the World cards and the folder-world weight', () => {
+  it('teaches the graph cards and zero-call row taps', () => {
     const text = promptText();
 
-    expect(text).toContain('IslandTable');
-    expect(text).toContain('BridgeTable');
-    expect(text).toContain('the bridge weight is a count of imports');
+    expect(text).toContain('HubFilesTable');
+    expect(text).toContain('BlastRadiusTable');
+    expect(text).toContain('CommunityTable');
+    expect(text).toContain('FileKindBreakdown');
+    expect(text).toContain('Every row tap flies the graph without another model call');
   });
 
   it('teaches fixed question templates and forbids free text', () => {
     const text = promptText();
 
     expect(text).toContain('FollowUps takes fixed question templates, never free text');
-    expect(text).toContain('dependents, dependencies, contains, largest, imports or diagnostics');
-    expect(text).toContain('Copy an island name only from the question');
+    expect(text).toContain(
+      'hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps',
+    );
+    expect(text).toContain('Copy a target name only from the question');
   });
 
   it('keeps every committed example valid against the committed schema', () => {
@@ -84,12 +88,13 @@ describe('the Ask system prompt', () => {
 
   it('accepts a golden stage-direction and template program', () => {
     const program = [
-      'root = Stack([focus, haze, islands, bridges, next])',
-      'focus = Focus("src", "island")',
-      'haze = Haze("diagnostics")',
-      'islands = IslandTable(null, 3)',
-      'bridges = BridgeTable("src", "in")',
-      'next = FollowUps([{kind: "dependents", island: "src"}, {kind: "largest"}])',
+      'root = Stack([focus, hubs, impact, groups, kinds, next])',
+      'focus = FocusGraph("hubs")',
+      'hubs = HubFilesTable()',
+      'impact = BlastRadiusTable("src/a.ts")',
+      'groups = CommunityTable()',
+      'kinds = FileKindBreakdown()',
+      'next = FollowUps([{kind: "blast-radius", target: "src/a.ts"}, {kind: "hubs"}])',
     ].join('\n');
 
     expect(parseErrors(program)).toBe(0);

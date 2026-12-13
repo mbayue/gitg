@@ -9,7 +9,7 @@ import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
  * shared-dependency ranking, diagnostics or a package table; a row tap asks who
  * depends on something; and any other typed question gets a Stat plus
  * follow-up chips. The programs carry no repository facts: the components read
- * the stored analysis themselves (ADR 0009).
+ * the stored analysis and graph themselves (ADR 0009).
  *
  * A question containing "slow" streams slowly enough to press Stop, and one
  * containing "fail once" breaks mid-stream on its first attempt so the panel's
@@ -22,7 +22,7 @@ const PROGRAMS = {
     'root = Stack([title, total, next])',
     'title = Heading("Files indexed")',
     'total = Stat("files")',
-    'next = FollowUps([{kind: "diagnostics"}, {kind: "largest"}])',
+    'next = FollowUps([{kind: "diagnostics"}, {kind: "hubs"}])',
   ].join('\n'),
 
   /** Starter: the mix of dependencies by ecosystem. */
@@ -30,7 +30,7 @@ const PROGRAMS = {
     'root = Stack([title, chart, next])',
     'title = Heading("Dependencies by ecosystem")',
     'chart = DependencyBreakdown("ecosystem")',
-    'next = FollowUps([{kind: "largest"}])',
+    'next = FollowUps([{kind: "hubs"}])',
   ].join('\n'),
 
   /** Starter: the ranking of dependencies shared by the most packages. */
@@ -46,7 +46,7 @@ const PROGRAMS = {
     'root = Stack([title, groups, next])',
     'title = Heading("Parsing diagnostics")',
     'groups = DiagnosticGroups()',
-    'next = FollowUps([{kind: "largest"}])',
+    'next = FollowUps([{kind: "hubs"}])',
   ].join('\n'),
 
   /** Starter: which packages exist. */
@@ -61,24 +61,45 @@ const PROGRAMS = {
     'root = Stack([title, rows, next])',
     'title = Heading("Dependents")',
     'rows = DependencyTable()',
-    'next = FollowUps([{kind: "largest"}])',
+    'next = FollowUps([{kind: "hubs"}])',
   ].join('\n'),
 
-  /** A typed question that re-stages the graph: the largest Islands. */
-  largest: [
+  /** A typed question that re-stages the graph: the most connected files. */
+  hubs: [
     'root = Stack([focus, title, rows])',
-    'focus = Focus("largest", "largest")',
-    'title = Heading("Largest islands")',
-    'rows = IslandTable()',
+    'focus = FocusGraph("hubs")',
+    'title = Heading("Most connected files")',
+    'rows = HubFilesTable()',
   ].join('\n'),
 
-  /** A typed question the model answers with two stage directions and two cards. */
+  /** A typed question measuring the blast radius of the top hub. */
+  blast: [
+    'root = Stack([focus, title, rows])',
+    'focus = FocusGraph("blastRadius")',
+    'title = Heading("Blast radius")',
+    'rows = BlastRadiusTable()',
+  ].join('\n'),
+
+  /** A typed question about communities. */
+  communities: [
+    'root = Stack([title, rows])',
+    'title = Heading("Communities")',
+    'rows = CommunityTable()',
+  ].join('\n'),
+
+  /** A typed question about file kinds. */
+  filekinds: [
+    'root = Stack([title, rows])',
+    'title = Heading("Files by kind")',
+    'rows = FileKindBreakdown()',
+  ].join('\n'),
+
+  /** A typed question the model answers with a stage direction and two cards. */
   combined: [
-    'root = Stack([focus, haze, title, rows, diagnosticsTitle, groups])',
-    'focus = Focus("largest", "largest")',
-    'haze = Haze("diagnostics")',
-    'title = Heading("Largest islands")',
-    'rows = IslandTable()',
+    'root = Stack([focus, title, rows, diagnosticsTitle, groups])',
+    'focus = FocusGraph("hubs")',
+    'title = Heading("Most connected files")',
+    'rows = HubFilesTable()',
     'diagnosticsTitle = Heading("Parsing diagnostics")',
     'groups = DiagnosticGroups()',
   ].join('\n'),
@@ -105,10 +126,15 @@ function programFor(prompt: string): string {
   const question = questionIn(prompt);
   const asksParsing = question.includes('went wrong') || question.includes('go wrong');
   // The demo's first typed question asks for two things at once.
-  if (question.includes('most files') && asksParsing) {
+  if ((question.includes('most files') || question.includes('most connected')) && asksParsing) {
     return PROGRAMS.combined;
   }
-  if (question.includes('largest islands')) return PROGRAMS.largest;
+  if (question.includes('blast')) return PROGRAMS.blast;
+  if (question.includes('communit')) return PROGRAMS.communities;
+  if (question.includes('kinds of files')) return PROGRAMS.filekinds;
+  if (question.includes('largest islands') || question.includes('most connected')) {
+    return PROGRAMS.hubs;
+  }
   if (question.includes('depend on')) return PROGRAMS.dependents;
   if (asksParsing) return PROGRAMS.diagnostics;
   if (question.includes('shared by the most')) return PROGRAMS.shared;
@@ -156,7 +182,10 @@ export function createFakeAskModel(
               ...deltas.slice(0, 1),
               { type: 'error' as const, error: new Error('fake mid-stream failure') },
             ],
-            chunkDelayInMs: slow ? 350 : 1,
+            // Delay the error so the first delta is consumed first: an error
+            // landing before it is retried internally by the AI SDK and the
+            // client would see a successful answer instead of a broken stream.
+            chunkDelayInMs: slow ? 350 : 250,
           }),
           warnings: [],
         };

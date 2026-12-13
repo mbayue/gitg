@@ -1,103 +1,139 @@
 import { describe, expect, it } from 'bun:test';
 import {
-  needsIsland,
+  needsTarget,
   QUESTION_KINDS,
   type QuestionTemplate,
   questionFor,
   resolveQuestions,
 } from '@/modules/answer';
-import { FOLDER_WORLD, PACKAGE_WORLD } from './world-fixtures';
+import { analysis, GRAPH_FIXTURE } from './fixtures';
+
+const VIEW_WITH_PACKAGE = analysis({
+  packages: [
+    {
+      ecosystem: 'npm',
+      manager: 'npm',
+      name: 'web',
+      rootPath: 'apps/web',
+      manifestPath: 'apps/web/package.json',
+    },
+  ],
+});
 
 describe('the fixed question wording', () => {
-  it('is gitg’s own sentence around the Island gitg resolved', () => {
-    expect(questionFor('dependents', '@zod/mini')).toBe('Who depends on @zod/mini?');
-    expect(questionFor('dependencies', 'repository root')).toBe(
-      'What does repository root depend on?',
-    );
-    expect(questionFor('contains', 'src')).toBe('What does src contain?');
+  it('is gitg’s own sentence around the target gitg resolved', () => {
+    expect(questionFor('blast-radius', 'a.ts')).toBe('What is the blast radius of a.ts?');
+    expect(questionFor('package-deps', 'web')).toBe('What does web depend on?');
   });
 
-  it('asks the world-wide questions without any Island', () => {
-    expect(questionFor('largest')).toBe('Where do the most files live?');
+  it('asks the repository-wide questions without any target', () => {
+    expect(questionFor('hubs')).toBe('Which files are the most connected?');
+    expect(questionFor('communities')).toBe('How do files group into communities?');
+    expect(questionFor('file-kinds')).toBe('What kinds of files are in this repository?');
+    expect(questionFor('packages')).toBe('Which packages are in this repository?');
+    expect(questionFor('shared-deps')).toBe('Which dependencies are shared by the most packages?');
     expect(questionFor('diagnostics')).toBe('What went wrong during parsing?');
   });
 
-  it('words the imports question for the level it is asked on', () => {
-    expect(questionFor('imports', undefined, 'folders')).toBe(
-      'Which folders import each other most?',
-    );
-    expect(questionFor('imports', undefined, 'packages')).toBe(
-      'Which packages depend on each other most?',
-    );
-  });
-
-  it('knows the kinds that need an Island', () => {
-    expect(QUESTION_KINDS.filter(needsIsland)).toEqual(['dependencies', 'dependents', 'contains']);
-    expect(QUESTION_KINDS.filter((kind) => !needsIsland(kind))).toEqual([
-      'largest',
-      'imports',
+  it('knows the kinds that need a target', () => {
+    expect(QUESTION_KINDS.filter(needsTarget)).toEqual(['blast-radius', 'package-deps']);
+    expect(QUESTION_KINDS.filter((kind) => !needsTarget(kind))).toEqual([
+      'hubs',
+      'communities',
+      'file-kinds',
+      'packages',
+      'shared-deps',
       'diagnostics',
     ]);
   });
 });
 
-describe('resolving a template against the World', () => {
-  it('resolves an Island name to its stable key and keeps gitg’s wording', () => {
-    const asked = resolveQuestions(PACKAGE_WORLD, [{ kind: 'dependents', island: '@zod/mini' }]);
-
-    expect(asked).toEqual([
-      {
-        kind: 'dependents',
-        islandKey: 'package:packages/mini',
-        label: 'Who depends on @zod/mini?',
-      },
-    ]);
-  });
-
-  it('resolves a loose name, a path and a key the same way', () => {
-    for (const island of ['mini', 'packages/mini', 'package:packages/mini', '  @ZOD/MINI  ']) {
-      const asked = resolveQuestions(PACKAGE_WORLD, [{ kind: 'contains', island }]);
-      expect(asked[0]?.islandKey).toBe('package:packages/mini');
+describe('resolving a template against the graph and analysis', () => {
+  it('resolves a blast-radius target loosely to its canonical path', () => {
+    for (const target of ['a.ts', 'src/a.ts', 'file-a']) {
+      const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
+        { kind: 'blast-radius', target },
+      ]);
+      expect(asked).toEqual([
+        {
+          kind: 'blast-radius',
+          target: 'src/a.ts',
+          label: 'What is the blast radius of a.ts?',
+        },
+      ]);
     }
   });
 
-  it('drops an Island the World does not hold and keeps the answerable ones', () => {
-    const asked = resolveQuestions(PACKAGE_WORLD, [
-      { kind: 'dependents', island: 'not-an-island' },
-      { kind: 'largest' },
+  it('drops a blast-radius target the graph does not hold', () => {
+    const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
+      { kind: 'blast-radius', target: 'invented.ts' },
+      { kind: 'hubs' },
     ]);
 
-    expect(asked).toEqual([{ kind: 'largest', label: 'Where do the most files live?' }]);
+    expect(asked).toEqual([{ kind: 'hubs', label: 'Which files are the most connected?' }]);
   });
 
-  it('resolves the imports question from the World level, with no Island', () => {
-    const asked = resolveQuestions(FOLDER_WORLD, [{ kind: 'imports' }]);
-
-    expect(asked).toEqual([{ kind: 'imports', label: 'Which folders import each other most?' }]);
-  });
-
-  it('drops an Island question when there is no World at all', () => {
-    const asked = resolveQuestions(null, [
-      { kind: 'dependencies', island: 'repository root' },
+  it('drops a targeted question when there is no graph at all', () => {
+    const asked = resolveQuestions(null, VIEW_WITH_PACKAGE, [
+      { kind: 'blast-radius', target: 'src/a.ts' },
       { kind: 'diagnostics' },
     ]);
 
     expect(asked.map((question) => question.kind)).toEqual(['diagnostics']);
   });
 
+  it('resolves a package-deps target against the stored packages', () => {
+    for (const target of ['web', 'apps/web']) {
+      const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
+        { kind: 'package-deps', target },
+      ]);
+      expect(asked).toEqual([
+        { kind: 'package-deps', target: 'web', label: 'What does web depend on?' },
+      ]);
+    }
+  });
+
+  it('falls back to graph package nodes when the analysis lists none', () => {
+    const asked = resolveQuestions(GRAPH_FIXTURE, analysis({ packages: null }), [
+      { kind: 'package-deps', target: 'web' },
+    ]);
+
+    expect(asked[0]?.target).toBe('web');
+  });
+
+  it('drops a package-deps target that is a file, not a package', () => {
+    const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
+      { kind: 'package-deps', target: 'a.ts' },
+    ]);
+
+    expect(asked).toEqual([]);
+  });
+
+  it('drops a targeted kind that carries no target', () => {
+    expect(resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [{ kind: 'blast-radius' }])).toEqual(
+      [],
+    );
+  });
+
+  it('resolves repository-wide kinds even while the graph is loading', () => {
+    const asked = resolveQuestions(null, null, [{ kind: 'communities' }, { kind: 'file-kinds' }]);
+
+    expect(asked.map((question) => question.kind)).toEqual(['communities', 'file-kinds']);
+  });
+
   it('never repeats a chip', () => {
     const templates: QuestionTemplate[] = [
-      { kind: 'largest' },
-      { kind: 'largest' },
-      { kind: 'contains', island: '@zod/mini' },
-      { kind: 'contains', island: 'packages/mini' },
+      { kind: 'hubs' },
+      { kind: 'hubs' },
+      { kind: 'blast-radius', target: 'a.ts' },
+      { kind: 'blast-radius', target: 'src/a.ts' },
     ];
 
-    expect(resolveQuestions(PACKAGE_WORLD, templates)).toHaveLength(2);
+    expect(resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, templates)).toHaveLength(2);
   });
 
   it('rejects an unknown kind even when it reaches the resolver', () => {
-    const asked = resolveQuestions(PACKAGE_WORLD, [
+    const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
       { kind: 'everything' } as unknown as QuestionTemplate,
     ]);
 

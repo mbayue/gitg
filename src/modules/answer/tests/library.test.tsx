@@ -152,18 +152,19 @@ describe('the Answer component library', () => {
     expect(window.hidden).toBe(3);
   });
 
-  it('names all fourteen Answer components in the committed spec', () => {
+  it('names all fifteen Answer components in the committed spec', () => {
     expect(Object.keys(answerLibrarySpec.components).sort()).toEqual(
       [
-        'BridgeTable',
+        'BlastRadiusTable',
+        'CommunityTable',
         'DependencyBreakdown',
         'DependencyTable',
         'DiagnosticGroups',
-        'Focus',
+        'FileKindBreakdown',
+        'FocusGraph',
         'FollowUps',
-        'Haze',
         'Heading',
-        'IslandTable',
+        'HubFilesTable',
         'Note',
         'PackageTable',
         'Stack',
@@ -173,7 +174,6 @@ describe('the Answer component library', () => {
     );
     expect(answerLibrarySpec.root).toBe('Stack');
   });
-
   it('keeps the committed spec in sync with the browser library', () => {
     const live = {
       ...answerLibrary.toSpec(),
