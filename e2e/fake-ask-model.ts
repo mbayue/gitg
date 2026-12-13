@@ -203,7 +203,8 @@ export function createFakeAskModel(
               usage: USAGE,
             },
           ],
-          chunkDelayInMs: slow ? 350 : 1,
+          initialDelayInMs: slow ? 700 : 0,
+          chunkDelayInMs: slow ? 500 : 1,
         }),
         warnings: [],
       };

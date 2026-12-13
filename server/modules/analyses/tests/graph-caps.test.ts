@@ -112,6 +112,11 @@ afterAll(async () => {
   } finally {
     await boss.stop({ graceful: true }).catch(() => undefined);
   }
+  await database.pool
+    .query(
+      'TRUNCATE TABLE analyses, repositories, analysis_events, graph_snapshots RESTART IDENTITY CASCADE',
+    )
+    .catch(() => undefined);
   await database.close();
 });
 

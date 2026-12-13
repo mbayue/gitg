@@ -226,13 +226,13 @@ test.describe('ask rail', () => {
 
     await page
       .getByLabel('Ask a question about this analysis')
-      .fill('How many packages are there? slow');
+      .fill(`How many packages are there? slow ${test.info().project.name} ${crypto.randomUUID()}`);
     await page.getByRole('button', { name: 'Ask' }).click();
     await expect(rail(page).getByText('Thinking…')).toBeVisible();
 
     await page.getByRole('button', { name: 'Stop answering' }).click();
     await expect(rail(page).getByText('Answer stopped.')).toBeVisible();
-    await page.waitForTimeout(800);
+    await page.waitForTimeout(1_200);
     await expect(rail(page).getByRole('heading', { name: 'Files indexed' })).toHaveCount(0);
   });
 

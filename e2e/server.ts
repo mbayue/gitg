@@ -41,6 +41,9 @@ const logger = createLogger({ level: env.LOG_LEVEL });
 const database = createDatabase(databaseUrl, { logger });
 
 await runMigrations(databaseUrl);
+await database.pool.query(
+  'TRUNCATE TABLE analyses, repositories, analysis_events, graph_snapshots RESTART IDENTITY CASCADE',
+);
 
 // Serves the API process only. Analysis jobs run in the compute worker, which
 // builds its own repository service (server/modules/analyses/lib/compute.worker.ts),
