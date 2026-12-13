@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { ApiProblemError } from '@server/lib/http/problem';
-import type { AnalysisView } from '@server/modules/analyses';
+import { type AnalysisView, analysisNotFound } from '@server/modules/analyses';
 import { answerLibrarySpec } from '@shared/answer-library.spec';
 import { type LanguageModel, streamText } from 'ai';
 import type { Logger } from 'pino';
 import { type AskCache, createMemoryAskCache } from './cache';
 import { buildDigest, type GraphDigestFacts } from './digest';
 import { type AskDailyCap, type AskQuotaGate, createDailyCap } from './limits';
-import { askAnalysisNotFound, askUnavailable, askUpstreamFailure } from './problems';
+import { askUnavailable, askUpstreamFailure } from './problems';
 import { askSystemPrompt, askUserMessage } from './prompt';
 import { providerProblem } from './provider-errors';
 import { normalizeQuestion } from './question';
@@ -53,7 +53,8 @@ export interface AskServiceOptions {
   readonly requestTimeoutMs?: number;
 }
 
-const DEFAULT_MODEL_ID = 'google/gemini-3.6-flash-free';
+/** The Gateway model Ask calls; the composition root builds it, the cache keys on it. */
+export const ASK_MODEL_ID = 'google/gemini-3.6-flash-free';
 const DEFAULT_DAILY_CAP = 80;
 
 /** Upper bounds for one provider call; the timeout covers the whole stream. */
@@ -261,7 +262,7 @@ function startGeneration(input: {
 export function createAskService(options: AskServiceOptions): AskService {
   const cache = options.cache ?? createMemoryAskCache({ now: options.now });
   const dailyCap = options.dailyCap ?? createDailyCap({ max: DEFAULT_DAILY_CAP, now: options.now });
-  const modelId = options.modelId ?? DEFAULT_MODEL_ID;
+  const modelId = options.modelId ?? ASK_MODEL_ID;
   const requestTimeoutMs = options.requestTimeoutMs ?? ASK_REQUEST_TIMEOUT_MS;
   const system = askSystemPrompt();
   const inflight = new Map<string, InflightGeneration>();
@@ -271,7 +272,7 @@ export function createAskService(options: AskServiceOptions): AskService {
       // Scope first: a private or unknown analysis never reaches the cache or
       // the model, and no token is forwarded here.
       const view = await options.readAnalysis(request.analysisId);
-      if (view.status !== 'completed') throw askAnalysisNotFound();
+      if (view.status !== 'completed') throw analysisNotFound();
 
       const question = normalizeQuestion(request.question);
       const key = cacheKey(request.analysisId, question, modelId);

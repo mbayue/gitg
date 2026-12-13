@@ -29,25 +29,28 @@ interface Measurement {
   readonly viewportHeight: number;
   readonly graphCanvas: { readonly width: number; readonly height: number } | null;
   readonly contrast: {
-    readonly ink: number;
-    readonly muted: number;
+    /** `null` when the state has no such text on screen. */
+    readonly ink: number | null;
+    readonly muted: number | null;
   } | null;
 }
 
-const SETTLE_MS = 2_500;
+/** Finite animations get this long to finish before a capture fails loudly. */
+const SETTLE_MS = 10_000;
+/** The WebGL camera flight and FA2 settle are not DOM animations; give them a beat. */
+const CAMERA_SETTLE_MS = 900;
 
 async function settle(page: Page): Promise<void> {
-  await page
-    .waitForFunction(
-      () =>
-        document
-          .getAnimations()
-          .filter((a) => a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
-          .every((a) => a.playState !== 'running'),
-      undefined,
-      { timeout: SETTLE_MS },
-    )
-    .catch(() => undefined);
+  await page.waitForFunction(
+    () =>
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
+        .every((a) => a.playState !== 'running'),
+    undefined,
+    { timeout: SETTLE_MS },
+  );
+  await page.waitForTimeout(CAMERA_SETTLE_MS);
 }
 
 async function measure(page: Page, state: string): Promise<Measurement> {
@@ -97,8 +100,8 @@ async function measure(page: Page, state: string): Promise<Measurement> {
     ];
     const inkEl = document.querySelector('h1');
     const mutedEl = document.querySelector('#ask-count');
-    const contrastFor = (element: Element | null): number => {
-      if (element === null) return 0;
+    const contrastFor = (element: Element | null): number | null => {
+      if (element === null) return null;
       const foreground = parse(getComputedStyle(element).color).slice(0, 3) as [
         number,
         number,
@@ -149,6 +152,11 @@ test('captures graph workspace screens and measurements', async ({ page, request
     const m = await measure(page, state);
     measurements[theme].push(m);
     expect(m.horizontalOverflow, `${project}/${theme}/${state} overflow`).toBeLessThanOrEqual(0);
+    for (const [kind, value] of Object.entries(m.contrast ?? {})) {
+      if (value !== null) {
+        expect(value, `${project}/${theme}/${state} ${kind} contrast`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   };
 
   for (const theme of THEMES) {
@@ -209,11 +217,10 @@ test('captures graph workspace screens and measurements', async ({ page, request
     if (project === 'mobile') {
       await page.getByRole('link', { name: 'Graph' }).click();
       await expect(page.locator('[data-graph-nodes]')).toBeVisible();
-      await page
-        .getByRole('button', { name: 'Collapse panel' })
-        .click()
-        .catch(() => undefined);
       const sheet = page.getByRole('region', { name: 'Workspace sheet' });
+      if ((await sheet.getAttribute('data-sheet-detent')) === 'expanded') {
+        await page.getByRole('button', { name: 'Collapse panel' }).click();
+      }
       await expect(sheet).toHaveAttribute('data-sheet-detent', 'peek');
       await capture(theme, 'sheet-peek', async () => undefined);
       await page.getByRole('button', { name: 'Expand panel' }).click();

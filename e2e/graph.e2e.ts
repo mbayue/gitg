@@ -136,6 +136,11 @@ test.describe('graph workspace', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
+    // The dark projects really run the workspace dark (system scheme, no saved choice).
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-theme',
+      testInfo.project.use.colorScheme === 'dark' ? 'dark' : 'light',
+    );
 
     // The completed analysis lands on the graph, with no sky backdrop.
     const graphSurface = page.locator('[data-graph-nodes]');
@@ -144,7 +149,7 @@ test.describe('graph workspace', () => {
     const nodeCount = Number(await graphSurface.getAttribute('data-graph-nodes'));
     expect(nodeCount).toBeGreaterThan(0);
 
-    if (testInfo.project.name === 'desktop') {
+    if (testInfo.project.name.startsWith('desktop')) {
       const stageBox = await graphSurface.boundingBox();
       expect(stageBox?.height ?? 0).toBeGreaterThanOrEqual(650);
       const separator = page.getByRole('separator', {

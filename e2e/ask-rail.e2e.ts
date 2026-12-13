@@ -242,6 +242,12 @@ test.describe('ask rail', () => {
     const ask = page.getByRole('button', { name: 'Ask' });
     await expect(page.locator('#ask-count')).toHaveText('0/300');
     await expect(ask).toBeDisabled();
+    // The privacy line stays in view and is read with the field.
+    await expect(page.locator('#ask-privacy')).toBeVisible();
+    await expect(page.locator('#ask-privacy')).toHaveText(
+      'Typed questions and a short summary go to an AI provider.',
+    );
+    await expect(input).toHaveAccessibleDescription(/go to an AI provider\..*0\/300/);
 
     await input.fill('   ');
     await expect(ask).toBeDisabled();

@@ -21,7 +21,7 @@ interface FixtureNode {
     readonly label: string;
     readonly fileClass?: string;
     readonly community?: number;
-    readonly metrics?: { readonly loc: number };
+    readonly metrics?: { readonly loc: number; readonly exportCount: number };
   };
 }
 
@@ -212,6 +212,12 @@ test.describe('node inspector', () => {
       await expect(
         inspector.getByText(String(selected.attributes.metrics.loc), { exact: true }),
       ).toBeVisible();
+      // The export count from the stored metrics, beside the import counts.
+      const exportsCell = inspector
+        .locator('div', { has: page.getByText('Exports', { exact: true }) })
+        .last();
+      await expect(exportsCell).toBeVisible();
+      await expect(exportsCell).toContainText(String(selected.attributes.metrics.exportCount));
     }
     const communityIds = expectedCommunity(graph, selectedKey);
     if (communityIds !== null) {

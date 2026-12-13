@@ -31,7 +31,7 @@ const askResponses: DocumentDecoration['responses'] = {
   },
   400: problem('RFC 9457 problem returned when the analysis id or the question is invalid.'),
   404: problem(
-    'RFC 9457 problem returned with the neutral analysis-not-found type when the analysis is unknown, not completed, or belongs to a private repository; no model call is made.',
+    'RFC 9457 problem returned before any model call: the neutral repository-not-found type when the analysis is unknown, expired or out of scope (a private repository), the same 404 the analysis routes return; analysis-not-found when a public analysis has not completed yet.',
   ),
   429: problem(
     'RFC 9457 problem returned when the per-client Ask quota or the global daily cap is spent; `Retry-After` is set.',

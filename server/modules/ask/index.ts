@@ -16,7 +16,6 @@ export {
   ASK_RATE_LIMITED_TYPE,
   ASK_UNAVAILABLE_TYPE,
   ASK_UPSTREAM_FAILURE_TYPE,
-  askAnalysisNotFound,
   askRateLimited,
   askUnavailable,
   askUpstreamFailure,
@@ -26,6 +25,7 @@ export { providerProblem } from './lib/provider-errors';
 export { registerAskRoutes } from './lib/routes';
 export {
   ASK_MAX_OUTPUT_TOKENS,
+  ASK_MODEL_ID,
   ASK_REQUEST_TIMEOUT_MS,
   type AskRequest,
   type AskService,

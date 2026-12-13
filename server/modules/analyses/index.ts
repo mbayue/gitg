@@ -14,6 +14,7 @@ export {
 export type { ComputeJobInput } from './lib/compute-protocol';
 export { reportStage } from './lib/events';
 export { ANALYZER_VERSION, type AnalysisView, type GraphDigestFacts } from './lib/model';
+export { analysisNotFound } from './lib/problems';
 export { registerAnalysisRoutes } from './lib/routes';
 export type {
   AnalysisPayload,

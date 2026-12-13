@@ -5,6 +5,7 @@ import type { Env } from '@server/config/env';
 import { createDatabase, createDatabaseHealthCheck, type Database } from '@server/db';
 import { createLogger, serializeErrorForLog } from '@server/lib/logger';
 import { type AnalysisService, createAnalysisService } from '@server/modules/analyses';
+import { ASK_MODEL_ID } from '@server/modules/ask';
 import { createRepositoryService } from '@server/modules/repositories';
 import type { Logger } from 'pino';
 
@@ -166,7 +167,7 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
         : createOpenAI({
             baseURL: 'https://api.thesys.dev/v1',
             apiKey: options.env.THESYS_API_KEY,
-          }).chat('google/gemini-3.6-flash-free');
+          }).chat(ASK_MODEL_ID);
 
     const app = createApp({
       env: options.env,

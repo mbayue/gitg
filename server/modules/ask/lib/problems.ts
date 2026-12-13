@@ -28,11 +28,3 @@ export function askUpstreamFailure(): ApiProblemError {
     title: 'Ask Upstream Failure',
   });
 }
-
-/** The neutral `404` for an analysis that is not a completed public Analysis. */
-export function askAnalysisNotFound(): ApiProblemError {
-  return new ApiProblemError(404, 'The analysis was not found.', {
-    type: 'https://gitg.xyz/problems/analysis-not-found',
-    title: 'Analysis Not Found',
-  });
-}

@@ -237,6 +237,9 @@ describe('POST /analyses/:id/ask', () => {
     const response = await app.handle(askRequest('How many files were indexed?'));
 
     expect(response.status).toBe(404);
+    // The shared analyses problem, as documented in /openapi/json.
+    const body = (await response.json()) as { type: string };
+    expect(body.type).toBe('https://gitg.xyz/problems/analysis-not-found');
     expect(model.doStreamCalls).toHaveLength(0);
   });
 

@@ -752,28 +752,22 @@ class AnalysisServiceImpl implements AnalysisService {
     id: string,
     query: AnalysisReadQuery = {},
   ): Promise<AnalysisGraphView> {
-    const [row] = await this.#database.db
-      .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
-      .from(analyses)
-      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
-      .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
-      .where(eq(analyses.id, id))
-      .limit(1);
-
-    if (row === undefined) throw repositoryNotFound();
-
-    const token = normalizeToken(query.token);
-    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
-      throw repositoryNotFound();
-    }
-    if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
-    // The graph is a picture of a finished analysis; a running one has no graph yet.
-    if (row.analysis.status !== 'completed') throw repositoryNotFound();
-
-    return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
+    return this.#readCompletedSnapshot(id, query);
   }
 
   async getGraphDigestFacts(id: string, query: AnalysisReadQuery = {}): Promise<GraphDigestFacts> {
+    const { bytes } = await this.#readCompletedSnapshot(id, query);
+    const graph = readStoredGraphExport(bytes);
+    if (graph === null) throw repositoryNotFound();
+    return digestFactsFromGraph(graph);
+  }
+
+  /**
+   * The stored graph of one completed, unexpired analysis the caller may
+   * read. Every miss (unknown, out of scope, expired, still running) is the
+   * same neutral `404`: a running analysis has no graph yet.
+   */
+  async #readCompletedSnapshot(id: string, query: AnalysisReadQuery): Promise<AnalysisGraphView> {
     const [row] = await this.#database.db
       .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
       .from(analyses)
@@ -791,9 +785,7 @@ class AnalysisServiceImpl implements AnalysisService {
     if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
     if (row.analysis.status !== 'completed') throw repositoryNotFound();
 
-    const graph = readStoredGraphExport(row.snapshot.bytes);
-    if (graph === null) throw repositoryNotFound();
-    return digestFactsFromGraph(graph);
+    return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
   }
 
   async getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView> {
