@@ -16,6 +16,7 @@ import {
   highlightSets,
   isEdgeVisible,
   isNodeVisible,
+  neighborsOf,
   nodesByKey,
   type ParsedGraph,
   type SigmaEdgeAttrs,
@@ -82,6 +83,7 @@ export const SigmaGraph = forwardRef<
   const focusedIds = useGraphUiStore((state) => state.focusedIds);
   const selectNode = useGraphUiStore((state) => state.selectNode);
   const setHovered = useGraphUiStore((state) => state.setHovered);
+  const clearFocus = useGraphUiStore((state) => state.clearFocus);
   const theme = useThemeStore((state) => state.theme);
 
   const byKey = useMemo(() => nodesByKey(graph.nodes), [graph]);
@@ -276,6 +278,7 @@ export const SigmaGraph = forwardRef<
     });
     sigma.on('clickStage', () => {
       selectNode(null);
+      clearFocus();
       onSelect?.(null);
     });
 
@@ -392,7 +395,7 @@ export const SigmaGraph = forwardRef<
       sigmaRef.current = null;
       delete container.__gitgSigma;
     };
-  }, [graph, byKey, edgeByKey, selectNode, setHovered, onSelect]);
+  }, [graph, byKey, edgeByKey, selectNode, setHovered, clearFocus, onSelect]);
 
   useEffect(() => {
     // Refresh is the point: selection, hover, focus and filter changes all
@@ -405,6 +408,61 @@ export const SigmaGraph = forwardRef<
     void overlay;
     sigmaRef.current?.refresh();
   }, [hoveredNodeId, selectedNodeId, focusedIds, filter, theme, overlay]);
+
+  // Smoothly frame the selected node and its immediate neighborhood whenever
+  // selection changes (canvas click or Inspector neighbor click); reduced
+  // motion settles instantly. Missing display data is a graceful no-op.
+  useEffect(() => {
+    const sigma = sigmaRef.current;
+    if (sigma === null || selectedNodeId === null) return;
+    const display = sigma.getGraph();
+    if (!display.hasNode(selectedNodeId)) return;
+    const { incoming, outgoing } = neighborsOf(graph, selectedNodeId);
+    const focusKeys = [selectedNodeId, ...incoming, ...outgoing];
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const key of focusKeys) {
+      if (!display.hasNode(key)) continue;
+      const x = Number(display.getNodeAttribute(key, 'x'));
+      const y = Number(display.getNodeAttribute(key, 'y'));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    if (!Number.isFinite(minX)) return;
+    let fullMinX = Number.POSITIVE_INFINITY;
+    let fullMaxX = Number.NEGATIVE_INFINITY;
+    let fullMinY = Number.POSITIVE_INFINITY;
+    let fullMaxY = Number.NEGATIVE_INFINITY;
+    for (const key of display.nodes()) {
+      const x = Number(display.getNodeAttribute(key, 'x'));
+      const y = Number(display.getNodeAttribute(key, 'y'));
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      fullMinX = Math.min(fullMinX, x);
+      fullMaxX = Math.max(fullMaxX, x);
+      fullMinY = Math.min(fullMinY, y);
+      fullMaxY = Math.max(fullMaxY, y);
+    }
+    const focusSpan = Math.max(maxX - minX, maxY - minY);
+    const fullSpan = Math.max(fullMaxX - fullMinX, fullMaxY - fullMinY);
+    const camera = sigma.getCamera();
+    const targetRatio =
+      fullSpan > 0 && Number.isFinite(fullSpan)
+        ? Math.min(1, Math.max(0.3, focusSpan / fullSpan))
+        : camera.ratio;
+    void camera.animate(
+      {
+        x: (minX + maxX) / 2,
+        y: (minY + maxY) / 2,
+        ratio: camera.getBoundedRatio(targetRatio),
+      },
+      { duration: reducedMotion() ? 0 : 250 },
+    );
+  }, [selectedNodeId, graph]);
 
   return (
     <div

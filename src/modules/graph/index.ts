@@ -49,6 +49,18 @@ export {
   resolveFocusGraph,
 } from './focus';
 export {
+export {
+  dependentsFocus,
+  focusCommunityAction,
+  type InspectorConnection,
+  type InspectorFocusResult,
+  type InspectorMetrics,
+  type InspectorPackage,
+  inspectNode,
+  type NodeInspection,
+  traceBlastRadiusFocus,
+} from './inspector';
+export {
   buildGraphFilter,
   COMPLEXITY_COLOR_STOPS,
   COMPLEXITY_MISSING_COLORS,

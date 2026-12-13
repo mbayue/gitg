@@ -23,15 +23,16 @@ import { type GraphCameraHandle, SigmaGraph } from '@/modules/graph/sigma-graph'
 import { SKY_LIFT_COMPLETE, useSkyLift } from '@/modules/sky';
 import { AskRail } from './ask-rail';
 import { GraphToolbar } from './graph-toolbar';
+import { NodeInspector } from './node-inspector';
 import { SummaryPanel } from './summary-view';
 
 /**
  * The completed-analysis workspace: the slim graph toolbar above the live
- * Sigma graph beside the docked Ask rail on desktop (resizable split),
- * stacked on mobile, with the `[ Graph | Summary ]` switcher in the header.
- * Deterministic state (`view`, `node`, filters, `Overlay` modes) lives in
- * the router search params, so a shared link restores it without spending
- * Ask quota; a `Question` never enters the URL.
+ * Sigma graph beside the docked Node Inspector and Ask rail on desktop
+ * (resizable split), stacked on mobile, with the `[ Graph | Summary ]`
+ * switcher in the header. Deterministic state (`view`, `node`, filters,
+ * `Overlay` modes) lives in the router search params, so a shared link
+ * restores it without spending Ask quota; a `Question` never enters the URL.
  */
 
 export type WorkspaceView = 'graph' | 'summary';
@@ -258,6 +259,7 @@ export function GraphWorkspace({
         return;
       }
       setFocus(result.ids, result.label);
+      cameraRef.current?.focusNodes(result.ids);
     },
     [graph, setFocus, clearFocus, view.diagnostics],
   );
@@ -300,31 +302,28 @@ export function GraphWorkspace({
       aria-label="Ask and node details"
       className="flex h-full min-h-0 flex-col rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card)] p-4 text-[var(--card-ink)]"
     >
-      {(selectedLabel !== null || focusLabel !== null) && (
+      {selectedNodeId !== null && graph !== null && (
+        <div className="mb-3 max-h-[50vh] shrink-0 overflow-y-auto pr-1 lg:max-h-[48%] lg:scroll-pt-4">
+          <NodeInspector graph={graph} view={view} nodeId={selectedNodeId} />
+        </div>
+      )}
+      {focusLabel !== null && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          {selectedLabel !== null && (
-            <span className="rounded-[var(--radius-sm)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm">
-              Selected: {selectedLabel}
-            </span>
-          )}
-          {focusLabel !== null && (
-            <span className="rounded-[var(--radius-sm)] bg-[var(--field)] px-3 py-1.5 text-sm">
-              Focused {focusedIds.length}: {focusLabel}
-            </span>
-          )}
+          <span className="rounded-[var(--radius-sm)] bg-[var(--field)] px-3 py-1.5 text-sm">
+            Focused {focusedIds.length}: {focusLabel}
+          </span>
           <button
             type="button"
-            onClick={() => {
-              selectNode(null);
-              clearFocus();
-            }}
+            onClick={() => clearFocus()}
             className="inline-flex min-h-9 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-sm text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
-            Clear
+            Clear focus
           </button>
         </div>
       )}
-      <AskRail view={view} graph={graph} onFocusGraph={onFocusGraph} />
+      <div className="min-h-0 flex-1">
+        <AskRail view={view} graph={graph} onFocusGraph={onFocusGraph} />
+      </div>
     </section>
   );
 
