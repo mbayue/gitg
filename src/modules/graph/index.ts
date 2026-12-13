@@ -33,6 +33,7 @@ export {
   isEdgeVisible,
   isNodeVisible,
   isPristineCameraState,
+  minNodeSizeForScale,
   neighborsOf,
   nodeColor,
   nodeSize,

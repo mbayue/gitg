@@ -26,6 +26,7 @@ import {
   isEdgeVisible,
   isNodeVisible,
   isPristineCameraState,
+  minNodeSizeForScale,
   neighborsOf,
   nodesByKey,
   type ParsedGraph,
@@ -92,6 +93,10 @@ type SigmaHost = HTMLDivElement & { __gitgSigma?: Sigma<SigmaNodeAttrs, SigmaEdg
 
 const FA2_SETTLE_MS = 1500;
 const FA2_DRAG_SETTLE_MS = 600;
+const STAGE_PADDING_PX = 48;
+/** Drawn radius floor for focused/selected nodes, in CSS pixels. */
+const FOCUSED_MIN_NODE_PX = 4;
+const SELECTED_MIN_NODE_PX = 5;
 
 export const SigmaGraph = forwardRef<
   GraphCameraHandle,
@@ -147,7 +152,10 @@ export const SigmaGraph = forwardRef<
       const point = framedPoint(sigma, key);
       if (point !== null) points.push(point);
     }
-    const target = framedCameraTarget(points);
+    const { width, height } = sigma.getDimensions();
+    const usableWidth = Math.max(1, width - STAGE_PADDING_PX * 2);
+    const usableHeight = Math.max(1, height - STAGE_PADDING_PX * 2);
+    const target = framedCameraTarget(points, usableWidth / usableHeight);
     if (target === null) return;
     const camera = sigma.getCamera();
     void camera
@@ -227,7 +235,7 @@ export const SigmaGraph = forwardRef<
         labelRenderedSizeThreshold: 3,
         labelDensity: 0.7,
         minEdgeThickness: 1,
-        stagePadding: 48,
+        stagePadding: STAGE_PADDING_PX,
       },
       primitives: {
         ...DEFAULT_PRIMITIVES,
@@ -266,18 +274,28 @@ export const SigmaGraph = forwardRef<
             label: '',
           };
         }
+        // Focused/selected nodes keep a legible drawn radius even when the
+        // framing leaves the camera zoomed out on a small stage: Sigma
+        // floors node size at `minNodeSize` in positions units, and
+        // `scaleSize(1)` is the px cost of one unit at the live camera.
+        const pxPerUnit = sigmaRef.current?.scaleSize(1) ?? 0;
         if (key === visual.selectedNodeId) {
           return {
             ...data,
             ...themed,
             color: baseColor,
-            size: baseSize + 1.5,
+            size: Math.max(baseSize + 1.5, minNodeSizeForScale(SELECTED_MIN_NODE_PX, pxPerUnit)),
             labelVisibility: 'visible',
             backdropVisibility: 'visible',
           };
         }
         if (visual.highlight.active) {
-          return { ...data, ...themed, color: baseColor, size: baseSize + 1 };
+          return {
+            ...data,
+            ...themed,
+            color: baseColor,
+            size: Math.max(baseSize + 1, minNodeSizeForScale(FOCUSED_MIN_NODE_PX, pxPerUnit)),
+          };
         }
         return { ...data, ...themed, color: baseColor, size: baseSize };
       },

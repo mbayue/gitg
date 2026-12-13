@@ -9,19 +9,19 @@
  * Answer program: it only reports status lines. It analyzes the demo
  * repository, waits for the stored analysis, and asks each typed demo question
  * once so a later visitor gets the cached program instantly. The question list
- * lives here and in `docs/design/m5.5/demo.md`; keep them in step.
+ * lives here and in `docs/design/m6/demo.md`; keep them in step.
  */
 
 /** The repository the demo records. */
 const DEMO_REPOSITORY = 'colinhacks/zod';
 
 /**
- * The typed questions in `docs/design/m5.5/demo.md`, in demo order. Ten is the
+ * The typed questions in `docs/design/m6/demo.md`, in demo order. Ten is the
  * hard cap on model calls this script may spend; the cache answers a repeat.
  */
 const DEMO_QUESTIONS = [
-  'Where do the most files live, and where did parsing go wrong?',
-  'Which packages depend on zod, and what does zod contain?',
+  'Which files are the most connected, and what went wrong during parsing?',
+  'Show the blast radius of the biggest hub',
 ] as const;
 
 const MAX_MODEL_CALLS = 10;

@@ -1,3 +1,5 @@
+> **Superseded:** the graph workspace replaced the retired "World" (islands). See [`docs/design/m6/demo.md`](../m6/demo.md) for the current one-minute demo.
+
 # M5.5 Ask: the one-minute demo
 
 The Burn The Chat buildathon video (Application track, entries close Dec 20

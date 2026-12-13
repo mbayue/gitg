@@ -4,6 +4,7 @@ import {
   framedCameraTarget,
   highlightSets,
   isPristineCameraState,
+  minNodeSizeForScale,
   parseGraphBody,
 } from '@/modules/graph';
 import { FIXTURE } from './graph-data.test';
@@ -125,6 +126,30 @@ describe('framedCameraTarget and pristine camera check', () => {
         { x: 0.9, y: 0.9 },
       ])?.ratio,
     ).toBe(1);
+  });
+
+  it('fits a wide cluster inside a short landscape stage by its height', () => {
+    // Mobile peek stage: 390x200 with 48px padding => usable 294x104.
+    const usableAspect = 294 / 104;
+    const cluster = [
+      { x: 0.39, y: 0.42 },
+      { x: 0.58, y: 0.64 },
+    ];
+    const target = framedCameraTarget(cluster, usableAspect);
+    // Height 0.22 dominates: 0.22 * 1.35 = 0.297 (not the square-stage 0.257 nor clamped).
+    expect(target?.ratio).toBeCloseTo(0.22 * 1.35);
+    // Portrait stage transposes: width dominates.
+    const portrait = framedCameraTarget(cluster, 1 / usableAspect);
+    expect(portrait?.ratio).toBeCloseTo(0.19 * 1.35);
+    // Omitting aspect keeps the square-stage rule.
+    expect(framedCameraTarget(cluster)?.ratio).toBeCloseTo(0.22 * 1.35);
+  });
+
+  it('floors node size from the camera scale, and only when both are positive', () => {
+    expect(minNodeSizeForScale(3, 0.75)).toBe(4);
+    expect(minNodeSizeForScale(0, 0.75)).toBe(0);
+    expect(minNodeSizeForScale(3, 0)).toBe(0);
+    expect(minNodeSizeForScale(3, Number.NaN)).toBe(0);
   });
 
   it('recognizes Sigma default camera state within float epsilon', () => {
