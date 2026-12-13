@@ -73,7 +73,7 @@ await analysisService.start();
 // asks more questions per minute than the visitor quota allows.
 const askService = createAskService({
   readAnalysis: (id) => analysisService.getAnalysis(id),
-  readWorldLevel: async (id) => (await analysisService.getWorld(id)).level,
+  readGraphFacts: (id) => analysisService.getGraphDigestFacts(id),
   model: createFakeAskModel(),
   logger,
 });

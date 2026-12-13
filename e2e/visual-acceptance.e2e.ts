@@ -26,6 +26,9 @@ const failed = { ...failedAnalysis(), id: '30000000-0000-4000-8000-000000000003'
 const unavailableId = '40000000-0000-4000-8000-000000000004';
 
 test('captures the acceptance screens outside the repository', async ({ page }, testInfo) => {
+  // Ten full-page captures under SwiftShader software rendering exceed the
+  // suite's 60 s budget on desktop; the asserts inside still gate each frame.
+  test.setTimeout(240_000);
   const directory = join(process.env.TEMP ?? tmpdir(), 'm5-final-shots');
   await mkdir(directory, { recursive: true });
 
@@ -37,7 +40,7 @@ test('captures the acceptance screens outside the repository', async ({ page }, 
   const screens = [
     { name: 'entry', path: '/', region: 'Analyze a repository' },
     { name: 'progress', path: `/analyses/${running.id}`, region: 'Analysis progress' },
-    { name: 'summary', path: `/analyses/${completed.id}`, region: 'Analysis summary' },
+    { name: 'summary', path: `/analyses/${completed.id}?view=summary`, region: 'Analysis summary' },
     { name: 'failed', path: `/analyses/${failed.id}`, region: 'Analysis stopped' },
     {
       name: 'private-token',

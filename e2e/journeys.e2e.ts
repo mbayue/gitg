@@ -82,15 +82,13 @@ test.describe('end-to-end journeys', () => {
     await expect(page.getByRole('region', { name: 'Analysis progress' })).toBeVisible();
     await expect(page.getByRole('progressbar', { name: 'Analysis progress' })).toBeVisible();
 
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible({
-      timeout: 45_000,
-    });
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible({ timeout: 45_000 });
     expect(starts()).toBe(1);
 
     // A refresh at the analysis address is the same saved result: nothing starts again.
     await page.reload();
     expect(page.url()).toBe(address);
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     expect(starts()).toBe(1);
   });
 
@@ -117,9 +115,7 @@ test.describe('end-to-end journeys', () => {
     // Let the run finish, then drop this one fixture so `progress.e2e.ts` (which
     // uses the same `develop` commit) always starts a fresh analysis.
     try {
-      await page
-        .getByRole('region', { name: 'Analysis summary' })
-        .waitFor({ state: 'visible', timeout: 20_000 });
+      await page.locator('[data-graph-nodes]').waitFor({ state: 'visible', timeout: 20_000 });
     } finally {
       if (analysisId !== undefined) await deleteAnalysis(analysisId);
     }
@@ -138,8 +134,9 @@ test.describe('end-to-end journeys', () => {
 
     await page.goto(`/analyses/${analysis.id}`);
 
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Analysis progress' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Summary' }).click();
     await expect(
       page.getByText('This commit was already analyzed, so the saved result opened right away.'),
     ).toBeVisible();
