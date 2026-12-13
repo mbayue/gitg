@@ -165,6 +165,7 @@ async function clickLargestFileNode(page: Page): Promise<string> {
     expect(target).not.toBeNull();
     if (target === null) continue;
     lastKey = target.key;
+    await page.locator('canvas.sigma-stage').scrollIntoViewIfNeeded();
     const box = await page.locator('canvas.sigma-stage').boundingBox();
     expect(box).not.toBeNull();
     if (box === null) continue;
@@ -290,6 +291,7 @@ test.describe('node inspector', () => {
     // Reselect, then an empty-canvas click clears the same way.
     await clickLargestFileNode(page);
     await expect(inspector).toBeVisible();
+    await page.locator('canvas.sigma-stage').scrollIntoViewIfNeeded();
     const stageBox = await page.locator('canvas.sigma-stage').boundingBox();
     expect(stageBox).not.toBeNull();
     if (stageBox !== null) {
