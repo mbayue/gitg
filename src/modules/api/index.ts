@@ -2,8 +2,8 @@ import type {
   AnalysisView,
   ProblemDetails,
   RepositoryListResponse,
+  StoredGraphBody,
   SuccessEnvelope,
-  WorldResponse,
 } from '@/api/contracts';
 
 /**
@@ -259,17 +259,20 @@ export async function getAnalysis(
   return (await response.json()) as SuccessEnvelope<AnalysisView>;
 }
 
-/** `GET /api/v1/analyses/:id/world` — the package world of one analysis. */
-export async function getWorld(
+/**
+ * `GET /api/v1/analyses/:id/graph` — the stored graph of one completed
+ * analysis by immutable id. Raw body (no envelope), mirroring the server.
+ */
+export async function getAnalysisGraph(
   id: string,
-  options: Pick<RequestOptions, 'signal'> = {},
-): Promise<WorldResponse> {
+  options: RequestOptions = {},
+): Promise<StoredGraphBody> {
   const response = await send(
-    `/api/v1/analyses/${encodeURIComponent(id)}/world`,
-    { method: 'GET', headers: requestHeaders(undefined, false) },
+    `/api/v1/analyses/${encodeURIComponent(id)}/graph`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
     options.signal,
   );
-  return (await response.json()) as WorldResponse;
+  return (await response.json()) as StoredGraphBody;
 }
 
 export type StartAnalysisResponse =

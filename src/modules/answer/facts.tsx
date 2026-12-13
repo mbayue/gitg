@@ -1,5 +1,7 @@
 import { createContext, type ReactNode, useContext } from 'react';
-import type { AnalysisView, WorldView } from '@/api/contracts';
+import type { AnalysisView } from '@/api/contracts';
+import type { GraphFocusRequest } from './extensions';
+import type { WorldView } from './islands';
 import type { QuestionRequest } from './question-template';
 
 /**
@@ -20,9 +22,9 @@ export interface AnswerFacts {
   /** Asks a new, independent `Question` (a follow-up chip or a table row tap). */
   readonly ask: (question: string) => void;
   /**
-   * The `World` this answer is staged on, or `null` outside one. Stage
-   * directions and the Island/Bridge cards read it here, so every fact stays
-   * by reference.
+   * The legacy island staging this answer was composed for, or `null` on the
+   * Graph workspace. Island/Bridge cards read it here; with `null` they
+   * render their empty state until the graph tables replace them.
    */
   readonly world: WorldView | null;
   /**
@@ -38,6 +40,17 @@ export interface AnswerFacts {
    */
   readonly askTableRow?: (request: TableRowRequest) => void;
   /**
+   * Focuses the Sigma graph on a `FocusGraph` slice without a model call
+   * (graph table row tap). Falls back to a no-op when the surface has no
+   * graph; the direction is resolved in the browser, never by the model.
+   */
+  readonly focusGraph?: (request: GraphFocusRequest) => void;
+  /**
+   * Selects one graph node without a model call (graph table row tap).
+   * Falls back to a no-op when the surface has no graph.
+   */
+  readonly selectGraphNode?: (nodeId: string) => void;
+  /**
    * The questions already asked in this visit, by gitg's wording. A chip never
    * offers one of these again.
    */
@@ -52,6 +65,8 @@ export function AnswerFactsProvider({
   world = null,
   askTemplate,
   askTableRow,
+  focusGraph,
+  selectGraphNode,
   asked,
   children,
 }: {
@@ -60,6 +75,8 @@ export function AnswerFactsProvider({
   readonly world?: WorldView | null;
   readonly askTemplate?: (question: QuestionRequest) => void;
   readonly askTableRow?: (request: TableRowRequest) => void;
+  readonly focusGraph?: (request: GraphFocusRequest) => void;
+  readonly selectGraphNode?: (nodeId: string) => void;
   readonly asked?: ReadonlySet<string>;
   readonly children: ReactNode;
 }): ReactNode {
@@ -71,6 +88,8 @@ export function AnswerFactsProvider({
         world,
         ...(askTemplate ? { askTemplate } : {}),
         ...(askTableRow ? { askTableRow } : {}),
+        ...(focusGraph ? { focusGraph } : {}),
+        ...(selectGraphNode ? { selectGraphNode } : {}),
         ...(asked !== undefined ? { asked } : {}),
       }}
     >

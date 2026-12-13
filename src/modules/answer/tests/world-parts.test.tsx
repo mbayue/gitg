@@ -2,8 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { createParser, Renderer } from '@openuidev/react-lang';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { AnalysisView, WorldView } from '@/api/contracts';
-import { AnswerFactsProvider, answerLibrary } from '@/modules/answer';
+import type { AnalysisView } from '@/api/contracts';
+import { AnswerFactsProvider, answerLibrary, type WorldView } from '@/modules/answer';
 import {
   EMPTY_WORLD,
   FOLDER_WORLD,

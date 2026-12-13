@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from '@tanstack/react-router';
+import { useParams, useSearch } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { Card, Screen } from '@/app/screen';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
+import { GraphWorkspace } from './analysis/graph-workspace';
 import { ProgressView } from './analysis/progress-view';
 import { StoppedView } from './analysis/stopped-view';
-import { SummaryView } from './analysis/summary-view';
 import { UnavailableView } from './analysis/unavailable-view';
 
 /**
@@ -21,6 +21,7 @@ import { UnavailableView } from './analysis/unavailable-view';
  */
 export function AnalysisScreen(): ReactNode {
   const { analysisId } = useParams({ from: '/analyses/$analysisId' });
+  const search = useSearch({ from: '/analyses/$analysisId' });
   const epoch = useCredentialStore((state) => state.epoch);
   const analysis = useQuery({
     queryKey: analysisQueryKey(analysisId, epoch),
@@ -53,7 +54,9 @@ export function AnalysisScreen(): ReactNode {
   const view = analysis.data.data;
   const kind = analysisViewKind(view.status);
 
-  if (kind === 'summary') return <SummaryView view={view} />;
+  if (kind === 'summary') {
+    return <GraphWorkspace view={view} activeView={search.view ?? 'graph'} />;
+  }
   if (kind === 'failed' || kind === 'cancelled') {
     return <StoppedView view={view} kind={kind} />;
   }

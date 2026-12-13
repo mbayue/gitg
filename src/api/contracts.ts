@@ -77,41 +77,61 @@ export interface AnalyzeAccepted {
   readonly status: AnalysisStatus;
 }
 
-/** One Island of a World: a Package (or, later, a folder or the repository root). */
-export interface WorldSubfolder {
+/** One node of a stored graph snapshot (`graphology` export attributes). */
+export interface StoredGraphNodeAttributes {
+  readonly kind: 'repo' | 'folder' | 'file' | 'package';
   readonly path: string;
   readonly label: string;
-  readonly files: number;
+  readonly fileClass?: string;
+  readonly size?: number;
+  readonly importsIn?: number;
+  readonly importsOut?: number;
+  readonly community?: number;
+  readonly metrics?: {
+    readonly path: string;
+    readonly loc: number;
+    readonly importCount: number;
+    readonly exportCount: number;
+    readonly complexityScore: number;
+  };
+  readonly packages?: readonly {
+    readonly ecosystem: string;
+    readonly manager: string;
+    readonly name?: string;
+    readonly manifestPath: string;
+  }[];
 }
 
-export interface WorldIsland {
-  /** Stable key; positions are derived from it in the browser. */
+export interface StoredGraphNode {
   readonly key: string;
-  readonly label: string;
-  readonly kind: 'package' | 'folder' | 'root' | 'kind' | 'other';
-  readonly path: string;
-  readonly files: number;
-  readonly subfolders: WorldSubfolder[];
+  readonly attributes: StoredGraphNodeAttributes;
 }
 
-export interface WorldBridge {
-  readonly from: string;
-  readonly to: string;
-  readonly weight: number;
+export interface StoredGraphEdgeAttributes {
+  readonly type: 'contains' | 'imports' | 'depends_on';
+  readonly weight?: number;
 }
 
-export interface WorldDiagnosticCount {
-  readonly island: string;
-  readonly count: number;
+export interface StoredGraphEdge {
+  readonly key: string;
+  readonly source: string;
+  readonly target: string;
+  readonly attributes: StoredGraphEdgeAttributes;
 }
 
-/** `GET /api/v1/analyses/:id/world` payload. */
-export interface WorldView {
-  readonly level: 'packages' | 'folders';
-  readonly islands: WorldIsland[];
-  readonly bridges: WorldBridge[];
-  readonly diagnosticsByIsland: WorldDiagnosticCount[];
+/**
+ * Raw body of `GET /api/v1/analyses/:id/graph` (and the live-ref graph
+ * route). Deliberately no `{ data, meta }` envelope: the stored gzip bytes
+ * are served verbatim.
+ */
+export interface StoredGraphBody {
+  readonly analysisId: string;
+  readonly sha: string;
   readonly truncated: boolean;
+  readonly graph: {
+    readonly nodes: StoredGraphNode[];
+    readonly edges: StoredGraphEdge[];
+  };
 }
 
 export interface RepositoryAnalysisSummary {
@@ -155,5 +175,5 @@ export interface RepositoryListResponse {
 }
 
 export type AnalysisResponse = SuccessEnvelope<AnalysisView>;
-export type WorldResponse = SuccessEnvelope<WorldView>;
+export type StoredGraphResponse = StoredGraphBody;
 export type AnalyzeAcceptedResponse = SuccessEnvelope<AnalyzeAccepted>;

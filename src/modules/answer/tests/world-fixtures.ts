@@ -1,4 +1,4 @@
-import type { WorldView } from '@/api/contracts';
+import type { WorldView } from '@/modules/answer';
 import { analysis } from './fixtures';
 
 /**

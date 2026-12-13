@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { WorldBridge, WorldIsland, WorldView } from '@/api/contracts';
 import { limitRows, useAnswerFacts } from './facts';
+import type { WorldBridge, WorldIsland, WorldView } from './islands';
 import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
 import {
   findIsland,

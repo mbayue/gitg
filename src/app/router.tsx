@@ -53,9 +53,14 @@ const entryRoute = createRoute({
   component: EntryScreen,
 });
 
+const workspaceSearchSchema = z.object({
+  view: z.enum(['graph', 'summary']).optional().catch(undefined),
+});
+
 const analysisRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/analyses/$analysisId',
+  validateSearch: workspaceSearchSchema,
   component: AnalysisScreen,
 });
 
