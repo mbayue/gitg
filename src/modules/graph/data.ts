@@ -411,10 +411,8 @@ export function framedCameraTarget(
   if (!found) return null;
   const spanX = maxX - minX;
   const spanY = maxY - minY;
-  const usable =
-    aspect !== undefined && Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
-  const needed =
-    usable >= 1 ? Math.max(spanY, spanX / usable) : Math.max(spanX, spanY * usable);
+  const usable = aspect !== undefined && Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  const needed = usable >= 1 ? Math.max(spanY, spanX / usable) : Math.max(spanX, spanY * usable);
   return {
     x: (minX + maxX) / 2,
     y: (minY + maxY) / 2,

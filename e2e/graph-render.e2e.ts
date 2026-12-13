@@ -117,8 +117,7 @@ test.describe('webgl render in both themes', () => {
         expect(box).not.toBeNull();
         if (box === null) break;
         await page.mouse.click(box.x + target.x, box.y + target.y);
-        selected =
-          (await surface.getAttribute('data-selected-node')) === target.key;
+        selected = (await surface.getAttribute('data-selected-node')) === target.key;
       }
       expect(selected, `${theme} canvas click selected a node`).toBe(true);
     });

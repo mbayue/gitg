@@ -1,0 +1,111 @@
+[
+  {
+    "state": "overview",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": {
+      "width": 1023,
+      "height": 1039
+    },
+    "contrast": {
+      "ink": 15.850761242168609,
+      "muted": 8.09271123198899
+    }
+  },
+  {
+    "state": "inspector",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": {
+      "width": 1023,
+      "height": 525
+    },
+    "contrast": {
+      "ink": 15.850761242168609,
+      "muted": 8.09271123198899
+    }
+  },
+  {
+    "state": "complexity-legend",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": {
+      "width": 1023,
+      "height": 1034
+    },
+    "contrast": {
+      "ink": 15.850761242168609,
+      "muted": 8.09271123198899
+    }
+  },
+  {
+    "state": "ask-table",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": {
+      "width": 1023,
+      "height": 525
+    },
+    "contrast": {
+      "ink": 15.850761242168609,
+      "muted": 8.09271123198899
+    }
+  },
+  {
+    "state": "focusgraph",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": {
+      "width": 1023,
+      "height": 525
+    },
+    "contrast": {
+      "ink": 15.850761242168609,
+      "muted": 8.09271123198899
+    }
+  },
+  {
+    "state": "summary",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": null,
+    "contrast": {
+      "ink": 16.633088669623557,
+      "muted": 0
+    }
+  },
+  {
+    "state": "sheet-peek",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": {
+      "width": 1023,
+      "height": 968
+    },
+    "contrast": {
+      "ink": 15.850761242168609,
+      "muted": 8.09271123198899
+    }
+  },
+  {
+    "state": "sheet-expanded",
+    "horizontalOverflow": 0,
+    "documentHeight": 844,
+    "viewportHeight": 844,
+    "graphCanvas": {
+      "width": 1023,
+      "height": 968
+    },
+    "contrast": {
+      "ink": 15.850761242168609,
+      "muted": 8.09271123198899
+    }
+  }
+]

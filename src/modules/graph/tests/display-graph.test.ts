@@ -3,8 +3,8 @@ import {
   buildDisplayGraph,
   framedCameraTarget,
   highlightSets,
-  minNodeSizeForScale,
   isPristineCameraState,
+  minNodeSizeForScale,
   parseGraphBody,
 } from '@/modules/graph';
 import { FIXTURE } from './graph-data.test';
