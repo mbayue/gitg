@@ -1,6 +1,6 @@
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  COMMUNITY_COLORS,
+  COMMUNITY_COLORS_BY_THEME,
   COMPLEXITY_COLOR_STOPS,
   GRAPH_FILE_CLASS_LABELS,
   GRAPH_FILE_CLASSES,
@@ -15,12 +15,13 @@ import {
   toggleFileClass,
   toggleNodeKind,
 } from '@/modules/graph';
+import { useThemeStore } from '@/modules/theme';
 
 /**
- * The slim graph toolbar: search-and-jump, node-type and file-class filters,
- * the Complexity `Overlay` switches, a compact Legend popover, and camera
- * navigation. State lives in the workspace (URL search params); this
- * component only renders controls and reports changes.
+ * Architectural workbench toolbar: single-line segmented strip on desktop
+ * (camera HUD docks on the canvas) and a compact 2-row search + scrollable
+ * filter bar on mobile. Anchors `Graph legend` outside the scrollable strip
+ * so it never clips, and supports Arrow/Enter/Escape keyboard flows.
  */
 
 const KIND_LABELS: Record<string, string> = {
@@ -29,19 +30,24 @@ const KIND_LABELS: Record<string, string> = {
   folder: 'Folders',
 };
 
-const pillClass = (active: boolean): string =>
-  active
-    ? 'inline-flex min-h-9 items-center rounded-full bg-[var(--accent)] px-3 text-sm font-medium text-[var(--accent-ink)]'
-    : 'inline-flex min-h-9 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-sm text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]';
+const TRACK_CLASS =
+  'inline-flex shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] p-0.5';
 
-const cameraButtonClass =
-  'inline-flex min-h-9 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-sm text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)] disabled:cursor-not-allowed disabled:opacity-50';
+function segmentClass(active: boolean): string {
+  return active
+    ? 'inline-flex min-h-8 shrink-0 items-center rounded-[7px] bg-[var(--wb-accent)] px-2.5 text-sm font-medium text-[var(--wb-accent-ink)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)]'
+    : 'inline-flex min-h-8 shrink-0 items-center rounded-[7px] px-2.5 text-sm text-[var(--wb-ink)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]';
+}
+
+const ACTION_BUTTON_CLASS =
+  'inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)] disabled:cursor-not-allowed disabled:opacity-50';
 
 export interface GraphToolbarProps {
   readonly graph: ParsedGraph;
   readonly filter: GraphFilter;
   readonly overlay: GraphOverlay;
   readonly selectedNodeId: string | null;
+  readonly showCameraInline?: boolean;
   readonly onFilterChange: (filter: GraphFilter) => void;
   readonly onOverlayChange: (overlay: GraphOverlay) => void;
   readonly onSearchJump: (nodeId: string) => void;
@@ -57,6 +63,7 @@ export function GraphToolbar({
   filter,
   overlay,
   selectedNodeId,
+  showCameraInline = true,
   onFilterChange,
   onOverlayChange,
   onSearchJump,
@@ -66,241 +73,345 @@ export function GraphToolbar({
   onFitView,
   onReset,
 }: GraphToolbarProps): ReactNode {
+  const theme = useThemeStore((state) => state.theme);
   const [query, setQuery] = useState('');
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [legendOpen, setLegendOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const legendRef = useRef<HTMLElement | null>(null);
+  const legendButtonRef = useRef<HTMLButtonElement | null>(null);
+
   const results = useMemo(() => searchGraphNodes(graph, query, filter, 8), [graph, query, filter]);
+  const hasQuery = query.trim().length > 0;
+  const activeIndex = results.length === 0 ? 0 : Math.min(highlightedIndex, results.length - 1);
 
   const jumpTo = (nodeId: string): void => {
     setQuery('');
+    setHighlightedIndex(0);
     onSearchJump(nodeId);
   };
+
+  useEffect(() => {
+    if (!legendOpen) return undefined;
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null;
+      if (target === null) return;
+      if (legendRef.current?.contains(target) || legendButtonRef.current?.contains(target)) return;
+      setLegendOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setLegendOpen(false);
+      legendButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [legendOpen]);
+
+  useEffect(() => {
+    if (!hasQuery) return undefined;
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target as Node | null;
+      if (target !== null && !searchBoxRef.current?.contains(target)) {
+        setQuery('');
+        setHighlightedIndex(0);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [hasQuery]);
+
+  const communitySwatches = COMMUNITY_COLORS_BY_THEME[theme].slice(0, 4);
+  const complexitySwatches = COMPLEXITY_COLOR_STOPS[theme];
 
   return (
     <section
       aria-label="Graph controls"
-      className="relative z-20 mb-3 flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card)] p-2"
+      className="relative z-20 shrink-0 border-b border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 py-1.5 text-[var(--wb-ink)] lg:flex lg:flex-wrap lg:items-center lg:gap-2"
     >
-      <div className="relative min-w-[200px] flex-1 sm:max-w-[320px]">
-        <label className="sr-only" htmlFor="graph-search">
-          Search files and packages
-        </label>
-        <input
-          id="graph-search"
-          type="search"
-          value={query}
-          placeholder="Search files and packages…"
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              const first = results[0];
-              if (first !== undefined) jumpTo(first.key);
-            }
-          }}
-          className="min-h-11 w-full rounded-full border border-[var(--card-line)] bg-[var(--field)] px-4 text-sm text-[var(--card-ink)]"
-        />
-        {query.trim().length > 0 && (
-          <ul
-            aria-label="Search results"
-            className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card-solid)] p-1 shadow-[var(--shadow)]"
-          >
-            {results.length === 0 && (
-              <li className="px-3 py-2 text-sm text-[var(--card-muted)]">No matching nodes</li>
-            )}
-            {results.map((node) => (
-              <li key={node.key}>
-                <button
-                  type="button"
-                  aria-label={`Fly to ${node.attributes.label}, ${node.attributes.path}`}
-                  onClick={() => jumpTo(node.key)}
-                  className="flex min-h-9 w-full flex-col items-start justify-center rounded-[var(--radius-sm)] px-3 py-1 text-left hover:bg-[var(--accent-soft)]"
-                >
-                  <span className="text-sm text-[var(--card-ink)]">{node.attributes.label}</span>
-                  <span className="text-xs text-[var(--card-muted)]">
-                    {node.attributes.path || node.attributes.kind}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+      {/* Search row (+ primary Fit/Reset actions right beside Search on narrow viewports). */}
+      <div className="flex items-center gap-1.5 lg:w-[230px] lg:shrink-0">
+        <div ref={searchBoxRef} className="relative min-w-0 flex-1">
+          <label className="sr-only" htmlFor="graph-search">
+            Search files and packages
+          </label>
+          <input
+            id="graph-search"
+            name="graph-search"
+            type="search"
+            value={query}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Search files and packages…"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setHighlightedIndex(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' && results.length > 0) {
+                event.preventDefault();
+                setHighlightedIndex((activeIndex + 1) % results.length);
+                return;
+              }
+              if (event.key === 'ArrowUp' && results.length > 0) {
+                event.preventDefault();
+                setHighlightedIndex((activeIndex - 1 + results.length) % results.length);
+                return;
+              }
+              if (event.key === 'Escape' && hasQuery) {
+                event.preventDefault();
+                event.stopPropagation();
+                setQuery('');
+                setHighlightedIndex(0);
+                return;
+              }
+              if (event.key === 'Enter') {
+                const picked = results[activeIndex] ?? results[0];
+                if (picked !== undefined) jumpTo(picked.key);
+              }
+            }}
+            className="min-h-9 w-full rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
+          />
+          {hasQuery && (
+            <ul
+              aria-label="Search results"
+              className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 min-w-[260px] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-1 shadow-[var(--shadow)]"
+            >
+              {results.length === 0 && (
+                <li className="px-3 py-2 text-sm text-[var(--wb-muted)]">No matching nodes</li>
+              )}
+              {results.map((node, index) => (
+                <li key={node.key}>
+                  <button
+                    type="button"
+                    aria-label={`Fly to ${node.attributes.label}, ${node.attributes.path}`}
+                    onClick={() => jumpTo(node.key)}
+                    translate="no"
+                    className={`flex min-h-10 w-full flex-col items-start justify-center rounded-[var(--radius-sm)] px-3 py-1.5 text-left transition-[background-color] duration-[140ms] ease-[var(--ease)] ${
+                      index === activeIndex
+                        ? 'bg-[var(--wb-accent-soft)]'
+                        : 'hover:bg-[var(--wb-accent-soft)]'
+                    }`}
+                  >
+                    <span className="w-full truncate text-sm font-medium text-[var(--wb-ink)]">
+                      {node.attributes.label}
+                    </span>
+                    <span className="w-full truncate text-sm text-[var(--wb-muted)]">
+                      {node.attributes.path || node.attributes.kind}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {showCameraInline && (
+          <div className="flex shrink-0 items-center gap-1 lg:hidden">
+            <button
+              type="button"
+              aria-label="Fit view"
+              onClick={onFitView}
+              className={ACTION_BUTTON_CLASS}
+            >
+              Fit view
+            </button>
+            <button
+              type="button"
+              aria-label="Reset view"
+              onClick={onReset}
+              className={ACTION_BUTTON_CLASS}
+            >
+              Reset
+            </button>
+          </div>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {(['file', 'package', 'folder'] as const).map((kind: GraphNodeKind) => (
-          <button
-            key={kind}
-            type="button"
-            aria-pressed={filter.nodeKinds.has(kind)}
-            onClick={() => onFilterChange(toggleNodeKind(filter, kind))}
-            className={pillClass(filter.nodeKinds.has(kind))}
-          >
-            {KIND_LABELS[kind] ?? kind}
-          </button>
-        ))}
-      </div>
+      {/* Horizontally scrollable strip on mobile so every filter & camera tool stays 1-row without viewport clipping. */}
+      <div className="wb-scroll-strip mt-1.5 flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5 lg:mt-0 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
+        <fieldset aria-label="Node types" className={TRACK_CLASS}>
+          {(['file', 'package', 'folder'] as const).map((kind: GraphNodeKind) => (
+            <button
+              key={kind}
+              type="button"
+              aria-pressed={filter.nodeKinds.has(kind)}
+              onClick={() => onFilterChange(toggleNodeKind(filter, kind))}
+              className={segmentClass(filter.nodeKinds.has(kind))}
+            >
+              {KIND_LABELS[kind] ?? kind}
+            </button>
+          ))}
+        </fieldset>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {GRAPH_FILE_CLASSES.map((fileClass: GraphFileClass) => (
-          <button
-            key={fileClass}
-            type="button"
-            aria-pressed={filter.fileClasses.has(fileClass)}
-            onClick={() => onFilterChange(toggleFileClass(filter, fileClass))}
-            className={pillClass(filter.fileClasses.has(fileClass))}
-          >
-            {GRAPH_FILE_CLASS_LABELS[fileClass]}
-          </button>
-        ))}
-      </div>
+        <fieldset aria-label="File classes" className={TRACK_CLASS}>
+          {GRAPH_FILE_CLASSES.map((fileClass: GraphFileClass) => (
+            <button
+              key={fileClass}
+              type="button"
+              aria-pressed={filter.fileClasses.has(fileClass)}
+              onClick={() => onFilterChange(toggleFileClass(filter, fileClass))}
+              className={segmentClass(filter.fileClasses.has(fileClass))}
+            >
+              {GRAPH_FILE_CLASS_LABELS[fileClass]}
+            </button>
+          ))}
+        </fieldset>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="px-1 text-xs font-medium text-[var(--card-muted)]">Color by</span>
-        <button
-          type="button"
-          aria-pressed={overlay.colorBy === 'community'}
-          aria-label="Color by community"
-          onClick={() =>
-            onOverlayChange({ ...overlay, colorBy: 'community' satisfies GraphColorBy })
-          }
-          className={pillClass(overlay.colorBy === 'community')}
-        >
-          Community
-        </button>
-        <button
-          type="button"
-          aria-pressed={overlay.colorBy === 'complexity'}
-          aria-label="Color by complexity"
-          onClick={() =>
-            onOverlayChange({ ...overlay, colorBy: 'complexity' satisfies GraphColorBy })
-          }
-          className={pillClass(overlay.colorBy === 'complexity')}
-        >
-          Complexity
-        </button>
-      </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-sm font-medium text-[var(--wb-muted)]">Color by</span>
+          <div className={TRACK_CLASS}>
+            <button
+              type="button"
+              aria-pressed={overlay.colorBy === 'community'}
+              aria-label="Color by community"
+              onClick={() =>
+                onOverlayChange({ ...overlay, colorBy: 'community' satisfies GraphColorBy })
+              }
+              className={segmentClass(overlay.colorBy === 'community')}
+            >
+              Community
+            </button>
+            <button
+              type="button"
+              aria-pressed={overlay.colorBy === 'complexity'}
+              aria-label="Color by complexity"
+              onClick={() =>
+                onOverlayChange({ ...overlay, colorBy: 'complexity' satisfies GraphColorBy })
+              }
+              className={segmentClass(overlay.colorBy === 'complexity')}
+            >
+              Complexity
+            </button>
+          </div>
+        </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="px-1 text-xs font-medium text-[var(--card-muted)]">Size by</span>
-        <button
-          type="button"
-          aria-pressed={overlay.sizeBy === 'imports'}
-          aria-label="Size by imports"
-          onClick={() => onOverlayChange({ ...overlay, sizeBy: 'imports' satisfies GraphSizeBy })}
-          className={pillClass(overlay.sizeBy === 'imports')}
-        >
-          Imports
-        </button>
-        <button
-          type="button"
-          aria-pressed={overlay.sizeBy === 'complexity'}
-          aria-label="Size by complexity"
-          onClick={() =>
-            onOverlayChange({ ...overlay, sizeBy: 'complexity' satisfies GraphSizeBy })
-          }
-          className={pillClass(overlay.sizeBy === 'complexity')}
-        >
-          Complexity
-        </button>
-      </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-sm font-medium text-[var(--wb-muted)]">Size by</span>
+          <div className={TRACK_CLASS}>
+            <button
+              type="button"
+              aria-pressed={overlay.sizeBy === 'imports'}
+              aria-label="Size by imports"
+              onClick={() =>
+                onOverlayChange({ ...overlay, sizeBy: 'imports' satisfies GraphSizeBy })
+              }
+              className={segmentClass(overlay.sizeBy === 'imports')}
+            >
+              Imports
+            </button>
+            <button
+              type="button"
+              aria-pressed={overlay.sizeBy === 'complexity'}
+              aria-label="Size by complexity"
+              onClick={() =>
+                onOverlayChange({ ...overlay, sizeBy: 'complexity' satisfies GraphSizeBy })
+              }
+              className={segmentClass(overlay.sizeBy === 'complexity')}
+            >
+              Complexity
+            </button>
+          </div>
+        </div>
 
-      <div className="relative">
         <button
+          ref={legendButtonRef}
           type="button"
           aria-expanded={legendOpen}
           aria-controls="graph-legend"
           onClick={() => setLegendOpen((open) => !open)}
-          className={cameraButtonClass}
+          className={ACTION_BUTTON_CLASS}
         >
           Legend
         </button>
-        {legendOpen && (
-          <section
-            id="graph-legend"
-            aria-label="Graph legend"
-            className="absolute top-full right-0 z-30 mt-1 w-[280px] max-w-[86vw] rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card-solid)] p-3 text-sm text-[var(--card-ink)] shadow-[var(--shadow)]"
-          >
-            <p className="font-medium">Node color</p>
-            {overlay.colorBy === 'community' ? (
-              <p className="mt-1 flex items-center gap-1.5 text-[var(--card-muted)]">
-                <span className="flex gap-1" aria-hidden="true">
-                  {COMMUNITY_COLORS.slice(0, 3).map((color) => (
-                    <span
-                      key={color}
-                      className="inline-block h-3 w-3 rounded-full"
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                </span>
-                Community cluster each file belongs to.
-              </p>
-            ) : (
-              <p className="mt-1 flex items-center gap-1.5 text-[var(--card-muted)]">
-                <span className="flex gap-1" aria-hidden="true">
-                  {COMPLEXITY_COLOR_STOPS.light.map((color) => (
-                    <span
-                      key={color}
-                      className="inline-block h-3 w-3 rounded-full"
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                </span>
-                Complexity score, low to high; grey files are unmeasured.
-              </p>
-            )}
-            <p className="mt-3 font-medium">Node size</p>
-            <p className="mt-1 text-[var(--card-muted)]">
-              {overlay.sizeBy === 'imports'
-                ? 'Imports in plus out, bounded; structure nodes stay fixed.'
-                : 'Complexity score, bounded; unmeasured files fall back to imports.'}
-            </p>
-            <p className="mt-3 font-medium">Edges</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[var(--card-muted)]">
-              <li>imports — a file imports another file</li>
-              <li>depends_on — a package dependency</li>
-              <li>contains — a folder contains a node (Folders on)</li>
-            </ul>
-          </section>
+
+        {showCameraInline && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Zoom in"
+              onClick={onZoomIn}
+              className={ACTION_BUTTON_CLASS}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              aria-label="Zoom out"
+              onClick={onZoomOut}
+              className={ACTION_BUTTON_CLASS}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              aria-label="Focus selection"
+              disabled={selectedNodeId === null}
+              onClick={onFocusSelection}
+              className={ACTION_BUTTON_CLASS}
+            >
+              Focus selection
+            </button>
+          </div>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" aria-label="Zoom in" onClick={onZoomIn} className={cameraButtonClass}>
-          +
-        </button>
-        <button
-          type="button"
-          aria-label="Zoom out"
-          onClick={onZoomOut}
-          className={cameraButtonClass}
+      {/* Anchored outside the scrollable strip so desktop and mobile never clip the popover. */}
+      {legendOpen && (
+        <section
+          ref={legendRef}
+          id="graph-legend"
+          aria-label="Graph legend"
+          className="absolute top-full right-3 z-30 mt-1.5 w-[300px] max-w-[calc(100vw-24px)] rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-3.5 text-sm text-[var(--wb-ink)] shadow-[var(--shadow)]"
         >
-          −
-        </button>
-        <button
-          type="button"
-          aria-label="Focus selection"
-          disabled={selectedNodeId === null}
-          onClick={onFocusSelection}
-          className={cameraButtonClass}
-        >
-          Focus selection
-        </button>
-        <button
-          type="button"
-          aria-label="Fit view"
-          onClick={onFitView}
-          className={cameraButtonClass}
-        >
-          Fit view
-        </button>
-        <button
-          type="button"
-          aria-label="Reset view"
-          onClick={onReset}
-          className={cameraButtonClass}
-        >
-          Reset
-        </button>
-      </div>
+          <p className="font-semibold">Node color</p>
+          {overlay.colorBy === 'community' ? (
+            <p className="mt-1 flex items-center gap-2 text-[var(--wb-muted)]">
+              <span className="flex shrink-0 gap-1" aria-hidden="true">
+                {communitySwatches.map((color) => (
+                  <span
+                    key={color}
+                    className="inline-block h-3 w-3 rounded-full"
+                    style={{ backgroundColor: color }}
+                  />
+                ))}
+              </span>
+              Community cluster each file belongs to.
+            </p>
+          ) : (
+            <p className="mt-1 flex items-center gap-2 text-[var(--wb-muted)]">
+              <span className="flex shrink-0 gap-1" aria-hidden="true">
+                {complexitySwatches.map((color) => (
+                  <span
+                    key={color}
+                    className="inline-block h-3 w-3 rounded-full"
+                    style={{ backgroundColor: color }}
+                  />
+                ))}
+              </span>
+              Complexity score, low to high; grey files are unmeasured.
+            </p>
+          )}
+          <p className="mt-3 font-semibold">Node size</p>
+          <p className="mt-1 text-[var(--wb-muted)]">
+            {overlay.sizeBy === 'imports'
+              ? 'Imports in plus out, bounded; structure nodes stay fixed.'
+              : 'Complexity score, bounded; unmeasured files fall back to imports.'}
+          </p>
+          <p className="mt-3 font-semibold">Edges</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[var(--wb-muted)]">
+            <li>imports: a file imports another file</li>
+            <li>depends_on: a package dependency</li>
+            <li>contains: a folder contains a node (Folders on)</li>
+          </ul>
+        </section>
+      )}
     </section>
   );
 }

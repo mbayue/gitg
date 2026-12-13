@@ -9,6 +9,7 @@ import {
   fadedColor,
   isEdgeVisible,
   isNodeVisible,
+  nodeColor,
   nodeSize,
   nodesByKey,
   parseGraphBody,
@@ -239,5 +240,12 @@ describe('theme-aware edge palette and fading', () => {
     expect(fadedColor('#000000', 'dark')).toBe('#0b161e');
     expect(fadedColor('not-a-color', 'dark')).toBe('#0f1f2a');
     expect(fadedColor('not-a-color', 'light')).toBe('#dbe4e8');
+  });
+
+  it('uses luminous community and structure colors in dark theme while preserving light defaults', () => {
+    expect(communityColor(0, 'light')).not.toBe(communityColor(0, 'dark'));
+    expect(communityColor(12, 'dark')).toBe(communityColor(0, 'dark'));
+    expect(nodeColor(node('pkg-app', 'package', 'pkg-app'), 'light')).toBe('#334155');
+    expect(nodeColor(node('pkg-app', 'package', 'pkg-app'), 'dark')).toBe('#cbd5e1');
   });
 });

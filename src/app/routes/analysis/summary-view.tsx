@@ -28,10 +28,13 @@ export function SummaryPanel({ view }: { readonly view: AnalysisView }): ReactNo
   const completed = formatCompletedAt(model.completedAt);
 
   return (
-    <Card>
-      <h2 className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]">
+    <Card className="fit:flex fit:min-h-0 fit:flex-col">
+      <h1
+        translate="no"
+        className="mb-1 text-display font-semibold tracking-[-0.02em] text-[var(--card-ink)] [overflow-wrap:anywhere]"
+      >
         {model.repository}
-      </h2>
+      </h1>
 
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[var(--card-muted)] text-sm">
         <span className="[overflow-wrap:anywhere]">

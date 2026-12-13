@@ -81,7 +81,7 @@ export function visibleNodes(graph: ParsedGraph, filter: GraphFilter): readonly 
   return graph.nodes.filter((node) => isNodeVisible(node, filter));
 }
 
-/** Deterministic community palette; index wraps, so any count stays stable. */
+/** Deterministic community palette per theme; index wraps, so any count stays stable. */
 export const COMMUNITY_COLORS: readonly string[] = [
   '#0f766e',
   '#2563eb',
@@ -97,23 +97,42 @@ export const COMMUNITY_COLORS: readonly string[] = [
   '#a16207',
 ];
 
+export const COMMUNITY_COLORS_BY_THEME: Record<GraphTheme, readonly string[]> = {
+  light: COMMUNITY_COLORS,
+  dark: [
+    '#2dd4bf',
+    '#60a5fa',
+    '#f59e0b',
+    '#a78bfa',
+    '#f472b6',
+    '#38bdf8',
+    '#a3e635',
+    '#e879f9',
+    '#fb923c',
+    '#34d399',
+    '#818cf8',
+    '#facc15',
+  ],
+};
+
 export const UNCLUSTERED_COLOR = '#64748b';
 
-export function communityColor(community: number | undefined): string {
+export function communityColor(community: number | undefined, theme: GraphTheme = 'light'): string {
   if (community === undefined || !Number.isFinite(community)) return UNCLUSTERED_COLOR;
-  const index = Math.abs(Math.trunc(community)) % COMMUNITY_COLORS.length;
-  return COMMUNITY_COLORS[index] ?? UNCLUSTERED_COLOR;
+  const palette = COMMUNITY_COLORS_BY_THEME[theme];
+  const index = Math.abs(Math.trunc(community)) % palette.length;
+  return palette[index] ?? UNCLUSTERED_COLOR;
 }
 
-/** Node fill: files by `Community`, structure nodes in quiet neutrals. */
-export function nodeColor(node: StoredGraphNode): string {
+/** Node fill: files by `Community`, structure nodes in crisp per-theme architectural neutrals. */
+export function nodeColor(node: StoredGraphNode, theme: GraphTheme = 'light'): string {
   switch (node.attributes.kind) {
     case 'file':
-      return communityColor(node.attributes.community);
+      return communityColor(node.attributes.community, theme);
     case 'package':
-      return '#334155';
+      return theme === 'dark' ? '#cbd5e1' : '#334155';
     case 'repo':
-      return '#0f172a';
+      return theme === 'dark' ? '#e2e8f0' : '#0f172a';
     case 'folder':
       return '#94a3b8';
   }

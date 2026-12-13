@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { analyzeMockRepository } from './helpers';
 import {
   completedAnalysis,
   FIXTURE_ANALYSIS_ID,
@@ -149,6 +150,20 @@ test.describe('keyboard and focus', () => {
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('Back to search');
+    expectAllIndicated(focused);
+  });
+
+  test('the graph workspace reaches toolbar and Ask controls by keyboard with visible focus rings', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+    await page.goto(`/analyses/${analysis.id}`);
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+
+    const focused = await collectFocus(page, 10);
+    expect(names(focused)).toContain('← New analysis');
+    expect(names(focused).join(' | ')).toContain('Search files and packages');
     expectAllIndicated(focused);
   });
 });
@@ -332,5 +347,81 @@ test.describe('layout and contrast', () => {
       expect(ratios.main, `${theme} main text`).toBeGreaterThanOrEqual(4.5);
       expect(ratios.muted, `${theme} muted text`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test('workbench panel ink and muted text meet 4.5:1 in both themes on the graph workspace', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await eachTheme(page, `/analyses/${analysis.id}`, async (theme) => {
+      await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+      const ratios = await page.evaluate(() => {
+        const parse = (value: string): [number, number, number, number] => {
+          const numbers = value.match(/[\d.]+/g)?.map(Number) ?? [];
+          return [numbers[0] ?? 0, numbers[1] ?? 0, numbers[2] ?? 0, numbers[3] ?? 1];
+        };
+        const luminance = ([r, g, b]: [number, number, number]): number => {
+          const linear = (channel: number): number => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+        };
+        const composite = (
+          [r, g, b, a]: [number, number, number, number],
+          background: [number, number, number],
+        ): [number, number, number] => [
+          r * a + background[0] * (1 - a),
+          g * a + background[1] * (1 - a),
+          b * a + background[2] * (1 - a),
+        ];
+        const ratio = (
+          foreground: [number, number, number],
+          background: [number, number, number],
+        ): number => {
+          const first = luminance(foreground);
+          const second = luminance(background);
+          return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+        };
+        const pageBase = parse(getComputedStyle(document.body).backgroundColor).slice(0, 3) as [
+          number,
+          number,
+          number,
+        ];
+        const surfaceFor = (element: Element): string => {
+          let node: Element | null = element;
+          while (node !== null) {
+            const background = getComputedStyle(node).backgroundColor;
+            if (background !== 'rgba(0, 0, 0, 0)' && background !== 'transparent')
+              return background;
+            node = node.parentElement;
+          }
+          return 'rgb(255, 255, 255)';
+        };
+        const measure = (element: Element): number => {
+          const foreground = parse(getComputedStyle(element).color).slice(0, 3) as [
+            number,
+            number,
+            number,
+          ];
+          const background = composite(
+            parse(surfaceFor(element)) as [number, number, number, number],
+            pageBase,
+          );
+          return ratio(foreground, background);
+        };
+        const heading = document.querySelector('h1');
+        const counter = document.querySelector('#ask-count');
+        return {
+          heading: heading === null ? 0 : measure(heading),
+          counter: counter === null ? 0 : measure(counter),
+        };
+      });
+
+      expect(ratios.heading, `${theme} workbench ink`).toBeGreaterThanOrEqual(4.5);
+      expect(ratios.counter, `${theme} workbench muted`).toBeGreaterThanOrEqual(4.5);
+    });
   });
 });

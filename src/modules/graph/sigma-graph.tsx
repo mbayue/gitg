@@ -240,12 +240,13 @@ export const SigmaGraph = forwardRef<
           return { ...data, visibility: 'hidden' };
         }
         const themed = {
-          labelColor: visual.theme === 'dark' ? '#e9f1f2' : '#17181a',
-          labelSize: 11,
+          labelColor: visual.theme === 'dark' ? '#eef5f6' : '#0f1d24',
+          labelSize: 12,
+          labelFont: '"Inter Variable", Inter, system-ui, sans-serif',
           labelPosition: 'below' as const,
-          backdropColor: visual.theme === 'dark' ? '#10222d' : '#ffffff',
+          backdropColor: visual.theme === 'dark' ? '#0c1b26' : '#ffffff',
           backdropBorderColor:
-            visual.theme === 'dark' ? 'rgba(45, 212, 191, 0.45)' : 'rgba(15, 118, 110, 0.35)',
+            visual.theme === 'dark' ? 'rgba(45, 212, 191, 0.55)' : 'rgba(15, 118, 110, 0.45)',
           backdropBorderWidth: 1,
           backdropCornerRadius: 6,
           backdropPadding: 6,

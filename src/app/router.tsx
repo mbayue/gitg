@@ -13,6 +13,7 @@ import { SkyCanvas } from '@/modules/sky';
 import { AnalysisScreen } from './routes/analysis-screen';
 import { EntryScreen } from './routes/entry-screen';
 import { NotFoundScreen } from './routes/not-found-screen';
+import { ShellModeProvider, useShellModeValue } from './shell-mode';
 import { SiteHeader } from './site-header';
 
 /**
@@ -24,13 +25,23 @@ import { SiteHeader } from './site-header';
  * Each screen owns its entrance stagger through the motion module's public
  * primitives, so the shell stays a plain frame.
  */
-function Shell(): ReactNode {
+function ShellFrame(): ReactNode {
+  const mode = useShellModeValue();
+
   return (
     <>
-      <SkyCanvas />
-      <SiteHeader />
+      {mode === 'sky' && <SkyCanvas />}
+      {mode === 'sky' && <SiteHeader />}
       <Outlet />
     </>
+  );
+}
+
+function Shell(): ReactNode {
+  return (
+    <ShellModeProvider>
+      <ShellFrame />
+    </ShellModeProvider>
   );
 }
 

@@ -146,10 +146,12 @@ export function AskRail({
   view,
   graph = null,
   onFocusGraph,
+  onActivity,
 }: {
   readonly view: AnalysisView;
   readonly graph?: ParsedGraph | null;
   readonly onFocusGraph?: (request: GraphFocusRequest) => void;
+  readonly onActivity?: () => void;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
   const selectGraphNode = useGraphUiStore((state) => state.selectNode);
@@ -187,6 +189,7 @@ export function AskRail({
   const askLocal = useCallback(
     (asked: string, localProgram: string): void => {
       const id = nextId.current++;
+      onActivity?.();
       setNotice(null);
       setEntries((current) => [
         ...current,
@@ -194,7 +197,7 @@ export function AskRail({
       ]);
       announce(`Answer ready for “${asked}”.`);
     },
-    [announce],
+    [announce, onActivity],
   );
 
   const askTemplate = useCallback(
@@ -242,7 +245,9 @@ export function AskRail({
       controllersRef.current.get(id)?.abort();
       const controller = new AbortController();
       controllersRef.current.set(id, controller);
+      onActivity?.();
       setNotice(null);
+      announce(`Thinking about “${trimmed}”…`);
 
       if (replaceId === undefined) {
         setEntries((current) => [
@@ -296,17 +301,20 @@ export function AskRail({
             return;
           }
           update({ status: 'error', error: error.message });
+          announce(error.message);
           return;
         }
+        const fallback = 'Ask could not finish that answer. Try the question again.';
         update({
           status: 'error',
-          error: 'Ask could not finish that answer. Try the question again.',
+          error: fallback,
         });
+        announce(fallback);
       } finally {
         if (controllersRef.current.get(id) === controller) controllersRef.current.delete(id);
       }
     },
-    [announce, view.id],
+    [announce, onActivity, view.id],
   );
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
@@ -326,12 +334,12 @@ export function AskRail({
 
   if (hasToken) {
     return (
-      <aside aria-label="Ask gitg" className="flex h-full flex-col">
-        <p className="text-[var(--card-muted)] text-sm">
+      <aside aria-label="Ask gitg" className="@container flex h-full min-h-0 flex-col">
+        <p className="rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 py-3 text-sm text-[var(--wb-muted)]">
           Ask gitg is public-only, so it is hidden while a GitHub token is in use. The graph still
           works.
         </p>
-        <span aria-live="polite" className="sr-only">
+        <span aria-live="polite" aria-atomic="true" className="sr-only">
           {live}
         </span>
       </aside>
@@ -339,27 +347,29 @@ export function AskRail({
   }
 
   return (
-    <aside aria-label="Ask gitg" className="flex h-full min-h-0 flex-col">
+    <aside aria-label="Ask gitg" className="@container flex h-full min-h-0 flex-col">
       <form onSubmit={onSubmit} className="flex gap-2">
         <label className="sr-only" htmlFor="ask-question">
           Ask a question about this analysis
         </label>
         <input
           id="ask-question"
+          name="question"
           type="text"
           value={question}
           maxLength={MAX_QUESTION_LENGTH}
+          autoComplete="off"
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about this repository…"
           aria-describedby="ask-count"
-          className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--card-line)] bg-[var(--field)] px-3.5 py-2.5 text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
+          className="min-h-11 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 py-2 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
         />
         {streaming ? (
           <button
             type="button"
             onClick={onCancel}
             aria-label="Stop answering"
-            className="min-h-11 rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-4 font-medium text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+            className="min-h-11 shrink-0 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-4 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]"
           >
             Stop
           </button>
@@ -367,26 +377,24 @@ export function AskRail({
           <button
             type="submit"
             disabled={question.trim().length === 0}
-            className="min-h-11 rounded-full bg-[var(--accent)] px-4 font-medium text-[var(--accent-ink)] transition-[opacity] duration-[140ms] ease-[var(--ease)] disabled:opacity-50"
+            className="min-h-11 shrink-0 rounded-[var(--radius-sm)] bg-[var(--wb-accent)] px-4 text-sm font-medium text-[var(--wb-accent-ink)] transition-[opacity] duration-[140ms] ease-[var(--ease)] disabled:opacity-50"
           >
             Ask
           </button>
         )}
       </form>
-      <p id="ask-count" className="mt-1.5 text-right text-xs tabular-nums">
-        <span className="inline-block rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-2 py-0.5 text-[var(--fg)]">
-          {question.length}/{MAX_QUESTION_LENGTH}
-        </span>
+      <p id="ask-count" className="mt-1.5 text-right text-sm text-[var(--wb-muted)] tabular-nums">
+        {question.length}/{MAX_QUESTION_LENGTH}
       </p>
 
       {starters.length > 0 && (
-        <ul className="mt-3 flex flex-wrap gap-2" aria-label="Suggested questions">
+        <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Suggested questions">
           {starters.map((starter) => (
             <li key={starter.kind}>
               <button
                 type="button"
                 onClick={() => askLocal(starter.question, programForKind(starter.kind))}
-                className="inline-flex min-h-11 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-[var(--card-ink)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+                className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
               >
                 {starter.question}
               </button>
@@ -398,38 +406,47 @@ export function AskRail({
       {notice !== null && (
         <p
           role="alert"
-          className="mt-3 rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3.5 py-3 text-[var(--warn)] text-sm"
+          className="mt-3 rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--warn-soft)] px-3.5 py-3 text-sm text-[var(--warn)]"
         >
           {notice.message}
         </p>
       )}
 
-      <div ref={scrollRef} className="mt-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+      <div
+        ref={scrollRef}
+        className="mt-3 min-h-0 flex-1 divide-y divide-[var(--wb-line)] overflow-y-auto overscroll-contain pr-1"
+      >
         {entries.map((entry) => (
           <article
             key={entry.id}
             aria-label={`Answer: ${entry.question}`}
-            className="rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3"
+            className="py-3.5 first:pt-0"
           >
-            <p className="text-[var(--card-muted)] text-xs">
+            <p className="text-sm text-[var(--wb-muted)]">
               {entry.source === 'gitg' ? 'Written by gitg' : 'Written by the model'}
             </p>
-            <h3 className="font-medium text-[var(--card-ink)] [overflow-wrap:anywhere]">
+            <h3 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
               {entry.question}
             </h3>
             {entry.status === 'streaming' && (
-              <p className="mt-1 text-[var(--card-muted)] text-sm">Thinking…</p>
+              <p className="mt-1.5 flex items-center gap-2 text-sm text-[var(--wb-muted)]">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-2 w-2 rounded-full bg-[var(--wb-accent)] animate-pulse motion-reduce:animate-none"
+                />
+                Thinking…
+              </p>
             )}
             {entry.status === 'cancelled' && (
-              <p className="mt-1 text-[var(--card-muted)] text-sm">Answer stopped.</p>
+              <p className="mt-1.5 text-sm text-[var(--wb-muted)]">Answer stopped.</p>
             )}
             {entry.status === 'error' && (
-              <div className="mt-1">
-                <p className="text-[var(--danger)] text-sm">{entry.error}</p>
+              <div className="mt-1.5">
+                <p className="text-sm text-[var(--danger)]">{entry.error}</p>
                 <button
                   type="button"
                   onClick={() => void ask(entry.question, entry.id)}
-                  className="mt-2 inline-flex min-h-11 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-[var(--card-ink)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+                  className="mt-2 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
                 >
                   Try again
                 </button>
@@ -454,11 +471,14 @@ export function AskRail({
                   />
                 </AnswerFactsProvider>
                 {entry.status === 'ready' && (
-                  <details className="mt-2 text-[var(--card-muted)] text-xs">
+                  <details className="mt-2 text-sm text-[var(--wb-muted)]">
                     <summary className="inline-flex min-h-11 cursor-pointer items-center">
                       Show the program
                     </summary>
-                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] bg-[var(--accent-soft)] p-2 text-[var(--card-ink)]">
+                    <pre
+                      translate="no"
+                      className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] p-2.5 text-sm text-[var(--wb-ink)]"
+                    >
                       {entry.program}
                     </pre>
                   </details>
@@ -468,14 +488,14 @@ export function AskRail({
           </article>
         ))}
         {entries.length === 0 && notice === null && (
-          <p className="text-[var(--card-muted)] text-sm">
+          <p className="py-1 text-sm text-[var(--wb-muted)]">
             Ask about counts, packages, dependencies or diagnostics. Answers read every fact from
             the stored analysis.
           </p>
         )}
       </div>
 
-      <span aria-live="polite" className="sr-only">
+      <span aria-live="polite" aria-atomic="true" className="sr-only">
         {live}
       </span>
     </aside>

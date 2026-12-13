@@ -13,6 +13,7 @@ export {
   buildDisplayGraph,
   type CameraTarget,
   COMMUNITY_COLORS,
+  COMMUNITY_COLORS_BY_THEME,
   communityColor,
   DEFAULT_EDGE_TYPES,
   DEFAULT_NODE_KINDS,

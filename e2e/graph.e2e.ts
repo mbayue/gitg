@@ -132,16 +132,46 @@ test.describe('graph workspace', () => {
   test('opens into the graph, toggles to summary, and answers in the rail', async ({
     page,
     request,
-  }) => {
+  }, testInfo) => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
 
-    // The completed analysis lands on the graph, not a text summary.
+    // The completed analysis lands on the graph, with no sky backdrop.
     const graphSurface = page.locator('[data-graph-nodes]');
     await expect(graphSurface).toBeVisible();
+    await expect(page.getByTestId('sky')).toHaveCount(0);
     const nodeCount = Number(await graphSurface.getAttribute('data-graph-nodes'));
     expect(nodeCount).toBeGreaterThan(0);
+
+    if (testInfo.project.name === 'desktop') {
+      const stageBox = await graphSurface.boundingBox();
+      expect(stageBox?.height ?? 0).toBeGreaterThanOrEqual(650);
+      const separator = page.getByRole('separator', {
+        name: 'Resize graph and inspector panels',
+      });
+      await expect(separator).toBeVisible();
+      const beforeWidth = stageBox?.width ?? 0;
+      await separator.focus();
+      await page.keyboard.press('ArrowLeft');
+      await expect
+        .poll(async () => (await graphSurface.boundingBox())?.width ?? beforeWidth)
+        .toBeLessThan(beforeWidth);
+      await page.keyboard.press('ArrowRight');
+    } else {
+      const sheet = page.getByRole('region', { name: 'Workspace sheet' });
+      await expect(sheet).toHaveAttribute('data-sheet-detent', 'peek');
+      await page.getByRole('button', { name: 'Expand panel' }).click();
+      await expect(sheet).toHaveAttribute('data-sheet-detent', 'expanded');
+      const expandedGraphBox = await graphSurface.boundingBox();
+      expect(expandedGraphBox?.height ?? 0).toBeGreaterThanOrEqual(180);
+      const expandedOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(expandedOverflow).toBeLessThanOrEqual(0);
+      await page.getByRole('button', { name: 'Collapse panel' }).click();
+      await expect(sheet).toHaveAttribute('data-sheet-detent', 'peek');
+    }
 
     // Real rendering, not just data attributes: the composited screenshot of
     // the surface contains node/edge pixels unlike the card background.
@@ -229,6 +259,7 @@ test.describe('graph workspace', () => {
     await page.goto(`/analyses/${analysis.id}?view=summary`);
 
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page.getByTestId('sky')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(
       'aria-current',
       'page',

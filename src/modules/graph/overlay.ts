@@ -146,7 +146,9 @@ export function complexityColor(
 ): string {
   const t = normalizedComplexity(node, range);
   if (t === null) {
-    return node.attributes.kind === 'file' ? COMPLEXITY_MISSING_COLORS[theme] : nodeColor(node);
+    return node.attributes.kind === 'file'
+      ? COMPLEXITY_MISSING_COLORS[theme]
+      : nodeColor(node, theme);
   }
   const stops = COMPLEXITY_COLOR_STOPS[theme];
   const first = stops[0] ?? '#64748b';
@@ -169,7 +171,9 @@ export function overlayNodeColor(
   theme: GraphTheme,
   range?: ComplexityRange | null,
 ): string {
-  return overlay.colorBy === 'complexity' ? complexityColor(node, theme, range) : nodeColor(node);
+  return overlay.colorBy === 'complexity'
+    ? complexityColor(node, theme, range)
+    : nodeColor(node, theme);
 }
 
 /** Node size under an `Overlay`: imports-bounded or complexity-bounded. */

@@ -12,8 +12,8 @@ import {
 } from '@/modules/graph';
 
 /**
- * The Node Inspector rail (Spec #67 story 12–15): instant deterministic facts
- * for the selected node — identity, `Package`/`Community` badges, recorded
+ * The Node Inspector rail (Spec #67 story 12-15): instant deterministic facts
+ * for the selected node — identity, package and community metadata, recorded
  * metrics only, clickable incoming/outgoing connections, and one-tap local
  * actions. Every click here resolves locally against the loaded `Graph`;
  * nothing in this component can issue an Ask request.
@@ -22,21 +22,13 @@ import {
 const MAX_DECLARED_DEPENDENCIES_SHOWN = 20;
 
 const ACTION_CLASS =
-  'inline-flex min-h-11 scroll-mt-24 items-center justify-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3.5 text-sm font-medium text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]';
-
-function Badge({ children }: { readonly children: ReactNode }): ReactNode {
-  return (
-    <span className="rounded-[var(--radius-sm)] bg-[var(--accent-soft)] px-2 py-1 text-xs font-medium text-[var(--card-ink)]">
-      {children}
-    </span>
-  );
-}
+  'inline-flex min-h-11 scroll-mt-24 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]';
 
 function Metric({ label, value }: { readonly label: string; readonly value: number }): ReactNode {
   return (
-    <div className="rounded-[var(--radius-sm)] bg-[var(--field)] px-2.5 py-2 text-center">
-      <dt className="text-[var(--card-muted)] text-xs">{label}</dt>
-      <dd className="font-semibold text-[var(--card-ink)] tabular-nums">{value}</dd>
+    <div className="bg-[var(--wb-surface)]/45 px-2.5 py-2">
+      <dt className="text-sm text-[var(--wb-muted)]">{label}</dt>
+      <dd className="text-body font-semibold text-[var(--wb-ink)] tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -52,29 +44,27 @@ function ConnectionList({
 }): ReactNode {
   return (
     <div>
-      <h3 className="text-[var(--card-muted)] text-xs font-medium">
+      <h3 className="text-sm font-medium text-[var(--wb-muted)]">
         {heading} ({connections.length})
       </h3>
       {connections.length === 0 ? (
-        <p className="mt-1.5 text-[var(--card-muted)] text-sm">None recorded.</p>
+        <p className="mt-1.5 text-sm text-[var(--wb-muted)]">None recorded.</p>
       ) : (
-        <ul className="mt-1.5 space-y-1.5">
+        <ul className="mt-1.5 divide-y divide-[var(--wb-line)] border-y border-[var(--wb-line)]">
           {connections.map((item) => (
             <li key={`${item.key}:${item.edgeType}`}>
               <button
                 type="button"
                 onClick={() => onSelect(item.key)}
-                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--card-line)] bg-[var(--pill)] px-3 py-2 text-left transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+                className="flex min-h-11 w-full items-center justify-between gap-2 px-1.5 py-2 text-left transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-accent-soft)]"
               >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-[var(--card-ink)]">
+                <span className="min-w-0" translate="no">
+                  <span className="block truncate text-sm font-medium text-[var(--wb-ink)]">
                     {item.label}
                   </span>
-                  <span className="block truncate text-xs text-[var(--card-muted)]">
-                    {item.path}
-                  </span>
+                  <span className="block truncate text-sm text-[var(--wb-muted)]">{item.path}</span>
                 </span>
-                <span className="shrink-0 text-xs text-[var(--card-muted)]">
+                <span className="shrink-0 text-sm text-[var(--wb-muted)]">
                   {item.edgeType}
                   {item.typeOnly ? ' · type-only' : ''}
                 </span>
@@ -162,8 +152,13 @@ export function NodeInspector({
     <section aria-label="Node inspector">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="truncate font-semibold text-[var(--card-ink)]">{inspection.label}</h2>
-          <p className="mt-0.5 text-[var(--card-muted)] text-xs [overflow-wrap:anywhere]">
+          <h2 translate="no" className="truncate text-body font-semibold text-[var(--wb-ink)]">
+            {inspection.label}
+          </h2>
+          <p
+            translate="no"
+            className="mt-0.5 text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere]"
+          >
             {inspection.path || inspection.kind}
           </p>
         </div>
@@ -171,30 +166,42 @@ export function NodeInspector({
           type="button"
           aria-label="Close inspector"
           onClick={close}
-          className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-sm text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+          className="inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
         >
           Close
         </button>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        <Badge>{inspection.kind}</Badge>
-        {inspection.fileClass !== undefined && <Badge>{inspection.fileClass}</Badge>}
+      {/* Plain typographic metadata strip instead of decorative badge pills. */}
+      <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--wb-muted)]">
+        <span className="font-medium text-[var(--wb-ink)]">{inspection.kind}</span>
+        {inspection.fileClass !== undefined && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>{inspection.fileClass}</span>
+          </>
+        )}
         {inspection.packages.map((pkg) => (
-          <Badge key={pkg.manifestPath}>Package: {pkg.name ?? pkg.manifestPath}</Badge>
+          <span key={pkg.manifestPath} className="inline-flex items-center gap-2">
+            <span aria-hidden="true">·</span>
+            <span translate="no">Package: {pkg.name ?? pkg.manifestPath}</span>
+          </span>
         ))}
         {inspection.community !== undefined && (
-          <Badge>
-            Community {inspection.community}
-            {inspection.communityFileCount === undefined
-              ? ''
-              : ` · ${inspection.communityFileCount} files`}
-          </Badge>
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true">·</span>
+            <span>
+              Community {inspection.community}
+              {inspection.communityFileCount === undefined
+                ? ''
+                : ` (${inspection.communityFileCount} files)`}
+            </span>
+          </span>
         )}
-      </div>
+      </p>
 
       {metrics.length > 0 && (
-        <dl className="mt-3 grid grid-cols-3 gap-1.5">
+        <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-line)]">
           {metrics.map((metric) => (
             <Metric key={metric.label} label={metric.label} value={metric.value} />
           ))}
@@ -244,23 +251,24 @@ export function NodeInspector({
 
       {shownDependencies.length > 0 && (
         <div className="mt-4">
-          <h3 className="text-[var(--card-muted)] text-xs font-medium">
+          <h3 className="text-sm font-medium text-[var(--wb-muted)]">
             Declared dependencies ({inspection.declaredDependencies.length})
           </h3>
-          <ul className="mt-1.5 space-y-1 text-sm text-[var(--card-ink)]">
+          <ul className="mt-1.5 divide-y divide-[var(--wb-line)] border-y border-[var(--wb-line)] text-sm text-[var(--wb-ink)]">
             {shownDependencies.map((dependency) => (
               <li
                 key={`${dependency.manifestPath}:${dependency.name}:${dependency.kind}`}
-                className="[overflow-wrap:anywhere]"
+                translate="no"
+                className="py-1.5 [overflow-wrap:anywhere]"
               >
                 {dependency.name}
                 {dependency.versionSpec !== undefined ? ` ${dependency.versionSpec}` : ''}
-                <span className="text-[var(--card-muted)]"> · {dependency.kind}</span>
+                <span className="text-[var(--wb-muted)]"> · {dependency.kind}</span>
               </li>
             ))}
           </ul>
           {hiddenDependencyCount > 0 && (
-            <p className="mt-1 text-[var(--card-muted)] text-xs">+{hiddenDependencyCount} more</p>
+            <p className="mt-1.5 text-sm text-[var(--wb-muted)]">+{hiddenDependencyCount} more</p>
           )}
         </div>
       )}

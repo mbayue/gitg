@@ -120,41 +120,48 @@ export function HubFilesTableView({
       {window.total === 0 ? (
         <EmptyState>No files match this filter.</EmptyState>
       ) : (
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="text-[var(--card-muted)]">
-              <HeadCell>File</HeadCell>
-              <HeadCell hiddenInNarrow>Path</HeadCell>
-              <HeadCell alignRight>Imported by</HeadCell>
-              <HeadCell alignRight>Imports</HeadCell>
-              <HeadCell hiddenInNarrow alignRight>
-                Community
-              </HeadCell>
-            </tr>
-          </thead>
-          <tbody>
-            {window.rows.map((row) => (
-              <GraphRow
-                key={row.nodeId}
-                label={`Select ${row.path}`}
-                onAction={() => focusHubRow(facts, row)}
-              >
-                <Cell strong>
-                  {row.label}
-                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-xs @md:hidden">
-                    {row.path}
-                  </span>
-                </Cell>
-                <Cell hiddenInNarrow>{row.path}</Cell>
-                <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
-                <Cell alignRight>{row.importsOut.toLocaleString()}</Cell>
-                <Cell hiddenInNarrow alignRight>
-                  {row.community === undefined ? '—' : row.community}
-                </Cell>
-              </GraphRow>
-            ))}
-          </tbody>
-        </table>
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell>File</HeadCell>
+                <HeadCell hiddenInNarrow>Path</HeadCell>
+                <HeadCell alignRight>Imported by</HeadCell>
+                <HeadCell alignRight>Imports</HeadCell>
+                <HeadCell hiddenInNarrow alignRight>
+                  Community
+                </HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {window.rows.map((row) => (
+                <GraphRow
+                  key={row.nodeId}
+                  label={`Select ${row.path}`}
+                  onAction={() => focusHubRow(facts, row)}
+                >
+                  <Cell strong>
+                    <span translate="no">{row.label}</span>
+                    <span
+                      translate="no"
+                      className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                    >
+                      {row.path}
+                    </span>
+                  </Cell>
+                  <Cell hiddenInNarrow>
+                    <span translate="no">{row.path}</span>
+                  </Cell>
+                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
+                  <Cell alignRight>{row.importsOut.toLocaleString()}</Cell>
+                  <Cell hiddenInNarrow alignRight>
+                    {row.community === undefined ? '—' : row.community}
+                  </Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -201,35 +208,42 @@ export function BlastRadiusTableView({
       {result.total === 0 ? (
         <EmptyState>No other files import it, even indirectly.</EmptyState>
       ) : (
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="text-[var(--card-muted)]">
-              <HeadCell alignRight>Hop</HeadCell>
-              <HeadCell>File</HeadCell>
-              <HeadCell hiddenInNarrow>Path</HeadCell>
-              <HeadCell alignRight>Imported by</HeadCell>
-            </tr>
-          </thead>
-          <tbody>
-            {window.rows.map((row) => (
-              <GraphRow
-                key={row.nodeId}
-                label={`Select ${row.path}`}
-                onAction={() => focusBlastRow(facts, row)}
-              >
-                <Cell alignRight>{row.hop}</Cell>
-                <Cell strong>
-                  {row.label}
-                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-xs @md:hidden">
-                    {row.path}
-                  </span>
-                </Cell>
-                <Cell hiddenInNarrow>{row.path}</Cell>
-                <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
-              </GraphRow>
-            ))}
-          </tbody>
-        </table>
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell alignRight>Hop</HeadCell>
+                <HeadCell>File</HeadCell>
+                <HeadCell hiddenInNarrow>Path</HeadCell>
+                <HeadCell alignRight>Imported by</HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {window.rows.map((row) => (
+                <GraphRow
+                  key={row.nodeId}
+                  label={`Select ${row.path}`}
+                  onAction={() => focusBlastRow(facts, row)}
+                >
+                  <Cell alignRight>{row.hop}</Cell>
+                  <Cell strong>
+                    <span translate="no">{row.label}</span>
+                    <span
+                      translate="no"
+                      className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                    >
+                      {row.path}
+                    </span>
+                  </Cell>
+                  <Cell hiddenInNarrow>
+                    <span translate="no">{row.path}</span>
+                  </Cell>
+                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -256,30 +270,34 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
       {window.total === 0 ? (
         <EmptyState>No communities were recorded in this graph.</EmptyState>
       ) : (
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="text-[var(--card-muted)]">
-              <HeadCell>Community</HeadCell>
-              <HeadCell alignRight>Files</HeadCell>
-              <HeadCell>Hub file</HeadCell>
-              <HeadCell hiddenInNarrow>Top kinds</HeadCell>
-            </tr>
-          </thead>
-          <tbody>
-            {window.rows.map((row) => (
-              <GraphRow
-                key={row.community}
-                label={`Focus community ${row.community}`}
-                onAction={() => focusCommunityRow(facts, row)}
-              >
-                <Cell strong>Community {row.community}</Cell>
-                <Cell alignRight>{row.fileCount.toLocaleString()}</Cell>
-                <Cell>{row.hubLabel}</Cell>
-                <Cell hiddenInNarrow>{row.topFileClasses.join(', ')}</Cell>
-              </GraphRow>
-            ))}
-          </tbody>
-        </table>
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell>Community</HeadCell>
+                <HeadCell alignRight>Files</HeadCell>
+                <HeadCell>Hub file</HeadCell>
+                <HeadCell hiddenInNarrow>Top kinds</HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {window.rows.map((row) => (
+                <GraphRow
+                  key={row.community}
+                  label={`Focus community ${row.community}`}
+                  onAction={() => focusCommunityRow(facts, row)}
+                >
+                  <Cell strong>Community {row.community}</Cell>
+                  <Cell alignRight>{row.fileCount.toLocaleString()}</Cell>
+                  <Cell>
+                    <span translate="no">{row.hubLabel}</span>
+                  </Cell>
+                  <Cell hiddenInNarrow>{row.topFileClasses.join(', ')}</Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -299,38 +317,40 @@ export function FileKindBreakdownView(): ReactNode {
       {rows.length === 0 ? (
         <EmptyState>No files were recorded in this graph.</EmptyState>
       ) : (
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="text-[var(--card-muted)]">
-              <HeadCell>Kind</HeadCell>
-              <HeadCell alignRight>Files</HeadCell>
-              <HeadCell hiddenInNarrow>Share</HeadCell>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <GraphRow
-                key={row.fileClass}
-                label={`Focus ${row.fileClass} files`}
-                onAction={() => focusFileKindRow(facts, row)}
-              >
-                <Cell strong>{row.fileClass}</Cell>
-                <Cell alignRight>{row.count.toLocaleString()}</Cell>
-                <Cell hiddenInNarrow>
-                  <span className="flex items-center gap-2">
-                    <span className="h-2 w-24 overflow-hidden rounded-full bg-[var(--field)]">
-                      <span
-                        className="block h-full rounded-full bg-[var(--accent)]"
-                        style={{ width: `${row.share}%` }}
-                      />
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell>Kind</HeadCell>
+                <HeadCell alignRight>Files</HeadCell>
+                <HeadCell hiddenInNarrow>Share</HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <GraphRow
+                  key={row.fileClass}
+                  label={`Focus ${row.fileClass} files`}
+                  onAction={() => focusFileKindRow(facts, row)}
+                >
+                  <Cell strong>{row.fileClass}</Cell>
+                  <Cell alignRight>{row.count.toLocaleString()}</Cell>
+                  <Cell hiddenInNarrow>
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-24 overflow-hidden rounded-full bg-[var(--field)]">
+                        <span
+                          className="block h-full rounded-full bg-[var(--accent)]"
+                          style={{ width: `${row.share}%` }}
+                        />
+                      </span>
+                      <span className="tabular-nums">{row.share}%</span>
                     </span>
-                    <span className="tabular-nums">{row.share}%</span>
-                  </span>
-                </Cell>
-              </GraphRow>
-            ))}
-          </tbody>
-        </table>
+                  </Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
