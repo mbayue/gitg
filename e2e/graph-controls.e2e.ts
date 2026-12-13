@@ -101,18 +101,22 @@ test.describe('graph controls', () => {
           | (HTMLDivElement & {
               __gitgSigma?: {
                 getCamera(): { x: number; y: number };
-                getGraph(): { getNodeAttributes(k: string): { x: number; y: number } };
+                getGraph(): {
+                  hasNode(k: string): boolean;
+                  getNodeAttributes(k: string): { x: number; y: number };
+                };
+                graphToFramedGraph(point: { x: number; y: number }): { x: number; y: number };
               };
             })
           | null;
         const sigma = host?.__gitgSigma;
-        if (sigma === undefined) return null;
+        if (sigma === undefined || !sigma.getGraph().hasNode(key)) return null;
         const camera = sigma.getCamera();
-        const node = sigma.getGraph().getNodeAttributes(key);
-        return { dx: Math.abs(camera.x - node.x), dy: Math.abs(camera.y - node.y) };
+        const framed = sigma.graphToFramedGraph(sigma.getGraph().getNodeAttributes(key));
+        return { dx: Math.abs(camera.x - framed.x), dy: Math.abs(camera.y - framed.y) };
       }, appKey);
-    await expect.poll(async () => (await flyDelta())?.dx).toBeLessThan(1);
-    await expect.poll(async () => (await flyDelta())?.dy).toBeLessThan(1);
+    await expect.poll(async () => (await flyDelta())?.dx).toBeLessThan(0.05);
+    await expect.poll(async () => (await flyDelta())?.dy).toBeLessThan(0.05);
 
     // Zoom in shrinks the camera ratio; fit view restores the framing.
     const before = await cameraState(page);

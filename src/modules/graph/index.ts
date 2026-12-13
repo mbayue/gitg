@@ -11,6 +11,7 @@ export {
   ALL_NODE_KINDS,
   assignCommunityRingCoordinates,
   buildDisplayGraph,
+  type CameraTarget,
   COMMUNITY_COLORS,
   communityColor,
   DEFAULT_EDGE_TYPES,
@@ -20,6 +21,7 @@ export {
   edgeBaseSize,
   edgesByKey,
   fadedColor,
+  framedCameraTarget,
   type GraphEdgeType,
   type GraphFilter,
   type GraphNodeKind,
@@ -29,6 +31,7 @@ export {
   highlightSets,
   isEdgeVisible,
   isNodeVisible,
+  isPristineCameraState,
   neighborsOf,
   nodeColor,
   nodeSize,
@@ -48,7 +51,6 @@ export {
   type FocusGraphResult,
   resolveFocusGraph,
 } from './focus';
-export {
 export {
   dependentsFocus,
   focusCommunityAction,

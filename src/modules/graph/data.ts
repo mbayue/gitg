@@ -350,3 +350,52 @@ export function highlightSets(graph: ParsedGraph, state: HighlightState): Highli
   }
   return { active: true, nodes: seed, edges };
 }
+
+export interface CameraTarget {
+  readonly x: number;
+  readonly y: number;
+  readonly ratio: number;
+}
+
+/**
+ * Center and zoom ratio in Sigma's `[0, 1] x [0, 1]` framed graph space
+ * enclosing every finite point with margin (`1.35 * span`, clamped to `0.2..1`),
+ * or `null` when no point is finite.
+ */
+export function framedCameraTarget(points: readonly RingCoordinate[]): CameraTarget | null {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  let found = false;
+  for (const point of points) {
+    if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) continue;
+    found = true;
+    if (point.x < minX) minX = point.x;
+    if (point.y < minY) minY = point.y;
+    if (point.x > maxX) maxX = point.x;
+    if (point.y > maxY) maxY = point.y;
+  }
+  if (!found) return null;
+  const span = Math.max(maxX - minX, maxY - minY);
+  return {
+    x: (minX + maxX) / 2,
+    y: (minY + maxY) / 2,
+    ratio: Math.min(1, Math.max(0.2, span * 1.35)),
+  };
+}
+
+/** True when a Sigma v4 camera sits at `DEFAULT_CAMERA_STATE` (`0.5, 0.5, ratio 1, angle 0`). */
+export function isPristineCameraState(camera: {
+  readonly x: number;
+  readonly y: number;
+  readonly ratio: number;
+  readonly angle: number;
+}): boolean {
+  return (
+    Math.abs(camera.x - 0.5) < 1e-6 &&
+    Math.abs(camera.y - 0.5) < 1e-6 &&
+    Math.abs(camera.ratio - 1) < 1e-6 &&
+    Math.abs(camera.angle) < 1e-6
+  );
+}

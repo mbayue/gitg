@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { buildDisplayGraph, highlightSets, parseGraphBody } from '@/modules/graph';
+import {
+  buildDisplayGraph,
+  framedCameraTarget,
+  highlightSets,
+  isPristineCameraState,
+  parseGraphBody,
+} from '@/modules/graph';
 import { FIXTURE } from './graph-data.test';
 
 const graph = parseGraphBody(FIXTURE);
@@ -87,5 +93,45 @@ describe('highlightSets', () => {
     expect(result.active).toBe(false);
     expect(result.nodes.size).toBe(0);
     expect(result.edges.size).toBe(0);
+  });
+});
+
+describe('framedCameraTarget and pristine camera check', () => {
+  it('computes centered framed bounds with padded bounded ratio and ignores non-finite coords', () => {
+    expect(framedCameraTarget([])).toBeNull();
+    expect(framedCameraTarget([{ x: Number.NaN, y: 0.5 }])).toBeNull();
+
+    expect(framedCameraTarget([{ x: 0.25, y: 0.75 }])).toEqual({
+      x: 0.25,
+      y: 0.75,
+      ratio: 0.2,
+    });
+
+    expect(
+      framedCameraTarget([
+        { x: 0.2, y: 0.3 },
+        { x: 0.6, y: 0.5 },
+        { x: Number.POSITIVE_INFINITY, y: 0.9 },
+      ]),
+    ).toEqual({
+      x: 0.4,
+      y: 0.4,
+      ratio: 0.4 * 1.35,
+    });
+
+    expect(
+      framedCameraTarget([
+        { x: 0, y: 0 },
+        { x: 0.9, y: 0.9 },
+      ])?.ratio,
+    ).toBe(1);
+  });
+
+  it('recognizes Sigma default camera state within float epsilon', () => {
+    expect(isPristineCameraState({ x: 0.5, y: 0.5, ratio: 1, angle: 0 })).toBe(true);
+    expect(isPristineCameraState({ x: 0.5000001, y: 0.5, ratio: 1, angle: 0 })).toBe(true);
+    expect(isPristineCameraState({ x: 0, y: 0, ratio: 1, angle: 0 })).toBe(false);
+    expect(isPristineCameraState({ x: 0.5, y: 0.5, ratio: 0.6, angle: 0 })).toBe(false);
+    expect(isPristineCameraState({ x: 0.5, y: 0.5, ratio: 1, angle: 0.1 })).toBe(false);
   });
 });
