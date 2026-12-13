@@ -451,7 +451,7 @@ export function GraphWorkspace({
           </button>
         </div>
       )}
-      <div className={desktop ? 'min-h-0 flex-1 p-4' : 'min-h-0 flex-1'}>
+      <div className={desktop ? 'min-h-0 flex-1 p-4' : 'shrink-0'}>
         <AskRail
           view={view}
           graph={graph}
@@ -465,7 +465,7 @@ export function GraphWorkspace({
   return (
     <main
       aria-label="Graph workspace"
-      className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--wb-bg)] text-[var(--wb-ink)]"
+      className="relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--wb-bg)] text-[var(--wb-ink)]"
     >
       <a
         href="#workbench-stage"
@@ -629,7 +629,8 @@ export function GraphWorkspace({
             </div>
             <section
               aria-label="Ask and node details"
-              className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3"
+              data-rail-scroller=""
+              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3"
             >
               {railContent}
             </section>

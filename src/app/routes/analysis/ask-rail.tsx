@@ -180,7 +180,23 @@ export function AskRail({
   useEffect(() => {
     const element = scrollRef.current;
     const latest = entries.at(-1);
-    if (element !== null && latest !== undefined) element.scrollTop = element.scrollHeight;
+    if (element === null || latest === undefined) return;
+    if (element.scrollHeight > element.clientHeight) {
+      element.scrollTop = element.scrollHeight;
+      return;
+    }
+    // In the mobile sheet the list grows and the sheet scrolls instead:
+    // bring the newest answer's top into view there. Wait a frame so a focus
+    // banner the answer raises above the rail has already shifted the layout.
+    const scroller = element.closest<HTMLElement>('[data-rail-scroller]');
+    if (scroller === null) return;
+    const frame = requestAnimationFrame(() => {
+      const last = element.lastElementChild;
+      if (last === null) return;
+      const offset = last.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (offset > scroller.clientHeight - 48 || offset < 0) scroller.scrollTop += offset - 8;
+    });
+    return () => cancelAnimationFrame(frame);
   }, [entries]);
 
   const announce = useCallback((message: string): void => setLive(message), []);

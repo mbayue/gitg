@@ -134,6 +134,10 @@ export const SigmaGraph = forwardRef<
   const visualRef = useRef({ highlight, filter, theme, selectedNodeId, overlay, range });
   visualRef.current = { highlight, filter, theme, selectedNodeId, overlay, range };
   const manualFlightNodeRef = useRef<string | null>(null);
+  // Callers often pass an inline arrow; reading it through a ref keeps the
+  // renderer from being torn down and rebuilt on every parent render.
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
 
   const frameNodes = useCallback((keys: readonly string[], durationMs: number): void => {
     const sigma = sigmaRef.current;
@@ -304,12 +308,12 @@ export const SigmaGraph = forwardRef<
     sigma.on('leaveNode', () => setHovered(null));
     sigma.on('clickNode', ({ node }) => {
       selectNode(node);
-      onSelect?.(node);
+      onSelectRef.current?.(node);
     });
     sigma.on('clickStage', () => {
       selectNode(null);
       clearFocus();
-      onSelect?.(null);
+      onSelectRef.current?.(null);
     });
 
     // Bounded off-thread refinement; reduced motion keeps the rings. The
@@ -425,7 +429,7 @@ export const SigmaGraph = forwardRef<
       sigmaRef.current = null;
       delete container.__gitgSigma;
     };
-  }, [graph, byKey, edgeByKey, selectNode, setHovered, clearFocus, onSelect]);
+  }, [graph, byKey, edgeByKey, selectNode, setHovered, clearFocus]);
 
   useEffect(() => {
     // Refresh is the point: selection, hover, focus and filter changes all
