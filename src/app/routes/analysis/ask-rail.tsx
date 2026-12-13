@@ -162,6 +162,7 @@ export function AskRail({
   const controllersRef = useRef(new Map<number, AbortController>());
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const revealRef = useRef<{ id: number | null; done: boolean }>({ id: null, done: false });
 
   const askedQuestions = useMemo(() => new Set(entries.map((entry) => entry.question)), [entries]);
   const streaming = entries.some((entry) => entry.status === 'streaming');
@@ -181,20 +182,23 @@ export function AskRail({
     const element = scrollRef.current;
     const latest = entries.at(-1);
     if (element === null || latest === undefined) return;
-    if (element.scrollHeight > element.clientHeight) {
-      element.scrollTop = element.scrollHeight;
-      return;
-    }
-    // In the mobile sheet the list grows and the sheet scrolls instead:
-    // bring the newest answer's top into view there. Wait a frame so a focus
-    // banner the answer raises above the rail has already shifted the layout.
-    const scroller = element.closest<HTMLElement>('[data-rail-scroller]');
-    if (scroller === null) return;
+    // Align each new answer's heading to the top of the rail, retrying as the
+    // answer grows (a short "thinking" entry cannot scroll that far yet), and
+    // stop once it has landed so later updates leave the reader's scroll alone.
+    if (revealRef.current.id !== latest.id) revealRef.current = { id: latest.id, done: false };
+    if (revealRef.current.done) return;
+    const reveal = revealRef.current;
+    // On desktop the answer list scrolls itself; in the mobile sheet the list
+    // grows and the sheet scrolls. Wait a frame so a focus banner the answer
+    // raises above the rail has already shifted the layout.
     const frame = requestAnimationFrame(() => {
+      const scroller = element.closest<HTMLElement>('[data-rail-scroller]') ?? element;
       const last = element.lastElementChild;
       if (last === null) return;
-      const offset = last.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      if (offset > scroller.clientHeight - 48 || offset < 0) scroller.scrollTop += offset - 8;
+      const offset = (): number =>
+        last.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      scroller.scrollTop += offset() - 8;
+      if (Math.abs(offset() - 8) < 2) reveal.done = true;
     });
     return () => cancelAnimationFrame(frame);
   }, [entries]);

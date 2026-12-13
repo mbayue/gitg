@@ -25,8 +25,8 @@ analysis might move.
 
    The script analyzes the demo repository, waits for completion, asks each
    typed question below once, and reports status lines only. It never reads
-   `.env` or the server key, and spends at most the count shown of model
-   calls; the server cache answers later visitors instantly.
+   `.env` or the server key, and spends at most ten model calls (the demo
+   uses two); the server cache answers later visitors instantly.
 3. Keep the privacy line in frame: the question and a short digest go to an
    AI provider — ecosystems, dependency kinds and diagnostic codes, never
    names, paths, messages or counts.
@@ -38,10 +38,10 @@ analysis might move.
 | --- | --- | --- |
 | 0:00 | Open the completed analysis. | The graph workspace: the WebGL graph of zod's files and packages on the left, the rail (**Ask gitg**) on the right. Fit View shows the whole repository. |
 | 0:06 | Type: **Which files are the most connected, and what went wrong during parsing?** then press Enter. | The camera flies to the most-connected files and spotlights them; the ledger says `Focused 10: Most connected files`. The answer is one program: `FocusGraph("hubs")`, a **Most connected files** table, then **Parsing diagnostics** groups (or "No diagnostics were reported for this analysis."). "Show the program" says "Written by the model". |
-| 0:24 | Type: **Show the blast radius of the biggest hub** then press Enter. | The camera refits to the biggest hub and everything that imports it; the answer shows **Blast radius** grouped by import hop, and the focused count shown. Again one program — a `FocusGraph` plus a table — chosen by the model from free phrasing. |
+| 0:24 | Type: **Show the blast radius of the biggest hub** then press Enter. | The camera refits to the biggest hub and everything that imports it; the answer shows **Blast radius** grouped by import hop. Again one program, a `FocusGraph` plus a table, chosen by the model from free phrasing. |
 | 0:40 | Tap the first **Most connected files** row (or any hub row). | Instantly, with no model call: the row's file is selected on the graph (`data-selected-node` lands on it) and its follow-up answer appears, marked "Written by gitg". |
 | 0:47 | Click that node (or a neighbour in the Inspector). Press **Trace blast radius**. | The Node Inspector opens with the file's facts — no model call — and **Trace blast radius** spotlights the reverse-import closure on the graph at once. |
-| 0:54 | Click **Summary**, then **Graph**. | The summary (repository card and the count shown for files, packages, dependencies) returns, then the graph comes back exactly as left — the choice is in the URL. |
+| 0:54 | Click **Summary**, then **Graph**. | The summary (repository card and the count shown for files, packages, dependencies) returns, then the graph comes back with the same view, selection and filters, which live in the URL. |
 
 ## What each beat proves
 
@@ -52,8 +52,8 @@ analysis might move.
   comes from the stored analysis; the model never sees the numbers.
 - **Row tap and Inspector action:** gitg-written answers. They are instant,
   cost no quota, and move the live graph.
-- **Leaving is free:** Summary was never replaced; Graph returns to the same
-  camera and focus.
+- **Leaving is free:** Summary was never replaced; Graph returns with the same
+  view, selection and filters.
 
 ## If something differs
 

@@ -95,8 +95,8 @@ async function measure(page: Page, state: string): Promise<Measurement> {
       number,
       number,
     ];
-    const inkEl = document.querySelector('#ask-count');
-    const mutedEl = document.querySelector('h1');
+    const inkEl = document.querySelector('h1');
+    const mutedEl = document.querySelector('#ask-count');
     const contrastFor = (element: Element | null): number => {
       if (element === null) return 0;
       const foreground = parse(getComputedStyle(element).color).slice(0, 3) as [
@@ -123,7 +123,7 @@ async function measure(page: Page, state: string): Promise<Measurement> {
       contrast:
         inkEl === null && mutedEl === null
           ? null
-          : { ink: contrastFor(mutedEl), muted: contrastFor(inkEl) },
+          : { ink: contrastFor(inkEl), muted: contrastFor(mutedEl) },
     };
   }, state);
 }
