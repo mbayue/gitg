@@ -14,3 +14,7 @@ We decouple graph algorithms from React by using **`graphology`** for traversal,
 - Frontend UI is designed **from scratch** (not copied from `gitSdm` v3), following the `gemini-frontend-design` skill and audited against `web-design-guidelines` across desktop and `390x844` mobile viewports.
 - Shareable navigation state (`branch`, `layout`, `filters`, `file`, `line`) lives in type-safe TanStack Router URL search params; remote data lives in TanStack Query; only ephemeral UI/panel/graph interaction state lives in small feature-scoped Zustand stores (never a monolithic persisted `vizStore`).
 - Automated Playwright regression tests must verify Reset, Fit View, filter + layout switching, and CodeMirror jump-to-line against the offline `mock/gitg` fixture.
+
+## Amendment (2026-12-13): Sigma.js v4.1.0 adopted in place of v3
+
+The G1 graph workspace shipped on **`sigma@4.1.0`** instead of the v3 line named above. v4 keeps the graphology/WebGL adapter shape but changes the rendering APIs the workspace now uses: native node dragging (`enableNodeDrag`), WebGL2 SDF labels with hover backdrops, edge extremities via `sigma/primitives` + `extremityArrow` from `sigma/rendering`, and `nodeReducer`/`edgeReducer` returning `NodeDisplayData`/`EdgeDisplayData`. References to "Sigma.js v3" above describe the original decision context; the implemented renderer is Sigma v4.1.0.

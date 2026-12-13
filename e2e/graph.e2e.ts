@@ -25,15 +25,23 @@ async function drawnPixelCount(page: Page): Promise<number> {
     const ctx = copy.getContext('2d');
     if (ctx === null) return 0;
     ctx.drawImage(img, 0, 0);
+    const margin = 24;
+    if (copy.width <= margin * 2 || copy.height <= margin * 2) return 0;
     const data = ctx.getImageData(0, 0, copy.width, copy.height).data;
-    const bg = [data[0] ?? 255, data[1] ?? 255, data[2] ?? 255];
+    // Sample the interior background; (0, 0) is the rounded card corner
+    // over the sky backdrop, which differs from the card interior everywhere.
+    const bgIndex = (margin * copy.width + margin) * 4;
+    const bg = [data[bgIndex] ?? 255, data[bgIndex + 1] ?? 255, data[bgIndex + 2] ?? 255];
     let drawn = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const differs =
-        Math.abs((data[i] ?? 255) - (bg[0] ?? 255)) > 30 ||
-        Math.abs((data[i + 1] ?? 255) - (bg[1] ?? 255)) > 30 ||
-        Math.abs((data[i + 2] ?? 255) - (bg[2] ?? 255)) > 30;
-      if (differs) drawn += 1;
+    for (let y = margin; y < copy.height - margin; y += 1) {
+      for (let x = margin; x < copy.width - margin; x += 1) {
+        const i = (y * copy.width + x) * 4;
+        const differs =
+          Math.abs((data[i] ?? 255) - (bg[0] ?? 255)) > 30 ||
+          Math.abs((data[i + 1] ?? 255) - (bg[1] ?? 255)) > 30 ||
+          Math.abs((data[i + 2] ?? 255) - (bg[2] ?? 255)) > 30;
+        if (differs) drawn += 1;
+      }
     }
     return drawn;
   }, shot.toString('base64'));
@@ -42,7 +50,7 @@ async function drawnPixelCount(page: Page): Promise<number> {
 /** Viewport position of the largest file node, via the mounted Sigma instance. */
 async function nodeScreenPosition(
   page: Page,
-): Promise<{ key: string; x: number; y: number } | null> {
+): Promise<{ key: string; x: number; y: number; gx: number; gy: number } | null> {
   await page.waitForTimeout(1_500);
   return page.evaluate(() => {
     const host = document.querySelector('[data-graph-nodes] > div') as
@@ -60,23 +68,47 @@ async function nodeScreenPosition(
       | undefined;
     if (sigma === undefined) return null;
     const graph = sigma.getGraph();
-    let best: { key: string; x: number; y: number; size: number } | null = null;
+    let best: { key: string; x: number; y: number; gx: number; gy: number; size: number } | null =
+      null;
     for (const key of graph.nodes()) {
       if (graph.getNodeAttribute(key, 'kind') !== 'file') continue;
       const display = sigma.getNodeDisplayData(key);
       if (display === undefined) continue;
       const size = display.size ?? 0;
       if (best === null || size > best.size) {
+        const gx = Number(graph.getNodeAttribute(key, 'x'));
+        const gy = Number(graph.getNodeAttribute(key, 'y'));
         // Display data carries normalized coords; viewport pixels need the conversion.
-        const point = sigma.graphToViewport({
-          x: Number(graph.getNodeAttribute(key, 'x')),
-          y: Number(graph.getNodeAttribute(key, 'y')),
-        });
-        best = { key, x: point.x, y: point.y, size };
+        const point = sigma.graphToViewport({ x: gx, y: gy });
+        best = { key, x: point.x, y: point.y, gx, gy, size };
       }
     }
-    return best === null ? null : { key: best.key, x: best.x, y: best.y };
+    return best === null ? null : { key: best.key, x: best.x, y: best.y, gx: best.gx, gy: best.gy };
   });
+}
+
+/** Graph-space coordinates of one node key, via the mounted Sigma instance. */
+async function nodeGraphCoords(page: Page, key: string): Promise<{ x: number; y: number } | null> {
+  return page.evaluate((nodeKey) => {
+    const host = document.querySelector('[data-graph-nodes] > div') as
+      | (HTMLDivElement & { __gitgSigma?: unknown })
+      | null;
+    const sigma = host?.__gitgSigma as
+      | {
+          getGraph: () => {
+            hasNode: (candidate: string) => boolean;
+            getNodeAttribute: (candidate: string, attr: string) => unknown;
+          };
+        }
+      | undefined;
+    if (sigma === undefined) return null;
+    const graph = sigma.getGraph();
+    if (!graph.hasNode(nodeKey)) return null;
+    return {
+      x: Number(graph.getNodeAttribute(nodeKey, 'x')),
+      y: Number(graph.getNodeAttribute(nodeKey, 'y')),
+    };
+  }, key);
 }
 
 test.describe('graph workspace', () => {
@@ -99,7 +131,7 @@ test.describe('graph workspace', () => {
     // (Direct WebGL readback is blank by design: Sigma does not preserve
     // its drawing buffer, so pixels are sampled from the screenshot.)
     const drawnPixels = await drawnPixelCount(page);
-    expect(drawnPixels).toBeGreaterThan(200);
+    expect(drawnPixels).toBeGreaterThan(500);
 
     // Clicking a known node position selects it (proves picking works).
     let selected = false;
@@ -116,6 +148,30 @@ test.describe('graph workspace', () => {
         target.key;
     }
     expect(selected).toBe(true);
+
+    // Native Sigma node dragging moves the node in graph space.
+    const dragTarget = await nodeScreenPosition(page);
+    expect(dragTarget).not.toBeNull();
+    if (dragTarget !== null) {
+      const dragBox = await page.locator('canvas.sigma-stage').boundingBox();
+      expect(dragBox).not.toBeNull();
+      const before = await nodeGraphCoords(page, dragTarget.key);
+      expect(before).not.toBeNull();
+      if (dragBox !== null && before !== null) {
+        const dx = dragTarget.x < dragBox.width / 2 ? 60 : -60;
+        const dy = dragTarget.y < dragBox.height / 2 ? 40 : -40;
+        await page.mouse.move(dragBox.x + dragTarget.x, dragBox.y + dragTarget.y);
+        await page.mouse.down();
+        await page.mouse.move(dragBox.x + dragTarget.x + dx, dragBox.y + dragTarget.y + dy, {
+          steps: 8,
+        });
+        await page.mouse.up();
+        await page.waitForTimeout(300);
+        const after = await nodeGraphCoords(page, dragTarget.key);
+        expect(after).not.toBeNull();
+        expect(after?.x !== before.x || after?.y !== before.y).toBe(true);
+      }
+    }
     await expect(page.getByRole('link', { name: 'Graph' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByLabel('Ask a question about this analysis')).toBeVisible();
 

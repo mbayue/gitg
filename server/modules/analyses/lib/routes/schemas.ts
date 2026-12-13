@@ -98,6 +98,11 @@ const graphNodeAttributesSchema = z.object({
   importsIn: z.number().optional(),
   importsOut: z.number().optional(),
   community: z.number().optional(),
+  externalImports: z.number().optional(),
+  unresolvedImports: z.number().optional(),
+  dependencyCount: z.number().optional(),
+  prodDependencyCount: z.number().optional(),
+  devDependencyCount: z.number().optional(),
   metrics: z
     .object({
       path: z.string(),
@@ -122,6 +127,7 @@ const graphNodeAttributesSchema = z.object({
 const graphEdgeAttributesSchema = z.object({
   type: z.enum(['contains', 'imports', 'depends_on']),
   weight: z.number().optional(),
+  typeOnly: z.boolean().optional(),
 });
 
 export const graphExportSchema = z.object({

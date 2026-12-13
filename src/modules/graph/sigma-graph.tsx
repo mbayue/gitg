@@ -1,10 +1,16 @@
 import FA2Layout from 'graphology-layout-forceatlas2';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import Sigma from 'sigma';
+import { DEFAULT_EDGE_PRIMITIVES, DEFAULT_PRIMITIVES } from 'sigma/primitives';
+import { extremityArrow } from 'sigma/rendering';
+import { useThemeStore } from '@/modules/theme';
 import {
   buildDisplayGraph,
   defaultGraphFilter,
+  edgeBaseColor,
+  edgeBaseSize,
   edgesByKey,
+  fadedColor,
   type GraphFilter,
   highlightSets,
   isEdgeVisible,
@@ -27,18 +33,6 @@ import { useGraphUiStore } from './store';
  * path (skipped under reduced motion). Highlight sets are computed once
  * per hover/focus change; reducers do O(1) lookups per frame.
  */
-
-function faded(hex: string): string {
-  const match = /^#?([0-9a-f]{6})$/i.exec(hex);
-  if (match === null) return '#94a3b8';
-  const value = Number.parseInt(match[1] ?? '94a3b8', 16);
-  const target = 0x94a3b8;
-  const mix = (from: number, to: number): number => Math.round(from + (to - from) * 0.72);
-  const r = mix((value >> 16) & 255, (target >> 16) & 255);
-  const g = mix((value >> 8) & 255, (target >> 8) & 255);
-  const b = mix(value & 255, target & 255);
-  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-}
 
 function reducedMotion(): boolean {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
@@ -63,6 +57,7 @@ export function SigmaGraph({
   const focusedIds = useGraphUiStore((state) => state.focusedIds);
   const selectNode = useGraphUiStore((state) => state.selectNode);
   const setHovered = useGraphUiStore((state) => state.setHovered);
+  const theme = useThemeStore((state) => state.theme);
 
   const byKey = useMemo(() => nodesByKey(graph.nodes), [graph]);
   const edgeByKey = useMemo(() => edgesByKey(graph.edges), [graph]);
@@ -78,8 +73,8 @@ export function SigmaGraph({
   );
 
   // Reducer state lives in refs so frame callbacks never stale-close.
-  const visualRef = useRef({ highlight, filter });
-  visualRef.current = { highlight, filter };
+  const visualRef = useRef({ highlight, filter, theme, selectedNodeId });
+  visualRef.current = { highlight, filter, theme, selectedNodeId };
 
   useEffect(() => {
     const container = containerRef.current as SigmaHost | null;
@@ -87,18 +82,55 @@ export function SigmaGraph({
 
     const display = buildDisplayGraph(graph);
     const sigma = new Sigma<SigmaNodeAttrs, SigmaEdgeAttrs>(display, container, {
-      settings: { allowInvalidContainer: true },
+      settings: {
+        allowInvalidContainer: true,
+        enableNodeDrag: true,
+        labelRenderedSizeThreshold: 3,
+        labelDensity: 0.7,
+        minEdgeThickness: 1,
+        stagePadding: 48,
+      },
+      primitives: {
+        ...DEFAULT_PRIMITIVES,
+        edges: {
+          ...DEFAULT_EDGE_PRIMITIVES,
+          extremities: [extremityArrow()],
+          defaultHead: 'arrow',
+        },
+      },
       nodeReducer: (key, data, _attrs) => {
         const visual = visualRef.current;
         const stored = byKey.get(key);
         if (stored === undefined || !isNodeVisible(stored, visual.filter)) {
           return { ...data, visibility: 'hidden' };
         }
-        if (!visual.highlight.active) return data;
-        if (!visual.highlight.nodes.has(key)) {
-          return { ...data, color: faded(data.color), label: '' };
+        const themed = {
+          labelColor: visual.theme === 'dark' ? '#e9f1f2' : '#17181a',
+          labelSize: 11,
+          labelPosition: 'below' as const,
+          backdropColor: visual.theme === 'dark' ? '#10222d' : '#ffffff',
+          backdropBorderColor:
+            visual.theme === 'dark' ? 'rgba(45, 212, 191, 0.45)' : 'rgba(15, 118, 110, 0.35)',
+          backdropBorderWidth: 1,
+          backdropCornerRadius: 6,
+          backdropPadding: 6,
+        };
+        if (visual.highlight.active && !visual.highlight.nodes.has(key)) {
+          return { ...data, ...themed, color: fadedColor(data.color, visual.theme), label: '' };
         }
-        return { ...data, size: data.size + 2 };
+        if (key === visual.selectedNodeId) {
+          return {
+            ...data,
+            ...themed,
+            size: data.size + 1.5,
+            labelVisibility: 'visible',
+            backdropVisibility: 'visible',
+          };
+        }
+        if (visual.highlight.active) {
+          return { ...data, ...themed, size: data.size + 1 };
+        }
+        return { ...data, ...themed };
       },
       edgeReducer: (key, data, _attrs) => {
         const visual = visualRef.current;
@@ -106,9 +138,18 @@ export function SigmaGraph({
         if (storedEdge === undefined || !isEdgeVisible(storedEdge, visual.filter, byKey)) {
           return { ...data, visibility: 'hidden' };
         }
-        if (!visual.highlight.active) return data;
-        if (!visual.highlight.edges.has(key)) return { ...data, color: faded(data.color) };
-        return data;
+        const type = storedEdge.attributes.type;
+        const baseColor = edgeBaseColor(type, visual.theme);
+        const baseSize = edgeBaseSize(type);
+        if (!visual.highlight.active) return { ...data, color: baseColor, size: baseSize };
+        if (!visual.highlight.edges.has(key)) {
+          return { ...data, color: fadedColor(baseColor, visual.theme), size: baseSize };
+        }
+        return {
+          ...data,
+          color: visual.theme === 'dark' ? '#2dd4bf' : '#0f766e',
+          size: 2.0,
+        };
       },
     });
     sigmaRef.current = sigma;
@@ -131,8 +172,15 @@ export function SigmaGraph({
       timer = setTimeout(() => {
         try {
           FA2Layout.assign(display, {
-            iterations: 40,
-            settings: { barnesHutOptimize: true },
+            iterations: 60,
+            settings: {
+              barnesHutOptimize: display.order > 250,
+              scalingRatio: 18,
+              gravity: 0.6,
+              strongGravityMode: false,
+              adjustSizes: true,
+              slowDown: 2,
+            },
           });
           sigma.refresh();
         } catch {
@@ -156,8 +204,9 @@ export function SigmaGraph({
     void selectedNodeId;
     void focusedIds;
     void filter;
+    void theme;
     sigmaRef.current?.refresh();
-  }, [hoveredNodeId, selectedNodeId, focusedIds, filter]);
+  }, [hoveredNodeId, selectedNodeId, focusedIds, filter, theme]);
 
   return (
     <div

@@ -1,8 +1,8 @@
-# M6a Research: Sigma.js v3, ForceAtlas2, Resizable Split Panels & Headless WebGL
+# M6a Research: Sigma.js v4.1.0, ForceAtlas2, Resizable Split Panels & Headless WebGL
 
-Primary-source technical notes for pairing the Sigma.js v3 WebGL `Graph` `Workspace` with OpenUI `Answer` programs (`Stage direction`s).
+Primary-source technical notes for pairing the Sigma.js v4.1.0 WebGL `Graph` `Workspace` with OpenUI `Answer` programs (`Stage direction`s). See the 2026-12-13 amendment at the end for the v4.1.0 APIs as implemented.
 
-## 1. Sigma.js v3 + Graphology + React 19 Lifecycle
+## 1. Sigma.js v4.1.0 + Graphology + React 19 Lifecycle
 
 - **Mutable Graphology ref:** Keep the `MultiDirectedGraph` instance in a mutable React ref (never re-instantiating `new Sigma(...)` when focus, hover, or filter state changes). Sigma listens to Graphology events internally and schedules GPU buffer updates only when graph topology or attributes mutate.
 - **CPU-side reducers (`nodeReducer` / `edgeReducer`):** Dynamic focus, dimming, neighbor highlighting, and hover emphasis run in `nodeReducer` and `edgeReducer` configured on `Sigma` rather than mutating Graphology attributes. Keep reducer callbacks allocation-light (`Set` membership checks, precomputed color/token lookups) because they execute on every frame/camera move during Sigma's process pipeline.
@@ -28,3 +28,10 @@ Primary-source technical notes for pairing the Sigma.js v3 WebGL `Graph` `Worksp
 
 - Mirrors the deliberate envelope exception in `GET /api/v1/repositories/:owner/:repo/graph` so stored gzipped `graph_snapshots` bytes are streamed verbatim when `Accept-Encoding: gzip` is sent (or `Bun.gunzipSync` once otherwise), while resolving by immutable `analysisId` instead of a live branch ref so open views never `404` when a branch head advances.
 - Uses the exact same scope-isolation rules and neutral `404` as `GET /api/v1/analyses/:id`, returns `Vary: Accept-Encoding, x-github-token`, `ETag` + `If-None-Match`/`304`, and `Cache-Control: public, max-age=31536000, immutable` for public analyses (`private, no-store` when a GitHub token header is present).
+
+## Amendment (2026-12-13): Sigma v4.1.0 APIs as implemented
+
+- **Adopted version:** `sigma@4.1.0` (not v3). The workspace initializes `new Sigma(display, container, { settings: { allowInvalidContainer: true, enableNodeDrag: true, labelRenderedSizeThreshold: 3, labelDensity: 0.7, minEdgeThickness: 1, stagePadding: 48 }, primitives: ... })`, so nodes drag natively and a plain click (no drag) still fires `clickNode` selection.
+- **Directed edge arrowheads:** `extremities: [extremityArrow()]` and `defaultHead: 'arrow'` from `sigma/rendering`, spread over `DEFAULT_PRIMITIVES`/`DEFAULT_EDGE_PRIMITIVES` from `sigma/primitives`. All `sigma`/`sigma/*` imports stay inside `src/modules/graph/sigma-graph.tsx` so pure Bun unit tests never load the WebGL renderer.
+- **Labels & backdrops:** WebGL2 SDF labels render below nodes (`labelPosition: 'below'`, `labelSize: 11`) with theme-aware `labelColor` and hover/selected backdrops (`backdropColor`, `backdropBorderColor`, `backdropPadding`); reducers return `Partial<NodeDisplayData>` / `Partial<EdgeDisplayData>` with theme-aware edge colors and backdrop-blended fading for dimmed nodes/edges.
+- **Layout:** bounded synchronous `FA2Layout.assign` (60 iterations, Barnes-Hut above 250 nodes, `scalingRatio: 18`, `gravity: 0.6`, `adjustSizes: true`) off the critical path, skipped under reduced motion or above 4,000 display nodes; deterministic community-ring coordinates paint frame 1.

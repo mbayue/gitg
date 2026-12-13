@@ -4,7 +4,7 @@ import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { createLogger } from '@server/lib/logger';
-import { createAnalysisService } from '@server/modules/analyses';
+import { createAnalysisService, graphResponseSchema } from '@server/modules/analyses';
 import { createRepositoryService, type RepositoryService } from '@server/modules/repositories';
 import {
   captureLogs,
@@ -164,6 +164,43 @@ describe('GET /analyses/:id/graph', () => {
     expect(body.analysisId).toBe(id);
     expect(body.graph.nodes.length).toBeGreaterThan(0);
     expect(body.graph.edges.length).toBeGreaterThan(0);
+  });
+
+  it('preserves every stored node/edge attribute through graphResponseSchema', async () => {
+    visibility.private = false;
+    const id = await completeAnalysis();
+
+    const response = await app.handle(request(`/api/v1/analyses/${id}/graph`));
+    expect(response.status).toBe(200);
+    const raw = (await response.json()) as {
+      graph: {
+        nodes: { key: string; attributes: Record<string, unknown> }[];
+        edges: { key: string; attributes: Record<string, unknown> }[];
+      };
+    };
+
+    const parsed = graphResponseSchema.safeParse(raw);
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+
+    // Zero attributes stripped: key sets match the stored snapshot exactly,
+    // including the engine-emitted optional counts (externalImports,
+    // dependencyCount, ...) the schema now carries end to end.
+    expect(parsed.data.graph.nodes.map((n) => n.key)).toEqual(raw.graph.nodes.map((n) => n.key));
+    for (const [index, stored] of raw.graph.nodes.entries()) {
+      const roundTripped = parsed.data.graph.nodes[index];
+      expect(roundTripped?.key).toBe(stored.key);
+      expect(Object.keys(roundTripped?.attributes ?? {}).sort()).toEqual(
+        Object.keys(stored.attributes).sort(),
+      );
+    }
+    for (const [index, stored] of raw.graph.edges.entries()) {
+      const roundTripped = parsed.data.graph.edges[index];
+      expect(roundTripped?.key).toBe(stored.key);
+      expect(Object.keys(roundTripped?.attributes ?? {}).sort()).toEqual(
+        Object.keys(stored.attributes).sort(),
+      );
+    }
   });
 
   it('serves the stored gzip bytes verbatim when gzip is accepted', async () => {

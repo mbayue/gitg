@@ -24,6 +24,7 @@ export type {
   RepositoryListBody,
   RepositoryListPayload,
 } from './lib/routes/contracts';
+export { graphResponseSchema } from './lib/routes/schemas';
 export { PUBLIC_SCOPE } from './lib/scope';
 export {
   type AnalysisService,

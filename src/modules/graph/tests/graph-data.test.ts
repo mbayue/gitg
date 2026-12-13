@@ -4,8 +4,12 @@ import {
   assignCommunityRingCoordinates,
   communityColor,
   defaultGraphFilter,
+  edgeBaseColor,
+  edgeBaseSize,
+  fadedColor,
   isEdgeVisible,
   isNodeVisible,
+  nodeSize,
   nodesByKey,
   parseGraphBody,
   resolveFocusGraph,
@@ -168,5 +172,72 @@ describe('FocusGraph resolution', () => {
 
   it('resolves an unknown blast-radius seed to nothing', () => {
     expect(resolveFocusGraph(graph, { kind: 'blastRadius', path: 'nope.ts' }).ids).toEqual([]);
+  });
+});
+
+describe('node sizing', () => {
+  it('fixes structure-node sizes and grows file nodes with capped coupling', () => {
+    expect(nodeSize(mustNode('repo'))).toBe(9);
+    expect(nodeSize(mustNode('pkg-app'))).toBe(7);
+    expect(nodeSize(mustNode('folder-src'))).toBe(4.5);
+    // file-a coupling 2 -> 3.2 + 2 * 0.35; file-lonely coupling 0 -> 3.2.
+    expect(nodeSize(mustNode('file-a'))).toBeCloseTo(3.9);
+    expect(nodeSize(mustNode('file-lonely'))).toBe(3.2);
+    const hub = node('hub', 'file', 'src/hub.ts', { importsIn: 30, importsOut: 30 });
+    expect(nodeSize(hub)).toBeCloseTo(9.5);
+  });
+});
+
+describe('community ring spacing', () => {
+  it('places two communities on the wide ring (centres 60 out)', () => {
+    const coords = assignCommunityRingCoordinates(graph.nodes);
+    // Community 0 centre (60, 0); file-a is first (angle 0) in its 3-file ring.
+    const a = coords.get('file-a');
+    expect(a?.x).toBeCloseTo(60 + (8 + Math.sqrt(3) * 4));
+    expect(a?.y).toBeCloseTo(0);
+    // Community 1 centre (-60, 0); file-c is first in its 2-file ring.
+    const c = coords.get('file-c');
+    expect(c?.x).toBeCloseTo(-60 + (8 + Math.sqrt(2) * 4));
+    expect(c?.y).toBeCloseTo(0);
+  });
+
+  it('places centred structure nodes on radius 14', () => {
+    const coords = assignCommunityRingCoordinates(graph.nodes);
+    for (const key of ['repo', 'pkg-app', 'folder-src']) {
+      const point = coords.get(key);
+      expect(Math.hypot(point?.x ?? 0, point?.y ?? 0)).toBeCloseTo(14);
+    }
+  });
+
+  it('centres a single community on the origin ring', () => {
+    const coords = assignCommunityRingCoordinates([
+      node('only', 'file', 'only.ts', { community: 0 }),
+    ]);
+    const point = coords.get('only');
+    // Ring radius 8 + 1 * 4 = 12 at angle 0 around (0, 0).
+    expect(point?.x).toBeCloseTo(12);
+    expect(point?.y).toBeCloseTo(0);
+  });
+});
+
+describe('theme-aware edge palette and fading', () => {
+  it('returns legible per-theme edge colors and sizes', () => {
+    expect(edgeBaseColor('imports', 'dark')).toBe('#7c93a8');
+    expect(edgeBaseColor('depends_on', 'dark')).toBe('#2dd4bf');
+    expect(edgeBaseColor('contains', 'dark')).toBe('#475569');
+    expect(edgeBaseColor('imports', 'light')).toBe('#64748b');
+    expect(edgeBaseColor('depends_on', 'light')).toBe('#0f766e');
+    expect(edgeBaseColor('contains', 'light')).toBe('#94a3b8');
+    expect(edgeBaseSize('contains')).toBe(0.7);
+    expect(edgeBaseSize('imports')).toBe(1.2);
+    expect(edgeBaseSize('depends_on')).toBe(1.2);
+  });
+
+  it('fades toward the theme backdrop instead of brightening dimmed fills', () => {
+    expect(fadedColor('#ffffff', 'dark')).toBe('#525e66');
+    expect(fadedColor('#ffffff', 'light')).toBe('#e5ecee');
+    expect(fadedColor('#000000', 'dark')).toBe('#0b161e');
+    expect(fadedColor('not-a-color', 'dark')).toBe('#0f1f2a');
+    expect(fadedColor('not-a-color', 'light')).toBe('#dbe4e8');
   });
 });

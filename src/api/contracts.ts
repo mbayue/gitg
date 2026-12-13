@@ -87,6 +87,11 @@ export interface StoredGraphNodeAttributes {
   readonly importsIn?: number;
   readonly importsOut?: number;
   readonly community?: number;
+  readonly externalImports?: number;
+  readonly unresolvedImports?: number;
+  readonly dependencyCount?: number;
+  readonly prodDependencyCount?: number;
+  readonly devDependencyCount?: number;
   readonly metrics?: {
     readonly path: string;
     readonly loc: number;
@@ -110,6 +115,7 @@ export interface StoredGraphNode {
 export interface StoredGraphEdgeAttributes {
   readonly type: 'contains' | 'imports' | 'depends_on';
   readonly weight?: number;
+  readonly typeOnly?: boolean;
 }
 
 export interface StoredGraphEdge {

@@ -119,18 +119,18 @@ export function nodeColor(node: StoredGraphNode): string {
   }
 }
 
-/** Bounded, deterministic sizing: coupling grows a file node, never past 14. */
+/** Bounded, deterministic sizing: coupling grows a file node (capped), structure nodes stay fixed. */
 export function nodeSize(node: StoredGraphNode): number {
   switch (node.attributes.kind) {
     case 'repo':
-      return 12;
-    case 'package':
       return 9;
+    case 'package':
+      return 7;
     case 'folder':
-      return 6;
+      return 4.5;
     case 'file': {
       const coupling = (node.attributes.importsIn ?? 0) + (node.attributes.importsOut ?? 0);
-      return 3.5 + Math.min(coupling, 21) / 2;
+      return 3.2 + Math.min(coupling, 18) * 0.35;
     }
   }
 }
@@ -169,10 +169,10 @@ export function assignCommunityRingCoordinates(
       a.key < b.key ? -1 : a.key > b.key ? 1 : 0,
     );
     const centreAngle = (communityIndex / Math.max(1, communityIds.length)) * Math.PI * 2;
-    const centreRadius = communityIds.length > 1 ? 42 : 0;
+    const centreRadius = communityIds.length > 1 ? 60 : 0;
     const cx = Math.cos(centreAngle) * centreRadius;
     const cy = Math.sin(centreAngle) * centreRadius;
-    const ringRadius = 4 + Math.sqrt(group.length) * 2.2;
+    const ringRadius = 8 + Math.sqrt(group.length) * 4;
     group.forEach((node, index) => {
       const angle = (index / Math.max(1, group.length)) * Math.PI * 2;
       coordinates.set(node.key, {
@@ -189,7 +189,7 @@ export function assignCommunityRingCoordinates(
       return;
     }
     const angle = (index / centredSorted.length) * Math.PI * 2;
-    coordinates.set(node.key, { x: Math.cos(angle) * 9, y: Math.sin(angle) * 9 });
+    coordinates.set(node.key, { x: Math.cos(angle) * 14, y: Math.sin(angle) * 14 });
   });
 
   return coordinates;
@@ -234,11 +234,43 @@ export interface SigmaEdgeAttrs extends Record<string, unknown> {
   size: number;
 }
 
-export const EDGE_COLORS: Record<string, string> = {
-  imports: '#64748b',
-  depends_on: '#334155',
-  contains: '#94a3b8',
+/** Theme axis for the pure color helpers; mirrors `@/modules/theme` structurally so this layer stays DOM-free. */
+export type GraphTheme = 'light' | 'dark';
+
+/** Legible per-theme edge fills: `contains` recedes, `imports`/`depends_on` carry direction. */
+export const EDGE_COLORS_BY_THEME: Record<GraphTheme, Record<GraphEdgeType, string>> = {
+  dark: { imports: '#7c93a8', depends_on: '#2dd4bf', contains: '#475569' },
+  light: { imports: '#64748b', depends_on: '#0f766e', contains: '#94a3b8' },
 };
+
+/** Light-theme defaults carried on display edges before the theme-aware reducer runs. */
+export const EDGE_COLORS: Record<string, string> = { ...EDGE_COLORS_BY_THEME.light };
+
+export function edgeBaseColor(type: GraphEdgeType, theme: GraphTheme): string {
+  return EDGE_COLORS_BY_THEME[theme][type];
+}
+
+export function edgeBaseSize(type: GraphEdgeType): number {
+  return type === 'contains' ? 0.7 : 1.2;
+}
+
+/**
+ * Dims a fill toward the theme backdrop (72% blend) so highlighted-out
+ * nodes/edges recede instead of brightening. Unparseable fills collapse
+ * onto the backdrop itself.
+ */
+export function fadedColor(hex: string, theme: GraphTheme): string {
+  const targetHex = theme === 'dark' ? '0f1f2a' : 'dbe4e8';
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (match === null) return `#${targetHex}`;
+  const value = Number.parseInt(match[1] ?? targetHex, 16);
+  const target = Number.parseInt(targetHex, 16);
+  const mix = (from: number, to: number): number => Math.round(from + (to - from) * 0.72);
+  const r = mix((value >> 16) & 255, (target >> 16) & 255);
+  const g = mix((value >> 8) & 255, (target >> 8) & 255);
+  const b = mix(value & 255, target & 255);
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
 
 /**
  * Builds a fresh display graph from a parsed snapshot: ring coordinates,
@@ -268,8 +300,8 @@ export function buildDisplayGraph(
     if (!display.hasNode(edge.source) || !display.hasNode(edge.target)) continue;
     display.addEdgeWithKey(edge.key, edge.source, edge.target, {
       type: edge.attributes.type,
-      color: EDGE_COLORS[edge.attributes.type] ?? '#64748b',
-      size: edge.attributes.type === 'contains' ? 0.4 : 0.7,
+      color: edgeBaseColor(edge.attributes.type, 'light'),
+      size: edgeBaseSize(edge.attributes.type),
     });
   }
   return display;

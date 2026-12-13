@@ -114,6 +114,7 @@ test.describe('keyboard and focus', () => {
   test('the summary reaches its copy action by keyboard', async ({ page }) => {
     await stubAnalysis(page, completedAnalysis());
     await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('← New analysis');
@@ -261,6 +262,7 @@ test.describe('layout and contrast', () => {
       await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
       await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 
       const ratios = await page.evaluate(() => {
         const parse = (value: string): [number, number, number, number] => {
@@ -317,7 +319,9 @@ test.describe('layout and contrast', () => {
           );
           return ratio(foreground, background);
         };
-        const main = document.querySelector('h1');
+        const main =
+          document.querySelector('[aria-label="Analysis summary"] h2') ??
+          document.querySelector('h1');
         const muted = document.querySelector('dt');
         return {
           main: main === null ? 0 : measure(main),

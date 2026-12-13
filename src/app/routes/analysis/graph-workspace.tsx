@@ -194,14 +194,14 @@ export function GraphWorkspace({
   return (
     <main aria-label="Graph workspace" className="relative z-10 px-4 pt-20 pb-10 sm:px-6">
       <div className="mx-auto w-full max-w-[1600px]">
-        <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <Link
             to="/"
             className="inline-flex h-9 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-3.5 text-sm text-[var(--fg)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
             <span aria-hidden="true">←</span>&nbsp;New analysis
           </Link>
-          <h1 className="min-w-0 flex-1 truncate text-display font-semibold tracking-[-0.02em] text-[var(--fg)]">
+          <h1 className="order-last basis-full min-w-0 truncate text-display font-semibold tracking-[-0.02em] text-[var(--fg)] sm:order-none sm:basis-auto sm:flex-1">
             {view.repository.fullName}
           </h1>
           <nav aria-label="Workspace view" className="flex gap-2">
