@@ -1,0 +1,52 @@
+environmentRecipes:
+  - id: instabox
+    name: InstaBox (Direct SSH)
+    create: .\scripts\orca-vm\instabox-create.cmd
+    suspend: .\scripts\orca-vm\instabox-suspend.cmd
+    resume: .\scripts\orca-vm\instabox-resume.cmd
+    destroy: none
+    timeoutSeconds:
+      create: 300
+      suspend: 120
+      resume: 180
+    passEnv:
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - HOMEDRIVE
+      - HOMEPATH
+      - SystemRoot
+      - ComSpec
+      - TEMP
+      - TMP
+      - PATHEXT
+      - PROGRAMFILES
+      - NVM_HOME
+      - NVM_SYMLINK
+      - INSTABOX_*
+  - id: luxor
+    name: Luxor (4 vCPU Direct SSH)
+    create: .\scripts\orca-vm\luxor-create.cmd
+    suspend: .\scripts\orca-vm\luxor-suspend.cmd
+    resume: .\scripts\orca-vm\luxor-resume.cmd
+    destroy: .\scripts\orca-vm\luxor-destroy.cmd
+    timeoutSeconds:
+      create: 300
+      suspend: 120
+      resume: 180
+      destroy: 120
+    passEnv:
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - HOMEDRIVE
+      - HOMEPATH
+      - USERNAME
+      - SystemRoot
+      - ComSpec
+      - TEMP
+      - TMP
+      - PATHEXT
+      - PROGRAMFILES
+      - LUXOR_*
+      - TENKI_*

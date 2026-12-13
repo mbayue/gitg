@@ -12,3 +12,7 @@ test-results/
 
 # Throwaway probe scripts (Biome reads this file too)
 /_probe*.ts
+
+# Local Orca VM provider state (contains personal sandbox/org IDs)
+scripts/orca-vm/instabox-state.json
+scripts/orca-vm/luxor-state.json
