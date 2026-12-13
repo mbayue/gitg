@@ -141,7 +141,7 @@ describe('dependency matching', () => {
 
   it('matches a dependency name with unusual characters as text, never markup', () => {
     const html = render(
-      'root = Stack([rows])\nrows = DependencyTable("<img src=x onerror=\\"alert(1)\\">", null, null, null, 10)',
+      'root = Stack([rows])\nrows = DependencyTable(null, null, "npm", null, 10)',
     );
 
     expect(html).toContain('&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
@@ -196,11 +196,22 @@ describe('row totals, truncation and row questions', () => {
 
   it('asks "which packages depend on" from a dependency row', () => {
     const html = render(
-      'root = Stack([rows])\nrows = DependencyTable("django", null, null, null, 10)',
+      'root = Stack([rows])\nrows = DependencyTable(null, null, "pip", null, 10)',
     );
 
     expect(html).toContain('aria-label="Ask: Which packages depend on Django?"');
     expect(dependencyQuestion('Django')).toBe('Which packages depend on Django?');
+  });
+
+  it('shows the owning package and asks what it depends on when filtered by dependency name', () => {
+    const html = render(
+      'root = Stack([rows])\nrows = DependencyTable("django", null, null, null, 10)',
+    );
+
+    expect(html).toContain('>Package<');
+    expect(html).toContain('service');
+    expect(html).toContain('aria-label="Ask: What does service depend on?"');
+    expect(html).not.toContain('aria-label="Ask: Which packages depend on Django?"');
   });
 
   it('keeps the row question independent of earlier answers', () => {

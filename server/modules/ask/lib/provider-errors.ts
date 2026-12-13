@@ -6,15 +6,12 @@ import { askRateLimited, askUnavailable, askUpstreamFailure } from './problems';
  * logged.
  */
 
+const DEFAULT_RETRY_AFTER_SECONDS = 60;
+
 const RATE_LIMIT_TYPES: Readonly<Record<string, true>> = {
   limit_exceeded: true,
   promotion_blocked: true,
-  insufficient_balance: true,
-  org_blocked: true,
-  org_inactive: true,
-  enrollment_incomplete: true,
   ERR_QUOTA_EXCEEDED: true,
-  ERR_BILLING_THRESHOLD_EXCEEDED: true,
   ERR_FREE_MODEL_LIMIT: true,
   rate_limit_exceeded: true,
 };
@@ -23,6 +20,11 @@ const UNAVAILABLE_TYPES: Readonly<Record<string, true>> = {
   invalid_api_key: true,
   authentication_error: true,
   permission_error: true,
+  insufficient_balance: true,
+  org_blocked: true,
+  org_inactive: true,
+  enrollment_incomplete: true,
+  ERR_BILLING_THRESHOLD_EXCEEDED: true,
 };
 
 const UPSTREAM_TYPES: Readonly<Record<string, true>> = {
@@ -70,9 +72,11 @@ export function providerProblem(error: unknown, depth = 0): unknown {
   const type = readErrorType(error);
   const status = readStatus(error);
 
-  if (type !== null && Object.hasOwn(RATE_LIMIT_TYPES, type)) return askRateLimited(60);
+  if (type !== null && Object.hasOwn(RATE_LIMIT_TYPES, type)) {
+    return askRateLimited(DEFAULT_RETRY_AFTER_SECONDS);
+  }
   if (type !== null && Object.hasOwn(UNAVAILABLE_TYPES, type)) return askUnavailable();
-  if (status === 429) return askRateLimited(60);
+  if (status === 429) return askRateLimited(DEFAULT_RETRY_AFTER_SECONDS);
   if (status === 401 || status === 403) return askUnavailable();
   if (status !== null && status >= 500) return askUpstreamFailure();
   if (type !== null && Object.hasOwn(UPSTREAM_TYPES, type)) return askUpstreamFailure();

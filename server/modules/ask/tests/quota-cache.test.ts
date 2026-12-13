@@ -473,6 +473,90 @@ describe('Ask per-request limits', () => {
     expect(await retry.text()).toBe(PROGRAM);
     expect(model.doStreamCalls).toHaveLength(2);
   });
+
+  it('keeps a shared generation alive for a joiner when the leader disconnects', async () => {
+    const release = Promise.withResolvers<void>();
+    let providerAborted = false;
+    const model = new MockLanguageModelV3({
+      modelId: 'fake-answer',
+      doStream: async ({ abortSignal }) => {
+        abortSignal?.addEventListener('abort', () => {
+          providerAborted = true;
+        });
+        return {
+          stream: new ReadableStream<StreamPart>({
+            async start(controller) {
+              controller.enqueue({ type: 'text-start', id: 'answer' });
+              controller.enqueue({
+                type: 'text-delta',
+                id: 'answer',
+                delta: 'root = Stack([total])\n',
+              });
+              await release.promise;
+              if (abortSignal?.aborted) {
+                controller.error(new Error('aborted'));
+                return;
+              }
+              controller.enqueue({
+                type: 'text-delta',
+                id: 'answer',
+                delta: 'total = Stat("files")',
+              });
+              controller.enqueue({ type: 'text-end', id: 'answer' });
+              controller.enqueue({
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'stop' },
+                usage: {
+                  inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                  outputTokens: { total: 5, text: 5, reasoning: 0 },
+                },
+              });
+              controller.close();
+            },
+          }),
+          warnings: [],
+        };
+      },
+    });
+    const app = await appOf(makeApp(makeService({ model })));
+
+    const leaderDisconnect = new AbortController();
+    const leader = await app.handle(
+      askRequest('How many files?', {
+        signal: leaderDisconnect.signal,
+        headers: { 'x-forwarded-for': '203.0.113.10' },
+      }),
+    );
+    expect(leader.status).toBe(200);
+    const leaderBody = leader.text();
+
+    const joinerPromise = app.handle(
+      askRequest('How many files?', {
+        headers: { 'x-forwarded-for': '203.0.113.11' },
+      }),
+    );
+    await Bun.sleep(10);
+
+    leaderDisconnect.abort();
+    await expect(leaderBody).rejects.toBeDefined();
+    expect(providerAborted).toBe(false);
+
+    release.resolve();
+    const joiner = await joinerPromise;
+    expect(joiner.status).toBe(200);
+    expect(await joiner.text()).toBe(PROGRAM);
+    expect(model.doStreamCalls).toHaveLength(1);
+
+    // The completed answer was cached for a subsequent caller.
+    const cached = await app.handle(
+      askRequest('How many files?', {
+        headers: { 'x-forwarded-for': '203.0.113.12' },
+      }),
+    );
+    expect(cached.status).toBe(200);
+    expect(await cached.text()).toBe(PROGRAM);
+    expect(model.doStreamCalls).toHaveLength(1);
+  });
 });
 
 describe('Ask provider error mapping', () => {
@@ -481,6 +565,11 @@ describe('Ask provider error mapping', () => {
     [{ type: 'limit_exceeded', message: SENTINEL }, 429],
     [{ type: 'invalid_api_key', message: SENTINEL }, 503],
     [{ status: 429, type: 'promotion_blocked', message: SENTINEL }, 429],
+    [{ status: 429, type: 'insufficient_balance', message: SENTINEL }, 503],
+    [{ status: 429, type: 'org_blocked', message: SENTINEL }, 503],
+    [{ status: 429, type: 'org_inactive', message: SENTINEL }, 503],
+    [{ status: 429, type: 'enrollment_incomplete', message: SENTINEL }, 503],
+    [{ status: 429, type: 'ERR_BILLING_THRESHOLD_EXCEEDED', message: SENTINEL }, 503],
     [{ status: 401, type: 'invalid_api_key', message: SENTINEL }, 503],
     [{ status: 403, type: 'permission_error', message: SENTINEL }, 503],
     [{ status: 429, message: SENTINEL }, 429],

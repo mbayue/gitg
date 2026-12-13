@@ -10,6 +10,10 @@ import type { QuestionRequest } from './question-template';
  * One provider keeps the "analysis not loaded", truncation and row-window
  * rules in a single module instead of repeating them per component.
  */
+export type TableRowRequest =
+  | { readonly kind: 'package-dependencies'; readonly packageName: string }
+  | { readonly kind: 'dependency-dependents'; readonly dependencyName: string };
+
 export interface AnswerFacts {
   /** The stored analysis the panel is showing. */
   readonly view: AnalysisView;
@@ -28,6 +32,12 @@ export interface AnswerFacts {
    */
   readonly askTemplate?: (question: QuestionRequest) => void;
   /**
+   * Asks about one table row (`PackageTable`, `DependencyTable`,
+   * `TopDependencies`) without a model call. Falls back to {@link ask} when
+   * omitted.
+   */
+  readonly askTableRow?: (request: TableRowRequest) => void;
+  /**
    * The questions already asked in this visit, by gitg's wording. A chip never
    * offers one of these again.
    */
@@ -41,6 +51,7 @@ export function AnswerFactsProvider({
   ask,
   world = null,
   askTemplate,
+  askTableRow,
   asked,
   children,
 }: {
@@ -48,6 +59,7 @@ export function AnswerFactsProvider({
   readonly ask: (question: string) => void;
   readonly world?: WorldView | null;
   readonly askTemplate?: (question: QuestionRequest) => void;
+  readonly askTableRow?: (request: TableRowRequest) => void;
   readonly asked?: ReadonlySet<string>;
   readonly children: ReactNode;
 }): ReactNode {
@@ -58,6 +70,7 @@ export function AnswerFactsProvider({
         ask,
         world,
         ...(askTemplate ? { askTemplate } : {}),
+        ...(askTableRow ? { askTableRow } : {}),
         ...(asked !== undefined ? { asked } : {}),
       }}
     >

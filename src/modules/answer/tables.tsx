@@ -162,8 +162,12 @@ export function owningPackageLabel(
   return dependency.packageRootPath === '' ? dependency.manifestPath : dependency.packageRootPath;
 }
 
+export function packageNameQuestion(name: string): string {
+  return `What does ${name} depend on?`;
+}
+
 export function packageQuestion(pkg: AnalysisPackage): string {
-  return `What does ${packageLabel(pkg)} depend on?`;
+  return packageNameQuestion(packageLabel(pkg));
 }
 
 export function dependencyQuestion(name: string): string {
@@ -222,18 +226,18 @@ function AskRow({
   children,
 }: {
   readonly question: string;
-  readonly onAsk: (question: string) => void;
+  readonly onAsk: () => void;
   readonly children: ReactNode;
 }): ReactNode {
   return (
     <tr
       tabIndex={0}
       aria-label={`Ask: ${question}`}
-      onClick={() => onAsk(question)}
+      onClick={onAsk}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onAsk(question);
+          onAsk();
         }
       }}
       className="cursor-pointer border-[var(--card-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:-outline-offset-2"
@@ -324,22 +328,30 @@ export function PackageTableBody({
             </tr>
           </thead>
           <tbody>
-            {window.rows.map((pkg) => (
-              <AskRow
-                key={`${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`}
-                question={packageQuestion(pkg)}
-                onAsk={facts.ask}
-              >
-                <Cell strong>
-                  {packageLabel(pkg)}
-                  <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-xs @md:hidden">
-                    {pkg.manifestPath}
-                  </span>
-                </Cell>
-                <Cell>{pkg.ecosystem}</Cell>
-                <Cell hiddenInNarrow>{pkg.manifestPath}</Cell>
-              </AskRow>
-            ))}
+            {window.rows.map((pkg) => {
+              const label = packageLabel(pkg);
+              const question = packageNameQuestion(label);
+              return (
+                <AskRow
+                  key={`${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`}
+                  question={question}
+                  onAsk={() =>
+                    facts.askTableRow !== undefined
+                      ? facts.askTableRow({ kind: 'package-dependencies', packageName: label })
+                      : facts.ask(question)
+                  }
+                >
+                  <Cell strong>
+                    {label}
+                    <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-xs @md:hidden">
+                      {pkg.manifestPath}
+                    </span>
+                  </Cell>
+                  <Cell>{pkg.ecosystem}</Cell>
+                  <Cell hiddenInNarrow>{pkg.manifestPath}</Cell>
+                </AskRow>
+              );
+            })}
           </tbody>
         </table>
       )}
@@ -368,13 +380,16 @@ export function DependencyTableBody({
     [facts.view.dependencies, facts.view.packages, name, kind, ecosystem, packageName],
   );
   const window = limitRows(rows, limit);
+  const filteredByName = (name ?? '').trim() !== '';
   // The card is one column wide on a phone and a third of a desktop, so four
   // data columns would break words mid-word. The narrow layout merges Kind,
   // Ecosystem and (when it varies) the owning Package under the name; a wide
   // card shows them as columns. A Package filter makes that column constant,
-  // so it is dropped rather than repeated on every row.
+  // so it is dropped rather than repeated on every row. Similarly, filtering by
+  // dependency name makes Dependency constant, so the owning Package leads and
+  // row taps inspect that package instead of looping on the same dependency.
   const owners = new Set(window.rows.map((row) => owningPackageLabel(row, facts.view.packages)));
-  const showOwner = (packageName ?? '') === '' && owners.size > 1;
+  const showOwner = !filteredByName && (packageName ?? '') === '' && owners.size > 1;
 
   return (
     <section aria-label="Dependencies" className="flex flex-col gap-2">
@@ -391,7 +406,7 @@ export function DependencyTableBody({
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="text-[var(--card-muted)]">
-              <HeadCell>Dependency</HeadCell>
+              <HeadCell>{filteredByName ? 'Package' : 'Dependency'}</HeadCell>
               <HeadCell hiddenInNarrow>Kind</HeadCell>
               <HeadCell hiddenInNarrow>Ecosystem</HeadCell>
               {showOwner ? <HeadCell hiddenInNarrow>Package</HeadCell> : null}
@@ -401,17 +416,37 @@ export function DependencyTableBody({
           <tbody>
             {window.rows.map((dependency) => {
               const owner = owningPackageLabel(dependency, facts.view.packages);
+              const question = filteredByName
+                ? packageNameQuestion(owner)
+                : dependencyQuestion(dependency.name);
+              const onAsk = (): void => {
+                if (facts.askTableRow !== undefined) {
+                  facts.askTableRow(
+                    filteredByName
+                      ? { kind: 'package-dependencies', packageName: owner }
+                      : { kind: 'dependency-dependents', dependencyName: dependency.name },
+                  );
+                  return;
+                }
+                facts.ask(question);
+              };
               return (
                 <AskRow
                   key={`${dependency.ecosystem}\u0000${dependency.packageRootPath}\u0000${dependency.manifestPath}\u0000${dependency.name}\u0000${dependency.kind}`}
-                  question={dependencyQuestion(dependency.name)}
-                  onAsk={facts.ask}
+                  question={question}
+                  onAsk={onAsk}
                 >
                   <Cell strong>
-                    {dependency.name}
+                    {filteredByName ? owner : dependency.name}
                     <span className="mt-0.5 block font-normal text-[var(--card-muted)] text-xs @md:hidden">
                       {dependency.kind} · {dependency.ecosystem}
-                      {showOwner ? ` · ${owner}` : null}
+                      {filteredByName
+                        ? dependency.manifestPath !== owner
+                          ? ` · ${dependency.manifestPath}`
+                          : null
+                        : showOwner
+                          ? ` · ${owner}`
+                          : null}
                     </span>
                   </Cell>
                   <Cell hiddenInNarrow>{dependency.kind}</Cell>
@@ -462,17 +497,27 @@ export function TopDependenciesBody({
             </tr>
           </thead>
           <tbody>
-            {window.rows.map((row) => (
-              <AskRow
-                key={`${row.ecosystem}\u0000${normalizeDependencyName(row.ecosystem, row.name)}`}
-                question={dependencyQuestion(row.name)}
-                onAsk={facts.ask}
-              >
-                <Cell strong>{row.name}</Cell>
-                <Cell>{row.ecosystem}</Cell>
-                <Cell alignRight>{row.packages.toLocaleString()}</Cell>
-              </AskRow>
-            ))}
+            {window.rows.map((row) => {
+              const question = dependencyQuestion(row.name);
+              return (
+                <AskRow
+                  key={`${row.ecosystem}\u0000${normalizeDependencyName(row.ecosystem, row.name)}`}
+                  question={question}
+                  onAsk={() =>
+                    facts.askTableRow !== undefined
+                      ? facts.askTableRow({
+                          kind: 'dependency-dependents',
+                          dependencyName: row.name,
+                        })
+                      : facts.ask(question)
+                  }
+                >
+                  <Cell strong>{row.name}</Cell>
+                  <Cell>{row.ecosystem}</Cell>
+                  <Cell alignRight>{row.packages.toLocaleString()}</Cell>
+                </AskRow>
+              );
+            })}
           </tbody>
         </table>
       )}

@@ -86,10 +86,37 @@ function textResponse(text: string): Response {
   return new Response(text, { headers: TEXT_HEADERS });
 }
 
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 interface Generation {
   readonly response: Promise<Response>;
   readonly text: Promise<string>;
   readonly fail: (error: unknown) => void;
+}
+
+interface InflightGeneration {
+  readonly promise: Promise<string>;
+  readonly attach: (signal: AbortSignal) => () => void;
 }
 
 /**
@@ -102,6 +129,8 @@ function startGeneration(input: {
   readonly system: string;
   readonly prompt: string;
   readonly signal: AbortSignal;
+  readonly leaderSignal: AbortSignal;
+  readonly onStreamCancel: () => void;
 }): Generation {
   const {
     promise: text,
@@ -149,9 +178,33 @@ function startGeneration(input: {
     if (!sawText) throw askUpstreamFailure();
 
     let accumulated = firstText;
+    let streamClosed = false;
     const encoder = new TextEncoder();
+    let activeController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const closeLeaderStream = (reason: unknown): void => {
+      if (streamClosed) return;
+      streamClosed = true;
+      input.onStreamCancel();
+      if (activeController !== null) {
+        try {
+          activeController.error(reason);
+        } catch {
+          // Stream was already closed or cancelled.
+        }
+      }
+    };
+    const onLeaderAbort = (): void => {
+      closeLeaderStream(input.leaderSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+      if (input.signal.aborted) {
+        rejectText(input.leaderSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+        void reader.cancel(input.leaderSignal.reason).catch(() => undefined);
+      }
+    };
+    input.leaderSignal.addEventListener('abort', onLeaderAbort, { once: true });
+
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
+        activeController = controller;
         controller.enqueue(encoder.encode(firstText));
         void (async () => {
           try {
@@ -162,20 +215,37 @@ function startGeneration(input: {
               if (part.type === 'error') throw providerProblem(part.error);
               if (part.type !== 'text-delta') continue;
               accumulated += part.text;
-              controller.enqueue(encoder.encode(part.text));
+              if (!streamClosed) controller.enqueue(encoder.encode(part.text));
             }
-            controller.close();
+            if (!streamClosed) {
+              streamClosed = true;
+              controller.close();
+            }
             resolveText(accumulated);
           } catch (error) {
             const problem = error instanceof ApiProblemError ? error : providerProblem(error);
-            controller.error(problem);
+            if (!streamClosed) {
+              streamClosed = true;
+              try {
+                controller.error(problem);
+              } catch {
+                // Stream was already closed or cancelled by the leader.
+              }
+            }
             rejectText(problem);
+          } finally {
+            input.leaderSignal.removeEventListener('abort', onLeaderAbort);
           }
         })();
       },
       cancel(reason) {
-        rejectText(reason);
-        return reader.cancel(reason);
+        input.leaderSignal.removeEventListener('abort', onLeaderAbort);
+        closeLeaderStream(reason);
+        if (input.signal.aborted) {
+          rejectText(reason);
+          return reader.cancel(reason);
+        }
+        return undefined;
       },
     });
 
@@ -195,7 +265,7 @@ export function createAskService(options: AskServiceOptions): AskService {
   const modelId = options.modelId ?? DEFAULT_MODEL_ID;
   const requestTimeoutMs = options.requestTimeoutMs ?? ASK_REQUEST_TIMEOUT_MS;
   const system = askSystemPrompt();
-  const inflight = new Map<string, Promise<string>>();
+  const inflight = new Map<string, InflightGeneration>();
 
   return {
     async ask(request: AskRequest): Promise<Response> {
@@ -222,12 +292,13 @@ export function createAskService(options: AskServiceOptions): AskService {
 
       const shared = inflight.get(key);
       if (shared !== undefined) {
+        const releaseJoiner = shared.attach(request.signal);
         try {
-          return textResponse(await shared);
+          return textResponse(await raceWithAbort(shared.promise, request.signal));
         } catch (error) {
-          // The shared generation failed (its caller may have disconnected);
-          // this caller gets the same problem, never another provider call.
           throw error instanceof ApiProblemError ? error : askUpstreamFailure();
+        } finally {
+          releaseJoiner();
         }
       }
 
@@ -237,15 +308,44 @@ export function createAskService(options: AskServiceOptions): AskService {
       // arrives while the World level is read shares this one generation.
       const pending = Promise.withResolvers<string>();
       pending.promise.catch(() => undefined);
+      const upstream = new AbortController();
+      const timeout = AbortSignal.timeout(requestTimeoutMs);
+      const generationSignal = AbortSignal.any([upstream.signal, timeout]);
+      let subscribers = 0;
+      let settled = false;
+
+      // Only abort upstream when every attached caller has left; one client
+      // disconnecting must not fail concurrent callers waiting on the answer.
+      const attach = (clientSignal: AbortSignal): (() => void) => {
+        if (clientSignal.aborted) {
+          if (subscribers === 0 && !settled) upstream.abort(clientSignal.reason);
+          return () => undefined;
+        }
+        subscribers += 1;
+        let released = false;
+        const release = (): void => {
+          if (released) return;
+          released = true;
+          clientSignal.removeEventListener('abort', release);
+          subscribers = Math.max(0, subscribers - 1);
+          if (subscribers === 0 && !settled) upstream.abort();
+        };
+        clientSignal.addEventListener('abort', release, { once: true });
+        return release;
+      };
+
+      const entry: InflightGeneration = { promise: pending.promise, attach };
       // Keep the map bounded; the oldest entry simply stops being shared.
       if (inflight.size >= MAX_INFLIGHT) {
         const oldest = inflight.keys().next();
         if (oldest.done !== true) inflight.delete(oldest.value);
       }
-      inflight.set(key, pending.promise);
+      inflight.set(key, entry);
       const forget = (): void => {
-        if (inflight.get(key) === pending.promise) inflight.delete(key);
+        if (inflight.get(key) === entry) inflight.delete(key);
       };
+
+      const releaseLeader = attach(request.signal);
 
       // The level word is one of two fixed vocabulary words; a World read that
       // fails (no stored graph, or no reader) simply leaves it out.
@@ -253,13 +353,18 @@ export function createAskService(options: AskServiceOptions): AskService {
         options.readWorldLevel === undefined
           ? null
           : await options.readWorldLevel(request.analysisId).catch(() => null);
-      const timeout = AbortSignal.timeout(requestTimeoutMs);
-      const signal = AbortSignal.any([request.signal, timeout]);
       const generation = startGeneration({
         model: options.model,
         system,
         prompt: askUserMessage(question, buildDigest(view, worldLevel)),
-        signal,
+        signal: generationSignal,
+        leaderSignal: request.signal,
+        onStreamCancel: releaseLeader,
+      });
+
+      generation.response.catch((error: unknown) => {
+        generation.fail(error);
+        forget();
       });
 
       generation.text
@@ -270,13 +375,23 @@ export function createAskService(options: AskServiceOptions): AskService {
         .catch((error: unknown) => {
           pending.reject(error);
         })
-        .finally(forget);
+        .finally(() => {
+          settled = true;
+          releaseLeader();
+          forget();
+        });
 
       try {
-        return await generation.response;
+        return await raceWithAbort(generation.response, request.signal);
       } catch (error) {
-        generation.fail(error);
-        forget();
+        if (request.signal.aborted && !generationSignal.aborted) {
+          // Joiners are still waiting: drop only the leader's body stream.
+          void generation.response.then(
+            (res) => res.body?.cancel(),
+            () => undefined,
+          );
+          throw askUpstreamFailure();
+        }
         // A client that left is not an upstream fault worth a log line.
         if (!request.signal.aborted) {
           options.logger.warn(

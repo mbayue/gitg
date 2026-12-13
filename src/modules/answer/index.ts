@@ -14,6 +14,7 @@ export {
   type StatMetric,
   statLabel,
   statValue,
+  type TableRowRequest,
   truncationNotice,
   useAnswerFacts,
 } from './facts';
@@ -50,6 +51,7 @@ export {
   type PackageFilter,
   type PackageTableProps,
   packageLabel,
+  packageNameQuestion,
   packageQuestion,
   type SharedDependency,
   sharedDependencies,
