@@ -1,11 +1,6 @@
 import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db';
 import { analyses, graphSnapshots, repositories } from '@server/db';
-import {
-  type GraphLimits,
-  projectWorld,
-  type WorldGraphExport,
-  type WorldProjection,
-} from '@server/engines/graph';
+import type { GraphLimits } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
@@ -29,6 +24,7 @@ import {
   type AnalysisStage,
   type AnalysisStatus,
   type AnalysisView,
+  type GraphDigestFacts,
   STAGE_PROGRESS,
 } from './model';
 import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from './problems';
@@ -154,8 +150,10 @@ export interface AnalysisService {
   getAnalysis(id: string, query?: AnalysisReadQuery): Promise<AnalysisView>;
   cancelAnalysis(id: string, query?: AnalysisCancelQuery): Promise<CancelAnalysisResult>;
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
-  /** The World of one stored analysis, projected from its graph snapshot by analysis id. */
-  getWorld(id: string, query?: AnalysisReadQuery): Promise<WorldProjection>;
+  /** The stored graph bytes of one completed analysis, by immutable id. */
+  getGraphByAnalysisId(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphView>;
+  /** Fixed digest facts (file classes, booleans) of one completed analysis. */
+  getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<GraphDigestFacts>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
   /** Deletes expired private analyses, prunes old public ones, and sweeps stored jobs. */
@@ -209,12 +207,40 @@ interface AnalysisWithRepository {
   readonly repository: RepositoryRow;
 }
 
+interface StoredGraphNode {
+  readonly attributes?: {
+    readonly kind?: unknown;
+    readonly fileClass?: unknown;
+    readonly community?: unknown;
+  };
+}
+
+interface StoredGraphEdge {
+  readonly attributes?: { readonly type?: unknown };
+}
+
+interface StoredGraphExport {
+  readonly nodes: readonly StoredGraphNode[];
+  readonly edges: readonly StoredGraphEdge[];
+}
+
+/** The analyzer's fixed file-class vocabulary for digest facts (ADR 0009). */
+const GRAPH_FILE_CLASS_VOCABULARY: Record<string, true> = {
+  entry: true,
+  source: true,
+  test: true,
+  config: true,
+  doc: true,
+  asset: true,
+  other: true,
+};
+
 /**
  * One stored graph snapshot, decompressed and parsed. The snapshot is written
  * only by this service, so the graph envelope is trusted after the parse; a
  * corrupt row is treated as unknown rather than crashing the request.
  */
-function readStoredGraph(bytes: Uint8Array): WorldGraphExport | null {
+function readStoredGraphExport(bytes: Uint8Array): StoredGraphExport | null {
   try {
     const body = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(bytes)))) as {
       graph?: unknown;
@@ -222,12 +248,36 @@ function readStoredGraph(bytes: Uint8Array): WorldGraphExport | null {
     const graph = body.graph;
     if (graph === null || typeof graph !== 'object') return null;
     if (!('nodes' in graph) || !('edges' in graph)) return null;
-    // This service wrote the bytes; the guards prove only the fields the projection reads.
-    const stored = graph as WorldGraphExport;
-    return stored;
+    // This service wrote the bytes; the guards prove only the fields the facts read.
+    return graph as StoredGraphExport;
   } catch {
     return null;
   }
+}
+
+/**
+ * Fixed digest facts from a stored graph: the file classes present plus two
+ * booleans. No path, folder name or dependency name is read here (ADR 0009).
+ */
+function digestFactsFromGraph(graph: StoredGraphExport): GraphDigestFacts {
+  const fileClasses = new Set<string>();
+  let hasCommunities = false;
+  for (const node of graph.nodes) {
+    if (node.attributes?.kind !== 'file') continue;
+    const fileClass = node.attributes.fileClass;
+    if (typeof fileClass === 'string' && Object.hasOwn(GRAPH_FILE_CLASS_VOCABULARY, fileClass)) {
+      fileClasses.add(fileClass);
+    }
+    if (typeof node.attributes.community === 'number') hasCommunities = true;
+  }
+  let hasInternalImports = false;
+  for (const edge of graph.edges) {
+    if (edge.attributes?.type === 'imports') {
+      hasInternalImports = true;
+      break;
+    }
+  }
+  return { fileClasses: [...fileClasses].sort(), hasInternalImports, hasCommunities };
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -706,7 +756,10 @@ class AnalysisServiceImpl implements AnalysisService {
     return { analysisId: id, status: 'cancelled' };
   }
 
-  async getWorld(id: string, query: AnalysisReadQuery = {}): Promise<WorldProjection> {
+  async getGraphByAnalysisId(
+    id: string,
+    query: AnalysisReadQuery = {},
+  ): Promise<AnalysisGraphView> {
     const [row] = await this.#database.db
       .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
       .from(analyses)
@@ -722,17 +775,33 @@ class AnalysisServiceImpl implements AnalysisService {
       throw repositoryNotFound();
     }
     if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
-    // The World is a picture of a finished analysis; a running one has no graph yet.
+    // The graph is a picture of a finished analysis; a running one has no graph yet.
     if (row.analysis.status !== 'completed') throw repositoryNotFound();
 
-    const graph = readStoredGraph(row.snapshot.bytes);
-    if (graph === null) throw repositoryNotFound();
+    return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
+  }
 
-    const diagnostics = (row.analysis.diagnostics ?? []).map((diagnostic) => ({
-      path: diagnostic.path,
-      code: diagnostic.code,
-    }));
-    return projectWorld({ graph, diagnostics });
+  async getGraphDigestFacts(id: string, query: AnalysisReadQuery = {}): Promise<GraphDigestFacts> {
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    if (row === undefined) throw repositoryNotFound();
+
+    const token = normalizeToken(query.token);
+    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
+      throw repositoryNotFound();
+    }
+    if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
+    if (row.analysis.status !== 'completed') throw repositoryNotFound();
+
+    const graph = readStoredGraphExport(row.snapshot.bytes);
+    if (graph === null) throw repositoryNotFound();
+    return digestFactsFromGraph(graph);
   }
 
   async getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView> {
