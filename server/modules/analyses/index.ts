@@ -20,6 +20,7 @@ export type {
   AnalysisResponseBody,
   AnalyzeAcceptedBody,
   AnalyzeAcceptedPayload,
+  GraphBody,
   RepositoryListBody,
   RepositoryListPayload,
 } from './lib/routes/contracts';

@@ -304,7 +304,7 @@ export function createAskService(options: AskServiceOptions): AskService {
       dailyCap.consume();
 
       // Claim the key before the first await: an identical question that
-      // arrives while the World level is read shares this one generation.
+      // arrives while the graph facts are read shares this one generation.
       const pending = Promise.withResolvers<string>();
       pending.promise.catch(() => undefined);
       const upstream = new AbortController();

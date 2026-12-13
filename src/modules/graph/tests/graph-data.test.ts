@@ -26,6 +26,8 @@ export const FIXTURE: StoredGraphBody = {
   sha: 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678',
   truncated: false,
   graph: {
+    options: {},
+    attributes: {},
     nodes: [
       node('repo', 'repo', ''),
       node('pkg-app', 'package', 'apps/web', {

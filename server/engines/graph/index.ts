@@ -24,3 +24,4 @@ export type {
   GraphPackageDescriptor,
   GraphRepositoryIdentity,
 } from './lib/types';
+export { GRAPH_FILE_CLASSES } from './lib/types';

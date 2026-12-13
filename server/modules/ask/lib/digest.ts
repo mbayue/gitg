@@ -1,3 +1,4 @@
+import { GRAPH_FILE_CLASSES } from '@server/engines/graph';
 import type { AnalysisView } from '@server/modules/analyses';
 
 /**
@@ -28,17 +29,6 @@ export interface GraphDigestFacts {
   readonly hasInternalImports?: boolean;
   readonly hasCommunities?: boolean;
 }
-
-/** The analyzer's fixed file-class vocabulary; anything else is dropped. */
-const FILE_CLASS_VOCABULARY: Record<string, true> = {
-  entry: true,
-  source: true,
-  test: true,
-  config: true,
-  doc: true,
-  asset: true,
-  other: true,
-};
 
 /**
  * Analyzer vocabularies only: an ecosystem, a dependency kind or a diagnostic
@@ -74,7 +64,7 @@ function repositoryName(fullName: string): string {
 export function buildDigest(view: AnalysisView, facts?: GraphDigestFacts | null): AnalysisDigest {
   const fileClasses = new Set<string>();
   for (const value of facts?.fileClasses ?? []) {
-    if (typeof value === 'string' && Object.hasOwn(FILE_CLASS_VOCABULARY, value)) {
+    if (typeof value === 'string' && (GRAPH_FILE_CLASSES as readonly string[]).includes(value)) {
       fileClasses.add(value);
     }
   }

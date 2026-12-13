@@ -1,6 +1,6 @@
 import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db';
 import { analyses, graphSnapshots, repositories } from '@server/db';
-import type { GraphLimits } from '@server/engines/graph';
+import { GRAPH_FILE_CLASSES, type GraphLimits } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
@@ -224,17 +224,6 @@ interface StoredGraphExport {
   readonly edges: readonly StoredGraphEdge[];
 }
 
-/** The analyzer's fixed file-class vocabulary for digest facts (ADR 0009). */
-const GRAPH_FILE_CLASS_VOCABULARY: Record<string, true> = {
-  entry: true,
-  source: true,
-  test: true,
-  config: true,
-  doc: true,
-  asset: true,
-  other: true,
-};
-
 /**
  * One stored graph snapshot, decompressed and parsed. The snapshot is written
  * only by this service, so the graph envelope is trusted after the parse; a
@@ -265,7 +254,10 @@ function digestFactsFromGraph(graph: StoredGraphExport): GraphDigestFacts {
   for (const node of graph.nodes) {
     if (node.attributes?.kind !== 'file') continue;
     const fileClass = node.attributes.fileClass;
-    if (typeof fileClass === 'string' && Object.hasOwn(GRAPH_FILE_CLASS_VOCABULARY, fileClass)) {
+    if (
+      typeof fileClass === 'string' &&
+      (GRAPH_FILE_CLASSES as readonly string[]).includes(fileClass)
+    ) {
       fileClasses.add(fileClass);
     }
     if (typeof node.attributes.community === 'number') hasCommunities = true;

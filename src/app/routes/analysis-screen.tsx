@@ -1,14 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearch } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
-import { GraphWorkspace } from './analysis/graph-workspace';
+
 import { ProgressView } from './analysis/progress-view';
 import { StoppedView } from './analysis/stopped-view';
+
 import { UnavailableView } from './analysis/unavailable-view';
+
+// Sigma ships in the workspace chunk only: the entry page never downloads it.
+const GraphWorkspace = lazy(() =>
+  import('./analysis/graph-workspace').then((module) => ({ default: module.GraphWorkspace })),
+);
 
 /**
  * The one analysis address. It reads the stored analysis and renders the
@@ -55,7 +61,19 @@ export function AnalysisScreen(): ReactNode {
   const kind = analysisViewKind(view.status);
 
   if (kind === 'summary') {
-    return <GraphWorkspace view={view} activeView={search.view ?? 'graph'} />;
+    return (
+      <Suspense
+        fallback={
+          <Screen width="mid" heading="Loading workspace">
+            <Card>
+              <p className="text-[var(--card-muted)]">Loading workspace…</p>
+            </Card>
+          </Screen>
+        }
+      >
+        <GraphWorkspace view={view} activeView={search.view ?? 'graph'} />
+      </Suspense>
+    );
   }
   if (kind === 'failed' || kind === 'cancelled') {
     return <StoppedView view={view} kind={kind} />;

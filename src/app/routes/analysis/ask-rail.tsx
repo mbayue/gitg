@@ -9,27 +9,31 @@ import {
   useState,
 } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import { AnswerFactsProvider, answerLibrary, type GraphFocusRequest } from '@/modules/answer';
+import {
+  AnswerFactsProvider,
+  answerLibrary,
+  dependencyQuestion,
+  type GraphFocusRequest,
+  packageNameQuestion,
+  type QuestionKind,
+  type QuestionRequest,
+  questionFor,
+  type TableRowRequest,
+} from '@/modules/answer';
 import { ApiError, askAnalysis, problemKind } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
 import { useGraphUiStore } from '@/modules/graph';
 
 /**
- * The docked Ask rail of the Graph workspace (walking skeleton): the
- * `Question` input stays pinned at the top, typed questions stream an
- * `Answer program` rendered by the committed library, and graph row taps
- * resolve locally through the `focusGraph`/`selectGraphNode` seams (zero
- * model calls). Stage-direction camera flights land with the FocusGraph
- * slice; this rail already forwards every direction to the workspace.
+ * The docked Ask rail of the Graph workspace. Typed `Question`s stream an
+ * `Answer program` from the model; fixed starters, follow-up chips and
+ * table-row taps are answered locally with gitg-written programs and cost
+ * no model call, so they keep working while Ask is rate-limited or
+ * unavailable (M5.5 behaviour). Graph row taps resolve through the
+ * `focusGraph`/`selectGraphNode` seams.
  */
 
 const MAX_QUESTION_LENGTH = 300;
-
-const STARTERS: readonly string[] = [
-  'Which files are the biggest hubs?',
-  'What went wrong during parsing?',
-  'Which packages depend on each other most?',
-];
 
 type AnswerStatus = 'ready' | 'streaming' | 'error' | 'cancelled';
 
@@ -38,11 +42,89 @@ interface RailAnswer {
   readonly question: string;
   readonly program: string | null;
   readonly status: AnswerStatus;
+  /** Who wrote the program: gitg for fixed templates, the model otherwise. */
+  readonly source: 'gitg' | 'model';
   readonly error?: string;
 }
 
 interface Notice {
   readonly message: string;
+}
+
+/** `root = Stack([...])` plus one line per component, in declaration order. */
+function program(components: ReadonlyArray<readonly [string, string]>): string {
+  const names = components.map(([name]) => name).join(', ');
+  const lines = components.map(([name, value]) => `${name} = ${value}`);
+  return [`root = Stack([${names}])`, ...lines].join('\n');
+}
+
+/**
+ * The fixed-template program for one question kind (M5.5 `programForTemplate`
+ * without an Island subject): every digit still comes from a component
+ * reading the stored analysis; these strings only name components.
+ */
+function programForKind(kind: QuestionKind): string {
+  switch (kind) {
+    case 'dependencies':
+      return program([
+        ['h', 'Heading("Declared dependencies")'],
+        ['b', 'BridgeTable("repository root", "out")'],
+        ['t', 'DependencyTable()'],
+      ]);
+    case 'dependents':
+      return program([
+        ['h', 'Heading("Who depends on it")'],
+        ['t', 'BridgeTable("repository root", "in")'],
+      ]);
+    case 'contains':
+      return program([
+        ['h', 'Heading("Inside the island")'],
+        ['t', 'IslandTable("repository root")'],
+      ]);
+    case 'largest':
+      return program([
+        ['h', 'Heading("Largest islands")'],
+        ['t', 'IslandTable()'],
+      ]);
+    case 'imports':
+      return program([
+        ['h', 'Heading("Bridges between islands")'],
+        ['t', 'BridgeTable()'],
+      ]);
+    case 'diagnostics':
+      return program([
+        ['h', 'Heading("Parsing diagnostics")'],
+        ['t', 'DiagnosticGroups()'],
+      ]);
+  }
+}
+
+/** The fixed starter menu: whole-repository templates, no model call. */
+const STARTER_KINDS: readonly QuestionKind[] = ['largest', 'imports', 'diagnostics'];
+
+/** The reset time: a relative wait plus the clock time it points at. */
+function rateLimitedMessage(retryAfterSeconds: number | null): string {
+  if (retryAfterSeconds === null) {
+    return 'Ask has answered as many questions as it can right now. Try again shortly.';
+  }
+  const minutes = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  const resetAt = new Date(Date.now() + retryAfterSeconds * 1000).toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `Ask has answered as many questions as it can right now. It resets in about ${minutes} ${
+    minutes === 1 ? 'minute' : 'minutes'
+  }, around ${resetAt}.`;
+}
+
+/** The rail-level notice for a failed Ask call, or `null` to show it on the entry. */
+function globalNotice(error: ApiError): string | null {
+  const kind = problemKind(error.code, error.status);
+  if (kind === 'rate-limit') return rateLimitedMessage(error.retryAfterSeconds);
+  if (kind === 'ask-unavailable') {
+    return 'Ask is not available on this server right now. The rest of the summary still works.';
+  }
+  return null;
 }
 
 export function AskRail({
@@ -64,6 +146,10 @@ export function AskRail({
 
   const askedQuestions = useMemo(() => new Set(entries.map((entry) => entry.question)), [entries]);
   const streaming = entries.some((entry) => entry.status === 'streaming');
+  const starters = STARTER_KINDS.map((kind) => ({
+    kind,
+    question: questionFor(kind),
+  })).filter((starter) => !askedQuestions.has(starter.question));
 
   useEffect(() => {
     const controllers = controllersRef.current;
@@ -80,6 +166,50 @@ export function AskRail({
 
   const announce = useCallback((message: string): void => setLive(message), []);
 
+  /** Answers from a gitg-written program: no model call, works under notices. */
+  const askLocal = useCallback(
+    (asked: string, localProgram: string): void => {
+      const id = nextId.current++;
+      setNotice(null);
+      setEntries((current) => [
+        ...current,
+        { id, question: asked, program: localProgram, status: 'ready', source: 'gitg' },
+      ]);
+      announce(`Answer ready for “${asked}”.`);
+    },
+    [announce],
+  );
+
+  const askTemplate = useCallback(
+    (request: QuestionRequest): void => {
+      askLocal(questionFor(request.kind), programForKind(request.kind));
+    },
+    [askLocal],
+  );
+
+  const askTableRow = useCallback(
+    (request: TableRowRequest): void => {
+      if (request.kind === 'package-dependencies') {
+        askLocal(
+          packageNameQuestion(request.packageName),
+          program([
+            ['h', 'Heading("Declared dependencies")'],
+            ['t', `DependencyTable(null, null, null, ${JSON.stringify(request.packageName)})`],
+          ]),
+        );
+        return;
+      }
+      askLocal(
+        dependencyQuestion(request.dependencyName),
+        program([
+          ['h', 'Heading("Dependents")'],
+          ['t', `DependencyTable(${JSON.stringify(request.dependencyName)})`],
+        ]),
+      );
+    },
+    [askLocal],
+  );
+
   const ask = useCallback(
     async (raw: string, replaceId?: number): Promise<void> => {
       const trimmed = raw.trim();
@@ -94,13 +224,13 @@ export function AskRail({
       if (replaceId === undefined) {
         setEntries((current) => [
           ...current,
-          { id, question: trimmed, program: null, status: 'streaming' },
+          { id, question: trimmed, program: null, status: 'streaming', source: 'model' },
         ]);
       } else {
         setEntries((current) =>
           current.map((entry) =>
             entry.id === id
-              ? { ...entry, program: null, status: 'streaming', error: undefined }
+              ? { ...entry, program: null, status: 'streaming', source: 'model', error: undefined }
               : entry,
           ),
         );
@@ -118,15 +248,15 @@ export function AskRail({
         if (body === null) throw new Error('Ask returned no answer stream.');
         const reader = body.getReader();
         const decoder = new TextDecoder();
-        let program = '';
+        let programText = '';
         for (;;) {
           const chunk = await reader.read();
           if (chunk.done) break;
-          program += decoder.decode(chunk.value, { stream: true });
-          update({ program });
+          programText += decoder.decode(chunk.value, { stream: true });
+          update({ program: programText });
         }
-        program += decoder.decode();
-        update({ program, status: 'ready' });
+        programText += decoder.decode();
+        update({ program: programText, status: 'ready' });
         announce(`Answer ready for “${trimmed}”.`);
       } catch (error) {
         if (controller.signal.aborted) {
@@ -135,11 +265,11 @@ export function AskRail({
           return;
         }
         if (error instanceof ApiError) {
-          const kind = problemKind(error.code, error.status);
-          if (kind === 'rate-limit' || kind === 'ask-unavailable') {
+          const failure = globalNotice(error);
+          if (failure !== null) {
             setEntries((current) => current.filter((entry) => entry.id !== id));
-            setNotice({ message: error.message });
-            announce(error.message);
+            setNotice({ message: failure });
+            announce(failure);
             return;
           }
           update({ status: 'error', error: error.message });
@@ -175,8 +305,8 @@ export function AskRail({
     return (
       <aside aria-label="Ask gitg" className="flex h-full flex-col">
         <p className="text-[var(--card-muted)] text-sm">
-          Ask gitg is public-only, so it is hidden while a GitHub token is in use. The graph above
-          still works.
+          Ask gitg is public-only, so it is hidden while a GitHub token is in use. The graph still
+          works.
         </p>
         <span aria-live="polite" className="sr-only">
           {live}
@@ -198,12 +328,14 @@ export function AskRail({
           maxLength={MAX_QUESTION_LENGTH}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about this repository…"
+          aria-describedby="ask-count"
           className="min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--card-line)] bg-[var(--field)] px-3.5 py-2.5 text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
         />
         {streaming ? (
           <button
             type="button"
             onClick={onCancel}
+            aria-label="Stop answering"
             className="min-h-11 rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-4 font-medium text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
             Stop
@@ -218,17 +350,22 @@ export function AskRail({
           </button>
         )}
       </form>
+      <p id="ask-count" className="mt-1.5 text-right text-xs tabular-nums">
+        <span className="inline-block rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-2 py-0.5 text-[var(--fg)]">
+          {question.length}/{MAX_QUESTION_LENGTH}
+        </span>
+      </p>
 
-      {entries.length === 0 && (
+      {starters.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="Suggested questions">
-          {STARTERS.filter((starter) => !askedQuestions.has(starter)).map((starter) => (
-            <li key={starter}>
+          {starters.map((starter) => (
+            <li key={starter.kind}>
               <button
                 type="button"
-                onClick={() => void ask(starter)}
+                onClick={() => askLocal(starter.question, programForKind(starter.kind))}
                 className="inline-flex min-h-11 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-[var(--card-ink)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
               >
-                {starter}
+                {starter.question}
               </button>
             </li>
           ))}
@@ -248,8 +385,12 @@ export function AskRail({
         {entries.map((entry) => (
           <article
             key={entry.id}
+            aria-label={`Answer: ${entry.question}`}
             className="rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3"
           >
+            <p className="text-[var(--card-muted)] text-xs">
+              {entry.source === 'gitg' ? 'Written by gitg' : 'Written by the model'}
+            </p>
             <h3 className="font-medium text-[var(--card-ink)] [overflow-wrap:anywhere]">
               {entry.question}
             </h3>
@@ -271,17 +412,33 @@ export function AskRail({
                 </button>
               </div>
             )}
-            {entry.program !== null && (
+            {entry.program !== null && entry.program.length > 0 && (
               <div className="mt-3">
                 <AnswerFactsProvider
                   view={view}
                   ask={(next) => void ask(next)}
+                  askTemplate={askTemplate}
+                  askTableRow={askTableRow}
                   asked={askedQuestions}
                   {...(onFocusGraph ? { focusGraph: onFocusGraph } : {})}
                   selectGraphNode={(nodeId) => selectGraphNode(nodeId)}
                 >
-                  <Renderer response={entry.program} library={answerLibrary} />
+                  <Renderer
+                    response={entry.program}
+                    library={answerLibrary}
+                    isStreaming={entry.status === 'streaming'}
+                  />
                 </AnswerFactsProvider>
+                {entry.status === 'ready' && (
+                  <details className="mt-2 text-[var(--card-muted)] text-xs">
+                    <summary className="inline-flex min-h-11 cursor-pointer items-center">
+                      Show the program
+                    </summary>
+                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] bg-[var(--accent-soft)] p-2 text-[var(--card-ink)]">
+                      {entry.program}
+                    </pre>
+                  </details>
+                )}
               </div>
             )}
           </article>

@@ -1,3 +1,4 @@
+import { MultiDirectedGraph } from 'graphology';
 import type { StoredGraphBody, StoredGraphEdge, StoredGraphNode } from '@/api/contracts';
 
 /**
@@ -212,4 +213,108 @@ export function neighborsOf(
     if (edge.source === nodeId) outgoing.add(edge.target);
   }
   return { incoming, outgoing };
+}
+
+/** Attributes of one display node (Sigma-ready, graphology-carried). */
+export interface SigmaNodeAttrs extends Record<string, unknown> {
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+  label: string;
+  kind: StoredGraphNode['attributes']['kind'];
+  path: string;
+  fileClass: string;
+}
+
+/** Attributes of one display edge. */
+export interface SigmaEdgeAttrs extends Record<string, unknown> {
+  type: StoredGraphEdge['attributes']['type'];
+  color: string;
+  size: number;
+}
+
+export const EDGE_COLORS: Record<string, string> = {
+  imports: '#64748b',
+  depends_on: '#334155',
+  contains: '#94a3b8',
+};
+
+/**
+ * Builds a fresh display graph from a parsed snapshot: ring coordinates,
+ * community colors and bounded sizes. Called inside the Sigma effect on
+ * every mount, so a React Strict Mode remount (mount, cleanup, mount with
+ * the same memo) always starts from a full instance instead of a cleared one.
+ */
+export function buildDisplayGraph(
+  graph: ParsedGraph,
+): MultiDirectedGraph<SigmaNodeAttrs, SigmaEdgeAttrs> {
+  const coordinates = assignCommunityRingCoordinates(graph.nodes);
+  const display = new MultiDirectedGraph<SigmaNodeAttrs, SigmaEdgeAttrs>();
+  for (const node of graph.nodes) {
+    const position = coordinates.get(node.key) ?? { x: 0, y: 0 };
+    display.addNode(node.key, {
+      x: position.x,
+      y: position.y,
+      size: nodeSize(node),
+      color: nodeColor(node),
+      label: node.attributes.label,
+      kind: node.attributes.kind,
+      path: node.attributes.path,
+      fileClass: node.attributes.fileClass ?? '',
+    });
+  }
+  for (const edge of graph.edges) {
+    if (!display.hasNode(edge.source) || !display.hasNode(edge.target)) continue;
+    display.addEdgeWithKey(edge.key, edge.source, edge.target, {
+      type: edge.attributes.type,
+      color: EDGE_COLORS[edge.attributes.type] ?? '#64748b',
+      size: edge.attributes.type === 'contains' ? 0.4 : 0.7,
+    });
+  }
+  return display;
+}
+
+export function edgesByKey(
+  edges: readonly StoredGraphEdge[],
+): ReadonlyMap<string, StoredGraphEdge> {
+  return new Map(edges.map((edge) => [edge.key, edge]));
+}
+
+export interface HighlightState {
+  readonly hoveredNodeId: string | null;
+  readonly selectedNodeId: string | null;
+  readonly focusedIds: readonly string[];
+}
+
+export interface HighlightSets {
+  readonly active: boolean;
+  readonly nodes: ReadonlySet<string>;
+  readonly edges: ReadonlySet<string>;
+}
+
+/**
+ * The highlighted node/edge sets for one hover/selection/focus state,
+ * computed in a single edge pass when the state changes. Reducers consult
+ * these sets per frame with O(1) lookups instead of rescanning every edge
+ * for every node. An edge is highlighted when either endpoint is.
+ */
+export function highlightSets(graph: ParsedGraph, state: HighlightState): HighlightSets {
+  let seed: Set<string> | null = null;
+  if (state.hoveredNodeId !== null && state.hoveredNodeId.length > 0) {
+    const { incoming, outgoing } = neighborsOf(graph, state.hoveredNodeId);
+    seed = new Set([state.hoveredNodeId, ...incoming, ...outgoing]);
+  } else if (state.focusedIds.length > 0) {
+    seed = new Set(state.focusedIds);
+  } else if (state.selectedNodeId !== null && state.selectedNodeId.length > 0) {
+    seed = new Set([state.selectedNodeId]);
+  }
+  if (seed === null) {
+    return { active: false, nodes: new Set<string>(), edges: new Set<string>() };
+  }
+  const edges = new Set<string>();
+  for (const edge of graph.edges) {
+    if (seed.has(edge.source) || seed.has(edge.target)) edges.add(edge.key);
+  }
+  return { active: true, nodes: seed, edges };
 }

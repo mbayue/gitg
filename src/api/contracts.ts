@@ -94,7 +94,7 @@ export interface StoredGraphNodeAttributes {
     readonly exportCount: number;
     readonly complexityScore: number;
   };
-  readonly packages?: readonly {
+  readonly packages?: {
     readonly ecosystem: string;
     readonly manager: string;
     readonly name?: string;
@@ -129,6 +129,8 @@ export interface StoredGraphBody {
   readonly sha: string;
   readonly truncated: boolean;
   readonly graph: {
+    readonly options: Record<string, unknown>;
+    readonly attributes: Record<string, unknown>;
     readonly nodes: StoredGraphNode[];
     readonly edges: StoredGraphEdge[];
   };
