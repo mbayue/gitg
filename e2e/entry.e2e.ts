@@ -131,9 +131,14 @@ test.describe('entry form', () => {
     page,
   }) => {
     const calls = recordAnalyzeRequests(page);
-    // Keep the first request pending, so a second press lands while it is in flight.
+    // Hold the first request until the assertions below are done, so a second
+    // press lands while it is in flight however slow the runner is.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await page.route('**/api/v1/repositories/honojs/hono/analyze', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      await held;
       await route.fulfill({
         status: 404,
         contentType: 'application/problem+json',
@@ -154,7 +159,7 @@ test.describe('entry form', () => {
 
     // Enter submits the form from the field.
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
+    await expect.poll(() => calls.length).toBe(1);
 
     // While the request is pending the button is disabled, the token and revision
     // fields are locked, and a second Enter from the field sends nothing.
@@ -163,6 +168,8 @@ test.describe('entry form', () => {
     await page.waitForTimeout(500);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('/api/v1/repositories/honojs/hono/analyze');
+    release();
+    await expect(analyzeButton(page)).toBeEnabled();
   });
 
   test('shows a visible focus ring on the field and the Analyze button', async ({ page }) => {
