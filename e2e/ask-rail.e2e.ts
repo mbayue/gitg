@@ -129,6 +129,43 @@ test.describe('ask rail', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('a typed multi-component FocusGraph answer focuses the graph, then a row tap answers locally', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await page.goto(`/analyses/${analysis.id}`);
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    const calls = recordAskRequests(page);
+
+    // One typed question whose fake program is FocusGraph + two tables
+    // (HubFilesTable + DiagnosticGroups, the `combined` program).
+    await page
+      .getByLabel('Ask a question about this analysis')
+      .fill('Which files are the most connected, and what went wrong during parsing?');
+    await page.getByRole('button', { name: 'Ask' }).click();
+
+    await expect(
+      rail(page).getByRole('heading', { name: 'Most connected files' }).first(),
+    ).toBeVisible();
+    await expect(
+      rail(page).getByRole('heading', { name: 'Parsing diagnostics' }).first(),
+    ).toBeVisible();
+    // The stage direction drove the live graph before the row tap.
+    await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
+    expect(calls).toHaveLength(1);
+
+    // A hub row tap selects/focuses locally and answers the follow-up with
+    // no second model call (the row's fixed package-deps/hubs template).
+    await rail(page)
+      .getByRole('row', { name: /^Select / })
+      .first()
+      .click();
+    await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-selected-node', /.+/);
+    expect(calls).toHaveLength(1);
+  });
+
   test('graph table rows select and focus locally without a model call', async ({
     page,
     request,

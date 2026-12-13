@@ -378,10 +378,23 @@ export interface CameraTarget {
 
 /**
  * Center and zoom ratio in Sigma's `[0, 1] x [0, 1]` framed graph space
- * enclosing every finite point with margin (`1.35 * span`, clamped to `0.2..1`),
- * or `null` when no point is finite.
+ * enclosing every finite point with margin, or `null` when no point is
+ * finite.
+ *
+ * Sigma lays the framed graph out isotropically against the stage's
+ * smaller usable side, so one framed unit costs that many pixels on both
+ * axes and a camera `ratio` divides them. A span therefore only needs
+ * `span * (smaller side) / ratio <= its own side`, i.e. in landscape
+ * (`aspect = width / height > 1`) `ratio >= spanY` and `ratio >= spanX /
+ * aspect`, transposed in portrait. Without an aspect the square-stage
+ * rule (`max span`) applies. The ratio is clamped to `0.2..1`: below
+ * `0.2` a single node would fill the stage, above `1` the whole graph
+ * is already shown.
  */
-export function framedCameraTarget(points: readonly RingCoordinate[]): CameraTarget | null {
+export function framedCameraTarget(
+  points: readonly RingCoordinate[],
+  aspect?: number,
+): CameraTarget | null {
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
@@ -396,12 +409,29 @@ export function framedCameraTarget(points: readonly RingCoordinate[]): CameraTar
     if (point.y > maxY) maxY = point.y;
   }
   if (!found) return null;
-  const span = Math.max(maxX - minX, maxY - minY);
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const usable =
+    aspect !== undefined && Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
+  const needed =
+    usable >= 1 ? Math.max(spanY, spanX / usable) : Math.max(spanX, spanY * usable);
   return {
     x: (minX + maxX) / 2,
     y: (minY + maxY) / 2,
-    ratio: Math.min(1, Math.max(0.2, span * 1.35)),
+    ratio: Math.min(1, Math.max(0.2, needed * 1.35)),
   };
+}
+
+/**
+ * The smallest Sigma node size, in node-size units, whose drawn radius
+ * still reaches `targetPx` CSS pixels at the current camera: at framing a
+ * size renders as `sigma.scaleSize(size)` px (`itemSizesReference:
+ * "positions"`), so the floor divides the target by that per-unit scale.
+ * A non-positive scale (or target) disables the floor.
+ */
+export function minNodeSizeForScale(targetPx: number, scalePerUnit: number): number {
+  if (!(targetPx > 0) || !(scalePerUnit > 0)) return 0;
+  return targetPx / scalePerUnit;
 }
 
 /** True when a Sigma v4 camera sits at `DEFAULT_CAMERA_STATE` (`0.5, 0.5, ratio 1, angle 0`). */
