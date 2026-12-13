@@ -124,8 +124,12 @@ function makeService(options: {
   readonly cache?: AskCache;
   readonly now?: () => number;
   readonly onRead?: (analysisId: string) => void;
-  /** The World level the digest fixture reports; `null` exercises a missing World. */
-  readonly worldLevel?: 'packages' | 'folders' | null;
+  /** The fixed graph facts the digest fixture reports; `null` exercises a missing snapshot. */
+  readonly graphFacts?: {
+    fileClasses: string[];
+    hasInternalImports: boolean;
+    hasCommunities: boolean;
+  } | null;
 }): AskService {
   return createAskService({
     readAnalysis: async (id) => {
@@ -139,7 +143,7 @@ function makeService(options: {
       }
       return view;
     },
-    readWorldLevel: async () => options.worldLevel ?? null,
+    readGraphFacts: async () => options.graphFacts ?? null,
     ...(options.model !== undefined ? { model: options.model } : {}),
     logger: options.logger ?? silentLogger(),
     ...(options.quota !== undefined ? { quota: options.quota } : {}),
@@ -564,12 +568,16 @@ describe('POST /analyses/:id/ask', () => {
     expect(prompt).toContain('Stat');
   });
 
-  it('adds the World level word to the digest, never an island name or path', async () => {
+  it('adds fixed graph facts to the digest, never a name or path', async () => {
     const model = fakeModel();
     const app = await appOf(
       makeService({
         model,
-        worldLevel: 'folders',
+        graphFacts: {
+          fileClasses: ['test', 'source', 'bogus-class'],
+          hasInternalImports: true,
+          hasCommunities: true,
+        },
         view: analysis({
           packages: [
             {
@@ -578,6 +586,13 @@ describe('POST /analyses/:id/ask', () => {
               name: '@zod/mini',
               rootPath: 'packages/mini',
               manifestPath: 'packages/mini/package.json',
+            },
+            {
+              ecosystem: 'npm',
+              manager: 'bun',
+              name: 'secret-package-name',
+              rootPath: 'packages/secret',
+              manifestPath: 'packages/secret/package.json',
             },
           ],
           diagnostics: [
@@ -598,22 +613,26 @@ describe('POST /analyses/:id/ask', () => {
       user.indexOf('<untrusted_analysis>') + '<untrusted_analysis>'.length,
       user.indexOf('</untrusted_analysis>'),
     );
-    // The digest carries fixed vocabulary only: no Island name, path or message.
+    // The digest carries fixed vocabulary only: no package name, path or message.
     expect(JSON.parse(block)).toEqual({
       repository: 'mock/gitg',
-      worldLevel: 'folders',
       ecosystems: ['npm'],
       dependencyKinds: ['prod'],
       diagnosticCodes: ['source_parse_partial'],
+      fileClasses: ['source', 'test'],
+      hasMultiplePackages: true,
+      hasInternalImports: true,
+      hasCommunities: true,
     });
     expect(user).not.toContain('@zod/mini');
+    expect(user).not.toContain('secret-package-name');
     expect(user).not.toContain('packages/mini');
     expect(user).not.toContain('island secret message');
   });
 
-  it('leaves the level word out when the analysis has no readable World', async () => {
+  it('leaves safe defaults when the analysis has no readable graph facts', async () => {
     const model = fakeModel();
-    const app = await appOf(makeService({ model, worldLevel: null }));
+    const app = await appOf(makeService({ model, graphFacts: null }));
 
     await app.handle(askRequest('How many files were indexed?'));
 
@@ -622,7 +641,11 @@ describe('POST /analyses/:id/ask', () => {
       user.indexOf('<untrusted_analysis>') + '<untrusted_analysis>'.length,
       user.indexOf('</untrusted_analysis>'),
     );
-    expect(JSON.parse(block)).not.toHaveProperty('worldLevel');
+    const digest = JSON.parse(block) as Record<string, unknown>;
+    expect(digest).not.toHaveProperty('worldLevel');
+    expect(digest.fileClasses).toEqual([]);
+    expect(digest.hasInternalImports).toBe(false);
+    expect(digest.hasCommunities).toBe(false);
   });
 
   it('never forwards a caller GitHub token to the analysis lookup', async () => {

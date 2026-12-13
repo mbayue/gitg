@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { WorldLevel } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import type { AnalysisView } from '@server/modules/analyses';
 import { answerLibrarySpec } from '@shared/answer-library.spec';
 import { type LanguageModel, streamText } from 'ai';
 import type { Logger } from 'pino';
 import { type AskCache, createMemoryAskCache } from './cache';
-import { buildDigest } from './digest';
+import { buildDigest, type GraphDigestFacts } from './digest';
 import { type AskDailyCap, type AskQuotaGate, createDailyCap } from './limits';
 import { askAnalysisNotFound, askUnavailable, askUpstreamFailure } from './problems';
 import { askSystemPrompt, askUserMessage } from './prompt';
@@ -37,11 +36,11 @@ export interface AskServiceOptions {
    */
   readonly readAnalysis: (analysisId: string) => Promise<AnalysisView>;
   /**
-   * Reads the World level word for the digest. The model needs to know whether
-   * an Island is a package or a folder; a missing reader (or a World that no
-   * longer exists) just leaves the word out of the digest.
+   * Reads fixed graph facts for the digest (file classes and booleans only,
+   * ADR 0009). A missing reader (or unreadable snapshot) leaves defaults, so
+   * no path, folder or dependency name ever reaches the model.
    */
-  readonly readWorldLevel?: (analysisId: string) => Promise<WorldLevel | null>;
+  readonly readGraphFacts?: (analysisId: string) => Promise<GraphDigestFacts | null>;
   /** The provider model. Absent when the Gateway key is not configured. */
   readonly model?: LanguageModel;
   readonly logger: Logger;
@@ -305,7 +304,7 @@ export function createAskService(options: AskServiceOptions): AskService {
       dailyCap.consume();
 
       // Claim the key before the first await: an identical question that
-      // arrives while the World level is read shares this one generation.
+      // arrives while the graph facts are read shares this one generation.
       const pending = Promise.withResolvers<string>();
       pending.promise.catch(() => undefined);
       const upstream = new AbortController();
@@ -347,16 +346,19 @@ export function createAskService(options: AskServiceOptions): AskService {
 
       const releaseLeader = attach(request.signal);
 
-      // The level word is one of two fixed vocabulary words; a World read that
-      // fails (no stored graph, or no reader) simply leaves it out.
-      const worldLevel =
-        options.readWorldLevel === undefined
+      // Fixed graph facts (file classes and booleans only); a facts read that
+      // fails (no stored graph, or no reader) simply leaves safe defaults.
+      const graphFacts =
+        options.readGraphFacts === undefined
           ? null
-          : await options.readWorldLevel(request.analysisId).catch(() => null);
+          : await Promise.resolve()
+              .then(() => options.readGraphFacts?.(request.analysisId))
+              .then((facts) => facts ?? null)
+              .catch(() => null);
       const generation = startGeneration({
         model: options.model,
         system,
-        prompt: askUserMessage(question, buildDigest(view, worldLevel)),
+        prompt: askUserMessage(question, buildDigest(view, graphFacts)),
         signal: generationSignal,
         leaderSignal: request.signal,
         onStreamCancel: releaseLeader,

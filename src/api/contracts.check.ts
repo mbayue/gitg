@@ -4,9 +4,8 @@ import type {
   AnalysisResponseBody,
   AnalyzeAcceptedBody,
   AnalyzeAcceptedPayload,
+  GraphBody,
   RepositoryListBody,
-  WorldPayload,
-  WorldResponseBody,
 } from '@server/modules/analyses';
 import type { z } from 'zod';
 import type {
@@ -14,7 +13,7 @@ import type {
   AnalyzeAcceptedResponse,
   ProblemDetails,
   RepositoryListResponse,
-  WorldResponse,
+  StoredGraphBody,
 } from './contracts';
 
 /**
@@ -44,16 +43,14 @@ const expectAccepted: Exact<AnalyzeAcceptedResponse, AnalyzeAcceptedBody> = true
 const expectAcceptedPayload: Exact<AnalyzeAcceptedResponse['data'], AnalyzeAcceptedPayload> = true;
 const expectRepositoryList: Exact<RepositoryListResponse, RepositoryListBody> = true;
 const expectProblem: Exact<ProblemDetails, z.infer<typeof problemDetailsSchema>> = true;
-const expectWorld: Exact<WorldResponse, WorldResponseBody> = true;
-const expectWorldPayload: Exact<WorldResponse['data'], WorldPayload> = true;
+const expectGraphBody: Exact<StoredGraphBody, GraphBody> = true;
 
 export {
   expectAccepted,
   expectAcceptedPayload,
   expectAnalysis,
   expectAnalysisPayload,
+  expectGraphBody,
   expectProblem,
   expectRepositoryList,
-  expectWorld,
-  expectWorldPayload,
 };

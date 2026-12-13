@@ -64,7 +64,7 @@ const PROGRAMS = {
     'next = FollowUps([{kind: "largest"}])',
   ].join('\n'),
 
-  /** A typed question that re-stages the World: the largest Islands. */
+  /** A typed question that re-stages the graph: the largest Islands. */
   largest: [
     'root = Stack([focus, title, rows])',
     'focus = Focus("largest", "largest")',

@@ -34,7 +34,7 @@ test.describe('client-side navigation', () => {
   }) => {
     const analysis = await analyzeMockRepository(request);
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.getByText('Files indexed')).toBeVisible();
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     await markDocument(page);
 
     await page.getByRole('link', { name: 'New analysis' }).click();
@@ -46,7 +46,7 @@ test.describe('client-side navigation', () => {
   test('the logo returns home without a reload', async ({ page, request }) => {
     const analysis = await analyzeMockRepository(request);
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.getByText('Files indexed')).toBeVisible();
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     await markDocument(page);
 
     await page.getByRole('link', { name: /gitg/i }).first().click();

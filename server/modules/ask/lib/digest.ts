@@ -1,21 +1,33 @@
-import type { WorldLevel } from '@server/engines/graph';
+import { GRAPH_FILE_CLASSES } from '@server/engines/graph';
 import type { AnalysisView } from '@server/modules/analyses';
 
 /**
  * The small, fixed-vocabulary summary of an `Analysis` the model may see.
- * Repository text (dependency names, paths, diagnostic messages) never enters
- * the prompt, so repository content cannot instruct the model.
+ * Repository text (dependency names, paths, folder names, diagnostic
+ * messages) never enters the prompt, so repository content cannot instruct
+ * the model (ADR 0009). Only analyzer enums and booleans travel.
  */
 export interface AnalysisDigest {
   readonly repository: string;
-  /**
-   * The World's level word, when the analysis still has a stored World. It is
-   * one of two fixed words, never an Island name or a path.
-   */
-  readonly worldLevel?: WorldLevel;
   readonly ecosystems: readonly string[];
   readonly dependencyKinds: readonly string[];
   readonly diagnosticCodes: readonly string[];
+  /** Fixed analyzer file classes present in the graph, e.g. `source`, `test`. */
+  readonly fileClasses: readonly string[];
+  readonly hasMultiplePackages: boolean;
+  readonly hasInternalImports: boolean;
+  readonly hasCommunities: boolean;
+}
+
+/**
+ * Graph-derived booleans and file classes for one analysis, read by the
+ * composition root from the stored graph snapshot. Every value is a fixed
+ * analyzer enum or boolean; a missing reader leaves safe defaults.
+ */
+export interface GraphDigestFacts {
+  readonly fileClasses?: readonly string[];
+  readonly hasInternalImports?: boolean;
+  readonly hasCommunities?: boolean;
 }
 
 /**
@@ -49,12 +61,21 @@ function repositoryName(fullName: string): string {
     : UNKNOWN_REPOSITORY;
 }
 
-export function buildDigest(view: AnalysisView, worldLevel?: WorldLevel | null): AnalysisDigest {
+export function buildDigest(view: AnalysisView, facts?: GraphDigestFacts | null): AnalysisDigest {
+  const fileClasses = new Set<string>();
+  for (const value of facts?.fileClasses ?? []) {
+    if (typeof value === 'string' && (GRAPH_FILE_CLASSES as readonly string[]).includes(value)) {
+      fileClasses.add(value);
+    }
+  }
   return {
     repository: repositoryName(view.repository.fullName),
-    ...(worldLevel === 'packages' || worldLevel === 'folders' ? { worldLevel } : {}),
     ecosystems: vocabulary((view.dependencies ?? []).map((dependency) => dependency.ecosystem)),
     dependencyKinds: vocabulary((view.dependencies ?? []).map((dependency) => dependency.kind)),
     diagnosticCodes: vocabulary((view.diagnostics ?? []).map((diagnostic) => diagnostic.code)),
+    fileClasses: [...fileClasses].sort(),
+    hasMultiplePackages: (view.packages ?? []).length > 1,
+    hasInternalImports: facts?.hasInternalImports === true,
+    hasCommunities: facts?.hasCommunities === true,
   };
 }

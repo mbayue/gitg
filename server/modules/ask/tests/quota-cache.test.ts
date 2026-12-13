@@ -214,6 +214,11 @@ function wiredApp(options: {
 }): App {
   const analysisService = {
     getAnalysis: async (id: string) => analysis({ id }),
+    getGraphDigestFacts: async () => ({
+      fileClasses: ['source'],
+      hasInternalImports: true,
+      hasCommunities: true,
+    }),
   } as unknown as AnalysisService;
 
   return createApp({

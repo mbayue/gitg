@@ -38,7 +38,7 @@ const graphResponses: DocumentDecoration['responses'] = {
 };
 
 /** True when the client's `Accept-Encoding` allows gzip (explicitly or via `*`). */
-function acceptsGzip(header: string | null): boolean {
+export function acceptsGzip(header: string | null): boolean {
   if (header === null || header.trim().length === 0) return false;
 
   let wildcard: boolean | undefined;
@@ -63,7 +63,7 @@ function acceptsGzip(header: string | null): boolean {
   return wildcard ?? false;
 }
 
-function matchesEtag(header: string | null, etag: string): boolean {
+export function matchesEtag(header: string | null, etag: string): boolean {
   if (header === null) return false;
   const normalize = (value: string): string => value.trim().replace(/^W\//, '');
   const target = normalize(etag);
@@ -74,7 +74,7 @@ function matchesEtag(header: string | null, etag: string): boolean {
 }
 
 /** Weak: the gzip and plain encodings are semantically equal representations. */
-function graphEtag(analysisId: string): string {
+export function graphEtag(analysisId: string): string {
   return `W/"graph-${analysisId}"`;
 }
 

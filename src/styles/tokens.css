@@ -194,25 +194,3 @@
     }
   }
 }
-
-/* World labels sit over the canvas; the engine toggles these state classes. */
-.world-label {
-  background: var(--label-plate);
-  box-shadow: 0 0 0 1px var(--label-plate-line);
-}
-/* Secondary is a quieter colour, never a low opacity: a dimmed label still
-   reads at AA against the plate over the lightest and darkest sea stops. */
-.world-label-dim {
-  color: var(--fg-muted);
-  font-weight: 500;
-}
-.world-label-glow .world-badge {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-.world-label-fog .world-badge {
-  border-color: transparent;
-  background: var(--warn-soft);
-  color: var(--warn);
-}

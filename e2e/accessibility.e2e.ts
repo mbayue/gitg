@@ -113,7 +113,8 @@ test.describe('keyboard and focus', () => {
 
   test('the summary reaches its copy action by keyboard', async ({ page }) => {
     await stubAnalysis(page, completedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('← New analysis');
@@ -199,8 +200,8 @@ test.describe('reduced motion', () => {
   test('the entrance is already at rest and the summary counts are final', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await stubAnalysis(page, completedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
-    await expect(page.getByRole('heading', { name: 'fixture/workspace' })).toBeVisible();
+    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
+    await expect(page.getByRole('heading', { name: 'fixture/workspace' }).first()).toBeVisible();
 
     const entrance = await page.evaluate(() => {
       const heading = document.querySelector('h1');
@@ -224,6 +225,8 @@ test.describe('layout and contrast', () => {
   test('every screen fits both themes at this viewport without horizontal overflow', async ({
     page,
   }) => {
+    // Twelve screen visits under SwiftShader exceed the 60 s suite budget.
+    test.setTimeout(180_000);
     await stubAnalysis(page, runningAnalysis());
     await stubAnalysis(page, { ...completedAnalysis(), id: 'completed-view' });
     await stubAnalysis(page, { ...failedAnalysis(), id: 'failed-view' });
@@ -232,7 +235,7 @@ test.describe('layout and contrast', () => {
     const screens = [
       { path: '/', region: 'Analyze a repository' },
       { path: `/analyses/${FIXTURE_ANALYSIS_ID}`, region: 'Analysis progress' },
-      { path: '/analyses/completed-view', region: 'Analysis summary' },
+      { path: '/analyses/completed-view?view=summary', region: 'Analysis summary' },
       { path: '/analyses/failed-view', region: 'Analysis stopped' },
       { path: '/analyses/unavailable-view', region: 'Analysis unavailable' },
       { path: '/no-such-page', region: 'Page not found' },
@@ -257,8 +260,9 @@ test.describe('layout and contrast', () => {
     for (const theme of ['light', 'dark'] as const) {
       await page.goto('/');
       await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
-      await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+      await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 
       const ratios = await page.evaluate(() => {
         const parse = (value: string): [number, number, number, number] => {
@@ -315,7 +319,9 @@ test.describe('layout and contrast', () => {
           );
           return ratio(foreground, background);
         };
-        const main = document.querySelector('h1');
+        const main =
+          document.querySelector('[aria-label="Analysis summary"] h2') ??
+          document.querySelector('h1');
         const muted = document.querySelector('dt');
         return {
           main: main === null ? 0 : measure(main),

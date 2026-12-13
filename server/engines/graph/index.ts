@@ -24,20 +24,4 @@ export type {
   GraphPackageDescriptor,
   GraphRepositoryIdentity,
 } from './lib/types';
-export {
-  projectWorld,
-  WORLD_MAX_ISLANDS,
-  WORLD_SUBFOLDER_LIMIT,
-  type WorldBridge,
-  type WorldDiagnosticCount,
-  type WorldDiagnosticInput,
-  type WorldGraphEdge,
-  type WorldGraphExport,
-  type WorldGraphNode,
-  type WorldIsland,
-  type WorldIslandKind,
-  type WorldLevel,
-  type WorldProjectInput,
-  type WorldProjection,
-  type WorldSubfolder,
-} from './lib/world';
+export { GRAPH_FILE_CLASSES } from './lib/types';

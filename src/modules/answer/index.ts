@@ -3,6 +3,13 @@
  * renders and the spec generator reads, plus the stored-analysis provider every
  * component uses.
  */
+
+export {
+  type FocusGraphDirection,
+  GRAPH_ANSWER_COMPONENT_NAMES,
+  type GraphAnswerComponentName,
+  type GraphFocusRequest,
+} from './extensions';
 export {
   type AnswerFacts,
   AnswerFactsProvider,
@@ -18,6 +25,13 @@ export {
   truncationNotice,
   useAnswerFacts,
 } from './facts';
+export type {
+  WorldBridge,
+  WorldDiagnosticCount,
+  WorldIsland,
+  WorldSubfolder,
+  WorldView,
+} from './islands';
 export {
   answerLibrary,
   answerPromptOptions,

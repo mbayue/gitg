@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { WorldIsland, WorldView } from '@/api/contracts';
+import type { WorldIsland, WorldView } from './islands';
 
 /**
  * The fixed question menu a `FollowUps` chip may ask: a kind plus, for an

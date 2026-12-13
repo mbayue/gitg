@@ -5,7 +5,7 @@
  */
 
 export { type AskCache, type AskCacheOptions, createMemoryAskCache } from './lib/cache';
-export { type AnalysisDigest, buildDigest } from './lib/digest';
+export { type AnalysisDigest, buildDigest, type GraphDigestFacts } from './lib/digest';
 export {
   type AskDailyCap,
   type AskQuotaGate,

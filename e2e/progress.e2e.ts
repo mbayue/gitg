@@ -92,8 +92,8 @@ test.describe('analysis progress', () => {
       await expect(stages.nth(index)).toContainText(stage);
     }
 
-    // It hands over to the summary when the stored analysis says completed.
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible({
+    // It hands over to the graph workspace when the stored analysis says completed.
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible({
       timeout: 45_000,
     });
     await expect(page.getByText('mock/gitg-slow')).toBeVisible();
