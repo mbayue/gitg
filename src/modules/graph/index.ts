@@ -48,4 +48,15 @@ export {
   type FocusGraphResult,
   resolveFocusGraph,
 } from './focus';
+export {
+  dependentsFocus,
+  focusCommunityAction,
+  type InspectorConnection,
+  type InspectorFocusResult,
+  type InspectorMetrics,
+  type InspectorPackage,
+  inspectNode,
+  type NodeInspection,
+  traceBlastRadiusFocus,
+} from './inspector';
 export { type GraphUiState, useGraphUiStore } from './store';

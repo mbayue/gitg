@@ -68,22 +68,31 @@ async function nodeScreenPosition(
       | undefined;
     if (sigma === undefined) return null;
     const graph = sigma.getGraph();
+    const stageWidth = host?.clientWidth ?? 0;
+    const stageHeight = host?.clientHeight ?? 0;
     let best: { key: string; x: number; y: number; gx: number; gy: number; size: number } | null =
       null;
     for (const key of graph.nodes()) {
       if (graph.getNodeAttribute(key, 'kind') !== 'file') continue;
-      const display = sigma.getNodeDisplayData(key);
-      if (display === undefined) continue;
-      const size = display.size ?? 0;
+      const size = sigma.getNodeDisplayData(key)?.size ?? 0;
+      const gx = Number(graph.getNodeAttribute(key, 'x'));
+      const gy = Number(graph.getNodeAttribute(key, 'y'));
+      // Display data carries normalized coords; viewport pixels need the conversion.
+      const point = sigma.graphToViewport({ x: gx, y: gy });
+      if (fallback === null || size > fallback.size) {
+        fallback = { key, x: point.x, y: point.y, gx, gy, size };
+      }
+      // A selection camera flight can leave the largest node offscreen;
+      // only a point inside the stage can be clicked or dragged.
+      if (point.x < 0 || point.y < 0 || point.x > stageWidth || point.y > stageHeight) continue;
       if (best === null || size > best.size) {
-        const gx = Number(graph.getNodeAttribute(key, 'x'));
-        const gy = Number(graph.getNodeAttribute(key, 'y'));
-        // Display data carries normalized coords; viewport pixels need the conversion.
-        const point = sigma.graphToViewport({ x: gx, y: gy });
         best = { key, x: point.x, y: point.y, gx, gy, size };
       }
     }
-    return best === null ? null : { key: best.key, x: best.x, y: best.y, gx: best.gx, gy: best.gy };
+    const picked = best ?? fallback;
+    return picked === null
+      ? null
+      : { key: picked.key, x: picked.x, y: picked.y, gx: picked.gx, gy: picked.gy };
   });
 }
 

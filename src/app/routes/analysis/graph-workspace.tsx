@@ -10,6 +10,7 @@ import { nodesByKey, parseGraphBody, resolveFocusGraph, useGraphUiStore } from '
 import { SigmaGraph } from '@/modules/graph/sigma-graph';
 import { SKY_LIFT_COMPLETE, useSkyLift } from '@/modules/sky';
 import { AskRail } from './ask-rail';
+import { NodeInspector } from './node-inspector';
 import { SummaryPanel } from './summary-view';
 
 /**
@@ -17,8 +18,8 @@ import { SummaryPanel } from './summary-view';
  * beside the docked Ask rail on desktop (resizable split), stacked on
  * mobile, with the `[ Graph | Summary ]` switcher in the header. The active
  * view lives in the router search params, so a shared link restores it
- * without spending Ask quota. Toolbar, full inspector and camera flights
- * are downstream slices feeding the same store and resolver seams.
+ * without spending Ask quota. The Node Inspector and camera flights feed the
+ * same store and resolver seams; the toolbar is a downstream slice.
  */
 
 export type WorkspaceView = 'graph' | 'summary';
@@ -163,31 +164,28 @@ export function GraphWorkspace({
       aria-label="Ask and node details"
       className="flex h-full min-h-0 flex-col rounded-[var(--radius-md)] border border-[var(--card-line)] bg-[var(--card)] p-4 text-[var(--card-ink)]"
     >
-      {(selectedLabel !== null || focusLabel !== null) && (
+      {selectedNodeId !== null && graph !== null && (
+        <div className="mb-3 max-h-[50vh] shrink-0 overflow-y-auto pr-1 lg:max-h-[48%] lg:scroll-pt-4">
+          <NodeInspector graph={graph} view={view} nodeId={selectedNodeId} />
+        </div>
+      )}
+      {focusLabel !== null && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          {selectedLabel !== null && (
-            <span className="rounded-[var(--radius-sm)] bg-[var(--accent-soft)] px-3 py-1.5 text-sm">
-              Selected: {selectedLabel}
-            </span>
-          )}
-          {focusLabel !== null && (
-            <span className="rounded-[var(--radius-sm)] bg-[var(--field)] px-3 py-1.5 text-sm">
-              Focused {focusedIds.length}: {focusLabel}
-            </span>
-          )}
+          <span className="rounded-[var(--radius-sm)] bg-[var(--field)] px-3 py-1.5 text-sm">
+            Focused {focusedIds.length}: {focusLabel}
+          </span>
           <button
             type="button"
-            onClick={() => {
-              selectNode(null);
-              clearFocus();
-            }}
+            onClick={() => clearFocus()}
             className="inline-flex min-h-9 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-sm text-[var(--card-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
           >
-            Clear
+            Clear focus
           </button>
         </div>
       )}
-      <AskRail view={view} onFocusGraph={onFocusGraph} />
+      <div className="min-h-0 flex-1">
+        <AskRail view={view} onFocusGraph={onFocusGraph} />
+      </div>
     </section>
   );
 
