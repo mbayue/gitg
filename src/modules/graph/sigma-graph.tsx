@@ -93,6 +93,9 @@ type SigmaHost = HTMLDivElement & { __gitgSigma?: Sigma<SigmaNodeAttrs, SigmaEdg
 
 const FA2_SETTLE_MS = 1500;
 const FA2_DRAG_SETTLE_MS = 600;
+/** Main-thread layout budget when Web Workers are unavailable, sliced per frame. */
+const FALLBACK_LAYOUT_ITERATIONS = 60;
+const FALLBACK_ITERATIONS_PER_FRAME = 3;
 const STAGE_PADDING_PX = 48;
 /** Drawn radius floor for focused/selected nodes, in CSS pixels. */
 const FOCUSED_MIN_NODE_PX = 4;
@@ -340,7 +343,7 @@ export const SigmaGraph = forwardRef<
     // dropping it releases the pin and re-runs briefly so neighbours
     // spring toward the new position.
     const fa2Settings = {
-      barnesHutOptimize: display.order > 250,
+      barnesHutOptimize: true,
       scalingRatio: 18,
       gravity: 0.6,
       strongGravityMode: false,
@@ -350,6 +353,7 @@ export const SigmaGraph = forwardRef<
     let layout: InstanceType<typeof FA2WorkerLayout> | null = null;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let syncFallbackDone = false;
+    let fallbackFrame: number | undefined;
     // The supervisor loops until stopped; cap iterations by counting one
     // outputReducer pass per worker reply (~100 rounds), whichever of the
     // iteration cap or the settle timer fires first.
@@ -400,15 +404,26 @@ export const SigmaGraph = forwardRef<
         }, settleMs);
       } catch {
         options?.onSettle?.();
-        // Worker unavailable: one bounded synchronous pass, then rings stay.
+        // Worker unavailable: the same bounded pass on the main thread, but
+        // in small per-frame slices so it never blocks input; rings stay if
+        // that fails too.
         if (!syncFallbackDone) {
           syncFallbackDone = true;
-          try {
-            ForceAtlas2.assign(display, { iterations: 60, settings: fa2Settings });
-            sigma.refresh();
-          } catch {
-            // Keep the deterministic ring layout.
-          }
+          let remaining = FALLBACK_LAYOUT_ITERATIONS;
+          const step = (): void => {
+            try {
+              ForceAtlas2.assign(display, {
+                iterations: FALLBACK_ITERATIONS_PER_FRAME,
+                settings: fa2Settings,
+              });
+              sigma.refresh();
+            } catch {
+              return;
+            }
+            remaining -= FALLBACK_ITERATIONS_PER_FRAME;
+            if (remaining > 0) fallbackFrame = requestAnimationFrame(step);
+          };
+          fallbackFrame = requestAnimationFrame(step);
         }
       }
     };
@@ -437,6 +452,7 @@ export const SigmaGraph = forwardRef<
 
     return () => {
       clearTimeout(settleTimer);
+      if (fallbackFrame !== undefined) cancelAnimationFrame(fallbackFrame);
       try {
         layout?.kill();
       } catch {

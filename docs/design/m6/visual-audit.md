@@ -42,9 +42,14 @@ Screenshots: `screens/graph-<project>-<theme>-<state>.png` (26 frames).
    both viewports. The toolbar scroll strip (`wb-scroll-strip`) scrolls
    internally on mobile, as the complexity-legend frame shows.
 3. **Contrast (verified).** Rail ink and muted text clear 4.5:1 in both themes
-   (table above); the existing `accessibility.e2e.ts` workbench contrast test
-   gates the same pair on every run.
-4. **Guideline pass (no changes needed).** Icon-only buttons carry
+   (table above); the capture fails any state that measures below 4.5:1, and
+   the existing `accessibility.e2e.ts` workbench contrast test gates the same
+   pair on every run.
+4. **Privacy line restored (fixed).** The rail had lost the notice that typed
+   questions and a short summary go to an AI provider. It now sits beside the
+   character counter, always in view while typing, and is part of the input's
+   accessible description.
+5. **Guideline pass (no changes needed).** Icon-only buttons carry
    `aria-label`s; the Ask input is labelled; table rows are focusable with
    Enter/Space and a `focus-visible` outline; state (view, filters, overlay,
    selection) lives in the URL; transitions name their properties; the sheet
@@ -52,10 +57,15 @@ Screenshots: `screens/graph-<project>-<theme>-<state>.png` (26 frames).
    `env(safe-area-inset-bottom)`; `color-scheme` is set per theme; counts use
    `tabular-nums`; a skip link targets the stage; headings nest h1 → h2 → h3.
 
-One known cosmetic note, not fixed here: on the mobile focusgraph frame the
-focused cluster sits slightly high-left of the short stage because framing
-centres on the cluster while the stage is only 200 px tall — acceptable, and
-the nodes are legible.
+Known notes, not fixed here:
+
+- On 390×844 with the sheet expanded the graph stage is about 200 px tall. The
+  ten most connected `mock/gitg` files are spread across the whole graph, so
+  focusing them still draws small nodes, and some labels overlap. Letting the
+  sheet cover the graph instead of shrinking it is a layout change for a
+  follow-up.
+- At the default desktop rail width, the **Most connected files** table
+  scrolls sideways to show its last column (Community).
 
 ## Regenerate
 

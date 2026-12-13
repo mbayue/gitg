@@ -113,6 +113,7 @@ export function NodeInspector({
       : [
           { label: 'LOC', value: inspection.metrics.loc },
           { label: 'Complexity', value: inspection.metrics.complexityScore },
+          { label: 'Exports', value: inspection.metrics.exportCount },
         ]),
     ...(inspection.importsIn === undefined
       ? []

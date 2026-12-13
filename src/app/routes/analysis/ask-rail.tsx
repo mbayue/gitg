@@ -381,7 +381,7 @@ export function AskRail({
           autoComplete="off"
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about this repository…"
-          aria-describedby="ask-count"
+          aria-describedby="ask-privacy ask-count"
           className="min-h-11 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 py-2 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
         />
         {streaming ? (
@@ -403,9 +403,12 @@ export function AskRail({
           </button>
         )}
       </form>
-      <p id="ask-count" className="mt-1.5 text-right text-sm text-[var(--wb-muted)] tabular-nums">
-        {question.length}/{MAX_QUESTION_LENGTH}
-      </p>
+      <div className="mt-1.5 flex items-start justify-between gap-3 text-sm text-[var(--wb-muted)]">
+        <p id="ask-privacy">Typed questions and a short summary go to an AI provider.</p>
+        <p id="ask-count" className="shrink-0 tabular-nums">
+          {question.length}/{MAX_QUESTION_LENGTH}
+        </p>
+      </div>
 
       {starters.length > 0 && (
         <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Suggested questions">
