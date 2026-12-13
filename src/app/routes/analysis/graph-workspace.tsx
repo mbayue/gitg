@@ -1,24 +1,37 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import type { AnalysisView } from '@/api/contracts';
 import type { GraphFocusRequest } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
-import { nodesByKey, parseGraphBody, resolveFocusGraph, useGraphUiStore } from '@/modules/graph';
-import { SigmaGraph } from '@/modules/graph/sigma-graph';
+import {
+  filterFromSearchParams,
+  type GraphFilter,
+  type GraphOverlay,
+  neighborsOf,
+  nodesByKey,
+  overlayFromSearchParams,
+  parseGraphBody,
+  resolveFocusGraph,
+  serializeFileClassesParam,
+  serializeNodeKindsParam,
+  useGraphUiStore,
+} from '@/modules/graph';
+import { type GraphCameraHandle, SigmaGraph } from '@/modules/graph/sigma-graph';
 import { SKY_LIFT_COMPLETE, useSkyLift } from '@/modules/sky';
 import { AskRail } from './ask-rail';
+import { GraphToolbar } from './graph-toolbar';
 import { SummaryPanel } from './summary-view';
 
 /**
- * The completed-analysis workspace (walking skeleton): the live Sigma graph
- * beside the docked Ask rail on desktop (resizable split), stacked on
- * mobile, with the `[ Graph | Summary ]` switcher in the header. The active
- * view lives in the router search params, so a shared link restores it
- * without spending Ask quota. Toolbar, full inspector and camera flights
- * are downstream slices feeding the same store and resolver seams.
+ * The completed-analysis workspace: the slim graph toolbar above the live
+ * Sigma graph beside the docked Ask rail on desktop (resizable split),
+ * stacked on mobile, with the `[ Graph | Summary ]` switcher in the header.
+ * Deterministic state (`view`, `node`, filters, `Overlay` modes) lives in
+ * the router search params, so a shared link restores it without spending
+ * Ask quota; a `Question` never enters the URL.
  */
 
 export type WorkspaceView = 'graph' | 'summary';
@@ -53,7 +66,7 @@ function ViewLink({
     <Link
       to="/analyses/$analysisId"
       params={{ analysisId }}
-      search={{ view }}
+      search={(prev) => ({ ...prev, view })}
       aria-current={active ? 'page' : undefined}
       className={
         active
@@ -83,6 +96,75 @@ export function GraphWorkspace({
   const clearFocus = useGraphUiStore((state) => state.clearFocus);
   const setFocus = useGraphUiStore((state) => state.setFocus);
   const resetGraph = useGraphUiStore((state) => state.reset);
+
+  const navigate = useNavigate();
+  const {
+    kinds,
+    classes,
+    colorBy,
+    sizeBy,
+    node: urlNodeParam,
+  } = useSearch({
+    from: '/analyses/$analysisId',
+  });
+  const cameraRef = useRef<GraphCameraHandle | null>(null);
+  const appliedNodeRef = useRef<string | null>(null);
+  const pendingHydrateRef = useRef<string | null>(null);
+  const filter = useMemo(() => filterFromSearchParams({ kinds, classes }), [kinds, classes]);
+  const overlay = useMemo(() => overlayFromSearchParams({ colorBy, sizeBy }), [colorBy, sizeBy]);
+  const updateSearch = useCallback(
+    (
+      patch: Partial<{
+        node: string;
+        kinds: string;
+        classes: string;
+        colorBy: 'community' | 'complexity';
+        sizeBy: 'imports' | 'complexity';
+      }>,
+    ): void => {
+      void navigate({
+        to: '/analyses/$analysisId',
+        params: { analysisId: view.id },
+        search: (prev) => ({ ...prev, ...patch }),
+        replace: true,
+      });
+    },
+    [navigate, view.id],
+  );
+  const onFilterChange = useCallback(
+    (next: GraphFilter): void => {
+      updateSearch({
+        kinds: serializeNodeKindsParam(next.nodeKinds),
+        classes: serializeFileClassesParam(next.fileClasses),
+      });
+    },
+    [updateSearch],
+  );
+  const onOverlayChange = useCallback(
+    (next: GraphOverlay): void => {
+      updateSearch({
+        colorBy: next.colorBy === 'community' ? undefined : next.colorBy,
+        sizeBy: next.sizeBy === 'imports' ? undefined : next.sizeBy,
+      });
+    },
+    [updateSearch],
+  );
+  const onReset = useCallback((): void => {
+    // Keep the outgoing node marked applied: the navigate below lands
+    // asynchronously, and the hydrate effect must not re-select it from the
+    // stale URL param in between.
+    appliedNodeRef.current = urlNodeParam === undefined ? null : `${view.id}:${urlNodeParam}`;
+    pendingHydrateRef.current = null;
+    resetGraph();
+    updateSearch({
+      node: undefined,
+      kinds: undefined,
+      classes: undefined,
+      colorBy: undefined,
+      sizeBy: undefined,
+    });
+    cameraRef.current?.fitView();
+  }, [resetGraph, updateSearch, urlNodeParam, view.id]);
 
   useEffect(() => {
     // Fresh ephemeral state per analysis address (the id is the dep).
@@ -114,6 +196,53 @@ export function GraphWorkspace({
     [graphQuery.data],
   );
   const byKey = useMemo(() => (graph === null ? new Map() : nodesByKey(graph.nodes)), [graph]);
+
+  // Hydrate the shared-link selection once the graph arrives. Declared before
+  // the store→URL sync below: it records the pending key synchronously so the
+  // sync effect (same commit, stale closure) cannot clear the incoming node.
+  useEffect(() => {
+    if (graph === null || urlNodeParam === undefined) return;
+    const key = `${view.id}:${urlNodeParam}`;
+    if (appliedNodeRef.current === key) return;
+    appliedNodeRef.current = key;
+    if (byKey.has(urlNodeParam) && selectedNodeId !== urlNodeParam) {
+      pendingHydrateRef.current = key;
+      selectNode(urlNodeParam);
+    }
+  }, [graph, urlNodeParam, view.id, byKey, selectedNodeId, selectNode]);
+
+  // Selection is the one store field mirrored into the URL (replace, so the
+  // back button never replays every click). Runs only once the graph loaded.
+  useEffect(() => {
+    if (graph === null) return;
+    const urlNode = urlNodeParam ?? null;
+    if (selectedNodeId === urlNode) {
+      pendingHydrateRef.current = null;
+      return;
+    }
+    if (
+      selectedNodeId === null &&
+      urlNode !== null &&
+      pendingHydrateRef.current === `${view.id}:${urlNode}`
+    ) {
+      return;
+    }
+    updateSearch({ node: selectedNodeId ?? undefined });
+  }, [graph, selectedNodeId, urlNodeParam, view.id, updateSearch]);
+
+  const onSearchJump = useCallback(
+    (nodeId: string): void => {
+      selectNode(nodeId);
+      cameraRef.current?.flyToNode(nodeId);
+    },
+    [selectNode],
+  );
+
+  const onFocusSelection = useCallback((): void => {
+    if (graph === null || selectedNodeId === null) return;
+    const { incoming, outgoing } = neighborsOf(graph, selectedNodeId);
+    cameraRef.current?.focusNodes([selectedNodeId, ...incoming, ...outgoing]);
+  }, [graph, selectedNodeId]);
 
   const onFocusGraph = useCallback(
     (request: GraphFocusRequest): void => {
@@ -150,7 +279,9 @@ export function GraphWorkspace({
           </button>
         </div>
       )}
-      {graph !== null && <SigmaGraph graph={graph} />}
+      {graph !== null && (
+        <SigmaGraph graph={graph} filter={filter} overlay={overlay} ref={cameraRef} />
+      )}
       <div aria-live="polite" className="sr-only">
         {selectedLabel !== null ? `Selected ${selectedLabel}` : ''}
         {focusLabel !== null ? `Focused ${focusedIds.length} nodes: ${focusLabel}` : ''}
@@ -209,6 +340,23 @@ export function GraphWorkspace({
             <ViewLink view="summary" activeView={activeView} analysisId={view.id} label="Summary" />
           </nav>
         </div>
+
+        {activeView === 'graph' && graph !== null && (
+          <GraphToolbar
+            graph={graph}
+            filter={filter}
+            overlay={overlay}
+            selectedNodeId={selectedNodeId}
+            onFilterChange={onFilterChange}
+            onOverlayChange={onOverlayChange}
+            onSearchJump={onSearchJump}
+            onZoomIn={() => cameraRef.current?.zoomIn()}
+            onZoomOut={() => cameraRef.current?.zoomOut()}
+            onFocusSelection={onFocusSelection}
+            onFitView={() => cameraRef.current?.fitView()}
+            onReset={onReset}
+          />
+        )}
 
         {activeView === 'summary' ? (
           <section

@@ -55,6 +55,11 @@ const entryRoute = createRoute({
 
 const workspaceSearchSchema = z.object({
   view: z.enum(['graph', 'summary']).optional().catch(undefined),
+  node: z.string().optional().catch(undefined),
+  kinds: z.string().optional().catch(undefined),
+  classes: z.string().optional().catch(undefined),
+  colorBy: z.enum(['community', 'complexity']).optional().catch(undefined),
+  sizeBy: z.enum(['imports', 'complexity']).optional().catch(undefined),
 });
 
 const analysisRoute = createRoute({

@@ -133,7 +133,9 @@ test.describe('graph workspace', () => {
     const drawnPixels = await drawnPixelCount(page);
     expect(drawnPixels).toBeGreaterThan(500);
 
-    // Clicking a known node position selects it (proves picking works).
+    // The toolbar sits above the graph pane, so bring the canvas into the
+    // viewport before mouse coordinates are computed from its box.
+    await page.locator('canvas.sigma-stage').scrollIntoViewIfNeeded();
     let selected = false;
     for (let attempt = 0; attempt < 3 && !selected; attempt += 1) {
       const target = await nodeScreenPosition(page);
@@ -150,6 +152,7 @@ test.describe('graph workspace', () => {
     expect(selected).toBe(true);
 
     // Native Sigma node dragging moves the node in graph space.
+    await page.locator('canvas.sigma-stage').scrollIntoViewIfNeeded();
     const dragTarget = await nodeScreenPosition(page);
     expect(dragTarget).not.toBeNull();
     if (dragTarget !== null) {
