@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { AnalysisView } from '@/api/contracts';
 import type { ParsedGraph } from '@/modules/graph';
 import { findGraphNode } from './graph-facts';
+import { packageLabel } from './package-label';
 
 /**
  * The fixed question menu a `FollowUps` chip may ask: a kind plus, for a
@@ -42,7 +43,7 @@ export const questionTemplateSchema = z.object({
 
 export type QuestionTemplate = z.infer<typeof questionTemplateSchema>;
 
-/** A chip resolved against the graph/analysis, ready for gitg to write its program. */
+/** One chip resolved against the graph/analysis, ready for gitg to write its program. */
 export interface QuestionRequest {
   readonly kind: QuestionKind;
   /** The resolved target (a node path or a package label); absent for repository-wide kinds. */
@@ -52,6 +53,14 @@ export interface QuestionRequest {
 /** One chip ready to render: gitg's wording and the target it resolved to. */
 export interface AskedQuestion extends QuestionRequest {
   readonly label: string;
+}
+
+/**
+ * A chip's identity: its kind plus the target gitg resolved. Two chips about
+ * different files are different questions even when the files share a name.
+ */
+export function questionKey(question: QuestionRequest): string {
+  return `${question.kind}\u0000${question.target ?? ''}`;
 }
 
 /** `blast-radius` and `package-deps` ask about one named file or package. */
@@ -81,16 +90,11 @@ export function questionFor(kind: QuestionKind, targetLabel?: string): string {
   }
 }
 
-/** The name a package row shows; mirrors `packageLabel` in `tables.tsx`. */
-function viewPackageLabel(pkg: NonNullable<AnalysisView['packages']>[number]): string {
-  if (pkg.name !== undefined && pkg.name !== '') return pkg.name;
-  return pkg.rootPath === '' ? pkg.manifestPath : pkg.rootPath;
-}
-
 /**
  * Resolves a `package-deps` target against the stored packages first (the
  * analysis is authoritative for package names), then against package nodes
- * in the loaded graph. Returns the canonical label gitg should use.
+ * in the loaded graph. Returns the canonical label gitg should use, the same
+ * `packageLabel` the package table rows show.
  */
 function resolvePackageTarget(
   graph: ParsedGraph | null,
@@ -101,11 +105,11 @@ function resolvePackageTarget(
   if (wanted.length === 0) return undefined;
   const packages = view?.packages ?? [];
   const found =
-    packages.find((pkg) => viewPackageLabel(pkg).toLowerCase() === wanted) ??
+    packages.find((pkg) => packageLabel(pkg).toLowerCase() === wanted) ??
     packages.find((pkg) => (pkg.name ?? '').toLowerCase() === wanted) ??
     packages.find((pkg) => pkg.rootPath.toLowerCase() === wanted) ??
-    packages.find((pkg) => viewPackageLabel(pkg).toLowerCase().includes(wanted));
-  if (found !== undefined) return viewPackageLabel(found);
+    packages.find((pkg) => packageLabel(pkg).toLowerCase().includes(wanted));
+  if (found !== undefined) return packageLabel(found);
 
   if (graph === null) return undefined;
   const node = findGraphNode(graph, target);
@@ -117,8 +121,9 @@ function resolvePackageTarget(
  * Resolves every template the model chose against the loaded graph and the
  * stored analysis. A template whose kind is unknown, whose target is
  * missing, or whose target matches nothing is dropped, and a chip never
- * repeats another; the renderer drops text that is not a template before
- * this runs.
+ * repeats another kind and target; the renderer drops text that is not a
+ * template before this runs. A file whose name another node shares is worded
+ * by its path, so each label names exactly one question.
  */
 export function resolveQuestions(
   graph: ParsedGraph | null,
@@ -140,9 +145,15 @@ export function resolveQuestions(
       if (kind === 'blast-radius') {
         const node = findGraphNode(graph, target);
         if (node === undefined) continue;
-        // The path is the precise program target; the label words the chip.
-        resolvedTarget = node.attributes.path === '' ? node.attributes.label : node.attributes.path;
-        displayLabel = node.attributes.label;
+        // The path is the precise program target; the label words the chip
+        // unless another node shares it, then the path does.
+        const { label: name, path } = node.attributes;
+        resolvedTarget = path === '' ? name : path;
+        const wanted = name.toLowerCase();
+        const shared = (graph?.nodes ?? []).some(
+          (other) => other.key !== node.key && other.attributes.label.toLowerCase() === wanted,
+        );
+        displayLabel = shared ? resolvedTarget : name;
       } else {
         const label = resolvePackageTarget(graph, view, target);
         if (label === undefined) continue;
@@ -151,14 +162,14 @@ export function resolveQuestions(
       }
     }
 
-    const label = questionFor(kind, displayLabel);
-    if (seen.has(label)) continue;
-    seen.add(label);
-    asked.push({
+    const request: QuestionRequest = {
       kind,
       ...(resolvedTarget !== undefined ? { target: resolvedTarget } : {}),
-      label,
-    });
+    };
+    const key = questionKey(request);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    asked.push({ ...request, label: questionFor(kind, displayLabel) });
   }
 
   return asked;

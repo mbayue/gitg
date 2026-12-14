@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { useParams, useSearch } from '@tanstack/react-router';
+import { CatchBoundary, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
@@ -15,6 +16,31 @@ import { UnavailableView } from './analysis/unavailable-view';
 const GraphWorkspace = lazy(() =>
   import('./analysis/graph-workspace').then((module) => ({ default: module.GraphWorkspace })),
 );
+
+/**
+ * Shown when the workspace chunk fails to load (an old chunk deleted by a
+ * deploy, or a dropped connection) or the workspace throws. `lazy` caches a
+ * failed import, so only a full reload can fetch the chunk again.
+ */
+function WorkspaceLoadError(): ReactNode {
+  return (
+    <Screen width="mid" heading="Workspace unavailable">
+      <Card>
+        <h1 className="mb-2 text-display font-semibold">The workspace could not load</h1>
+        <p className="mb-5 text-[var(--card-muted)]">
+          gitg may have been updated, or the connection dropped. Reload the page to try again.
+        </p>
+        <Button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="h-10 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
+        >
+          Reload
+        </Button>
+      </Card>
+    </Screen>
+  );
+}
 
 /**
  * The one analysis address. It reads the stored analysis and renders the
@@ -62,17 +88,19 @@ export function AnalysisScreen(): ReactNode {
 
   if (kind === 'summary') {
     return (
-      <Suspense
-        fallback={
-          <Screen width="mid" heading="Loading workspace">
-            <Card>
-              <p className="text-[var(--card-muted)]">Loading workspace…</p>
-            </Card>
-          </Screen>
-        }
-      >
-        <GraphWorkspace view={view} activeView={search.view ?? 'graph'} />
-      </Suspense>
+      <CatchBoundary getResetKey={() => view.id} errorComponent={WorkspaceLoadError}>
+        <Suspense
+          fallback={
+            <Screen width="mid" heading="Loading workspace">
+              <Card>
+                <p className="text-[var(--card-muted)]">Loading workspace…</p>
+              </Card>
+            </Screen>
+          }
+        >
+          <GraphWorkspace view={view} activeView={search.view ?? 'graph'} />
+        </Suspense>
+      </CatchBoundary>
     );
   }
   if (kind === 'failed' || kind === 'cancelled') {

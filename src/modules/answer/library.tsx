@@ -2,7 +2,15 @@ import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/r
 import { z } from 'zod';
 import { DependencyBreakdownView } from './breakdown';
 import { DiagnosticGroupsView } from './diagnostic-groups';
-import { limitRows, statLabel, statValue, useAnswerFacts } from './facts';
+import {
+  DEFAULT_ROW_LIMIT,
+  limitRows,
+  MAX_ROW_LIMIT,
+  STAT_METRICS,
+  statLabel,
+  statValue,
+  useAnswerFacts,
+} from './facts';
 import {
   BlastRadiusTableView,
   CommunityTableView,
@@ -11,7 +19,7 @@ import {
   HubFilesTableView,
 } from './graph-parts';
 import { MissingAnalysis } from './parts';
-import { questionTemplateSchema, resolveQuestions } from './question-template';
+import { questionKey, questionTemplateSchema, resolveQuestions } from './question-template';
 import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
 
 /**
@@ -36,9 +44,9 @@ const rowLimit = z
   .number()
   .int()
   .min(1)
-  .max(50)
+  .max(MAX_ROW_LIMIT)
   .optional()
-  .describe('Maximum rows to show. Defaults to 10.');
+  .describe(`Maximum rows to show. Defaults to ${DEFAULT_ROW_LIMIT}.`);
 
 const selector = z
   .string()
@@ -59,9 +67,7 @@ export const Stat = defineComponent({
   description:
     'Show one exact count read from the stored analysis: files, folders, packages, dependencies or diagnostics. Use this for every number; never write a number in text.',
   props: z.object({
-    metric: z
-      .enum(['files', 'folders', 'packages', 'dependencies', 'diagnostics'])
-      .describe('Which stored count to show.'),
+    metric: z.enum(STAT_METRICS).describe('Which stored count to show.'),
   }),
   component: ({ props }) => {
     const facts = useAnswerFacts();
@@ -137,14 +143,17 @@ export const FollowUps = defineComponent({
   component: ({ props }) => {
     const facts = useAnswerFacts();
     const resolved = resolveQuestions(facts?.graph ?? null, facts?.view ?? null, props.questions);
-    // A chip never repeats a question already asked in this visit.
+    // A chip never repeats a question already asked in this visit. The rail
+    // records asked questions by gitg's wording, and `resolveQuestions` words
+    // each kind + target uniquely (a shared file name falls back to its path),
+    // so the label check and the `questionKey` dedupe name the same question.
     const asked = facts?.asked;
     const questions = asked === undefined ? resolved : resolved.filter((q) => !asked.has(q.label));
     if (questions.length === 0) return null;
     return (
       <ul className="flex flex-wrap gap-2">
         {questions.map((question) => (
-          <li key={`${question.kind}\u0000${question.target ?? ''}`}>
+          <li key={questionKey(question)}>
             <button
               type="button"
               onClick={() => {

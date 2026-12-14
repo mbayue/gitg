@@ -132,7 +132,7 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
  * readable and never echoes upstream text.
  */
 export function problemMessage(type: string | undefined, status: number): string {
-  // 	ype is server-supplied, so look it up as an own key only: a type such as
+  // `type` is server-supplied, so look it up as an own key only: a type such as
   // constructor must never resolve to an inherited member.
   if (type !== undefined && Object.hasOwn(PROBLEM_MESSAGES, type)) {
     return PROBLEM_MESSAGES[type] ?? GENERIC_PROBLEM_MESSAGE;

@@ -1,5 +1,10 @@
 import type { StoredGraphNode } from '@/api/contracts';
-import type { ParsedGraph } from '@/modules/graph';
+import {
+  blastRadiusHops,
+  compareHubNodes,
+  containedFileIds,
+  type ParsedGraph,
+} from '@/modules/graph';
 
 /**
  * Pure graph-fact selectors for the graph-backed `Answer component`s.
@@ -20,22 +25,12 @@ export function normalizeFileClass(value: string | undefined): FileKind {
   return (FILE_KINDS as readonly string[]).includes(value ?? '') ? (value as FileKind) : 'other';
 }
 
-/** Import degree: every import into the file plus every import out of it. */
-export function nodeDegree(node: StoredGraphNode): number {
-  return (node.attributes.importsIn ?? 0) + (node.attributes.importsOut ?? 0);
-}
-
 function complexityOf(node: StoredGraphNode): number | undefined {
   return node.attributes.metrics?.complexityScore;
 }
 
-function byDegreeThenKey(left: StoredGraphNode, right: StoredGraphNode): number {
-  return (
-    nodeDegree(right) - nodeDegree(left) ||
-    (right.attributes.importsIn ?? 0) - (left.attributes.importsIn ?? 0) ||
-    (left.key < right.key ? -1 : left.key > right.key ? 1 : 0)
-  );
-}
+/** The hub ranking `FocusGraph("hubs")` uses, so the table and the graph agree. */
+const byDegreeThenKey = compareHubNodes;
 
 function filesOf(graph: ParsedGraph | null): StoredGraphNode[] {
   if (graph === null) return [];
@@ -128,33 +123,10 @@ export interface BlastRadiusResult {
   readonly missingTarget: boolean;
 }
 
-/** The seed plus every node contained under it (`contains` descendants). */
-function containedIds(graph: ParsedGraph, seedId: string): Set<string> {
-  const children = new Map<string, string[]>();
-  for (const edge of graph.edges) {
-    if (edge.attributes.type !== 'contains') continue;
-    const list = children.get(edge.source) ?? [];
-    list.push(edge.target);
-    children.set(edge.source, list);
-  }
-  const found = new Set<string>([seedId]);
-  const queue = [seedId];
-  while (queue.length > 0) {
-    const current = queue.pop();
-    if (current === undefined) break;
-    for (const child of children.get(current) ?? []) {
-      if (!found.has(child)) {
-        found.add(child);
-        queue.push(child);
-      }
-    }
-  }
-  return found;
-}
-
 /**
  * Impacted files grouped/ordered by hop depth: everything that directly or
- * transitively imports the seed (reverse `imports` walk), seed excluded.
+ * transitively imports the seed (reverse `imports` walk), seed excluded. The
+ * walk is the graph module's own, so the table and `FocusGraph` agree.
  */
 export function selectBlastRadiusRows(
   graph: ParsedGraph | null,
@@ -171,46 +143,27 @@ export function selectBlastRadiusRows(
     return { seed: null, rows: [], total: 0, missingTarget: named };
   }
 
-  const seedIds = containedIds(graph, seedNode.key);
-  const importers = new Map<string, string[]>();
-  for (const edge of graph.edges) {
-    if (edge.attributes.type !== 'imports') continue;
-    const list = importers.get(edge.target) ?? [];
-    list.push(edge.source);
-    importers.set(edge.target, list);
-  }
-
+  const seedIds = containedFileIds(graph, [seedNode.key]);
   const depthCap =
     maxDepth === undefined ? Number.POSITIVE_INFINITY : Math.max(0, Math.trunc(maxDepth));
+  const hops = blastRadiusHops(graph, [...seedIds], depthCap);
   const byKey = new Map(graph.nodes.map((node) => [node.key, node]));
   const rows: BlastRadiusRow[] = [];
-  const seen = new Set(seedIds);
-  let frontier = [...seedIds];
-  let hop = 0;
-  while (frontier.length > 0 && hop < depthCap) {
-    hop += 1;
-    const next: string[] = [];
-    for (const current of frontier) {
-      for (const importerId of importers.get(current) ?? []) {
-        if (seen.has(importerId)) continue;
-        seen.add(importerId);
-        next.push(importerId);
-        const node = byKey.get(importerId);
-        if (node === undefined) continue;
-        rows.push({
-          nodeId: node.key,
-          label: node.attributes.label,
-          path: node.attributes.path,
-          fileClass: normalizeFileClass(node.attributes.fileClass),
-          hop,
-          community: node.attributes.community,
-          importsIn: node.attributes.importsIn ?? 0,
-          importsOut: node.attributes.importsOut ?? 0,
-          complexityScore: complexityOf(node),
-        });
-      }
-    }
-    frontier = next;
+  for (const [nodeId, hop] of hops) {
+    if (hop === 0) continue;
+    const node = byKey.get(nodeId);
+    if (node === undefined) continue;
+    rows.push({
+      nodeId: node.key,
+      label: node.attributes.label,
+      path: node.attributes.path,
+      fileClass: normalizeFileClass(node.attributes.fileClass),
+      hop,
+      community: node.attributes.community,
+      importsIn: node.attributes.importsIn ?? 0,
+      importsOut: node.attributes.importsOut ?? 0,
+      complexityScore: complexityOf(node),
+    });
   }
 
   rows.sort(

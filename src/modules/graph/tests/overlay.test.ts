@@ -166,6 +166,17 @@ describe('folder and file-class filters', () => {
     expect(off.edgeTypes.has('contains')).toBe(false);
   });
 
+  it('never turns off the last active node kind', () => {
+    const filesOnly = toggleNodeKind(defaultGraphFilter(), 'package');
+    expect([...filesOnly.nodeKinds]).toEqual(['file']);
+
+    const still = toggleNodeKind(filesOnly, 'file');
+    expect([...still.nodeKinds]).toEqual(['file']);
+    // The URL keeps saying files only instead of falling back to the default.
+    expect(serializeNodeKindsParam(still.nodeKinds)).toBe('file');
+    expect([...filterFromSearchParams({ kinds: 'file' }).nodeKinds]).toEqual(['file']);
+  });
+
   it('file-class filters narrow files but leave packages visible', () => {
     const filter = toggleFileClass(defaultGraphFilter(), 'source');
     expect(isNodeVisible(mustNode('file-low'), filter)).toBe(true);
@@ -205,6 +216,35 @@ describe('searchGraphNodes', () => {
 
   it('matches packages by path when no filter restricts the search', () => {
     expect(searchGraphNodes(graph, 'web').map((n) => n.key)).toEqual(['pkg-app']);
+  });
+
+  it('orders every rank: exact, label prefix, path segment, label and path substrings', () => {
+    const ranked = parseGraphBody({
+      ...FIXTURE,
+      graph: {
+        ...FIXTURE.graph,
+        nodes: [
+          node('path-sub', 'file', 'webapp/x.ts'),
+          node('label-sub', 'file', 'src/myapp.ts'),
+          node('segment', 'file', 'app/main.ts'),
+          node('prefix-src', 'file', 'src/apple.ts'),
+          node('exact', 'file', 'lib/app'),
+          node('prefix-lib', 'file', 'lib/apple.ts'),
+          node('miss', 'file', 'src/other.ts'),
+        ],
+        edges: [],
+      },
+    });
+
+    expect(searchGraphNodes(ranked, 'APP').map((n) => n.key)).toEqual([
+      'exact',
+      // Equal rank and label: the path breaks the tie.
+      'prefix-lib',
+      'prefix-src',
+      'segment',
+      'label-sub',
+      'path-sub',
+    ]);
   });
 });
 

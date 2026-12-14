@@ -4,6 +4,7 @@ import {
   QUESTION_KINDS,
   type QuestionTemplate,
   questionFor,
+  questionKey,
   resolveQuestions,
 } from '@/modules/answer';
 import { analysis, GRAPH_FIXTURE } from './fixtures';
@@ -130,6 +131,39 @@ describe('resolving a template against the graph and analysis', () => {
     ];
 
     expect(resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, templates)).toHaveLength(2);
+  });
+
+  it('keeps two files that share a name as two chips, each worded by its path', () => {
+    const indexA = {
+      key: 'index-a',
+      attributes: { kind: 'file' as const, path: 'apps/a/index.ts', label: 'index.ts' },
+    };
+    const indexB = {
+      key: 'index-b',
+      attributes: { kind: 'file' as const, path: 'apps/b/index.ts', label: 'index.ts' },
+    };
+    const graph = { ...GRAPH_FIXTURE, nodes: [...GRAPH_FIXTURE.nodes, indexA, indexB] };
+
+    const asked = resolveQuestions(graph, VIEW_WITH_PACKAGE, [
+      { kind: 'blast-radius', target: 'apps/a/index.ts' },
+      { kind: 'blast-radius', target: 'apps/b/index.ts' },
+      { kind: 'blast-radius', target: 'a.ts' },
+    ]);
+
+    expect(asked).toEqual([
+      {
+        kind: 'blast-radius',
+        target: 'apps/a/index.ts',
+        label: 'What is the blast radius of apps/a/index.ts?',
+      },
+      {
+        kind: 'blast-radius',
+        target: 'apps/b/index.ts',
+        label: 'What is the blast radius of apps/b/index.ts?',
+      },
+      { kind: 'blast-radius', target: 'src/a.ts', label: 'What is the blast radius of a.ts?' },
+    ]);
+    expect(new Set(asked.map(questionKey)).size).toBe(3);
   });
 
   it('rejects an unknown kind even when it reaches the resolver', () => {

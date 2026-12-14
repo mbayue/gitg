@@ -69,6 +69,7 @@ export {
   type QuestionRequest,
   type QuestionTemplate,
   questionFor,
+  questionKey,
   questionTemplateSchema,
   resolveQuestions,
 } from './question-template';

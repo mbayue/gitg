@@ -73,7 +73,7 @@ describe('the graph-backed tables', () => {
     expect(html).toContain('Most connected files');
     expect(html).toContain('a.ts');
     expect(html).toContain('Select src/a.ts');
-    // a.ts is imported by 2 files and imports 1.
+    // a.ts is imported by 2 files and imports none.
     expect(html).toContain('src/a.ts');
   });
 

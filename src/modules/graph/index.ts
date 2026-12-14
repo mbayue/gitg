@@ -47,10 +47,14 @@ export {
   visibleNodes,
 } from './data';
 export {
+  blastRadiusHops,
   blastRadiusIds,
+  compareHubNodes,
+  containedFileIds,
   type FocusGraphDirection,
   type FocusGraphOptions,
   type FocusGraphResult,
+  hubDegree,
   resolveFocusGraph,
 } from './focus';
 export {

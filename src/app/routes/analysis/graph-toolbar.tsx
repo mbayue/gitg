@@ -21,7 +21,8 @@ import { useThemeStore } from '@/modules/theme';
  * Architectural workbench toolbar: single-line segmented strip on desktop
  * (camera HUD docks on the canvas) and a compact 2-row search + scrollable
  * filter bar on mobile. Anchors `Graph legend` outside the scrollable strip
- * so it never clips, and supports Arrow/Enter/Escape keyboard flows.
+ * so it never clips, and supports Arrow/Enter/Escape keyboard flows through an
+ * ARIA combobox (`aria-activedescendant` names the active result).
  */
 
 const KIND_LABELS: Record<string, string> = {
@@ -43,6 +44,12 @@ function segmentClass(active: boolean): string {
 
 const ACTION_BUTTON_CLASS =
   'inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)] disabled:cursor-not-allowed disabled:opacity-50';
+
+const SEARCH_LISTBOX_ID = 'graph-search-results';
+
+function searchOptionId(index: number): string {
+  return `${SEARCH_LISTBOX_ID}-${index}`;
+}
 
 export interface GraphToolbarProps {
   readonly graph: ParsedGraph;
@@ -85,6 +92,7 @@ export function GraphToolbar({
 
   const results = useMemo(() => searchGraphNodes(graph, query, filter, 8), [graph, query, filter]);
   const hasQuery = query.trim().length > 0;
+  const listOpen = hasQuery && results.length > 0;
   const activeIndex = results.length === 0 ? 0 : Math.min(highlightedIndex, results.length - 1);
 
   const jumpTo = (nodeId: string): void => {
@@ -129,6 +137,20 @@ export function GraphToolbar({
     return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [hasQuery]);
 
+  // Keep the keyboard-active option visible inside the scrolling listbox. Only
+  // the listbox scrolls: the full-viewport workspace around it must never move.
+  useEffect(() => {
+    if (!listOpen) return;
+    const list = document.getElementById(SEARCH_LISTBOX_ID);
+    const option = document.getElementById(searchOptionId(activeIndex));
+    if (list === null || option === null) return;
+    const top = option.offsetTop;
+    const bottom = top + option.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight)
+      list.scrollTop = bottom - list.clientHeight;
+  }, [listOpen, activeIndex]);
+
   const communitySwatches = COMMUNITY_COLORS_BY_THEME[theme].slice(0, 4);
   const complexitySwatches = COMPLEXITY_COLOR_STOPS[theme];
 
@@ -143,10 +165,17 @@ export function GraphToolbar({
           <label className="sr-only" htmlFor="graph-search">
             Search files and packages
           </label>
+          {/* ARIA combobox: focus stays in the input while Arrow keys move the
+              active option, which `aria-activedescendant` names for screen readers. */}
           <input
             id="graph-search"
             name="graph-search"
             type="search"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={listOpen}
+            aria-controls={listOpen ? SEARCH_LISTBOX_ID : undefined}
+            aria-activedescendant={listOpen ? searchOptionId(activeIndex) : undefined}
             value={query}
             autoComplete="off"
             spellCheck={false}
@@ -180,18 +209,34 @@ export function GraphToolbar({
             }}
             className="min-h-9 w-full rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
           />
-          {hasQuery && (
-            <ul
+          {hasQuery && results.length === 0 && (
+            <p
+              role="status"
+              className="absolute inset-x-0 top-full z-30 mt-1 min-w-[260px] rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] px-4 py-3 text-sm text-[var(--wb-muted)] shadow-[var(--shadow)]"
+            >
+              No matching nodes
+            </p>
+          )}
+          {listOpen && (
+            <div
+              id={SEARCH_LISTBOX_ID}
+              role="listbox"
               aria-label="Search results"
               className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 min-w-[260px] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-1 shadow-[var(--shadow)]"
             >
-              {results.length === 0 && (
-                <li className="px-3 py-2 text-sm text-[var(--wb-muted)]">No matching nodes</li>
-              )}
               {results.map((node, index) => (
-                <li key={node.key}>
+                <div
+                  key={node.key}
+                  id={searchOptionId(index)}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === activeIndex}
+                >
+                  {/* The button keeps pointer and e2e access; the option carries
+                      its name ("Fly to …") for `aria-activedescendant`. */}
                   <button
                     type="button"
+                    tabIndex={-1}
                     aria-label={`Fly to ${node.attributes.label}, ${node.attributes.path}`}
                     onClick={() => jumpTo(node.key)}
                     translate="no"
@@ -208,9 +253,9 @@ export function GraphToolbar({
                       {node.attributes.path || node.attributes.kind}
                     </span>
                   </button>
-                </li>
+                </div>
               ))}
-            </ul>
+            </div>
           )}
         </div>
 
@@ -239,17 +284,24 @@ export function GraphToolbar({
       {/* Horizontally scrollable strip on mobile so every filter & camera tool stays 1-row without viewport clipping. */}
       <div className="wb-scroll-strip mt-1.5 flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5 lg:mt-0 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
         <fieldset aria-label="Node types" className={TRACK_CLASS}>
-          {(['file', 'package', 'folder'] as const).map((kind: GraphNodeKind) => (
-            <button
-              key={kind}
-              type="button"
-              aria-pressed={filter.nodeKinds.has(kind)}
-              onClick={() => onFilterChange(toggleNodeKind(filter, kind))}
-              className={segmentClass(filter.nodeKinds.has(kind))}
-            >
-              {KIND_LABELS[kind] ?? kind}
-            </button>
-          ))}
+          {(['file', 'package', 'folder'] as const).map((kind: GraphNodeKind) => {
+            const active = filter.nodeKinds.has(kind);
+            // The last active kind cannot be turned off: an empty graph is never useful.
+            const onlyActive = active && filter.nodeKinds.size === 1;
+            return (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={active}
+                disabled={onlyActive}
+                title={onlyActive ? 'At least one node type stays on' : undefined}
+                onClick={() => onFilterChange(toggleNodeKind(filter, kind))}
+                className={`${segmentClass(active)} disabled:cursor-not-allowed`}
+              >
+                {KIND_LABELS[kind] ?? kind}
+              </button>
+            );
+          })}
         </fieldset>
 
         <fieldset aria-label="File classes" className={TRACK_CLASS}>

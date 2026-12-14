@@ -1,5 +1,5 @@
 import type { StoredGraphNode } from '@/api/contracts';
-import { neighborsOf, type ParsedGraph } from './data';
+import type { ParsedGraph } from './data';
 
 /**
  * `FocusGraph` stage directions (Spec #67): one composable direction names a
@@ -51,8 +51,37 @@ function findNode(graph: ParsedGraph, nodeId?: string, path?: string): StoredGra
   return undefined;
 }
 
-/** Files contained under a folder/package node (`contains` descendants). */
-function containedFileIds(graph: ParsedGraph, seedIds: readonly string[]): Set<string> {
+/** Folder nodes only: a folder name never focuses a file or package it happens to contain. */
+function findFolder(graph: ParsedGraph, path?: string): StoredGraphNode | undefined {
+  if (path === undefined || path.length === 0) return undefined;
+  const wanted = path.toLowerCase();
+  const folders = graph.nodes.filter((node) => node.attributes.kind === 'folder');
+  return (
+    folders.find((node) => node.attributes.path.toLowerCase() === wanted) ??
+    folders.find((node) => node.attributes.label.toLowerCase() === wanted) ??
+    folders.find((node) => node.attributes.path.toLowerCase().includes(wanted))
+  );
+}
+
+/** Import degree: every import into the node plus every import out of it. */
+export function hubDegree(node: StoredGraphNode): number {
+  return (node.attributes.importsIn ?? 0) + (node.attributes.importsOut ?? 0);
+}
+
+/**
+ * The one hub ranking: import degree, then imports in, then key. `FocusGraph`
+ * hubs and the hub tables sort with it so both views rank files identically.
+ */
+export function compareHubNodes(left: StoredGraphNode, right: StoredGraphNode): number {
+  return (
+    hubDegree(right) - hubDegree(left) ||
+    (right.attributes.importsIn ?? 0) - (left.attributes.importsIn ?? 0) ||
+    (left.key < right.key ? -1 : left.key > right.key ? 1 : 0)
+  );
+}
+
+/** The seeds plus every node contained under them (`contains` descendants). */
+export function containedFileIds(graph: ParsedGraph, seedIds: readonly string[]): Set<string> {
   const children = new Map<string, string[]>();
   for (const edge of graph.edges) {
     if (edge.attributes.type !== 'contains') continue;
@@ -76,6 +105,41 @@ function containedFileIds(graph: ParsedGraph, seedIds: readonly string[]): Set<s
 }
 
 /**
+ * Reverse-`imports` hop depth from the seeds: every seed at hop 0, then each
+ * file that directly (hop 1) or transitively imports them, depth-capped.
+ */
+export function blastRadiusHops(
+  graph: ParsedGraph,
+  seedIds: readonly string[],
+  maxDepth = Number.POSITIVE_INFINITY,
+): Map<string, number> {
+  const importers = new Map<string, string[]>();
+  for (const edge of graph.edges) {
+    if (edge.attributes.type !== 'imports') continue;
+    const list = importers.get(edge.target) ?? [];
+    list.push(edge.source);
+    importers.set(edge.target, list);
+  }
+  const hops = new Map<string, number>(seedIds.map((id) => [id, 0]));
+  let frontier = [...hops.keys()];
+  let depth = 0;
+  while (frontier.length > 0 && depth < maxDepth) {
+    depth += 1;
+    const next: string[] = [];
+    for (const current of frontier) {
+      for (const importer of importers.get(current) ?? []) {
+        if (!hops.has(importer)) {
+          hops.set(importer, depth);
+          next.push(importer);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return hops;
+}
+
+/**
  * Blast radius of the seeds: the seeds plus every file that directly or
  * transitively imports them (reverse `imports` walk, depth-capped).
  */
@@ -84,30 +148,7 @@ export function blastRadiusIds(
   seedIds: readonly string[],
   maxDepth = Number.POSITIVE_INFINITY,
 ): Set<string> {
-  const importers = new Map<string, string[]>();
-  for (const edge of graph.edges) {
-    if (edge.attributes.type !== 'imports') continue;
-    const list = importers.get(edge.target) ?? [];
-    list.push(edge.source);
-    importers.set(edge.target, list);
-  }
-  const found = new Set<string>(seedIds);
-  let frontier = [...seedIds];
-  let depth = 0;
-  while (frontier.length > 0 && depth < maxDepth) {
-    const next: string[] = [];
-    for (const current of frontier) {
-      for (const importer of importers.get(current) ?? []) {
-        if (!found.has(importer)) {
-          found.add(importer);
-          next.push(importer);
-        }
-      }
-    }
-    frontier = next;
-    depth += 1;
-  }
-  return found;
+  return new Set(blastRadiusHops(graph, seedIds, maxDepth).keys());
 }
 
 function sorted(ids: Iterable<string>): string[] {
@@ -125,11 +166,7 @@ export function resolveFocusGraph(
       const limit = direction.limit ?? DEFAULT_HUB_LIMIT;
       const hubs = graph.nodes
         .filter((node) => node.attributes.kind === 'file')
-        .sort((a, b) => {
-          const degree = (node: StoredGraphNode): number =>
-            (node.attributes.importsIn ?? 0) + (node.attributes.importsOut ?? 0);
-          return degree(b) - degree(a) || (a.key < b.key ? -1 : 1);
-        })
+        .sort(compareHubNodes)
         .slice(0, Math.max(1, limit))
         .map((node) => node.key);
       return { kind: 'hubs', ids: hubs, label: 'Most connected files' };
@@ -166,7 +203,7 @@ export function resolveFocusGraph(
       return { kind: 'package', ids: sorted(ids), label: 'Package' };
     }
     case 'folder': {
-      const seed = findNode(graph, undefined, direction.path);
+      const seed = findFolder(graph, direction.path);
       if (seed === undefined) return { kind: 'folder', ids: [], label: 'Folder' };
       return {
         kind: 'folder',
@@ -200,12 +237,16 @@ export function resolveFocusGraph(
       return { kind: 'diagnostics', ids: sorted(ids), label: 'Files with diagnostics' };
     }
     case 'isolated': {
+      // One pass over the edges: a file is isolated when no `imports` edge
+      // touches it. `contains` and `depends_on` edges are structure, not coupling.
+      const coupled = new Set<string>();
+      for (const edge of graph.edges) {
+        if (edge.attributes.type !== 'imports') continue;
+        coupled.add(edge.source);
+        coupled.add(edge.target);
+      }
       const ids = graph.nodes
-        .filter((node) => {
-          if (node.attributes.kind !== 'file') return false;
-          const { incoming, outgoing } = neighborsOf(graph, node.key);
-          return incoming.size === 0 && outgoing.size === 0;
-        })
+        .filter((node) => node.attributes.kind === 'file' && !coupled.has(node.key))
         .map((node) => node.key);
       return { kind: 'isolated', ids: sorted(ids), label: 'Isolated files' };
     }

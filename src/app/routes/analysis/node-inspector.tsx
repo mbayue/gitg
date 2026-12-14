@@ -1,5 +1,5 @@
 import { type ReactNode, useMemo } from 'react';
-import type { AnalysisView } from '@/api/contracts';
+import type { AnalysisDependency, AnalysisView } from '@/api/contracts';
 import {
   dependentsFocus,
   focusCommunityAction,
@@ -20,6 +20,29 @@ import {
  */
 
 const MAX_DECLARED_DEPENDENCIES_SHOWN = 20;
+
+/**
+ * Unique React keys for declared dependency rows. A requirements file can list
+ * one package twice with different specs or markers, or even twice verbatim,
+ * so the row identity includes the spec and reference plus a repeat count.
+ */
+function keyedDependencies(
+  dependencies: readonly AnalysisDependency[],
+): { readonly key: string; readonly dependency: AnalysisDependency }[] {
+  const seen = new Map<string, number>();
+  return dependencies.map((dependency) => {
+    const base = [
+      dependency.manifestPath,
+      dependency.name,
+      dependency.kind,
+      dependency.versionSpec ?? '',
+      dependency.reference ?? '',
+    ].join('\u0000');
+    const repeat = seen.get(base) ?? 0;
+    seen.set(base, repeat + 1);
+    return { key: repeat === 0 ? base : `${base}\u0000${repeat}`, dependency };
+  });
+}
 
 const ACTION_CLASS =
   'inline-flex min-h-11 scroll-mt-24 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]';
@@ -138,9 +161,8 @@ export function NodeInspector({
       : [{ label: 'Dev deps', value: inspection.devDependencyCount }]),
   ];
 
-  const shownDependencies = inspection.declaredDependencies.slice(
-    0,
-    MAX_DECLARED_DEPENDENCIES_SHOWN,
+  const shownDependencies = keyedDependencies(
+    inspection.declaredDependencies.slice(0, MAX_DECLARED_DEPENDENCIES_SHOWN),
   );
   const hiddenDependencyCount = inspection.declaredDependencies.length - shownDependencies.length;
 
@@ -256,12 +278,8 @@ export function NodeInspector({
             Declared dependencies ({inspection.declaredDependencies.length})
           </h3>
           <ul className="mt-1.5 divide-y divide-[var(--wb-line)] border-y border-[var(--wb-line)] text-sm text-[var(--wb-ink)]">
-            {shownDependencies.map((dependency) => (
-              <li
-                key={`${dependency.manifestPath}:${dependency.name}:${dependency.kind}`}
-                translate="no"
-                className="py-1.5 [overflow-wrap:anywhere]"
-              >
+            {shownDependencies.map(({ key, dependency }) => (
+              <li key={key} translate="no" className="py-1.5 [overflow-wrap:anywhere]">
                 {dependency.name}
                 {dependency.versionSpec !== undefined ? ` ${dependency.versionSpec}` : ''}
                 <span className="text-[var(--wb-muted)]"> · {dependency.kind}</span>

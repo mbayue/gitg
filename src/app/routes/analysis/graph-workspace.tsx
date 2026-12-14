@@ -465,7 +465,7 @@ export function GraphWorkspace({
   return (
     <main
       aria-label="Graph workspace"
-      className="relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--wb-bg)] text-[var(--wb-ink)]"
+      className="wb-shell relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--wb-bg)] text-[var(--wb-ink)]"
     >
       <a
         href="#workbench-stage"

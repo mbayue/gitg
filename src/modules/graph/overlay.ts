@@ -205,9 +205,14 @@ export function buildGraphFilter(options?: {
   };
 }
 
+/**
+ * Toggles one node kind. The last active kind stays on: an empty set would
+ * serialize to no URL param and parse back as the default kinds.
+ */
 export function toggleNodeKind(filter: GraphFilter, kind: GraphNodeKind): GraphFilter {
   const kinds = new Set(filter.nodeKinds);
   if (kinds.has(kind)) {
+    if (kinds.size === 1) return filter;
     kinds.delete(kind);
   } else {
     kinds.add(kind);

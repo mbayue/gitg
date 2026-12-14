@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import {
   ApiError,
+  ASK_UNAVAILABLE_PROBLEM,
+  ASK_UPSTREAM_FAILURE_PROBLEM,
   getAnalysis,
   listRepositories,
   NETWORK_PROBLEM,
@@ -112,6 +114,17 @@ describe('problem kinds', () => {
       'private-disabled',
     );
     expect(problemKind(NETWORK_PROBLEM, 0)).toBe('network');
+  });
+
+  it('classifies the Ask problems by type, not by their status', () => {
+    expect(problemKind(ASK_UPSTREAM_FAILURE_PROBLEM, 502)).toBe('ask-upstream');
+    expect(problemKind(ASK_UNAVAILABLE_PROBLEM, 503)).toBe('ask-unavailable');
+    // Without the type, the same statuses are only an unknown server problem.
+    expect(problemKind(undefined, 502)).toBe('unknown');
+    expect(problemMessage(ASK_UPSTREAM_FAILURE_PROBLEM, 502)).toBe(
+      'Ask could not finish that answer. Try the question again in a moment.',
+    );
+    expect(problemMessage(ASK_UNAVAILABLE_PROBLEM, 503)).toContain('Ask is not available');
   });
 
   it('falls back by status for an unknown type, without reading its text', () => {

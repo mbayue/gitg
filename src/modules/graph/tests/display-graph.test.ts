@@ -7,7 +7,7 @@ import {
   minNodeSizeForScale,
   parseGraphBody,
 } from '@/modules/graph';
-import { FIXTURE } from './graph-data.test';
+import { FIXTURE } from './graph-fixture';
 
 const graph = parseGraphBody(FIXTURE);
 
@@ -26,18 +26,15 @@ describe('buildDisplayGraph', () => {
     }
   });
 
-  it('survives a Strict Mode remount: a fresh build after clearing the first mount still has every node', () => {
-    // React 19 Strict Mode runs mount, cleanup, mount. The renderer builds
-    // inside its effect now, so the second mount gets a fresh full instance
-    // even when the first mount's instance was cleared during cleanup.
-    const firstMount = buildDisplayGraph(graph);
-    firstMount.clear();
-    expect(firstMount.order).toBe(0);
+  it('builds a fresh instance each call, so clearing one leaves the next build complete', () => {
+    const first = buildDisplayGraph(graph);
+    first.clear();
+    expect(first.order).toBe(0);
 
-    const secondMount = buildDisplayGraph(graph);
-    expect(secondMount.order).toBe(graph.nodes.length);
-    expect(secondMount.size).toBe(graph.edges.length);
-    expect(secondMount.hasNode('file-a')).toBe(true);
+    const second = buildDisplayGraph(graph);
+    expect(second.order).toBe(graph.nodes.length);
+    expect(second.size).toBe(graph.edges.length);
+    expect(second.hasNode('file-a')).toBe(true);
   });
 });
 
@@ -128,20 +125,25 @@ describe('framedCameraTarget and pristine camera check', () => {
     ).toBe(1);
   });
 
-  it('fits a wide cluster inside a short landscape stage by its height', () => {
+  it('fits a wide cluster inside a short landscape stage by its width over the aspect', () => {
     // Mobile peek stage: 390x200 with 48px padding => usable 294x104.
     const usableAspect = 294 / 104;
+    // Width 0.5, height 0.1: in landscape the width binds once divided by the
+    // aspect (0.5 / 2.83 * 1.35 = 0.239), well below the square-stage 0.675.
+    const wide = [
+      { x: 0.2, y: 0.45 },
+      { x: 0.7, y: 0.55 },
+    ];
+    expect(framedCameraTarget(wide, usableAspect)?.ratio).toBeCloseTo((0.5 / usableAspect) * 1.35);
+    // Omitting aspect keeps the square-stage rule: the full width binds.
+    expect(framedCameraTarget(wide)?.ratio).toBeCloseTo(0.5 * 1.35);
+    // Portrait stage transposes: width 0.19 binds (0.257), not the square-stage
+    // height rule (0.22 * 1.35 = 0.297).
     const cluster = [
       { x: 0.39, y: 0.42 },
       { x: 0.58, y: 0.64 },
     ];
-    const target = framedCameraTarget(cluster, usableAspect);
-    // Height 0.22 dominates: 0.22 * 1.35 = 0.297 (not the square-stage 0.257 nor clamped).
-    expect(target?.ratio).toBeCloseTo(0.22 * 1.35);
-    // Portrait stage transposes: width dominates.
-    const portrait = framedCameraTarget(cluster, 1 / usableAspect);
-    expect(portrait?.ratio).toBeCloseTo(0.19 * 1.35);
-    // Omitting aspect keeps the square-stage rule.
+    expect(framedCameraTarget(cluster, 1 / usableAspect)?.ratio).toBeCloseTo(0.19 * 1.35);
     expect(framedCameraTarget(cluster)?.ratio).toBeCloseTo(0.22 * 1.35);
   });
 

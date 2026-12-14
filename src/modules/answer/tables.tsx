@@ -1,6 +1,8 @@
 import { type ReactNode, useMemo } from 'react';
 import type { AnalysisDependency, AnalysisPackage } from '@/api/contracts';
 import { type AnswerFacts, limitRows, truncationNotice } from './facts';
+import { packageLabel } from './package-label';
+import { EmptyState } from './parts';
 
 /**
  * The package and dependency tables of the `Answer` library.
@@ -23,10 +25,7 @@ export interface DependencyFilter {
 }
 
 /** The name a package row shows; an unnamed package falls back to its path. */
-export function packageLabel(pkg: AnalysisPackage): string {
-  if (pkg.name !== undefined && pkg.name !== '') return pkg.name;
-  return pkg.rootPath === '' ? pkg.manifestPath : pkg.rootPath;
-}
+export { packageLabel };
 
 /**
  * The case rule one ecosystem gives dependency names. npm and PyPI compare
@@ -212,10 +211,6 @@ function TruncatedNote({ facts }: { readonly facts: AnswerFacts }): ReactNode {
   );
 }
 
-function EmptyNote({ children }: { readonly children: ReactNode }): ReactNode {
-  return <p className="text-[var(--card-muted)] text-sm">{children}</p>;
-}
-
 /**
  * A row that asks a new question. The whole row is the target (tap anywhere)
  * and focusable, so Enter or Space on a keyboard does the same thing.
@@ -317,7 +312,7 @@ export function PackageTableBody({
         singular="package"
       />
       {window.total === 0 ? (
-        <EmptyNote>No packages match this filter.</EmptyNote>
+        <EmptyState>No packages match this filter.</EmptyState>
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -411,7 +406,7 @@ export function DependencyTableBody({
         singular="dependency"
       />
       {window.total === 0 ? (
-        <EmptyNote>No dependencies match this filter.</EmptyNote>
+        <EmptyState>No dependencies match this filter.</EmptyState>
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -507,7 +502,7 @@ export function TopDependenciesBody({
         singular="shared dependency"
       />
       {window.total === 0 ? (
-        <EmptyNote>No dependencies were recorded in this analysis.</EmptyNote>
+        <EmptyState>No dependencies were recorded in this analysis.</EmptyState>
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">

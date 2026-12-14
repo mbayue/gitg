@@ -70,7 +70,7 @@ export function SummaryPanel({ view }: { readonly view: AnalysisView }): ReactNo
         </p>
       )}
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 fit:min-h-0 fit:grid-rows-[minmax(0,1fr)]">
         <PackagesTable rows={model.packages} />
         <DiagnosticsList rows={model.diagnostics} />
       </div>

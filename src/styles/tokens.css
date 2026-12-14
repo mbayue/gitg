@@ -220,8 +220,12 @@
     }
   }
 
+  /* The graph workspace fills the viewport and pans on wheel and trackpad
+     gestures, so while it is mounted a swipe on the canvas must not bounce the
+     page or navigate history. Every other page keeps the browser's overscroll
+     and swipe gestures; the workspace panels use `overscroll-contain`. */
   @media (pointer: fine) {
-    html {
+    html:has(.wb-shell) {
       overscroll-behavior: none;
     }
   }

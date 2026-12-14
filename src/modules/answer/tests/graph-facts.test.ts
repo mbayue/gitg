@@ -6,6 +6,7 @@ import {
   selectFileKindBreakdown,
   selectHubFiles,
 } from '@/modules/answer';
+import { type ParsedGraph, resolveFocusGraph } from '@/modules/graph';
 import { GRAPH_FIXTURE } from './fixtures';
 
 describe('selectHubFiles', () => {
@@ -26,7 +27,7 @@ describe('selectHubFiles', () => {
       path: 'src/a.ts',
       fileClass: 'source',
       importsIn: 2,
-      importsOut: 1,
+      importsOut: 0,
       community: 0,
       complexityScore: 0.5,
     });
@@ -35,6 +36,23 @@ describe('selectHubFiles', () => {
   it('honours the limit and reads nothing from a missing graph', () => {
     expect(selectHubFiles(GRAPH_FIXTURE, 2).map((row) => row.nodeId)).toEqual(['file-a', 'file-b']);
     expect(selectHubFiles(null)).toEqual([]);
+  });
+
+  it('ranks files exactly as FocusGraph("hubs") does', () => {
+    const tied: ParsedGraph = {
+      ...GRAPH_FIXTURE,
+      nodes: [
+        ...GRAPH_FIXTURE.nodes,
+        {
+          key: 'file-0',
+          attributes: { kind: 'file', path: 'src/0.ts', label: '0.ts', importsOut: 1 },
+        },
+      ],
+    };
+    const table = selectHubFiles(tied).map((row) => row.nodeId);
+
+    expect(table).toEqual([...resolveFocusGraph(tied, { kind: 'hubs', limit: table.length }).ids]);
+    expect(table.slice(0, 4)).toEqual(['file-a', 'file-b', 'file-0', 'file-c']);
   });
 });
 

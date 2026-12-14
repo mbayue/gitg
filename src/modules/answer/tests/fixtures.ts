@@ -188,7 +188,7 @@ function graphNode(
 /**
  * A small stored graph for the graph-backed components: `c` imports `b`,
  * `b` and the test file import `a`, so the blast radius of `a.ts` is hop 1
- * (`b.ts`, `a.test.ts`) then hop 2 (`c.ts`). Degrees: a=3, b=c=2, test=1.
+ * (`b.ts`, `a.test.ts`) then hop 2 (`c.ts`). Degrees: a=b=2, c=test=1.
  */
 export const GRAPH_FIXTURE: ParsedGraph = {
   analysisId: '11111111-2222-4333-8444-555555555555',
@@ -206,7 +206,7 @@ export const GRAPH_FIXTURE: ParsedGraph = {
       fileClass: 'source',
       community: 0,
       importsIn: 2,
-      importsOut: 1,
+      importsOut: 0,
       metrics: { path: 'src/a.ts', loc: 10, importCount: 1, exportCount: 2, complexityScore: 0.5 },
     }),
     graphNode('file-b', 'file', 'src/b.ts', {
@@ -220,7 +220,7 @@ export const GRAPH_FIXTURE: ParsedGraph = {
       fileClass: 'source',
       community: 1,
       importsIn: 0,
-      importsOut: 2,
+      importsOut: 1,
     }),
     graphNode('file-test', 'file', 'src/a.test.ts', {
       fileClass: 'test',

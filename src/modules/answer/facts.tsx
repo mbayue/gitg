@@ -107,15 +107,16 @@ export function useAnswerFacts(): AnswerFacts | null {
   return useContext(AnswerFactsContext);
 }
 
-export type StatMetric = 'files' | 'folders' | 'packages' | 'dependencies' | 'diagnostics';
-
-export const STAT_METRICS: readonly StatMetric[] = [
+/** Every count `Stat` can show; the `Stat` schema's enum is built from this list. */
+export const STAT_METRICS = [
   'files',
   'folders',
   'packages',
   'dependencies',
   'diagnostics',
-];
+] as const;
+
+export type StatMetric = (typeof STAT_METRICS)[number];
 
 const STAT_LABELS: Readonly<Record<StatMetric, string>> = {
   files: 'Files indexed',
@@ -145,8 +146,6 @@ export function statValue(view: AnalysisView, metric: StatMetric): number | null
       return view.dependencies?.length ?? null;
     case 'diagnostics':
       return view.diagnostics?.length ?? null;
-    default:
-      return null;
   }
 }
 
