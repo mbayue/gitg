@@ -10,11 +10,12 @@ import {
 /**
  * Tracks whether the app shell renders the decorative dithered sky with the
  * site header (`'sky'`, used on entry, progress, stopped, unavailable, and 404
- * screens), the sky behind the workspace summary without the site header
- * (`'summary'`), or the edge-to-edge architectural workbench with neither sky
- * nor site header (`'workbench'`, used on the graph view).
+ * screens), the sky backdrop without the site header (`'sky-only'`, used when
+ * a screen provides its own header), or the edge-to-edge architectural
+ * workbench with neither sky nor site header (`'workbench'`, used on the graph
+ * view).
  */
-export type ShellMode = 'sky' | 'summary' | 'workbench';
+export type ShellMode = 'sky' | 'sky-only' | 'workbench';
 
 interface ShellModeContextValue {
   readonly mode: ShellMode;

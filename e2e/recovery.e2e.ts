@@ -297,6 +297,7 @@ test.describe('stream recovery', () => {
     const analysisId = fixtures.publicRunning;
     let offline = true;
     let reads = 0;
+    let abortedReads = 0;
 
     await page.route(`**/api/v1/analyses/${analysisId}`, async (route) => {
       reads += 1;
@@ -304,6 +305,7 @@ test.describe('stream recovery', () => {
         await route.continue();
         return;
       }
+      abortedReads += 1;
       await route.abort('failed');
     });
 
@@ -324,14 +326,17 @@ test.describe('stream recovery', () => {
     await expect(page.getByRole('heading', { name: 'Live updates stopped' })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText('Updates stopped')).toBeVisible();
+    expect(abortedReads).toBeGreaterThanOrEqual(1);
+    await expect(page.getByText('Updates stopped', { exact: true })).toBeVisible();
+    await expect(page.getByText('Paused', { exact: true })).toBeVisible();
+    await expect(page.locator('.animate-spin')).toHaveCount(0);
 
     offline = false;
     const readsBeforeRetry = reads;
     await page.getByRole('button', { name: 'Try again' }).click();
 
     await expect(page.getByRole('heading', { name: 'Live updates stopped' })).toBeHidden();
-    await expect(page.getByRole('region', { name: 'Analysis progress' })).toBeVisible();
+    await expect(page.getByText('Analyzing', { exact: true })).toBeVisible();
     await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(readsBeforeRetry);
   });
 });

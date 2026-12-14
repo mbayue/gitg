@@ -11,6 +11,10 @@
  * pending and selects B. In that commit the sync still reads A; writing it
  * would put A back into the URL and drop B. It waits instead, and the next
  * commit (store B, URL B) settles and clears the pending key.
+ *
+ * When the workspace is not on the graph view (e.g. switched back to Summary
+ * while the loaded graph and stale selection stay cached), sync also waits so
+ * leaving Graph never writes `?view=graph&node=...` back over history.
  */
 
 /** The pending-hydration key for one analysis address and URL node. */
@@ -23,10 +27,12 @@ export type SelectionUrlSync = 'settled' | 'wait' | 'write';
 
 export function selectionUrlSync(input: {
   readonly viewId: string;
+  readonly activeView?: 'graph' | 'summary';
   readonly selectedNodeId: string | null;
   readonly urlNodeId: string | null;
   readonly pendingHydrateKey: string | null;
 }): SelectionUrlSync {
+  if (input.activeView === 'summary') return 'wait';
   if (input.selectedNodeId === input.urlNodeId) return 'settled';
   if (
     input.urlNodeId !== null &&

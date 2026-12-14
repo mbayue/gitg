@@ -65,4 +65,16 @@ describe('selection URL sync', () => {
       }),
     ).toBe('write');
   });
+
+  it('waits while on summary so a stale graph selection never rewrites the URL', () => {
+    expect(
+      selectionUrlSync({
+        viewId: VIEW,
+        activeView: 'summary',
+        selectedNodeId: 'file-a',
+        urlNodeId: null,
+        pendingHydrateKey: null,
+      }),
+    ).toBe('wait');
+  });
 });

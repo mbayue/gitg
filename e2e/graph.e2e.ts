@@ -4,10 +4,10 @@ import { analyzeMockRepository } from './helpers';
 
 /**
  * The Graph workspace walking skeleton against `mock/gitg` (Spec #67 seam 4):
- * a completed analysis opens into the live Sigma WebGL graph beside the
- * docked Ask rail, the `[ Graph | Summary ]` switcher round-trips through
- * the URL, and a typed question streams an answer in the rail. Headless
- * Chromium renders WebGL through SwiftShader (playwright.config.ts).
+ * completed analyses open on Summary and switch via `[ Summary | Graph ]` into
+ * the live Sigma WebGL graph beside the docked Ask rail, round-tripping
+ * through the URL while a typed question streams an answer in the rail.
+ * Headless Chromium renders WebGL through SwiftShader (playwright.config.ts).
  */
 /** Pixels in the surface screenshot that differ from the card background. */
 async function drawnPixelCount(page: Page): Promise<number> {
@@ -263,6 +263,35 @@ test.describe('graph workspace', () => {
 
     await page.goto(`/analyses/${analysis.id}?view=summary`);
 
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page.getByTestId('sky')).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  test('returns to summary on browser back after selecting a node in graph', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await page.goto(`/analyses/${analysis.id}`);
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Workspace view' }).getByRole('link'),
+    ).toHaveText(['Summary', 'Graph']);
+
+    await page.getByRole('link', { name: 'Graph' }).click();
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+
+    await page.getByLabel('Search files, packages and folders').fill('App.tsx');
+    await page.getByRole('button', { name: /Fly to App\.tsx/ }).click();
+    await expect(page).toHaveURL(/node=/);
+
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/analyses/${analysis.id}$`));
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByTestId('sky')).toHaveCount(1);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(

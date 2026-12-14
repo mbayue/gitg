@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
+import type { WorkspaceSearch } from '@/app/workspace-search';
 import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
@@ -42,15 +43,6 @@ function WorkspaceLoadError(): ReactNode {
       </Card>
     </Screen>
   );
-}
-
-interface WorkspaceSearch {
-  readonly view?: WorkspaceView;
-  readonly node?: string;
-  readonly kinds?: string;
-  readonly classes?: string;
-  readonly colorBy?: 'community' | 'complexity';
-  readonly sizeBy?: 'imports' | 'complexity';
 }
 
 /** Shared graph links with graph-only params open Graph; bare URLs default to Summary. */

@@ -113,7 +113,7 @@ export function GraphWorkspace({
   readonly view: AnalysisView;
   readonly activeView: WorkspaceView;
 }): ReactNode {
-  useShellMode(activeView === 'summary' ? 'summary' : 'workbench');
+  useShellMode(activeView === 'summary' ? 'sky-only' : 'workbench');
   const desktop = useDesktopLayout();
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
@@ -255,7 +255,7 @@ export function GraphWorkspace({
   // the store→URL sync below: it records the pending key synchronously so the
   // sync effect (same commit, stale closure) cannot clear the incoming node.
   useEffect(() => {
-    if (graph === null || urlNodeParam === undefined) return;
+    if (activeView !== 'graph' || graph === null || urlNodeParam === undefined) return;
     const key = selectionHydrationKey(view.id, urlNodeParam);
     if (appliedNodeRef.current === key) return;
     appliedNodeRef.current = key;
@@ -263,7 +263,7 @@ export function GraphWorkspace({
       pendingHydrateRef.current = key;
       selectNode(urlNodeParam);
     }
-  }, [graph, urlNodeParam, view.id, byKey, selectedNodeId, selectNode]);
+  }, [activeView, graph, urlNodeParam, view.id, byKey, selectedNodeId, selectNode]);
 
   // Selection is the one store field mirrored into the URL (replace, so the
   // back button never replays every click). Runs only once the graph loaded.
@@ -271,10 +271,11 @@ export function GraphWorkspace({
   // when a stale node is still selected (`selectionUrlSync` documents the
   // A -> B sequence that would otherwise write A back).
   useEffect(() => {
-    if (graph === null) return;
+    if (activeView !== 'graph' || graph === null) return;
     const urlNode = urlNodeParam ?? null;
     const next = selectionUrlSync({
       viewId: view.id,
+      activeView,
       selectedNodeId,
       urlNodeId: urlNode,
       pendingHydrateKey: pendingHydrateRef.current,
@@ -285,7 +286,7 @@ export function GraphWorkspace({
     }
     if (next === 'wait') return;
     updateSearch({ node: selectedNodeId ?? undefined });
-  }, [graph, selectedNodeId, urlNodeParam, view.id, updateSearch]);
+  }, [activeView, graph, selectedNodeId, urlNodeParam, view.id, updateSearch]);
 
   const onSearchJump = useCallback(
     (nodeId: string): void => {

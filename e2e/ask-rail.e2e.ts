@@ -383,10 +383,10 @@ test.describe('ask rail', () => {
     ).toBeVisible();
 
     await page.getByRole('link', { name: 'Graph' }).click();
-    await expect(page.getByRole('main', { name: 'Graph workspace' })).toBeVisible();
-    await expect(
-      page.getByText('Ask gitg is public-only, so it is hidden while a GitHub token is in use.'),
-    ).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Repository graph' })).toBeVisible();
+    await expect(rail(page)).toContainText(
+      'Ask gitg is public-only, so it is hidden while a GitHub token is in use. The graph still works.',
+    );
     await expect(page.getByLabel('Ask a question about this analysis')).toHaveCount(0);
   });
 });
