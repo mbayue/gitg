@@ -2,8 +2,10 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { analyzeMockRepository } from './helpers';
 
 // The lazy workspace chunk (Sigma) parses slowly on first load under
-// SwiftShader; rail asserts wait for the workspace instead of failing cold.
-expect.configure({ timeout: 30_000 });
+// SwiftShader, so the wait for the workspace after each `page.goto` uses this
+// longer timeout instead of failing cold. `expect.configure` returns a new
+// `expect`; it does not change the global one.
+const expectSlow = expect.configure({ timeout: 30_000 });
 
 /**
  * Ask, end to end, in the docked graph rail (ported from the deleted M5.5
@@ -42,7 +44,7 @@ test.describe('ask rail', () => {
     const files = analysis.counts?.files ?? 0;
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page
       .getByLabel('Ask a question about this analysis')
@@ -62,7 +64,7 @@ test.describe('ask rail', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
     const calls = recordAskRequests(page);
 
     await starters(page)
@@ -114,7 +116,7 @@ test.describe('ask rail', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
     const calls = recordAskRequests(page);
 
     await page
@@ -136,7 +138,7 @@ test.describe('ask rail', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
     const calls = recordAskRequests(page);
 
     // One typed question whose fake program is FocusGraph + two tables
@@ -173,7 +175,7 @@ test.describe('ask rail', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
     const calls = recordAskRequests(page);
 
     await starters(page)
@@ -205,7 +207,7 @@ test.describe('ask rail', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
     const calls = recordAskRequests(page);
 
     await page
@@ -235,7 +237,7 @@ test.describe('ask rail', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
     const calls = recordAskRequests(page);
 
     const input = page.getByLabel('Ask a question about this analysis');
@@ -265,7 +267,7 @@ test.describe('ask rail', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page
       .getByLabel('Ask a question about this analysis')
@@ -284,7 +286,7 @@ test.describe('ask rail', () => {
     const question = `How many files were indexed? fail once ${test.info().project.name} ${crypto.randomUUID()}`;
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page.getByLabel('Ask a question about this analysis').fill(question);
     await page.getByRole('button', { name: 'Ask' }).click();
@@ -317,7 +319,7 @@ test.describe('ask rail', () => {
     });
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page.getByLabel('Ask a question about this analysis').fill('Please rate limited me');
     await page.getByRole('button', { name: 'Ask' }).click();
@@ -350,7 +352,7 @@ test.describe('ask rail', () => {
     });
 
     await page.goto(`/analyses/${analysis.id}`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page.getByLabel('Ask a question about this analysis').fill('Is Ask unavailable?');
     await page.getByRole('button', { name: 'Ask' }).click();

@@ -4,15 +4,19 @@ import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
  * The fake Ask model for the offline browser suite. The production server never
  * builds or imports it: only `e2e/server.ts` passes it to `createApp`.
  *
- * Each surface the journeys need has its own fixed `Answer program`, matched by
- * the question text in the user turn: a starter tap renders the breakdown, the
- * shared-dependency ranking, diagnostics or a package table; a row tap asks who
- * depends on something; and any other typed question gets a Stat plus
- * follow-up chips. The programs carry no repository facts: the components read
- * the stored analysis and graph themselves (ADR 0009).
+ * Only typed questions reach the model: starters, table rows, follow-up chips
+ * and Inspector actions are gitg-written templates that make no model call.
+ * Each typed question the journeys need is matched by its text in the user
+ * turn and gets its own fixed `Answer program`: a two-part question gets a
+ * `FocusGraph` plus two tables, "blast radius" a `FocusGraph` plus a table,
+ * "depend on" a dependents table, and any other question a Stat plus
+ * follow-up chips. The communities, file kinds, most-connected and parsing
+ * programs answer those questions when they are typed by hand against the e2e
+ * server. The programs carry no repository facts: the components read the
+ * stored analysis and graph themselves (ADR 0009).
  *
  * A question containing "slow" streams slowly enough to press Stop, and one
- * containing "fail once" breaks mid-stream on its first attempt so the panel's
+ * containing "fail once" breaks mid-stream on its first attempt so the rail's
  * retry can be driven.
  */
 
@@ -25,23 +29,7 @@ const PROGRAMS = {
     'next = FollowUps([{kind: "diagnostics"}, {kind: "hubs"}])',
   ].join('\n'),
 
-  /** Starter: the mix of dependencies by ecosystem. */
-  breakdown: [
-    'root = Stack([title, chart, next])',
-    'title = Heading("Dependencies by ecosystem")',
-    'chart = DependencyBreakdown("ecosystem")',
-    'next = FollowUps([{kind: "hubs"}])',
-  ].join('\n'),
-
-  /** Starter: the ranking of dependencies shared by the most packages. */
-  shared: [
-    'root = Stack([title, rows, next])',
-    'title = Heading("Most shared dependencies")',
-    'rows = TopDependencies(10)',
-    'next = FollowUps([{kind: "diagnostics"}])',
-  ].join('\n'),
-
-  /** Starter: what went wrong while parsing. */
+  /** A typed question about what went wrong while parsing. */
   diagnostics: [
     'root = Stack([title, groups, next])',
     'title = Heading("Parsing diagnostics")',
@@ -49,14 +37,7 @@ const PROGRAMS = {
     'next = FollowUps([{kind: "hubs"}])',
   ].join('\n'),
 
-  /** Starter: which packages exist. */
-  packages: [
-    'root = Stack([title, rows])',
-    'title = Heading("Packages")',
-    'rows = PackageTable()',
-  ].join('\n'),
-
-  /** A table row asks who depends on a dependency. */
+  /** A typed question asking who depends on a dependency. */
   dependents: [
     'root = Stack([title, rows, next])',
     'title = Heading("Dependents")',
@@ -132,14 +113,9 @@ function programFor(prompt: string): string {
   if (question.includes('blast')) return PROGRAMS.blast;
   if (question.includes('communit')) return PROGRAMS.communities;
   if (question.includes('kinds of files')) return PROGRAMS.filekinds;
-  if (question.includes('largest islands') || question.includes('most connected')) {
-    return PROGRAMS.hubs;
-  }
+  if (question.includes('most connected')) return PROGRAMS.hubs;
   if (question.includes('depend on')) return PROGRAMS.dependents;
   if (asksParsing) return PROGRAMS.diagnostics;
-  if (question.includes('shared by the most')) return PROGRAMS.shared;
-  if (question.includes('split by ecosystem')) return PROGRAMS.breakdown;
-  if (question.includes('packages exist')) return PROGRAMS.packages;
   return PROGRAMS.stat;
 }
 

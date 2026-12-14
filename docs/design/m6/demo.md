@@ -26,11 +26,13 @@ analysis might move.
    The script analyzes the demo repository, waits for completion, asks each
    typed question below once, and reports status lines only. It never reads
    `.env` or the server key, and spends at most ten model calls (the demo
-   uses two); the server cache answers later visitors instantly.
+   uses two); the server cache answers later visitors instantly. A warmed
+   answer stays cached for 24 hours, so warm on the day you record and rerun
+   the script if more than a day has passed.
 3. Keep the privacy line in frame: the question and a short digest go to an
    AI provider — ecosystems, dependency kinds and diagnostic codes, never
    names, paths, messages or counts.
-4. Rehearse once on the same analysis you warmed.
+4. Rehearse once on the same analysis you warmed, within 24 hours of warming.
 
 ## The take (~60 seconds)
 
@@ -60,7 +62,8 @@ analysis might move.
 - **Ask is hidden:** a GitHub token is in use for this visit. Open the
   analysis with no token; Ask is public-only by design.
 - **Ask is unavailable, or a typed question waits:** the cache was not warmed
-  for this analysis, or the server has no model key. Rerun
+  for this analysis, the warm-up is more than 24 hours old (the cache has
+  expired), or the server has no model key. Rerun
   `bun scripts/warm-ask.ts <url>` against the same server; the fixed
   starters, table rows and Inspector actions still work meanwhile.
 - **A question is refused (rate-limited):** the per-IP quota or daily cap is

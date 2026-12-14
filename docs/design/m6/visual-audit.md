@@ -25,7 +25,7 @@ Summary state has no graph canvas (the canvas is unmounted); its ink contrast
 is 17.8:1 (light) / 16.6:1 (dark) against the summary surface, and muted text
 there is measured by the existing summary contrast test rather than here.
 
-Screenshots: `screens/graph-<project>-<theme>-<state>.png` (26 frames).
+Screenshots: `screens/graph-<project>-<theme>-<state>.png` (28 frames).
 
 ## Findings and fixes
 

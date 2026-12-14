@@ -35,7 +35,7 @@ async function expectSameDocument(page: Page, { skyKept }: { skyKept: boolean })
 }
 
 test.describe('client-side navigation', () => {
-  test('"New analysis" on the summary returns to the entry screen without a reload', async ({
+  test('"New analysis" in the graph workspace returns to the entry screen without a reload', async ({
     page,
     request,
   }) => {

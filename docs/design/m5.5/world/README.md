@@ -1,6 +1,14 @@
 # World visual audit
 
-Screenshots and measurements for the M5.5 World (#60–#66). Regenerate with:
+> **Superseded and historical.** The World was retired in favour of the M6
+> graph workspace and its Ask rail. Its capture spec (`e2e/world-visual.e2e.ts`)
+> and fixture (`e2e/world-fixtures.ts`) no longer exist, so the screenshots and
+> measurements in this folder cannot be regenerated; they are kept only as the
+> record of the World's states. The current audit is
+> [`docs/design/m6/visual-audit.md`](../../m6/visual-audit.md).
+
+Screenshots and measurements for the M5.5 World (#60–#66). At the time they
+were generated with:
 
 ```sh
 WORLD_VISUAL=1 bunx playwright test e2e/world-visual.e2e.ts
@@ -128,4 +136,5 @@ empty input (the copy refuses empty questions rather than failing a request).
 `docs/design/m5.5/visual-audit.md` and the screenshot set in
 `docs/design/m5.5/screens/` (with the `ask-*-measurements.json` files beside
 them) document the retired side panel and feed. They are kept as the record of
-the copy and states that moved into this card; the current audit is this folder.
+the copy and states that moved into this card. Both they and this folder are
+historical; the current audit is `docs/design/m6/visual-audit.md`.

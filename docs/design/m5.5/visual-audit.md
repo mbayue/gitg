@@ -1,10 +1,12 @@
 # M5.5 Ask visual and accessibility audit
 
-> **Superseded by the World.** The Ask panel and its feed were replaced by the
-> World in #60; the current screenshots, measurements and audit live in
-> [`world/README.md`](./world/README.md). This file is kept as the record of the
-> states and copy that moved into the World card (#58, still verified by
-> `e2e/ask.e2e.ts`).
+> **Superseded and historical.** The Ask panel and its feed were replaced by the
+> World in #60, and the World was then retired in favour of the M6 graph
+> workspace and its Ask rail. The current audit is
+> [`docs/design/m6/visual-audit.md`](../m6/visual-audit.md). This file is kept
+> as the record of the panel's states and copy; the screenshots and
+> measurements below describe the retired panel and cannot be regenerated. Ask
+> coverage now lives in `e2e/ask-rail.e2e.ts`.
 
 Scope: the Ask bar, the desktop docked panel and the `390x844` phone sheet, and
 every `Answer component` (Stat, PackageTable, DependencyTable, TopDependencies,
@@ -18,9 +20,8 @@ Evidence:
   Stat, follow-up diagnostics, packages).
 - `ask-<project>-<theme>-measurements.json` — the numbers below, measured in the
   live DOM.
-- Regenerate with `ASK_VISUAL=1 bunx playwright test e2e/ask-visual.e2e.ts`
-  after `bunx vite build`. The test skips without `ASK_VISUAL=1`, so the normal
-  `test:e2e` run neither writes nor depends on these files.
+- The capture spec that produced these files was removed with the panel, so
+  there is no command to regenerate them.
 
 ## Layout
 
@@ -32,10 +33,11 @@ Evidence:
 | Summary Packages table beside the panel | 3 visible columns (Name 188.9, Ecosystem 80.2, Deps 44.1); `scrollWidth - clientWidth` = 0; Path column hidden | 3 visible columns (Name 211.8, Ecosystem 80.2, Deps 32.1); path shown under the name; squeeze 0 |
 
 Fix from review: with the Ask column docked, the Path column squeezed until
-"Repository root" broke mid-word ("Reposit / ory root"). The summary now drops
-the Path column while the column is docked (`condensed` in `PackagesTable`);
-the phone already repeated the path under the name. No page overflow and no
-horizontal scroll inside the card.
+"Repository root" broke mid-word ("Reposit / ory root"). The summary's
+`PackagesTable` now gives the Path cells the `hidden sm:table-cell` breakpoint
+class, so the column is dropped below the `sm` breakpoint; the phone already
+repeated the path under the name. No page overflow and no horizontal scroll
+inside the card.
 
 ## Answer components
 
@@ -54,7 +56,7 @@ horizontal scroll inside the card.
 | --- | --- |
 | Smallest dialog button | 44 px in every state on both viewports (FollowUps chips and Stop/Try again were 36 px before this audit and were raised to 44 px) |
 | Table row target | 35.6 px interactive row height; meets WCAG 2.2 AA 24 px |
-| Keyboard path | Ask bar → Enter opens, input focused, Enter sends, Tab reaches chips and rows, Enter activates a row/chip, Escape closes and returns focus to the bar (`e2e/ask.e2e.ts`) |
+| Keyboard path | Ask bar → Enter opens, input focused, Enter sends, Tab reaches chips and rows, Enter activates a row/chip, Escape closes and returns focus to the bar (verified at the time by the since-removed `e2e/ask.e2e.ts`; no current e2e test covers this panel keyboard path, and the current Ask rail is covered by `e2e/ask-rail.e2e.ts`) |
 | Sheet focus trap | Tab and Shift+Tab cycle inside the sheet; body scroll is locked while it is open |
 | Live regions | each finished answer is announced politely (`#ask-announcer`); a mid-stream failure and a spent quota are `role="alert"`; unavailable is `role="status"` |
 | Reduced motion | the panel's `animationName` is `none` under `prefers-reduced-motion: reduce`, and the answer still renders |
