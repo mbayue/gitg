@@ -152,6 +152,12 @@ export interface AnalysisService {
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
   /** The stored graph bytes of one completed analysis, by immutable id. */
   getGraphByAnalysisId(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphView>;
+  /**
+   * The scope, expiry and completed checks of {@link getGraphByAnalysisId}
+   * without reading the snapshot bytes (ETag revalidation). Throws the same
+   * neutral `404`.
+   */
+  assertGraphReadable(id: string, query?: AnalysisReadQuery): Promise<void>;
   /** Fixed digest facts (file classes, booleans) of one completed analysis. */
   getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphFacts>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
@@ -233,19 +239,30 @@ interface StoredGraphExport {
 /**
  * One stored graph snapshot, decompressed and parsed. The snapshot is written
  * only by this service, so the graph envelope is trusted after the parse; a
- * corrupt row is treated as unknown rather than crashing the request.
+ * corrupt row is treated as unknown rather than crashing the request; the
+ * failure is logged (analysis id and error only, never the bytes).
  */
-function readStoredGraphExport(bytes: Uint8Array): StoredGraphExport | null {
+function readStoredGraphExport(
+  bytes: Uint8Array,
+  logger: Logger,
+  analysisId: string,
+): StoredGraphExport | null {
   try {
     const body = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(bytes)))) as {
       graph?: unknown;
     };
     const graph = body.graph;
-    if (graph === null || typeof graph !== 'object') return null;
-    if (!('nodes' in graph) || !('edges' in graph)) return null;
+    if (graph === null || typeof graph !== 'object' || !('nodes' in graph) || !('edges' in graph)) {
+      logger.warn({ analysisId }, 'stored graph snapshot has no nodes/edges graph');
+      return null;
+    }
     // This service wrote the bytes; the guards prove only the fields the facts read.
     return graph as StoredGraphExport;
-  } catch {
+  } catch (error) {
+    logger.warn(
+      { err: serializeErrorForLog(error), analysisId },
+      'stored graph snapshot failed to parse',
+    );
     return null;
   }
 }
@@ -763,6 +780,10 @@ class AnalysisServiceImpl implements AnalysisService {
     return this.#readCompletedSnapshot(id, query);
   }
 
+  async assertGraphReadable(id: string, query: AnalysisReadQuery = {}): Promise<void> {
+    await this.#assertCompletedReadable(id, query);
+  }
+
   async getGraphDigestFacts(
     id: string,
     query: AnalysisReadQuery = {},
@@ -776,7 +797,7 @@ class AnalysisServiceImpl implements AnalysisService {
     }
 
     const { bytes } = await this.#readCompletedSnapshot(id, query);
-    const graph = readStoredGraphExport(bytes);
+    const graph = readStoredGraphExport(bytes, this.#logger, id);
     if (graph === null) throw repositoryNotFound();
     const facts = digestFactsFromGraph(graph);
     // Bounded, insertion-order eviction: analysis ids are caller-chosen.

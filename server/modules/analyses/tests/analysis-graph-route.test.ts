@@ -115,9 +115,29 @@ beforeAll(async () => {
     logger,
     checkHealth: () => Promise.resolve({ ok: true, database: 'ok', pgvector: true }),
     repositoryService,
-    analysisService: service,
+    analysisService: countSnapshotReads(service),
   });
 });
+
+/** Snapshot-byte reads made through the app; a 304 revalidation must not add one. */
+let snapshotReads = 0;
+
+/** Delegates to `service` (bound, for its private fields) and counts byte reads. */
+function countSnapshotReads(service: AnalysisService): AnalysisService {
+  return new Proxy(service, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target);
+      if (typeof value !== 'function') return value;
+      if (property === 'getGraphByAnalysisId') {
+        return (...args: Parameters<AnalysisService['getGraphByAnalysisId']>) => {
+          snapshotReads += 1;
+          return target.getGraphByAnalysisId(...args);
+        };
+      }
+      return value.bind(target);
+    },
+  });
+}
 
 afterAll(async () => {
   await stopService().catch(() => undefined);
@@ -231,9 +251,10 @@ describe('GET /analyses/:id/graph', () => {
     );
   });
 
-  it('answers 304 when If-None-Match matches the ETag', async () => {
+  it('answers 304 when If-None-Match matches the ETag, without reading the snapshot bytes', async () => {
     visibility.private = false;
     const id = await completeAnalysis();
+    const readsBefore = snapshotReads;
 
     const response = await app.handle(
       request(`/api/v1/analyses/${id}/graph`, {
@@ -243,6 +264,50 @@ describe('GET /analyses/:id/graph', () => {
 
     expect(response.status).toBe(304);
     expect(await response.text()).toBe('');
+    expect(response.headers.get('etag')).toBe(`W/"graph-${id}"`);
+    expect(response.headers.get('cache-control')).toBe('public, no-cache');
+    expect(snapshotReads).toBe(readsBefore);
+
+    // A non-matching ETag still loads and serves the bytes.
+    const fresh = await app.handle(
+      request(`/api/v1/analyses/${id}/graph`, {
+        headers: { 'if-none-match': 'W/"graph-other"' },
+      }),
+    );
+    expect(fresh.status).toBe(200);
+    expect(snapshotReads).toBe(readsBefore + 1);
+  });
+
+  it('returns the neutral 404 for an out-of-scope analysis even with a matching ETag', async () => {
+    visibility.private = true;
+    try {
+      const id = await completeAnalysis(OWNER_TOKEN);
+      const ifNoneMatch = { 'if-none-match': `W/"graph-${id}"` };
+
+      const anonymous = await app.handle(
+        request(`/api/v1/analyses/${id}/graph`, { headers: ifNoneMatch }),
+      );
+      expect(anonymous.status).toBe(404);
+      const body = (await anonymous.json()) as { type: string };
+      expect(body.type).toBe('https://gitg.xyz/problems/repository-not-found');
+
+      const other = await app.handle(
+        request(`/api/v1/analyses/${id}/graph`, {
+          headers: { ...ifNoneMatch, 'x-github-token': OTHER_TOKEN },
+        }),
+      );
+      expect(other.status).toBe(404);
+      expect(other.headers.get('cache-control')).toBe('private, no-store');
+
+      const owner = await app.handle(
+        request(`/api/v1/analyses/${id}/graph`, {
+          headers: { ...ifNoneMatch, 'x-github-token': OWNER_TOKEN },
+        }),
+      );
+      expect(owner.status).toBe(304);
+    } finally {
+      visibility.private = false;
+    }
   });
 
   it('sends private no-store when a token header is present', async () => {

@@ -46,30 +46,35 @@ export function registerAnalysisGraphRoute<const App extends AnyElysia>(
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
       const vary = appendVary(set, 'Accept-Encoding', GITHUB_TOKEN_HEADER);
-
-      let graph: AnalysisGraphView;
-      try {
-        graph = await options.analysisService.getGraphByAnalysisId(params.id, {
-          ...(token !== undefined ? { token } : {}),
-        });
-      } catch (error) {
-        rethrowWithIsolation(error, hasToken, vary);
-      }
-
-      const etag = graphEtag(graph.analysisId);
+      const readQuery = token !== undefined ? { token } : {};
+      // Postgres renders uuids in lowercase, so this equals the stored id's ETag.
+      const etag = graphEtag(params.id.toLowerCase());
       const headers: Record<string, string> = {
         'x-request-id': requestId,
         vary,
         etag,
         // A public snapshot never changes, but its repository can turn
-        // private, so caches must revalidate (cheap 304 via the ETag) and the
-        // scope check runs on every read. A token-bearing response is never
-        // stored by a shared cache.
+        // private, so caches must revalidate and the scope check runs on every
+        // read. A revalidation answers 304 after a scope check that never
+        // loads the snapshot bytes. A token-bearing response is never stored
+        // by a shared cache.
         'cache-control': hasToken ? 'private, no-store' : 'public, no-cache',
       };
 
       if (matchesEtag(request.headers.get('if-none-match'), etag)) {
+        try {
+          await options.analysisService.assertGraphReadable(params.id, readQuery);
+        } catch (error) {
+          rethrowWithIsolation(error, hasToken, vary);
+        }
         return new Response(null, { status: 304, headers });
+      }
+
+      let graph: AnalysisGraphView;
+      try {
+        graph = await options.analysisService.getGraphByAnalysisId(params.id, readQuery);
+      } catch (error) {
+        rethrowWithIsolation(error, hasToken, vary);
       }
 
       if (acceptsGzip(request.headers.get('accept-encoding'))) {
