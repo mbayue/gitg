@@ -237,7 +237,7 @@ test.describe('stream recovery', () => {
       { timeout: 10_000 },
     );
 
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible({
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible({
       timeout: 45_000,
     });
     expect(eventRequests).toBeGreaterThanOrEqual(2);
@@ -289,6 +289,50 @@ test.describe('stream recovery', () => {
     await expect(page.getByRole('heading', { name: 'Live updates stopped' })).toBeHidden();
     await expect(page.getByRole('region', { name: 'Analysis progress' })).toBeVisible();
     await expect.poll(() => storedReads, { timeout: 5_000 }).toBeGreaterThan(before);
+  });
+
+  test('stops cleanly when both the stream and the stored analysis read fail transiently', async ({
+    page,
+  }) => {
+    const analysisId = fixtures.publicRunning;
+    let offline = true;
+    let reads = 0;
+
+    await page.route(`**/api/v1/analyses/${analysisId}`, async (route) => {
+      reads += 1;
+      if (reads === 1 || !offline) {
+        await route.continue();
+        return;
+      }
+      await route.abort('failed');
+    });
+
+    await page.route('**/api/v1/analyses/*/events', async (route) => {
+      if (!offline) {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' },
+        body: 'retry: 50\n\n',
+      });
+    });
+
+    await page.goto(`/analyses/${analysisId}`);
+    await expect(page.getByRole('region', { name: 'Analysis progress' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Live updates stopped' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText('Updates stopped')).toBeVisible();
+
+    offline = false;
+    const readsBeforeRetry = reads;
+    await page.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(page.getByRole('heading', { name: 'Live updates stopped' })).toBeHidden();
+    await expect(page.getByRole('region', { name: 'Analysis progress' })).toBeVisible();
+    await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(readsBeforeRetry);
   });
 });
 

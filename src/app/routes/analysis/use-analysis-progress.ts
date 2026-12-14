@@ -104,18 +104,21 @@ export function useAnalysisProgress(analysisId: string): AnalysisProgress {
       }
 
       if (conclusion.kind === 'unreadable') {
-        // The analysis can no longer be read: stop claiming it is running and
-        // let the analysis address show its neutral unavailable view.
+        // Re-read via the query cache: an authoritative 404 (or settled status)
+        // unmounts ProgressView and aborts this effect; a transient failure
+        // leaves ProgressView mounted, so it must stop claiming to be live.
         setReconnect(null);
         await queryClient.invalidateQueries({ queryKey: key });
+        if (!controller.signal.aborted) setGaveUp(true);
         return;
       }
 
       // The stored analysis is still running, but this session cannot follow
-      // it: either the retries ran out or the server refused the stream. Stop
-      // claiming the screen is live and leave a manual retry.
+      // it: either the retries ran out, the server refused the stream, or a
+      // terminal event raced ahead of the stored row. Stop claiming the screen
+      // is live and leave a manual retry.
       const outcome = await session.settled;
-      if (!controller.signal.aborted && (outcome === 'gave-up' || outcome === 'refused')) {
+      if (!controller.signal.aborted && outcome !== 'aborted') {
         setReconnect(null);
         setGaveUp(true);
       }
