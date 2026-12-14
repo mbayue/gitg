@@ -1,6 +1,7 @@
 import {
   createLuxorClient,
   emitJsonLine,
+  execInSession,
   logVm,
   prepareLuxorSshTarget,
   readLuxorState,
@@ -32,6 +33,13 @@ try {
     logVm(`Luxor session ${session.id} is in state ${session.state}.`);
   }
 
+  // A session restored from USER_SHUTDOWN may boot without PostgreSQL running.
+  await execInSession(
+    session,
+    'pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1 || service postgresql start',
+    30_000,
+    'root',
+  );
   const result = await prepareLuxorSshTarget(sandbox, session.id, projectRoot);
   session.release();
   emitJsonLine(result);

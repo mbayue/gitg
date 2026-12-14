@@ -11,7 +11,7 @@ $sandboxId = $ctx.sandboxId
 $projectRoot = $ctx.projectRoot
 
 if ([string]::IsNullOrWhiteSpace($sandboxId)) {
-  throw 'Missing InstaBox sandboxId (not in lifecycle payload, INSTABOX_SANDBOX_ID, or instabox-state.json).'
+  throw 'Missing InstaBox sandboxId (not in INSTABOX_SANDBOX_ID, instabox-state.json, or the lifecycle payload).'
 }
 
 $null = Ensure-InstaboxRunning -SandboxId $sandboxId

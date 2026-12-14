@@ -119,7 +119,9 @@ try {
       },
       {
         origin: 'https://api.github.com',
-        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'],
+        // Read and create only (issues, PRs, comments). No PUT/PATCH/DELETE, so a
+        // sandbox agent cannot merge PRs, change settings, or delete refs.
+        methods: ['GET', 'HEAD', 'POST'],
         pathPrefix: '/repos/mbayue/gitg',
         header: 'Authorization',
         secrets: ['GH_TOKEN'],

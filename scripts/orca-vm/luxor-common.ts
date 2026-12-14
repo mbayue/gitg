@@ -247,6 +247,16 @@ function extractSessionIdFromPrefixed(value: unknown, prefix: string): string {
   return trimmed.startsWith(prefix) ? trimmed.slice(prefix.length) : '';
 }
 
+const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/;
+
+/** Reject a Luxor session id that could escape LUXOR_SSH_DIR when joined into a path. */
+export function assertSafeSessionId(sessionId: string): string {
+  if (!SAFE_SESSION_ID.test(sessionId)) {
+    throw new Error('Luxor session id contains characters outside [A-Za-z0-9_-].');
+  }
+  return sessionId;
+}
+
 function extractTargetFromPayload(payload: Record<string, unknown> | null): {
   sessionId: string;
   projectRoot: string;
@@ -264,7 +274,7 @@ function extractTargetFromPayload(payload: Record<string, unknown> | null): {
     extractSessionIdFromPrefixed(target.label, 'luxor-') ||
     extractSessionIdFromPrefixed(target.username, 'session:') ||
     extractSessionIdFromPrefixed(target.host, 'luxor-');
-  return { sessionId, projectRoot };
+  return { sessionId: sessionId ? assertSafeSessionId(sessionId) : '', projectRoot };
 }
 
 /** Extract optional projectRoot passed inside an Orca lifecycle payload. */
@@ -298,7 +308,7 @@ export async function resolveSessionIdFromPayload(
   if (!match) {
     throw new Error(`No Luxor session found matching Orca instanceId '${instanceId}'.`);
   }
-  return match.id;
+  return assertSafeSessionId(match.id);
 }
 
 function applyPrivateKeyAcl(keyPath: string): void {
@@ -346,7 +356,28 @@ export function ensureLocalSshKeypair(): { privateKeyPath: string; publicKey: st
   return { privateKeyPath, publicKey };
 }
 
-/** Append Luxor's CA authority entry for `*.sb.luxor.sh` / `*.sb.tenki.sh` into ~/.ssh/known_hosts. */
+const LUXOR_CA_HOST_PATTERNS = ['*.sb.luxor.sh', '*.sb.tenki.sh'];
+
+/** True for an `@cert-authority` line whose host list covers a Luxor sandbox pattern. */
+function isLuxorCertAuthorityLine(line: string): boolean {
+  const fields = line.trim().split(/\s+/);
+  const hosts = fields[1];
+  if (fields[0] !== '@cert-authority' || !hosts) {
+    return false;
+  }
+  if (hosts.startsWith('luxor-')) {
+    return true;
+  }
+  return hosts
+    .split(',')
+    .map((pattern) => pattern.replace(/^\[(.+)\]:\d+$/, '$1'))
+    .some((pattern) => LUXOR_CA_HOST_PATTERNS.includes(pattern));
+}
+
+/**
+ * Write Luxor's CA authority entry for `*.sb.luxor.sh` / `*.sb.tenki.sh` into ~/.ssh/known_hosts,
+ * removing any older Luxor CA line so a rotated CA key stops being trusted.
+ */
 export function syncLuxorKnownHosts(caPub: string): void {
   const trimmedCa = caPub.trim();
   if (!trimmedCa) {
@@ -356,23 +387,20 @@ export function syncLuxorKnownHosts(caPub: string): void {
   const userSshDir = join(homedir(), '.ssh');
   mkdirSync(userSshDir, { recursive: true });
   const destPath = join(userSshDir, 'known_hosts');
-  const existingLines = existsSync(destPath) ? readFileSync(destPath, 'utf8').split(/\r?\n/) : [];
-  const cleanedLines = existingLines.filter(
-    (line, idx) =>
-      (idx < existingLines.length - 1 || line.length > 0) &&
-      !line.startsWith('@cert-authority luxor-* '),
+  const existingLines = existsSync(destPath)
+    ? readFileSync(destPath, 'utf8')
+        .split(/\r?\n/)
+        .filter((line, idx, all) => idx < all.length - 1 || line.length > 0)
+    : [];
+  const keptLines = existingLines.filter(
+    (line) => line.trim() === entry || !isLuxorCertAuthorityLine(line),
   );
-  const removedStale =
-    cleanedLines.length !==
-    existingLines.filter((l, i) => i < existingLines.length - 1 || l.length > 0).length;
-  const hasEntry = cleanedLines.some((line) => line.trim() === entry);
-  if (hasEntry && !removedStale) {
+  const hasEntry = keptLines.some((line) => line.trim() === entry);
+  if (hasEntry && keptLines.length === existingLines.length) {
     return;
   }
-  if (!hasEntry) {
-    cleanedLines.push(entry);
-  }
-  writeFileSync(destPath, `${cleanedLines.join('\n')}\n`, 'utf8');
+  const nextLines = hasEntry ? keptLines : [...keptLines, entry];
+  writeFileSync(destPath, `${nextLines.join('\n')}\n`, 'utf8');
   logVm(`Synced trusted Luxor SSH CA authority entry into ${destPath}.`);
 }
 
@@ -436,6 +464,7 @@ export async function prepareLuxorSshTarget(
   projectRoot: string,
 ): Promise<SshRecipeResult> {
   const { privateKeyPath, publicKey } = ensureLocalSshKeypair();
+  assertSafeSessionId(sessionId);
   const [cert, gateway] = await Promise.all([
     sandbox.issueSandboxSSHCert(sessionId, publicKey),
     discoverLuxorSshGateway(sessionId),
@@ -469,7 +498,7 @@ export async function prepareLuxorSshTarget(
 
 /** Best-effort removal of per-session temporary key and cert files on destroy. */
 export function cleanupLocalSessionKey(sessionId: string): void {
-  const basePath = join(LUXOR_SSH_DIR, sessionId);
+  const basePath = join(LUXOR_SSH_DIR, assertSafeSessionId(sessionId));
   for (const path of [basePath, `${basePath}-cert.pub`]) {
     try {
       rmSync(path, { force: true });

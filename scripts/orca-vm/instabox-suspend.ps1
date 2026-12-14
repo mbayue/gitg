@@ -10,14 +10,19 @@ $ctx = Resolve-LifecycleContext -Payload $payload -State $state
 $sandboxId = $ctx.sandboxId
 
 if ([string]::IsNullOrWhiteSpace($sandboxId)) {
-  throw 'Missing InstaBox sandboxId (not in lifecycle payload, INSTABOX_SANDBOX_ID, or instabox-state.json).'
+  throw 'Missing InstaBox sandboxId (not in INSTABOX_SANDBOX_ID, instabox-state.json, or the lifecycle payload).'
 }
 
 $info = Invoke-Instabox @('get', $sandboxId, '--json') | ConvertFrom-Json
-if ([string]$info.state -eq 'running') {
-  Write-VmLog "Suspending sandbox $sandboxId..."
-  $null = Invoke-Instabox @('suspend', $sandboxId)
-}
-else {
-  Write-VmLog "Sandbox $sandboxId is already $($info.state)."
+switch ([string]$info.state) {
+  'running' {
+    Write-VmLog "Suspending sandbox $sandboxId..."
+    $null = Invoke-Instabox @('suspend', $sandboxId)
+  }
+  { $_ -in @('suspended', 'stopped') } {
+    Write-VmLog "Sandbox $sandboxId is already $($info.state)."
+  }
+  default {
+    throw "Sandbox $sandboxId is in unexpected state '$($info.state)'."
+  }
 }

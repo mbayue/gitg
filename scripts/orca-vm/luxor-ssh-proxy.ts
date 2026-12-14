@@ -38,10 +38,16 @@ process.on('SIGTERM', () => {
 process.stdin.on('data', (chunk: Buffer | string) => {
   const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
   const view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Backpressure: stop reading stdin until this chunk reaches the sandbox, so a
+  // slow connection cannot make queued chunks grow without bound.
+  process.stdin.pause();
   writeQueue = writeQueue
     .then(async () => {
       if (!closed) {
         await conn.write(view);
+      }
+      if (!closed) {
+        process.stdin.resume();
       }
     })
     .catch((err: unknown) => {

@@ -2,6 +2,9 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
+# Prefix of the lifecycle target label; the rest is the real InstaBox sandbox id.
+$script:InstaboxLabelPrefix = 'instabox:'
+
 function Write-VmLog {
   param([string]$Message)
   [Console]::Error.WriteLine("[instabox] $Message")
@@ -76,7 +79,8 @@ function Resolve-LifecycleContext {
     [object]$State
   )
 
-  $payloadSandboxId = ''
+  $payloadLabelId = ''
+  $payloadUsername = ''
   $payloadProjectRoot = ''
   if ($null -ne $Payload -and $null -ne $Payload.PSObject.Properties['recipeResult']) {
     $rr = $Payload.recipeResult
@@ -85,18 +89,29 @@ function Resolve-LifecycleContext {
         $payloadProjectRoot = [string]$rr.connection.projectRoot
       }
       if ($null -ne $rr.connection.PSObject.Properties['target'] -and $null -ne $rr.connection.target) {
-        if ($null -ne $rr.connection.target.PSObject.Properties['username']) {
-          $payloadSandboxId = [string]$rr.connection.target.username
+        $target = $rr.connection.target
+        if ($null -ne $target.PSObject.Properties['label']) {
+          $label = ([string]$target.label).Trim()
+          if ($label.StartsWith($script:InstaboxLabelPrefix)) {
+            $payloadLabelId = $label.Substring($script:InstaboxLabelPrefix.Length)
+          }
+        }
+        if ($null -ne $target.PSObject.Properties['username']) {
+          $payloadUsername = [string]$target.username
         }
       }
     }
   }
 
-  $sandboxId = if (-not [string]::IsNullOrWhiteSpace($payloadSandboxId)) {
-    $payloadSandboxId.Trim()
+  # Prefer the saved sandbox id, then the id that create/resume wrote into the
+  # target label. The SSH username is only a last resort: it is the login user
+  # from `instabox ssh-config`, which is not always the sandbox id.
+  $sandboxId = Resolve-VmSetting -EnvName 'INSTABOX_SANDBOX_ID' -State $State -StateKey 'sandboxId'
+  if ([string]::IsNullOrWhiteSpace($sandboxId) -and -not [string]::IsNullOrWhiteSpace($payloadLabelId)) {
+    $sandboxId = $payloadLabelId.Trim()
   }
-  else {
-    Resolve-VmSetting -EnvName 'INSTABOX_SANDBOX_ID' -State $State -StateKey 'sandboxId'
+  if ([string]::IsNullOrWhiteSpace($sandboxId) -and -not [string]::IsNullOrWhiteSpace($payloadUsername)) {
+    $sandboxId = $payloadUsername.Trim()
   }
 
   $projectRoot = if (-not [string]::IsNullOrWhiteSpace($payloadProjectRoot)) {
@@ -113,11 +128,14 @@ function Resolve-LifecycleContext {
 }
 
 function ConvertTo-Win32Arg {
-  param([string]$Arg)
+  param(
+    [string]$Arg,
+    [switch]$AlwaysQuote
+  )
   if ($null -eq $Arg -or $Arg -eq '') {
     return '""'
   }
-  if ($Arg -notmatch '[\s"]') {
+  if (-not $AlwaysQuote -and $Arg -notmatch '[\s"]') {
     return $Arg
   }
   $sb = New-Object System.Text.StringBuilder
@@ -148,6 +166,22 @@ function ConvertTo-Win32Arg {
   return $sb.ToString()
 }
 
+# cmd.exe metacharacters, caret-escaped on the cmd path (same set as cross-spawn).
+$script:CmdMetaCharsPattern = '([()\][%!^"`<>&|;, *?])'
+
+function ConvertTo-CmdArg {
+  param(
+    [string]$Arg,
+    [switch]$IsCommand
+  )
+  # The command itself only needs its metacharacters escaped. Every argument is
+  # always quoted with Win32 rules first, then every cmd metacharacter (quotes
+  # included) gets a caret, so cmd never enters a quoted state and treats
+  # & | < > ^ % as literal text instead of operators or variable references.
+  $text = if ($IsCommand) { [string]$Arg } else { ConvertTo-Win32Arg -Arg $Arg -AlwaysQuote }
+  return [regex]::Replace($text, $script:CmdMetaCharsPattern, '^$1')
+}
+
 function Invoke-NativeCommand {
   param(
     [Parameter(Mandatory)][string]$FilePath,
@@ -163,7 +197,7 @@ function Invoke-NativeCommand {
 
   if ($ext -match '^\.(cmd|bat)$') {
     $comspec = if ($env:ComSpec) { $env:ComSpec } else { 'cmd.exe' }
-    $inner = @($FilePath) + $resolvedArgs | ForEach-Object { ConvertTo-Win32Arg $_ }
+    $inner = @(ConvertTo-CmdArg -Arg $FilePath -IsCommand) + @($resolvedArgs | ForEach-Object { ConvertTo-CmdArg -Arg $_ })
     $resolvedFile = $comspec
     $useCmdLine = $true
     $cmdLine = '/d /s /c "' + ($inner -join ' ') + '"'
@@ -212,18 +246,13 @@ function Invoke-Instabox {
   param([Parameter(Mandatory)][string[]]$Arguments)
 
   $instaboxCmd = Get-Command instabox -ErrorAction SilentlyContinue
-  if ($null -ne $instaboxCmd) {
-    $execFile = $instaboxCmd.Source
-    $execArgs = @($Arguments)
+  if ($null -eq $instaboxCmd) {
+    # No npx fallback: `npx -y instabox@latest` would run unreviewed code that
+    # handles SSH identity keys. Require a deliberately installed CLI instead.
+    throw 'The instabox CLI was not found on PATH. Install it first (for example: npm install -g instabox), then retry.'
   }
-  else {
-    $npxCmd = Get-Command npx -ErrorAction SilentlyContinue
-    if ($null -eq $npxCmd) {
-      throw 'Neither instabox nor npx was found on PATH.'
-    }
-    $execFile = $npxCmd.Source
-    $execArgs = @('-y', 'instabox@latest') + $Arguments
-  }
+  $execFile = $instaboxCmd.Source
+  $execArgs = @($Arguments)
 
   $res = Invoke-NativeCommand -FilePath $execFile -Arguments $execArgs
   $subcmd = if ($Arguments.Count -gt 0) { $Arguments[0] } else { 'unknown' }
@@ -368,17 +397,20 @@ function Prepare-InstaboxSsh {
   }
 
   Sync-InstaboxKnownHosts -InstaboxSshDir (Split-Path -Parent $sourceKey)
-  $identityAlias = Ensure-PerBoxIdentityFile -SourceKeyPath $sourceKey -CertFilePath ([string]$cfg.certificateFile) -SandboxId ([string]$cfg.id)
 
-  $label = if (-not [string]::IsNullOrWhiteSpace([string]$cfg.host)) {
-    [string]$cfg.host
+  # The id is joined into a local key path and written into the target label.
+  $sandboxIdFromCfg = [string]$cfg.id
+  if ($sandboxIdFromCfg -notmatch '^[A-Za-z0-9_-]+$') {
+    throw "instabox ssh-config for '$SandboxId' returned a missing or unsafe sandbox id."
   }
-  else {
-    "instabox-$($cfg.sandbox)"
-  }
+  $identityAlias = Ensure-PerBoxIdentityFile -SourceKeyPath $sourceKey -CertFilePath ([string]$cfg.certificateFile) -SandboxId $sandboxIdFromCfg
+
+  # The label carries the real sandbox id so resume and suspend can read it back
+  # from the lifecycle payload.
+  $label = "$($script:InstaboxLabelPrefix)$sandboxIdFromCfg"
 
   return [ordered]@{
-    sandboxId    = [string]$cfg.id
+    sandboxId    = $sandboxIdFromCfg
     label        = $label
     host         = [string]$cfg.hostName
     port         = [int]$cfg.port

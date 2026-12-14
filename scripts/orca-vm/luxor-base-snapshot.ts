@@ -13,6 +13,17 @@ const OMP_VERSION = 'v19.6.0';
 const OMP_SHA256_X64 = '7e2a5ce837f9924b7f7f3fbd5f74577fdccf08f97e42876d4481472e27c26d7c';
 const OMP_SHA256_ARM64 = 'dbb26b44da4a7ac87ce24fd83df46da4b735a43a9c873782c2fda9b29fb33172';
 
+// Bun is installed from the pinned GitHub release zip, not the bun.sh installer
+// script. The zip is checked against the SHASUMS256.txt published in the same
+// release, because no pinned checksum for this version was available when this
+// was written. That catches a corrupt or swapped download, but not a tampered
+// release. Replace it with pinned per-arch SHA-256 constants (as OMP does) when
+// the values can be recorded from a trusted machine.
+const BUN_VERSION = 'bun-v1.4.5';
+
+// Covers the summed step timeouts (about 38 minutes) with headroom.
+const BUILDER_MAX_DURATION_MS = 2_700_000;
+
 const MODELS_YML = `providers:
   tokenharbor:
     baseUrl: https://tokenharbor.ai/v1
@@ -123,7 +134,7 @@ try {
     cpuCores: state.cpuCores,
     memoryMb: state.memoryMb,
     diskSizeGb: state.diskSizeGb,
-    maxDurationMs: 1_800_000,
+    maxDurationMs: BUILDER_MAX_DURATION_MS,
     allowOutbound: true,
     ...(state.secretPolicy ? { secretPolicies: [state.secretPolicy] } : {}),
     env: {
@@ -160,16 +171,6 @@ docker info >/dev/null 2>&1 && echo "DOCKER_RUNNING=yes" || echo "DOCKER_RUNNING
     await execInSession(
       session,
       `set -euo pipefail
-if ! command -v bun >/dev/null 2>&1; then
-  curl -fsSL https://bun.sh/install | bash
-  for rc in "$HOME/.profile" "$HOME/.bashrc"; do
-    [ -f "$rc" ] || touch "$rc"
-    if ! grep -qF '.bun/bin' "$rc"; then
-      printf '\nexport PATH="$HOME/.bun/bin:$PATH"\n' >> "$rc"
-    fi
-  done
-fi
-
 arch="$(uname -m)"
 case "$arch" in
   x86_64)
@@ -240,8 +241,22 @@ omp --model tokenharbor/muse-ember-1.1:free --thinking off --no-tools --no-sessi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq postgresql postgresql-common ca-certificates curl gnupg unzip
-export BUN_INSTALL=/usr/local
-curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.5"
+case "$(uname -m)" in
+  x86_64) bun_asset="bun-linux-x64" ;;
+  aarch64) bun_asset="bun-linux-aarch64" ;;
+  *)
+    echo "Unsupported architecture: $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+bun_base="https://github.com/oven-sh/bun/releases/download/${BUN_VERSION}"
+bun_tmp="$(mktemp -d)"
+curl -fsSL "$bun_base/$bun_asset.zip" -o "$bun_tmp/$bun_asset.zip"
+curl -fsSL "$bun_base/SHASUMS256.txt" -o "$bun_tmp/SHASUMS256.txt"
+(cd "$bun_tmp" && grep -E "  $bun_asset\\.zip$" SHASUMS256.txt | sha256sum -c -)
+unzip -q "$bun_tmp/$bun_asset.zip" -d "$bun_tmp"
+install -m 0755 "$bun_tmp/$bun_asset/bun" /usr/local/bin/bun
+rm -rf "$bun_tmp"
 ln -sf /usr/local/bin/bun /usr/local/bin/bunx
 bun --version
 bunx --version
