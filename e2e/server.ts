@@ -13,8 +13,10 @@ import { parseEnv } from '@server/config/env';
 import { createDatabase, createDatabaseHealthCheck, runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
 import { createAnalysisService } from '@server/modules/analyses';
+import { createAskService } from '@server/modules/ask';
 import { createRepositoryService } from '@server/modules/repositories';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
+import { createFakeAskModel } from './fake-ask-model';
 
 const port = Number(process.env.E2E_PORT ?? 4173);
 const databaseUrl = resolveTestDatabaseUrl();
@@ -39,6 +41,9 @@ const logger = createLogger({ level: env.LOG_LEVEL });
 const database = createDatabase(databaseUrl, { logger });
 
 await runMigrations(databaseUrl);
+await database.pool.query(
+  'TRUNCATE TABLE analyses, repositories, analysis_events, graph_snapshots RESTART IDENTITY CASCADE',
+);
 
 // Serves the API process only. Analysis jobs run in the compute worker, which
 // builds its own repository service (server/modules/analyses/lib/compute.worker.ts),
@@ -67,6 +72,15 @@ const analysisService = createAnalysisService({
 
 await analysisService.start();
 
+// Test wiring only: the production root never builds this fake, and the suite
+// asks more questions per minute than the visitor quota allows.
+const askService = createAskService({
+  readAnalysis: (id) => analysisService.getAnalysis(id),
+  readGraphFacts: (id) => analysisService.getGraphDigestFacts(id),
+  model: createFakeAskModel(),
+  logger,
+});
+
 const app = createApp({
   env,
   logger,
@@ -74,6 +88,7 @@ const app = createApp({
   staticDir: join(import.meta.dir, '..', 'dist'),
   repositoryService,
   analysisService,
+  askService,
 });
 
 app.listen(port);

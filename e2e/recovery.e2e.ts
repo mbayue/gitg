@@ -237,7 +237,7 @@ test.describe('stream recovery', () => {
       { timeout: 10_000 },
     );
 
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible({
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible({
       timeout: 45_000,
     });
     expect(eventRequests).toBeGreaterThanOrEqual(2);
@@ -463,7 +463,7 @@ test.describe('private access and the neutral unavailable page', () => {
     await region.getByRole('textbox', { name: 'GitHub token' }).fill(PRIVATE_TOKEN);
     await region.getByRole('button', { name: 'Use token' }).click();
 
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page.getByRole('main', { name: 'Graph workspace' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'fixture/private-complete' })).toBeVisible();
     expect(page.url()).not.toContain(PRIVATE_TOKEN);
     const storage = await page.evaluate(() =>

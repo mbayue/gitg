@@ -1,0 +1,8 @@
+{
+  "sandboxId": "m_replace_with_sandbox_id",
+  "sandboxName": "agent-browser-example",
+  "orgId": "org_replace_with_org_id",
+  "repoUrl": "https://github.com/owner/repo.git",
+  "repoRef": "main",
+  "projectRoot": "/data/home/gitg"
+}

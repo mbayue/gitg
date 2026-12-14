@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { Client } from 'pg';
 import type { AnalysisView } from '@/api/contracts';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
@@ -67,6 +67,12 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
+/** A completed analysis lands on the graph; the summary sits behind the switcher. */
+async function openSummary(page: Page): Promise<void> {
+  await page.getByRole('link', { name: 'Summary' }).click();
+  await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+}
+
 test.describe('analysis summary', () => {
   test('shows the repository, revision, SHA and the counts from the stored analysis', async ({
     page,
@@ -77,6 +83,7 @@ test.describe('analysis summary', () => {
     await page.goto(`/analyses/${analysis.id}`);
 
     await expect(page.getByRole('heading', { name: analysis.repository.fullName })).toBeVisible();
+    await openSummary(page);
     await expect(page.getByText(`${analysis.ref} @ ${shortSha(analysis.commitSha)}`)).toBeVisible();
 
     // The four counts, read from the same stored analysis the screen read. Each
@@ -103,6 +110,7 @@ test.describe('analysis summary', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
+    await openSummary(page);
 
     const table = page.getByRole('table');
     await expect(table).toBeVisible();
@@ -132,6 +140,7 @@ test.describe('analysis summary', () => {
     expect(analysis.diagnostics ?? []).toHaveLength(0);
 
     await page.goto(`/analyses/${analysis.id}`);
+    await openSummary(page);
 
     await expect(page.getByText('No analysis issues were reported.')).toBeVisible();
   });
@@ -146,6 +155,7 @@ test.describe('analysis summary', () => {
     await markTruncatedWithDiagnostic(analysis.id, 10_000);
     try {
       await page.goto(`/analyses/${analysis.id}`);
+      await openSummary(page);
 
       // Parser and graph caps also mark a result truncated, so the warning
       // never claims which limit was hit; the count sits with its label.
@@ -172,6 +182,7 @@ test.describe('analysis summary', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
+    await openSummary(page);
 
     await expect(
       page.getByText('This commit was already analyzed, so the saved result opened right away.'),
@@ -184,6 +195,7 @@ test.describe('analysis summary', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
+    await openSummary(page);
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
       origin: new URL(page.url()).origin,
     });
@@ -241,6 +253,7 @@ test.describe('analysis summary', () => {
     };
     await stubAnalysis(page, view);
     await page.goto(`/analyses/${view.id}`);
+    await openSummary(page);
 
     const list = page.getByRole('list', { name: '900 diagnostics' });
     await expect(list).toBeVisible();

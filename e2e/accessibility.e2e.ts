@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { analyzeMockRepository } from './helpers';
 import {
   completedAnalysis,
   FIXTURE_ANALYSIS_ID,
@@ -113,7 +114,8 @@ test.describe('keyboard and focus', () => {
 
   test('the summary reaches its copy action by keyboard', async ({ page }) => {
     await stubAnalysis(page, completedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('← New analysis');
@@ -148,6 +150,20 @@ test.describe('keyboard and focus', () => {
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('Back to search');
+    expectAllIndicated(focused);
+  });
+
+  test('the graph workspace reaches toolbar and Ask controls by keyboard with visible focus rings', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+    await page.goto(`/analyses/${analysis.id}`);
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+
+    const focused = await collectFocus(page, 10);
+    expect(names(focused)).toContain('← New analysis');
+    expect(names(focused).join(' | ')).toContain('Search files, packages and folders');
     expectAllIndicated(focused);
   });
 });
@@ -199,8 +215,8 @@ test.describe('reduced motion', () => {
   test('the entrance is already at rest and the summary counts are final', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await stubAnalysis(page, completedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
-    await expect(page.getByRole('heading', { name: 'fixture/workspace' })).toBeVisible();
+    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
+    await expect(page.getByRole('heading', { name: 'fixture/workspace' }).first()).toBeVisible();
 
     const entrance = await page.evaluate(() => {
       const heading = document.querySelector('h1');
@@ -224,6 +240,8 @@ test.describe('layout and contrast', () => {
   test('every screen fits both themes at this viewport without horizontal overflow', async ({
     page,
   }) => {
+    // Twelve screen visits under SwiftShader exceed the 60 s suite budget.
+    test.setTimeout(180_000);
     await stubAnalysis(page, runningAnalysis());
     await stubAnalysis(page, { ...completedAnalysis(), id: 'completed-view' });
     await stubAnalysis(page, { ...failedAnalysis(), id: 'failed-view' });
@@ -232,7 +250,7 @@ test.describe('layout and contrast', () => {
     const screens = [
       { path: '/', region: 'Analyze a repository' },
       { path: `/analyses/${FIXTURE_ANALYSIS_ID}`, region: 'Analysis progress' },
-      { path: '/analyses/completed-view', region: 'Analysis summary' },
+      { path: '/analyses/completed-view?view=summary', region: 'Analysis summary' },
       { path: '/analyses/failed-view', region: 'Analysis stopped' },
       { path: '/analyses/unavailable-view', region: 'Analysis unavailable' },
       { path: '/no-such-page', region: 'Page not found' },
@@ -257,8 +275,9 @@ test.describe('layout and contrast', () => {
     for (const theme of ['light', 'dark'] as const) {
       await page.goto('/');
       await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
-      await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+      await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 
       const ratios = await page.evaluate(() => {
         const parse = (value: string): [number, number, number, number] => {
@@ -315,7 +334,9 @@ test.describe('layout and contrast', () => {
           );
           return ratio(foreground, background);
         };
-        const main = document.querySelector('h1');
+        const main =
+          document.querySelector('[aria-label="Analysis summary"] h2') ??
+          document.querySelector('h1');
         const muted = document.querySelector('dt');
         return {
           main: main === null ? 0 : measure(main),
@@ -326,5 +347,81 @@ test.describe('layout and contrast', () => {
       expect(ratios.main, `${theme} main text`).toBeGreaterThanOrEqual(4.5);
       expect(ratios.muted, `${theme} muted text`).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test('workbench panel ink and muted text meet 4.5:1 in both themes on the graph workspace', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await eachTheme(page, `/analyses/${analysis.id}`, async (theme) => {
+      await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+      const ratios = await page.evaluate(() => {
+        const parse = (value: string): [number, number, number, number] => {
+          const numbers = value.match(/[\d.]+/g)?.map(Number) ?? [];
+          return [numbers[0] ?? 0, numbers[1] ?? 0, numbers[2] ?? 0, numbers[3] ?? 1];
+        };
+        const luminance = ([r, g, b]: [number, number, number]): number => {
+          const linear = (channel: number): number => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+        };
+        const composite = (
+          [r, g, b, a]: [number, number, number, number],
+          background: [number, number, number],
+        ): [number, number, number] => [
+          r * a + background[0] * (1 - a),
+          g * a + background[1] * (1 - a),
+          b * a + background[2] * (1 - a),
+        ];
+        const ratio = (
+          foreground: [number, number, number],
+          background: [number, number, number],
+        ): number => {
+          const first = luminance(foreground);
+          const second = luminance(background);
+          return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+        };
+        const pageBase = parse(getComputedStyle(document.body).backgroundColor).slice(0, 3) as [
+          number,
+          number,
+          number,
+        ];
+        const surfaceFor = (element: Element): string => {
+          let node: Element | null = element;
+          while (node !== null) {
+            const background = getComputedStyle(node).backgroundColor;
+            if (background !== 'rgba(0, 0, 0, 0)' && background !== 'transparent')
+              return background;
+            node = node.parentElement;
+          }
+          return 'rgb(255, 255, 255)';
+        };
+        const measure = (element: Element): number => {
+          const foreground = parse(getComputedStyle(element).color).slice(0, 3) as [
+            number,
+            number,
+            number,
+          ];
+          const background = composite(
+            parse(surfaceFor(element)) as [number, number, number, number],
+            pageBase,
+          );
+          return ratio(foreground, background);
+        };
+        const heading = document.querySelector('h1');
+        const counter = document.querySelector('#ask-count');
+        return {
+          heading: heading === null ? 0 : measure(heading),
+          counter: counter === null ? 0 : measure(counter),
+        };
+      });
+
+      expect(ratios.heading, `${theme} workbench ink`).toBeGreaterThanOrEqual(4.5);
+      expect(ratios.counter, `${theme} workbench muted`).toBeGreaterThanOrEqual(4.5);
+    });
   });
 });

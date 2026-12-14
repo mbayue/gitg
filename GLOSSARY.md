@@ -91,3 +91,26 @@ _Avoid_: Snippet, document, vector
 **Workspace**:
 The user's active browser view of a `Repository` at a `Revision`, including active layout, filters, selected node or file, and open panels.
 _Avoid_: Session, dashboard, project view
+
+
+### Ask
+
+**Question**:
+A plain-language question a person types or taps about one `Analysis`.
+_Avoid_: Prompt, query, message
+
+**Answer**:
+The interface composed in reply to one `Question`, built from `Answer components` that show facts of the `Analysis` it was asked about. An `Answer` never states a fact of its own.
+_Avoid_: Response, reply, chat message
+
+**Answer program**:
+The OpenUI Lang text that composes one `Answer`: written by a model for a typed `Question`, or by gitg for a `Question` picked from a fixed menu. It chooses components and what each should show, and carries no repository facts.
+_Avoid_: Response, markup, generated UI
+
+**Answer component**:
+A building block an `Answer program` may use. Each one is told what to show (a package name, a diagnostic code) and reads that fact from the `Analysis` itself.
+_Avoid_: Widget, card, block
+
+**Stage direction**:
+The part of an `Answer program` that directs the `Graph` `Workspace` on what to focus or highlight (hubs, `Blast radius`, `Package`, folder, file class, `Community`, diagnostics, or isolated files), never where to place nodes or what facts to state.
+_Avoid_: Camera command, animation, layout

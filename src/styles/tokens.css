@@ -45,6 +45,23 @@
   --ok: #0f766e;
   --disabled: #dfe6e4;
   --shadow: 0 24px 60px -24px rgba(8, 40, 70, 0.45);
+  /* The plate behind an Island label keeps its text AA against every sea stop;
+     the translucent edge reads as a chart annotation, not a button. */
+  --label-plate: rgba(255, 255, 255, 0.82);
+  --label-plate-line: rgba(15, 30, 40, 0.12);
+
+  /* Workbench architectural palette (graph canvas & docked workspace, light). */
+  --wb-bg: #f4f7f6;
+  --wb-canvas: #f9fbfa;
+  --wb-panel: #ffffff;
+  --wb-surface: #eef2f1;
+  --wb-line: #d6e0de;
+  --wb-line-strong: #b7c7c4;
+  --wb-ink: #0f1d24;
+  --wb-muted: #4b5d66;
+  --wb-accent: var(--accent);
+  --wb-accent-ink: #ffffff;
+  --wb-accent-soft: #e2f2ef;
 
   --radius-sm: 10px;
   --radius-md: 16px;
@@ -108,6 +125,21 @@
   --ok: #2dd4bf;
   --disabled: #10222d;
   --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.6);
+  --label-plate: rgba(6, 17, 25, 0.84);
+  --label-plate-line: rgba(255, 255, 255, 0.16);
+
+  /* Workbench architectural palette (graph canvas & docked workspace, dark). */
+  --wb-bg: #071118;
+  --wb-canvas: #09151e;
+  --wb-panel: #0c1b26;
+  --wb-surface: #122634;
+  --wb-line: #1d3444;
+  --wb-line-strong: #2b4b61;
+  --wb-ink: #eef5f6;
+  --wb-muted: #9db4bf;
+  --wb-accent: var(--accent);
+  --wb-accent-ink: #04201c;
+  --wb-accent-soft: #103138;
 }
 
 @theme inline {
@@ -187,4 +219,28 @@
       scroll-behavior: auto;
     }
   }
+
+  /* The graph workspace fills the viewport and pans on wheel and trackpad
+     gestures, so while it is mounted a swipe on the canvas must not bounce the
+     page or navigate history. Every other page keeps the browser's overscroll
+     and swipe gestures; the workspace panels use `overscroll-contain`. */
+  @media (pointer: fine) {
+    html:has(.wb-shell) {
+      overscroll-behavior: none;
+    }
+  }
+
+  button,
+  a,
+  summary {
+    touch-action: manipulation;
+  }
+}
+
+.wb-scroll-strip {
+  scrollbar-width: none;
+}
+
+.wb-scroll-strip::-webkit-scrollbar {
+  display: none;
 }

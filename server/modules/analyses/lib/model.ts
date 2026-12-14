@@ -72,6 +72,16 @@ export interface AnalysisGraphView {
   readonly bytes: Uint8Array;
 }
 
+/**
+ * Fixed graph facts for the Ask digest (ADR 0009): analyzer file classes and
+ * booleans only, never a path, folder name or dependency name.
+ */
+export interface AnalysisGraphFacts {
+  readonly fileClasses: readonly string[];
+  readonly hasInternalImports: boolean;
+  readonly hasCommunities: boolean;
+}
+
 /** Job payload handed to `pg-boss`; the token is ciphertext under the encryption key. */
 export interface AnalysisJobData {
   readonly analysisId: string;

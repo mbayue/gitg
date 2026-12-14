@@ -133,7 +133,7 @@ test.describe('recently analyzed list', () => {
 
       await newerRow.click();
       await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
-      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+      await expect(page.getByRole('main', { name: 'Graph workspace' })).toBeVisible();
       await expect(page.getByText(`${SEED_OWNER}/${newer}`)).toBeVisible();
 
       expect(startRequests).toEqual([]);
@@ -161,7 +161,7 @@ test.describe('recently analyzed list', () => {
     await row(list, 'mock/gitg').click();
 
     await expect(page).toHaveURL(new RegExp(`/analyses/${latest?.latestAnalysis.id}$`));
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page.getByRole('main', { name: 'Graph workspace' })).toBeVisible();
   });
 
   test('shows a loading placeholder while the first page is in flight', async ({ page }) => {

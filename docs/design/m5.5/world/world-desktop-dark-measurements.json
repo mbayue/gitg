@@ -1,0 +1,303 @@
+[
+  {
+    "project": "desktop",
+    "theme": "dark",
+    "state": "summary",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "transitionDuration": "none",
+    "answer": null,
+    "askForm": null,
+    "history": null,
+    "canvas": null,
+    "labels": [],
+    "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
+    "smallestTapTarget": null,
+    "firstFrameDifference": null
+  },
+  {
+    "project": "desktop",
+    "theme": "dark",
+    "state": "world-summary",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 1078,
+      "y": 116,
+      "width": 340,
+      "height": 234.8
+    },
+    "askForm": {
+      "x": 390,
+      "y": 802,
+      "width": 660,
+      "height": 58
+    },
+    "history": {
+      "x": 20,
+      "y": 68,
+      "width": 1400,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 900
+    },
+    "labels": [
+      {
+        "label": "src",
+        "x": 543.2,
+        "y": 317.7,
+        "width": 35.6,
+        "height": 44
+      },
+      {
+        "label": "repository root",
+        "x": 180,
+        "y": 187.4,
+        "width": 109.3,
+        "height": 44
+      },
+      {
+        "label": "services",
+        "x": 197,
+        "y": 455.1,
+        "width": 69.6,
+        "height": 44
+      },
+      {
+        "label": "internal",
+        "x": 565.3,
+        "y": 535.4,
+        "width": 63.6,
+        "height": 44
+      },
+      {
+        "label": ".github",
+        "x": 503.5,
+        "y": 138.9,
+        "width": 59.7,
+        "height": 44
+      },
+      {
+        "label": "assets",
+        "x": 855.2,
+        "y": 207.4,
+        "width": 57.1,
+        "height": 44
+      },
+      {
+        "label": "cmd",
+        "x": 802.7,
+        "y": 440.9,
+        "width": 43.4,
+        "height": 44
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  },
+  {
+    "project": "desktop",
+    "theme": "dark",
+    "state": "world-island",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 1078,
+      "y": 116,
+      "width": 340,
+      "height": 640
+    },
+    "askForm": {
+      "x": 390,
+      "y": 802,
+      "width": 660,
+      "height": 58
+    },
+    "history": {
+      "x": 20,
+      "y": 68,
+      "width": 1400,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 900
+    },
+    "labels": [
+      {
+        "label": "repository root8 dependencies",
+        "x": 477.3,
+        "y": 233.7,
+        "width": 119.5,
+        "height": 52.3
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  },
+  {
+    "project": "desktop",
+    "theme": "dark",
+    "state": "world-largest",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 1078,
+      "y": 116,
+      "width": 340,
+      "height": 501.5
+    },
+    "askForm": {
+      "x": 390,
+      "y": 802,
+      "width": 660,
+      "height": 58
+    },
+    "history": {
+      "x": 20,
+      "y": 68,
+      "width": 1400,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 900
+    },
+    "labels": [
+      {
+        "label": "src11 files",
+        "x": 695.8,
+        "y": 316.9,
+        "width": 73.8,
+        "height": 52.3
+      },
+      {
+        "label": "repository root9 files",
+        "x": 278.5,
+        "y": 157.3,
+        "width": 109.3,
+        "height": 52.3
+      },
+      {
+        "label": "services3 files",
+        "x": 294.8,
+        "y": 485.2,
+        "width": 69.6,
+        "height": 52.3
+      },
+      {
+        "label": ".github",
+        "x": 669.4,
+        "y": 120,
+        "width": 58.9,
+        "height": 44
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  },
+  {
+    "project": "desktop",
+    "theme": "dark",
+    "state": "world-typed",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "transitionDuration": "0.7s",
+    "answer": {
+      "x": 1078,
+      "y": 116,
+      "width": 340,
+      "height": 326.1
+    },
+    "askForm": {
+      "x": 390,
+      "y": 802,
+      "width": 660,
+      "height": 58
+    },
+    "history": {
+      "x": 20,
+      "y": 68,
+      "width": 1400,
+      "height": 44
+    },
+    "canvas": {
+      "x": 0,
+      "y": 0,
+      "width": 1440,
+      "height": 900
+    },
+    "labels": [
+      {
+        "label": "src11 files",
+        "x": 695.4,
+        "y": 316.8,
+        "width": 73.8,
+        "height": 52.3
+      },
+      {
+        "label": "repository root9 files",
+        "x": 278.4,
+        "y": 157.4,
+        "width": 109.3,
+        "height": 52.3
+      },
+      {
+        "label": "services3 files",
+        "x": 294.8,
+        "y": 485,
+        "width": 69.6,
+        "height": 52.3
+      },
+      {
+        "label": ".github",
+        "x": 669,
+        "y": 120,
+        "width": 58.9,
+        "height": 44
+      }
+    ],
+    "cardOverlapsAskForm": false,
+    "labelOverlapsCard": false,
+    "smallestTapTarget": 44,
+    "firstFrameDifference": 1
+  }
+]

@@ -1,0 +1,459 @@
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type FocusGraphDirection, resolveFocusGraph } from '@/modules/graph';
+import { type AnswerFacts, limitRows, useAnswerFacts } from './facts';
+import {
+  type BlastRadiusRow,
+  type CommunityRow,
+  findGraphNode,
+  type HubFileRow,
+  hubNode,
+  selectBlastRadiusRows,
+  selectCommunityRows,
+  selectFileKindBreakdown,
+  selectHubFiles,
+} from './graph-facts';
+import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
+import { Cell, CountNote, HeadCell } from './tables';
+
+/**
+ * The graph-backed `Answer component`s and the `FocusGraph` stage
+ * direction. Every row is read from the loaded `ParsedGraph` snapshot by
+ * the selectors in `graph-facts.ts`; the model only chooses the component
+ * and an optional selector copied from the question (ADR 0009). Row taps
+ * fly the Sigma camera through the `selectGraphNode`/`focusGraph` seams
+ * and never call the Ask API.
+ */
+
+/** The calm line a missed `FocusGraph` target and a missing blast seed share. */
+export const NO_MATCHING_NODES = 'No matching nodes were found in the graph.';
+
+/**
+ * A graph table row: the whole row is the target (tap anywhere), focusable,
+ * so Enter or Space on a keyboard does the same thing.
+ */
+function GraphRow({
+  label,
+  onAction,
+  children,
+}: {
+  readonly label: string;
+  readonly onAction: () => void;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <tr
+      tabIndex={0}
+      aria-label={label}
+      onClick={onAction}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onAction();
+        }
+      }}
+      className="cursor-pointer border-[var(--card-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:-outline-offset-2"
+    >
+      {children}
+    </tr>
+  );
+}
+
+/** A hub row tap: select the file on the graph. Zero Ask calls. */
+export function focusHubRow(facts: AnswerFacts, row: HubFileRow): void {
+  if (facts.selectGraphNode !== undefined) {
+    facts.selectGraphNode(row.nodeId);
+    return;
+  }
+  facts.focusGraph?.({ direction: { kind: 'blastRadius', nodeId: row.nodeId } });
+}
+
+/** A blast-radius row tap: select the impacted file. Zero Ask calls. */
+export function focusBlastRow(facts: AnswerFacts, row: BlastRadiusRow): void {
+  if (facts.selectGraphNode !== undefined) {
+    facts.selectGraphNode(row.nodeId);
+    return;
+  }
+  facts.focusGraph?.({ direction: { kind: 'blastRadius', nodeId: row.nodeId } });
+}
+
+/** A community row tap: focus the whole cluster. Zero Ask calls. */
+export function focusCommunityRow(facts: AnswerFacts, row: CommunityRow): void {
+  if (facts.focusGraph !== undefined) {
+    facts.focusGraph({ direction: { kind: 'community', community: row.community } });
+    return;
+  }
+  facts.selectGraphNode?.(row.hubNodeId);
+}
+
+/** A file-kind row tap: focus every file of that class. Zero Ask calls. */
+export function focusFileKindRow(facts: AnswerFacts, row: { readonly fileClass: string }): void {
+  facts.focusGraph?.({ direction: { kind: 'fileClass', fileClass: row.fileClass } });
+}
+
+/** `HubFilesTable` — file nodes ranked by import degree. */
+export function HubFilesTableView({
+  fileClass,
+  limit,
+}: {
+  readonly fileClass?: string | null;
+  readonly limit?: number | null;
+}): ReactNode {
+  const facts = useAnswerFacts();
+  const graph = facts?.graph ?? null;
+  const all = useMemo(
+    () =>
+      graph === null
+        ? []
+        : selectHubFiles(graph).filter(
+            (row) => fileClass === undefined || fileClass === null || row.fileClass === fileClass,
+          ),
+    [graph, fileClass],
+  );
+  if (facts === null) return <MissingAnalysis />;
+  if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
+  const window = limitRows(all, limit ?? undefined);
+
+  return (
+    <section aria-label="Most connected files" className="flex flex-col gap-2">
+      <TruncationNote view={facts.view} />
+      <CountNote shown={window.rows.length} total={window.total} noun="files" singular="file" />
+      {window.total === 0 ? (
+        <EmptyState>No files match this filter.</EmptyState>
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell>File</HeadCell>
+                <HeadCell hiddenInNarrow>Path</HeadCell>
+                <HeadCell alignRight>Imported by</HeadCell>
+                <HeadCell alignRight>Imports</HeadCell>
+                <HeadCell hiddenInNarrow alignRight>
+                  Community
+                </HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {window.rows.map((row) => (
+                <GraphRow
+                  key={row.nodeId}
+                  label={`Select ${row.path}`}
+                  onAction={() => focusHubRow(facts, row)}
+                >
+                  <Cell strong>
+                    <span translate="no">{row.label}</span>
+                    <span
+                      translate="no"
+                      className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                    >
+                      {row.path}
+                    </span>
+                  </Cell>
+                  <Cell hiddenInNarrow>
+                    <span translate="no">{row.path}</span>
+                  </Cell>
+                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
+                  <Cell alignRight>{row.importsOut.toLocaleString()}</Cell>
+                  <Cell hiddenInNarrow alignRight>
+                    {row.community === undefined ? '—' : row.community}
+                  </Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** `BlastRadiusTable` — impacted files grouped/ordered by hop depth. */
+export function BlastRadiusTableView({
+  target,
+  maxDepth,
+  limit,
+}: {
+  readonly target?: string | null;
+  readonly maxDepth?: number | null;
+  readonly limit?: number | null;
+}): ReactNode {
+  const facts = useAnswerFacts();
+  const graph = facts?.graph ?? null;
+  const result = useMemo(
+    () =>
+      graph === null
+        ? { seed: null, rows: [], total: 0, missingTarget: false }
+        : selectBlastRadiusRows(graph, target ?? undefined, maxDepth ?? undefined),
+    [graph, target, maxDepth],
+  );
+  if (facts === null) return <MissingAnalysis />;
+  if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
+  if (result.missingTarget || result.seed === null) {
+    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
+  }
+  const window = limitRows(result.rows, limit ?? undefined);
+
+  return (
+    <section aria-label={`Blast radius of ${result.seed.label}`} className="flex flex-col gap-2">
+      <TruncationNote view={facts.view} />
+      <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">
+        Impacted by <span className="font-mono">{result.seed.path}</span>
+      </p>
+      <CountNote
+        shown={window.rows.length}
+        total={result.total}
+        noun="impacted files"
+        singular="impacted file"
+      />
+      {result.total === 0 ? (
+        <EmptyState>No other files import it, even indirectly.</EmptyState>
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell alignRight>Hop</HeadCell>
+                <HeadCell>File</HeadCell>
+                <HeadCell hiddenInNarrow>Path</HeadCell>
+                <HeadCell alignRight>Imported by</HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {window.rows.map((row) => (
+                <GraphRow
+                  key={row.nodeId}
+                  label={`Select ${row.path}`}
+                  onAction={() => focusBlastRow(facts, row)}
+                >
+                  <Cell alignRight>{row.hop}</Cell>
+                  <Cell strong>
+                    <span translate="no">{row.label}</span>
+                    <span
+                      translate="no"
+                      className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                    >
+                      {row.path}
+                    </span>
+                  </Cell>
+                  <Cell hiddenInNarrow>
+                    <span translate="no">{row.path}</span>
+                  </Cell>
+                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** `CommunityTable` — Louvain clusters with file counts and hub files. */
+export function CommunityTableView({ limit }: { readonly limit?: number | null }): ReactNode {
+  const facts = useAnswerFacts();
+  const graph = facts?.graph ?? null;
+  const all = useMemo(() => (graph === null ? [] : selectCommunityRows(graph)), [graph]);
+  if (facts === null) return <MissingAnalysis />;
+  if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
+  const window = limitRows(all, limit ?? undefined);
+
+  return (
+    <section aria-label="Communities" className="flex flex-col gap-2">
+      <TruncationNote view={facts.view} />
+      <CountNote
+        shown={window.rows.length}
+        total={window.total}
+        noun="communities"
+        singular="community"
+      />
+      {window.total === 0 ? (
+        <EmptyState>No communities were recorded in this graph.</EmptyState>
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell>Community</HeadCell>
+                <HeadCell alignRight>Files</HeadCell>
+                <HeadCell>Hub file</HeadCell>
+                <HeadCell hiddenInNarrow>Top kinds</HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {window.rows.map((row) => (
+                <GraphRow
+                  key={row.community}
+                  label={`Focus community ${row.community}`}
+                  onAction={() => focusCommunityRow(facts, row)}
+                >
+                  <Cell strong>Community {row.community}</Cell>
+                  <Cell alignRight>{row.fileCount.toLocaleString()}</Cell>
+                  <Cell>
+                    <span translate="no">{row.hubLabel}</span>
+                  </Cell>
+                  <Cell hiddenInNarrow>{row.topFileClasses.join(', ')}</Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** `FileKindBreakdown` — file counts by file class, as bars. */
+export function FileKindBreakdownView(): ReactNode {
+  const facts = useAnswerFacts();
+  const graph = facts?.graph ?? null;
+  const rows = useMemo(() => (graph === null ? [] : selectFileKindBreakdown(graph)), [graph]);
+  if (facts === null) return <MissingAnalysis />;
+  if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
+
+  return (
+    <section aria-label="Files by kind" className="flex flex-col gap-2">
+      <TruncationNote view={facts.view} />
+      {rows.length === 0 ? (
+        <EmptyState>No files were recorded in this graph.</EmptyState>
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--card-muted)]">
+                <HeadCell>Kind</HeadCell>
+                <HeadCell alignRight>Files</HeadCell>
+                <HeadCell hiddenInNarrow>Share</HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <GraphRow
+                  key={row.fileClass}
+                  label={`Focus ${row.fileClass} files`}
+                  onAction={() => focusFileKindRow(facts, row)}
+                >
+                  <Cell strong>{row.fileClass}</Cell>
+                  <Cell alignRight>{row.count.toLocaleString()}</Cell>
+                  <Cell hiddenInNarrow>
+                    <span className="flex items-center gap-2">
+                      <span className="h-2 w-24 overflow-hidden rounded-full bg-[var(--field)]">
+                        <span
+                          className="block h-full rounded-full bg-[var(--accent)]"
+                          style={{ width: `${row.share}%` }}
+                        />
+                      </span>
+                      <span className="tabular-nums">{row.share}%</span>
+                    </span>
+                  </Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export type FocusGraphKind =
+  | 'hubs'
+  | 'blastRadius'
+  | 'package'
+  | 'folder'
+  | 'fileClass'
+  | 'community'
+  | 'diagnostics'
+  | 'isolated';
+
+export interface FocusGraphViewProps {
+  readonly kind: FocusGraphKind;
+  readonly target?: string | null;
+  readonly community?: number | null;
+  readonly limit?: number | null;
+}
+
+/**
+ * Builds the `FocusGraphDirection` for one stage direction against the
+ * loaded graph. A blast radius with no target seeds from the top hub; an
+ * unknown community resolves to nothing, which the caller renders as the
+ * calm miss note instead of moving the camera.
+ */
+export function buildFocusDirection(
+  graph: Parameters<typeof findGraphNode>[0],
+  props: FocusGraphViewProps,
+): FocusGraphDirection | null {
+  const target = props.target?.trim() || undefined;
+  switch (props.kind) {
+    case 'hubs':
+      return props.limit === null || props.limit === undefined
+        ? { kind: 'hubs' }
+        : { kind: 'hubs', limit: props.limit };
+    case 'blastRadius': {
+      if (target === undefined) {
+        const hub = hubNode(graph);
+        return hub === undefined ? null : { kind: 'blastRadius', nodeId: hub.key };
+      }
+      const node = findGraphNode(graph, target);
+      return node === undefined
+        ? { kind: 'blastRadius', path: target }
+        : { kind: 'blastRadius', nodeId: node.key };
+    }
+    case 'package':
+      return target === undefined ? { kind: 'package' } : { kind: 'package', name: target };
+    case 'folder':
+      return target === undefined ? { kind: 'folder' } : { kind: 'folder', path: target };
+    case 'fileClass':
+      return { kind: 'fileClass', fileClass: target ?? '' };
+    case 'community':
+      return props.community === null || props.community === undefined
+        ? null
+        : { kind: 'community', community: props.community };
+    case 'diagnostics':
+      return { kind: 'diagnostics' };
+    case 'isolated':
+      return { kind: 'isolated' };
+  }
+}
+
+/**
+ * `FocusGraph` — the stage direction. It renders nothing on a hit: the
+ * workspace highlights the Sigma graph from the same direction. On a miss
+ * it leaves the camera stationary and says so in a calm note.
+ */
+export function FocusGraphView({ kind, target, community, limit }: FocusGraphViewProps): ReactNode {
+  const facts = useAnswerFacts();
+  const graph = facts?.graph ?? null;
+  const direction = useMemo(
+    () => (graph === null ? null : buildFocusDirection(graph, { kind, target, community, limit })),
+    [graph, kind, target, community, limit],
+  );
+  const diagnostics = facts?.view.diagnostics;
+  const diagnosticPaths = useMemo(
+    () => new Set((diagnostics ?? []).map((d) => d.path ?? '').filter(Boolean)),
+    [diagnostics],
+  );
+  const resolved = useMemo(
+    () =>
+      graph === null || direction === null
+        ? null
+        : resolveFocusGraph(graph, direction, { diagnosticPaths }),
+    [graph, direction, diagnosticPaths],
+  );
+  const hit = resolved !== null && resolved.ids.length > 0;
+  const directionKey = direction === null ? '' : JSON.stringify(direction);
+  const firedRef = useRef('');
+
+  useEffect(() => {
+    if (facts === null || graph === null || direction === null || !hit) return;
+    const key = `${graph.analysisId}\u0000${graph.sha}\u0000${directionKey}`;
+    if (firedRef.current === key) return;
+    firedRef.current = key;
+    facts.focusGraph?.({ direction });
+  }, [facts, graph, direction, directionKey, hit]);
+
+  if (facts === null) return <MissingAnalysis />;
+  if (graph === null) return null;
+  if (direction === null || !hit) return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
+  return null;
+}

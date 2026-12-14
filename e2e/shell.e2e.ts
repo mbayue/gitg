@@ -134,7 +134,11 @@ test.describe('analysis address', () => {
     const { analysisId } = await startAnalysis(request);
 
     await page.goto(`/analyses/${analysisId}`);
-    await expect(page.getByRole('region', { name: /analysis/i })).toBeVisible();
+    await expect(
+      page
+        .getByRole('region', { name: 'Analysis progress' })
+        .or(page.getByRole('main', { name: 'Graph workspace' })),
+    ).toBeVisible();
   });
 
   test('shows a completed analysis from the stored result', async ({ page, request }) => {
@@ -142,7 +146,7 @@ test.describe('analysis address', () => {
 
     await page.goto(`/analyses/${analysis.id}`);
 
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     await expect(page.getByRole('heading', { name: analysis.repository.fullName })).toBeVisible();
   });
 

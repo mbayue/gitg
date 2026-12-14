@@ -231,8 +231,12 @@ describe('workspace Package detection', () => {
     expect(result.packages.filter((pkg) => pkg.rootPath.startsWith('chain/'))).toHaveLength(depth);
     expect(result.packages.some((pkg) => pkg.rootPath.startsWith('loose/'))).toBe(false);
     expect(result.packages.some((pkg) => pkg.rootPath === 'dir200/x')).toBe(false);
-    expect(elapsed).toBeLessThan(3_000);
-  });
+    // Regression guard for the quadratic workspace walk: about 2 s alone and up
+    // to 5.1 s under full-suite load, so 20 s leaves ~4x headroom. The bug it
+    // guards ran for minutes (300 declarations over 3,000 manifests), far
+    // above this limit.
+    expect(elapsed).toBeLessThan(20_000);
+  }, 30_000);
 
   it('declares 10,000 members that all use ** once, not once per member', async () => {
     const engine = await loadTestEngine();

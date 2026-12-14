@@ -13,16 +13,19 @@ export {
 } from './lib/compute-pool';
 export type { ComputeJobInput } from './lib/compute-protocol';
 export { reportStage } from './lib/events';
-export { ANALYZER_VERSION } from './lib/model';
+export { ANALYZER_VERSION, type AnalysisGraphFacts, type AnalysisView } from './lib/model';
+export { analysisNotFound } from './lib/problems';
 export { registerAnalysisRoutes } from './lib/routes';
 export type {
   AnalysisPayload,
   AnalysisResponseBody,
   AnalyzeAcceptedBody,
   AnalyzeAcceptedPayload,
+  GraphBody,
   RepositoryListBody,
   RepositoryListPayload,
 } from './lib/routes/contracts';
+export { graphResponseSchema } from './lib/routes/schemas';
 export { PUBLIC_SCOPE } from './lib/scope';
 export {
   type AnalysisService,

@@ -89,11 +89,59 @@ export const cancelAnalysisResponseSchema = z.object({
   meta: z.object({ requestId: z.string().min(1) }),
 });
 
+const graphNodeAttributesSchema = z.object({
+  kind: z.enum(['repo', 'folder', 'file', 'package']),
+  path: z.string(),
+  label: z.string(),
+  fileClass: z.string().optional(),
+  size: z.number().optional(),
+  importsIn: z.number().optional(),
+  importsOut: z.number().optional(),
+  community: z.number().optional(),
+  externalImports: z.number().optional(),
+  unresolvedImports: z.number().optional(),
+  dependencyCount: z.number().optional(),
+  prodDependencyCount: z.number().optional(),
+  devDependencyCount: z.number().optional(),
+  metrics: z
+    .object({
+      path: z.string(),
+      loc: z.number(),
+      importCount: z.number(),
+      exportCount: z.number(),
+      complexityScore: z.number(),
+    })
+    .optional(),
+  packages: z
+    .array(
+      z.object({
+        ecosystem: z.string(),
+        manager: z.string(),
+        name: z.string().optional(),
+        manifestPath: z.string(),
+      }),
+    )
+    .optional(),
+});
+
+const graphEdgeAttributesSchema = z.object({
+  type: z.enum(['contains', 'imports', 'depends_on']),
+  weight: z.number().optional(),
+  typeOnly: z.boolean().optional(),
+});
+
 export const graphExportSchema = z.object({
   options: z.record(z.string(), z.unknown()),
   attributes: z.record(z.string(), z.unknown()),
-  nodes: z.array(z.record(z.string(), z.unknown())),
-  edges: z.array(z.record(z.string(), z.unknown())),
+  nodes: z.array(z.object({ key: z.string(), attributes: graphNodeAttributesSchema })),
+  edges: z.array(
+    z.object({
+      key: z.string(),
+      source: z.string(),
+      target: z.string(),
+      attributes: graphEdgeAttributesSchema,
+    }),
+  ),
 });
 
 /**

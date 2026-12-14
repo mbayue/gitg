@@ -1,0 +1,14 @@
+{
+  "workspaceId": "",
+  "baseName": "gitg-base",
+  "snapshotId": "",
+  "cpuCores": 4,
+  "memoryMb": 8192,
+  "diskSizeGb": 20,
+  "maxDurationMs": 7200000,
+  "repoUrl": "https://github.com/owner/repo.git",
+  "repoRef": "main",
+  "projectRoot": "/home/tenki/gitg",
+  "sshUser": "tenki",
+  "secretPolicy": "gitg-proxy"
+}

@@ -1,6 +1,6 @@
 import type { Database, RepositoryMetadataJson, RepositoryRow } from '@server/db';
 import { analyses, graphSnapshots, repositories } from '@server/db';
-import type { GraphLimits } from '@server/engines/graph';
+import { GRAPH_FILE_CLASSES, type GraphLimits } from '@server/engines/graph';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { serializeErrorForLog } from '@server/lib/logger';
 import type { RepositoryResolution, RepositoryService } from '@server/modules/repositories';
@@ -19,6 +19,7 @@ import { reportStage } from './events';
 import {
   ANALYSIS_QUEUE,
   ANALYZER_VERSION,
+  type AnalysisGraphFacts,
   type AnalysisGraphView,
   type AnalysisJobData,
   type AnalysisStage,
@@ -149,6 +150,16 @@ export interface AnalysisService {
   getAnalysis(id: string, query?: AnalysisReadQuery): Promise<AnalysisView>;
   cancelAnalysis(id: string, query?: AnalysisCancelQuery): Promise<CancelAnalysisResult>;
   getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView>;
+  /** The stored graph bytes of one completed analysis, by immutable id. */
+  getGraphByAnalysisId(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphView>;
+  /**
+   * The scope, expiry and completed checks of {@link getGraphByAnalysisId}
+   * without reading the snapshot bytes (ETag revalidation). Throws the same
+   * neutral `404`.
+   */
+  assertGraphReadable(id: string, query?: AnalysisReadQuery): Promise<void>;
+  /** Fixed digest facts (file classes, booleans) of one completed analysis. */
+  getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphFacts>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
   /** Deletes expired private analyses, prunes old public ones, and sweeps stored jobs. */
@@ -189,6 +200,12 @@ const KEEP_COMPLETED_PUBLIC_ANALYSES = 5;
 /** Public failed/cancelled analyses stay readable for one hour, then are removed. */
 const STALE_PUBLIC_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 const DEFAULT_CLEANUP_CRON = '0 * * * *';
+/**
+ * Bound on memoized Ask graph facts. A completed snapshot never changes, so a
+ * facts entry stays valid for its analysis id; the cap keeps caller-chosen ids
+ * from growing memory.
+ */
+const MAX_GRAPH_FACTS_ENTRIES = 256;
 
 type IdentityOutcome =
   | { readonly kind: 'completed'; readonly row: AnalysisRow }
@@ -200,6 +217,82 @@ type AnalysisRow = typeof analyses.$inferSelect;
 interface AnalysisWithRepository {
   readonly analysis: AnalysisRow;
   readonly repository: RepositoryRow;
+}
+
+interface StoredGraphNode {
+  readonly attributes?: {
+    readonly kind?: unknown;
+    readonly fileClass?: unknown;
+    readonly community?: unknown;
+  };
+}
+
+interface StoredGraphEdge {
+  readonly attributes?: { readonly type?: unknown };
+}
+
+interface StoredGraphExport {
+  readonly nodes: readonly StoredGraphNode[];
+  readonly edges: readonly StoredGraphEdge[];
+}
+
+/**
+ * One stored graph snapshot, decompressed and parsed. The snapshot is written
+ * only by this service, so the graph envelope is trusted after the parse; a
+ * corrupt row is treated as unknown rather than crashing the request; the
+ * failure is logged (analysis id and error only, never the bytes).
+ */
+function readStoredGraphExport(
+  bytes: Uint8Array,
+  logger: Logger,
+  analysisId: string,
+): StoredGraphExport | null {
+  try {
+    const body = JSON.parse(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(bytes)))) as {
+      graph?: unknown;
+    };
+    const graph = body.graph;
+    if (graph === null || typeof graph !== 'object' || !('nodes' in graph) || !('edges' in graph)) {
+      logger.warn({ analysisId }, 'stored graph snapshot has no nodes/edges graph');
+      return null;
+    }
+    // This service wrote the bytes; the guards prove only the fields the facts read.
+    return graph as StoredGraphExport;
+  } catch (error) {
+    logger.warn(
+      { err: serializeErrorForLog(error), analysisId },
+      'stored graph snapshot failed to parse',
+    );
+    return null;
+  }
+}
+
+/**
+ * Fixed digest facts from a stored graph: the file classes present plus two
+ * booleans. No path, folder name or dependency name is read here (ADR 0009).
+ */
+function digestFactsFromGraph(graph: StoredGraphExport): AnalysisGraphFacts {
+  const fileClasses = new Set<string>();
+  let hasCommunities = false;
+  for (const node of graph.nodes) {
+    if (node.attributes?.kind !== 'file') continue;
+    const fileClass = node.attributes.fileClass;
+    if (
+      typeof fileClass === 'string' &&
+      (GRAPH_FILE_CLASSES as readonly string[]).includes(fileClass)
+    ) {
+      fileClasses.add(fileClass);
+    }
+    if (typeof node.attributes.community === 'number') hasCommunities = true;
+  }
+  let hasInternalImports = false;
+  for (const edge of graph.edges) {
+    if (edge.attributes?.type === 'imports') {
+      hasInternalImports = true;
+      break;
+    }
+  }
+  return { fileClasses: [...fileClasses].sort(), hasInternalImports, hasCommunities };
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -354,6 +447,8 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #eventHeartbeatMs: number;
   readonly #streamLimiter: StreamLimiter;
   readonly #applicationName: string | undefined;
+  /** Ask graph facts per completed analysis id; see {@link MAX_GRAPH_FACTS_ENTRIES}. */
+  readonly #graphFacts = new Map<string, AnalysisGraphFacts>();
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
@@ -676,6 +771,95 @@ class AnalysisServiceImpl implements AnalysisService {
     }
 
     return { analysisId: id, status: 'cancelled' };
+  }
+
+  async getGraphByAnalysisId(
+    id: string,
+    query: AnalysisReadQuery = {},
+  ): Promise<AnalysisGraphView> {
+    return this.#readCompletedSnapshot(id, query);
+  }
+
+  async assertGraphReadable(id: string, query: AnalysisReadQuery = {}): Promise<void> {
+    await this.#assertCompletedReadable(id, query);
+  }
+
+  async getGraphDigestFacts(
+    id: string,
+    query: AnalysisReadQuery = {},
+  ): Promise<AnalysisGraphFacts> {
+    const remembered = this.#graphFacts.get(id);
+    if (remembered !== undefined) {
+      // A completed snapshot never changes, so only the scope, expiry and
+      // status checks run again; the stored graph is not re-read or re-parsed.
+      await this.#assertCompletedReadable(id, query);
+      return remembered;
+    }
+
+    const { bytes } = await this.#readCompletedSnapshot(id, query);
+    const graph = readStoredGraphExport(bytes, this.#logger, id);
+    if (graph === null) throw repositoryNotFound();
+    const facts = digestFactsFromGraph(graph);
+    // Bounded, insertion-order eviction: analysis ids are caller-chosen.
+    this.#graphFacts.delete(id);
+    this.#graphFacts.set(id, facts);
+    while (this.#graphFacts.size > MAX_GRAPH_FACTS_ENTRIES) {
+      const oldest = this.#graphFacts.keys().next();
+      if (oldest.done === true) break;
+      this.#graphFacts.delete(oldest.value);
+    }
+    return facts;
+  }
+
+  /**
+   * The same checks as {@link #readCompletedSnapshot} without reading the
+   * snapshot bytes: the analysis is completed, unexpired, readable by the
+   * caller and has a stored graph.
+   */
+  async #assertCompletedReadable(id: string, query: AnalysisReadQuery): Promise<void> {
+    const [row] = await this.#database.db
+      .select({ analysis: analyses, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    this.#checkCompletedReadable(row, query);
+  }
+
+  /** Every miss (unknown, out of scope, expired, still running) is the same neutral `404`. */
+  #checkCompletedReadable<Row extends AnalysisWithRepository>(
+    row: Row | undefined,
+    query: AnalysisReadQuery,
+  ): Row {
+    if (row === undefined) throw repositoryNotFound();
+
+    const token = normalizeToken(query.token);
+    if (!canReadAnalysis(row.analysis.scope, row.repository.private, token, this.#hmacSecret)) {
+      throw repositoryNotFound();
+    }
+    if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
+    if (row.analysis.status !== 'completed') throw repositoryNotFound();
+    return row;
+  }
+
+  /**
+   * The stored graph of one completed, unexpired analysis the caller may
+   * read. Every miss (unknown, out of scope, expired, still running) is the
+   * same neutral `404`: a running analysis has no graph yet.
+   */
+  async #readCompletedSnapshot(id: string, query: AnalysisReadQuery): Promise<AnalysisGraphView> {
+    const [found] = await this.#database.db
+      .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    const row = this.#checkCompletedReadable(found, query);
+    return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
   }
 
   async getGraph(query: AnalysisGraphQuery): Promise<AnalysisGraphView> {

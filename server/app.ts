@@ -19,6 +19,14 @@ import {
   createAnalyzeQuotaGate,
   registerAnalysisRoutes,
 } from '@server/modules/analyses';
+import {
+  ASK_CACHE_TTL_MS,
+  type AskService,
+  createAskQuotaGate,
+  createAskService,
+  createMemoryAskCache,
+  registerAskRoutes,
+} from '@server/modules/ask';
 import { healthRoutes } from '@server/modules/health';
 import {
   createRepositoryService,
@@ -30,6 +38,7 @@ import {
 import { errorHandler } from '@server/plugins/error-handler';
 import { requestTracing } from '@server/plugins/request-tracing';
 import { securityHeaders } from '@server/plugins/security-headers';
+import type { LanguageModel } from 'ai';
 import { Elysia } from 'elysia';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -60,6 +69,14 @@ export interface AppDependencies {
    * lightweight shell tests need no database or job queue.
    */
   readonly analysisService?: AnalysisService;
+  /**
+   * The provider model for Ask. The production composition root builds the real
+   * Gateway model here; e2e injects the fake one. Absent when no key is
+   * configured, so the route answers `503`.
+   */
+  readonly askModel?: LanguageModel;
+  /** Override the whole Ask service (tests). Defaults to one over `analysisService`. */
+  readonly askService?: AskService;
 }
 
 const DEFAULT_STATIC_DIR = 'dist';
@@ -99,11 +116,16 @@ export function createApp(deps: AppDependencies) {
   // overflow bucket. Resetting the global limiter resets both.
   const rateLimitStore = deps.rateLimitStore ?? new MemoryRateLimitStore();
   const analyzeRateLimitStore = new MemoryRateLimitStore();
+  // Ask has one store per window so its keys never crowd out the global limiter.
+  const askMinuteStore = new MemoryRateLimitStore();
+  const askHourStore = new MemoryRateLimitStore();
   const globalRateLimitStore: RateLimitStore = {
     consume: (key, now, windowMs) => rateLimitStore.consume(key, now, windowMs),
     reset: () => {
       rateLimitStore.reset();
       analyzeRateLimitStore.reset();
+      askMinuteStore.reset();
+      askHourStore.reset();
     },
   };
   const limiter = createRateLimiter({
@@ -122,6 +144,44 @@ export function createApp(deps: AppDependencies) {
       trustProxy: deps.trustProxy,
     }),
   });
+  const askQuota = createAskQuotaGate({
+    minute: createRateLimiter({
+      // Per IP: ten asks a minute and twenty an hour. The hour limit sits well
+      // under the shared daily cap of eighty provider calls, so one client
+      // alone needs four hours of maximum use to spend it.
+      max: 10,
+      windowMs: 60_000,
+      now: deps.now,
+      store: askMinuteStore,
+      trustProxy: deps.trustProxy,
+    }),
+    hour: createRateLimiter({
+      max: 20,
+      windowMs: 3_600_000,
+      now: deps.now,
+      store: askHourStore,
+      trustProxy: deps.trustProxy,
+    }),
+  });
+  const analysisService = deps.analysisService;
+  // Finished answers stay cached for a day, so the starters warmed by
+  // `scripts/warm-ask.ts` keep saving provider calls and quota for later
+  // visitors. The cache stays bounded by its default entry cap.
+  // The service's daily provider-call cap (eighty) is a counter in this
+  // process: it is per process and resets to zero on every restart or deploy.
+  const askService: AskService | undefined =
+    deps.askService ??
+    (analysisService === undefined
+      ? undefined
+      : createAskService({
+          readAnalysis: (id) => analysisService.getAnalysis(id),
+          readGraphFacts: (id) => analysisService.getGraphDigestFacts(id),
+          model: deps.askModel,
+          logger: deps.logger,
+          now: deps.now,
+          quota: askQuota,
+          cache: createMemoryAskCache({ ttlMs: ASK_CACHE_TTL_MS, now: deps.now }),
+        }));
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
 
@@ -163,7 +223,6 @@ export function createApp(deps: AppDependencies) {
     .onRequest(rateLimitHook(limiter))
     .use(errorHandler())
     .group('/api/v1', (api) => {
-      const analysisService = deps.analysisService;
       // Registrars are called directly, not through `.use(scoped => ...)`:
       // Elysia cannot infer a generic registrar's result through that callback
       // and would widen `App['~Routes']` to `any`, erasing the Eden Treaty
@@ -182,11 +241,19 @@ export function createApp(deps: AppDependencies) {
         { repositoryService },
       );
 
-      return analysisService === undefined
-        ? core
-        : registerAnalysisRoutes(core, {
-            analysisService,
-            analyzeQuota,
+      const withAnalyses =
+        analysisService === undefined
+          ? core
+          : registerAnalysisRoutes(core, {
+              analysisService,
+              analyzeQuota,
+              ...(deps.trustProxy !== undefined ? { trustProxy: deps.trustProxy } : {}),
+            });
+
+      return askService === undefined
+        ? withAnalyses
+        : registerAskRoutes(withAnalyses, {
+            askService,
             ...(deps.trustProxy !== undefined ? { trustProxy: deps.trustProxy } : {}),
           });
     })

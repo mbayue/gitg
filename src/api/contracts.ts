@@ -77,6 +77,71 @@ export interface AnalyzeAccepted {
   readonly status: AnalysisStatus;
 }
 
+/** One node of a stored graph snapshot (`graphology` export attributes). */
+export interface StoredGraphNodeAttributes {
+  readonly kind: 'repo' | 'folder' | 'file' | 'package';
+  readonly path: string;
+  readonly label: string;
+  readonly fileClass?: string;
+  readonly size?: number;
+  readonly importsIn?: number;
+  readonly importsOut?: number;
+  readonly community?: number;
+  readonly externalImports?: number;
+  readonly unresolvedImports?: number;
+  readonly dependencyCount?: number;
+  readonly prodDependencyCount?: number;
+  readonly devDependencyCount?: number;
+  readonly metrics?: {
+    readonly path: string;
+    readonly loc: number;
+    readonly importCount: number;
+    readonly exportCount: number;
+    readonly complexityScore: number;
+  };
+  readonly packages?: {
+    readonly ecosystem: string;
+    readonly manager: string;
+    readonly name?: string;
+    readonly manifestPath: string;
+  }[];
+}
+
+export interface StoredGraphNode {
+  readonly key: string;
+  readonly attributes: StoredGraphNodeAttributes;
+}
+
+export interface StoredGraphEdgeAttributes {
+  readonly type: 'contains' | 'imports' | 'depends_on';
+  readonly weight?: number;
+  readonly typeOnly?: boolean;
+}
+
+export interface StoredGraphEdge {
+  readonly key: string;
+  readonly source: string;
+  readonly target: string;
+  readonly attributes: StoredGraphEdgeAttributes;
+}
+
+/**
+ * Raw body of `GET /api/v1/analyses/:id/graph` (and the live-ref graph
+ * route). Deliberately no `{ data, meta }` envelope: the stored gzip bytes
+ * are served verbatim.
+ */
+export interface StoredGraphBody {
+  readonly analysisId: string;
+  readonly sha: string;
+  readonly truncated: boolean;
+  readonly graph: {
+    readonly options: Record<string, unknown>;
+    readonly attributes: Record<string, unknown>;
+    readonly nodes: StoredGraphNode[];
+    readonly edges: StoredGraphEdge[];
+  };
+}
+
 export interface RepositoryAnalysisSummary {
   readonly id: string;
   /** The Revision the analysis was produced at (branch, tag or commit). */
@@ -118,4 +183,5 @@ export interface RepositoryListResponse {
 }
 
 export type AnalysisResponse = SuccessEnvelope<AnalysisView>;
+export type StoredGraphResponse = StoredGraphBody;
 export type AnalyzeAcceptedResponse = SuccessEnvelope<AnalyzeAccepted>;

@@ -1,0 +1,456 @@
+import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/react-lang';
+import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
+import { z } from 'zod';
+import { DependencyBreakdownView } from './breakdown';
+import { DiagnosticGroupsView } from './diagnostic-groups';
+import {
+  DEFAULT_ROW_LIMIT,
+  limitRows,
+  MAX_ROW_LIMIT,
+  STAT_METRICS,
+  statLabel,
+  statValue,
+  useAnswerFacts,
+} from './facts';
+import {
+  BlastRadiusTableView,
+  CommunityTableView,
+  FileKindBreakdownView,
+  FocusGraphView,
+  HubFilesTableView,
+} from './graph-parts';
+import { MissingAnalysis } from './parts';
+import { questionKey, questionTemplateSchema, resolveQuestions } from './question-template';
+import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './tables';
+
+/**
+ * The one `Answer` component library: the browser renders with it and the
+ * server's committed spec is generated from it, so the two can never drift.
+ *
+ * The model chooses components and what each should show. Every fact on screen
+ * is read from the stored `Analysis` by the component itself (ADR 0009).
+ */
+
+/** Short model-written labels. A digit here would look like a stated fact. */
+const shortLabel = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^[^0-9]*$/, {
+    message: 'Labels must not contain digits; show counts with Stat.',
+  })
+  .describe('A short label written by the model. Never contains a digit.');
+
+const rowLimit = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_ROW_LIMIT)
+  .optional()
+  .describe(`Maximum rows to show. Defaults to ${DEFAULT_ROW_LIMIT}.`);
+
+const selector = z
+  .string()
+  .min(1)
+  .max(80)
+  .optional()
+  .describe('An exact name to filter by, copied from the question. The component reads the rows.');
+
+/**
+ * A file, folder or package path copied from the question. A deep path can
+ * be as long as the question it came from, so the cap is the question cap.
+ */
+const pathSelector = z
+  .string()
+  .min(1)
+  .max(MAX_QUESTION_LENGTH)
+  .optional()
+  .describe('An exact name or path copied from the question. The component reads the rows.');
+
+/** The schema is the rule; the renderer drops text that breaks it. */
+function readLabel(text: string): string | null {
+  const parsed = shortLabel.safeParse(text);
+  return parsed.success ? parsed.data : null;
+}
+
+/** `Stat` — one count read from the stored analysis. */
+export const Stat = defineComponent({
+  name: 'Stat',
+  description:
+    'Show one exact count read from the stored analysis: files, folders, packages, dependencies or diagnostics. Use this for every number; never write a number in text.',
+  props: z.object({
+    metric: z.enum(STAT_METRICS).describe('Which stored count to show.'),
+  }),
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    const value = statValue(facts.view, props.metric);
+    return (
+      <div className="rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3">
+        <p className="text-[var(--card-muted)] text-sm">{statLabel(props.metric)}</p>
+        <p className="text-display font-semibold leading-tight tracking-[-0.02em]">
+          {value === null ? (
+            <>
+              <span aria-hidden="true">—</span>
+              <span className="sr-only">Not recorded</span>
+            </>
+          ) : (
+            value.toLocaleString()
+          )}
+        </p>
+      </div>
+    );
+  },
+});
+
+/** `Heading` — a short title. */
+export const Heading = defineComponent({
+  name: 'Heading',
+  description: 'A short title for the answer. Never contains a number.',
+  props: z.object({ text: shortLabel }),
+  component: ({ props }) => {
+    const text = readLabel(props.text);
+    if (text === null) return null;
+    return (
+      <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
+        {text}
+      </h3>
+    );
+  },
+});
+
+/** `Note` — a short sentence, used when the analysis cannot answer. */
+export const Note = defineComponent({
+  name: 'Note',
+  description:
+    'A short plain sentence. Use it to say that gitg cannot answer a question yet, or to explain an empty result. Never contains a number.',
+  props: z.object({ text: shortLabel }),
+  component: ({ props }) => {
+    const text = readLabel(props.text);
+    if (text === null) return null;
+    return <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">{text}</p>;
+  },
+});
+
+/**
+ * `FollowUps` — tappable chips that ask one of gitg's fixed questions.
+ *
+ * The model chooses a question kind and, for a targeted kind, the target it
+ * copied from the question. gitg writes the chip wording and resolves the
+ * target against the loaded graph and stored analysis, so a chip can never
+ * contain model text; unknown kinds, free text and targets the graph does
+ * not hold are dropped by the schema and the resolver.
+ */
+export const FollowUps = defineComponent({
+  name: 'FollowUps',
+  description:
+    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps), plus for blast-radius and package-deps the target copied from the question. gitg writes the wording, so never write a question yourself. Never contains a number.',
+  props: z.object({
+    questions: z
+      .array(questionTemplateSchema)
+      .min(1)
+      .max(4)
+      .describe('One fixed question template per chip.'),
+  }),
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    const resolved = resolveQuestions(facts?.graph ?? null, facts?.view ?? null, props.questions);
+    // A chip never repeats a question already asked in this visit. The rail
+    // records asked questions by gitg's wording, and `resolveQuestions` words
+    // each kind + target uniquely (a shared file name falls back to its path),
+    // so the label check and the `questionKey` dedupe name the same question.
+    const asked = facts?.asked;
+    const questions = asked === undefined ? resolved : resolved.filter((q) => !asked.has(q.label));
+    if (questions.length === 0) return null;
+    return (
+      <ul className="flex flex-wrap gap-2">
+        {questions.map((question) => (
+          <li key={questionKey(question)}>
+            <button
+              type="button"
+              onClick={() => {
+                if (facts?.askTemplate !== undefined) {
+                  facts.askTemplate({
+                    kind: question.kind,
+                    ...(question.target !== undefined ? { target: question.target } : {}),
+                  });
+                  return;
+                }
+                facts?.ask(question.label);
+              }}
+              className="inline-flex min-h-11 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-[var(--card-ink)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+            >
+              {question.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
+  },
+});
+
+/** `PackageTable` — packages, optionally filtered by ecosystem or name. */
+export const PackageTable = defineComponent({
+  name: 'PackageTable',
+  description:
+    'A table of workspace packages, read from the stored analysis. Filter by ecosystem or a name fragment when the question names one.',
+  props: z.object({
+    ecosystem: selector.describe('Only packages in this ecosystem. Omit for every ecosystem.'),
+    nameContains: selector.describe('Only packages whose name contains this word.'),
+    limit: rowLimit,
+  }),
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return (
+      <PackageTableBody
+        facts={facts}
+        ecosystem={props.ecosystem}
+        nameContains={props.nameContains}
+        limit={props.limit}
+      />
+    );
+  },
+});
+
+/** `DependencyTable` — declared dependencies, optionally filtered. */
+export const DependencyTable = defineComponent({
+  name: 'DependencyTable',
+  description:
+    'A table of declared dependencies with the manifest each comes from. Answer "who depends on X" with this component and name X.',
+  props: z.object({
+    name: selector.describe('Only dependencies with this exact name.'),
+    kind: selector.describe('Only dependencies of this kind, e.g. prod or dev.'),
+    ecosystem: selector.describe('Only dependencies in this ecosystem.'),
+    packageName: selector.describe('Only dependencies declared by the package with this name.'),
+    limit: rowLimit,
+  }),
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return (
+      <DependencyTableBody
+        facts={facts}
+        name={props.name}
+        kind={props.kind}
+        ecosystem={props.ecosystem}
+        packageName={props.packageName}
+        limit={props.limit}
+      />
+    );
+  },
+});
+
+/** `TopDependencies` — dependencies shared by the most packages. */
+export const TopDependencies = defineComponent({
+  name: 'TopDependencies',
+  description:
+    'Dependencies declared by the most packages, most shared first. Answer "which is shared the most" with this component.',
+  props: z.object({ limit: rowLimit }),
+  component: ({ props }) => {
+    const facts = useAnswerFacts();
+    if (facts === null) return <MissingAnalysis />;
+    return <TopDependenciesBody facts={facts} limit={props.limit} />;
+  },
+});
+
+/** `DependencyBreakdown` — dependency mix as a bar chart. */
+export const DependencyBreakdown = defineComponent({
+  name: 'DependencyBreakdown',
+  description:
+    'The mix of dependencies as a bar chart, by ecosystem or by kind. Use when the question asks for the shape or distribution.',
+  props: z.object({
+    by: z.enum(['ecosystem', 'kind']).describe('Group dependencies by ecosystem or by kind.'),
+  }),
+  component: ({ props }) => <DependencyBreakdownView by={props.by} />,
+});
+
+/** `DiagnosticGroups` — diagnostics grouped by code. */
+export const DiagnosticGroups = defineComponent({
+  name: 'DiagnosticGroups',
+  description:
+    'Diagnostics from parsing, grouped by code with example paths. Use when the question asks what went wrong.',
+  props: z.object({
+    code: selector.describe('Only diagnostics with this code.'),
+    limit: rowLimit,
+    examplePaths: z.boolean().optional().describe('Show example paths for each group.'),
+  }),
+  component: ({ props }) => (
+    <DiagnosticGroupsView code={props.code} limit={props.limit} examplePaths={props.examplePaths} />
+  ),
+});
+
+/**
+ * Stage direction. It names what to show on the Sigma graph; the browser
+ * resolves which nodes match. It renders nothing itself on a hit.
+ */
+export const FocusGraph = defineComponent({
+  name: 'FocusGraph',
+  description:
+    'Point the Sigma graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
+  props: z.object({
+    kind: z
+      .enum([
+        'hubs',
+        'blastRadius',
+        'package',
+        'folder',
+        'fileClass',
+        'community',
+        'diagnostics',
+        'isolated',
+      ])
+      .describe('Which slice of the graph to show.'),
+    target: pathSelector.describe(
+      'A file, package, folder or file-class name copied from the question. Required for blastRadius, package, folder and fileClass when the question names one; omit for hubs, community, diagnostics and isolated.',
+    ),
+    community: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('Community id, for kind community.'),
+    limit: rowLimit.describe('For hubs: maximum hub files to show.'),
+  }),
+  component: ({ props }) => (
+    <FocusGraphView
+      kind={props.kind}
+      target={props.target}
+      community={props.community}
+      limit={props.limit}
+    />
+  ),
+});
+
+/** `HubFilesTable` — file nodes ranked by import degree. */
+export const HubFilesTable = defineComponent({
+  name: 'HubFilesTable',
+  description:
+    'Files ranked by how many imports touch them, most connected first, read from the graph. Every count is read, never written. Tapping a row flies the graph straight to that file.',
+  props: z.object({
+    fileClass: selector.describe(
+      'Only files of this class, e.g. source or test. Omit for every class.',
+    ),
+    limit: rowLimit,
+  }),
+  component: ({ props }) => <HubFilesTableView fileClass={props.fileClass} limit={props.limit} />,
+});
+
+/** `BlastRadiusTable` — impacted files grouped/ordered by hop depth. */
+export const BlastRadiusTable = defineComponent({
+  name: 'BlastRadiusTable',
+  description:
+    'Files impacted by one file, grouped by how many import hops away they are, read from the graph. Name the file copied from the question, or omit it to use the most connected file. Tapping a row flies the graph straight to that file.',
+  props: z.object({
+    target: pathSelector.describe('The file to measure impact from, copied from the question.'),
+    maxDepth: z
+      .number()
+      .int()
+      .min(1)
+      .max(10)
+      .optional()
+      .describe('Maximum import hops from the target file.'),
+    limit: rowLimit,
+  }),
+  component: ({ props }) => (
+    <BlastRadiusTableView target={props.target} maxDepth={props.maxDepth} limit={props.limit} />
+  ),
+});
+
+/** `CommunityTable` — Louvain clusters with file counts and hub files. */
+export const CommunityTable = defineComponent({
+  name: 'CommunityTable',
+  description:
+    'Communities of tightly coupled files with their file counts and each hub file, read from the graph. Tapping a row focuses that community on the graph.',
+  props: z.object({ limit: rowLimit }),
+  component: ({ props }) => <CommunityTableView limit={props.limit} />,
+});
+
+/** `FileKindBreakdown` — file counts by file class. */
+export const FileKindBreakdown = defineComponent({
+  name: 'FileKindBreakdown',
+  description:
+    'How many files fall in each file class, largest first, read from the graph. Tapping a row focuses that kind of file on the graph.',
+  props: z.object({}),
+  component: () => <FileKindBreakdownView />,
+});
+
+/** `Stack` — the root and the only container. */
+export const Stack = defineComponent({
+  name: 'Stack',
+  description: 'The root of every answer. Stacks the answer components top to bottom.',
+  props: z.object({
+    children: z.array(
+      z.union([
+        Heading.ref,
+        Note.ref,
+        Stat.ref,
+        PackageTable.ref,
+        DependencyTable.ref,
+        TopDependencies.ref,
+        DependencyBreakdown.ref,
+        DiagnosticGroups.ref,
+        FocusGraph.ref,
+        HubFilesTable.ref,
+        BlastRadiusTable.ref,
+        CommunityTable.ref,
+        FileKindBreakdown.ref,
+        FollowUps.ref,
+      ]),
+    ),
+  }),
+  component: ({ props, renderNode }) => (
+    <div className="flex flex-col gap-4">{renderNode(props.children)}</div>
+  ),
+});
+
+export const answerLibrary = createLibrary({
+  id: 'gitg-answer',
+  root: 'Stack',
+  components: [
+    Stack,
+    Heading,
+    Note,
+    Stat,
+    PackageTable,
+    DependencyTable,
+    TopDependencies,
+    DependencyBreakdown,
+    DiagnosticGroups,
+    FocusGraph,
+    HubFilesTable,
+    BlastRadiusTable,
+    CommunityTable,
+    FileKindBreakdown,
+    FollowUps,
+  ],
+});
+
+/**
+ * Prompt options the OpenUI cloud prompt sends. They carry gitg's rules, never
+ * user-written text.
+ */
+export const answerPromptOptions: PromptOptions = {
+  preamble:
+    'You compose a small answer interface for one analyzed repository. The analysis itself is never shown to you: choose components and tell each one what to show.',
+  additionalRules: [
+    'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
+    'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
+    'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
+    'Use HubFilesTable for the most connected files, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
+    'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps) plus the target copied from the question for blast-radius and package-deps.',
+    'Copy a target name only from the question; never invent one. A target the graph does not hold is dropped.',
+    'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
+    'Keep every Heading, Note and label short and free of digits.',
+    'The root must be Stack. Do not use tools, queries or prose outside the program.',
+  ],
+  examples: [
+    'root = Stack([title, total])\ntitle = Heading("Files indexed")\ntotal = Stat("files")',
+    'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
+    'root = Stack([focus, hubs, next])\nfocus = FocusGraph("hubs")\nhubs = HubFilesTable()\nnext = FollowUps([{kind: "diagnostics"}])',
+    'root = Stack([focus, impact, groups, next])\nfocus = FocusGraph("blastRadius", "src/a.ts")\nimpact = BlastRadiusTable("src/a.ts")\ngroups = CommunityTable()\nnext = FollowUps([{kind: "communities"}])',
+    'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "hubs"}, {kind: "diagnostics"}])',
+  ],
+};
+
+export { limitRows };

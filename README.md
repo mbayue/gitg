@@ -62,6 +62,41 @@ or `WORKER_MODE=off`, and by the worker; only inline development may omit them
 and generate per-boot random values. Startup fails with the variable name (not
 its value) when a required secret is missing.
 
+## Graph and Ask
+
+A completed analysis opens into the **graph workspace**: a live WebGL graph of
+the repository — files and packages as nodes, imports and dependencies as
+edges — beside a rail with the **Node Inspector** and **Ask gitg**. Search
+flies the camera to a file, node-type and file-class filters reshape the
+graph, and a Complexity overlay sizes and colours nodes by their measured
+complexity. The **Graph | Summary** switcher flips between the graph and the
+plain summary, and the view lives in the URL so a link restores it.
+
+**Ask** answers questions about the one stored analysis in that rail. Type a
+question and the model composes the answer from fixed components — a
+`FocusGraph` direction that moves the live camera and spotlights a slice of
+the graph, plus tables and counts. Every fact in the answer is read by the
+component from the stored analysis; the model chooses what to show and never
+writes a number, a name or a path. A missed target leaves the camera still and
+the answer says no matching nodes were found.
+
+Tap a starter question, an answer-table row, or a Node Inspector action
+(**Trace blast radius**, **Focus community**, **Who depends on this?**) and the
+same kind of answer is written by gitg itself and shown instantly — no model
+call, no quota spent, and they keep working even while Ask is rate-limited.
+Clicking a node opens the Inspector with its facts and neighbours, again with
+no model call.
+
+Ask works on public analyses only and hides while a GitHub token is in use.
+Typed questions send the question and a short digest to the AI provider
+(ecosystems, dependency kinds and diagnostic codes — never names, paths,
+messages, counts or a token); answers are cached, with a per-IP quota and a
+daily cap. Setup: `THESYS_API_KEY=…` in the server's environment, never sent
+to the browser.
+
+The one-minute demo on `colinhacks/zod`, with the exact typed questions and
+the cache-warm script, is in [`docs/design/m6/demo.md`](docs/design/m6/demo.md).
+
 ## Running and testing the frontend
 
 The app is a single-page React build served by the same server as the API. In

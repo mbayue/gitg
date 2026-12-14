@@ -1,0 +1,122 @@
+import type { ReactNode } from 'react';
+import type { AnalysisDependency } from '@/api/contracts';
+import { useAnswerFacts } from './facts';
+import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
+
+/**
+ * `DependencyBreakdown`: the mix of declared dependencies as a bar chart.
+ *
+ * The group labels and counts are read from the stored `Analysis`; only the
+ * grouping (`by`) comes from the model. Bars are decoration: every value is
+ * also text, and a visually hidden table gives the chart one text alternative.
+ */
+
+/** More distinct ecosystems or kinds than this are not a readable chart. */
+const MAX_BREAKDOWN_GROUPS = 12;
+
+export interface MixRow {
+  readonly label: string;
+  readonly count: number;
+  readonly share: number;
+}
+
+export function mixRows(
+  dependencies: readonly AnalysisDependency[],
+  by: 'ecosystem' | 'kind',
+): MixRow[] {
+  const counts = new Map<string, number>();
+  for (const dependency of dependencies) {
+    const key = by === 'ecosystem' ? dependency.ecosystem : dependency.kind;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  const total = dependencies.length;
+  return [...counts.entries()]
+    .map(([label, count]) => ({
+      label,
+      count,
+      share: total === 0 ? 0 : Math.round((count / total) * 100),
+    }))
+    .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label));
+}
+
+export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'kind' }): ReactNode {
+  const facts = useAnswerFacts();
+  if (facts === null) return <MissingAnalysis />;
+
+  const { view } = facts;
+  if (view.dependencies === null) {
+    return <EmptyState>This analysis does not include a dependency list.</EmptyState>;
+  }
+
+  const groups = mixRows(view.dependencies, by);
+  if (groups.length === 0) {
+    return <EmptyState>No dependencies were recorded in this analysis.</EmptyState>;
+  }
+  const rows = groups.slice(0, MAX_BREAKDOWN_GROUPS);
+
+  const total = view.dependencies.length;
+  const axis = by === 'ecosystem' ? 'ecosystem' : 'dependency kind';
+
+  return (
+    <figure
+      aria-label={`Dependencies by ${axis}: ${rows
+        .map((row) => `${row.label} ${row.count}`)
+        .join(', ')}`}
+      className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="font-medium text-sm">Dependencies by {axis}</span>
+        <span className="text-[var(--card-muted)] text-xs tabular-nums">
+          {total.toLocaleString()} declared {total === 1 ? 'dependency' : 'dependencies'}
+        </span>
+      </div>
+
+      <ul aria-hidden="true" className="flex flex-col gap-2">
+        {rows.map((row) => (
+          <li key={row.label} className="flex flex-col gap-1">
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{row.label}</span>
+              <span className="shrink-0 text-[var(--card-muted)] tabular-nums">
+                {row.count.toLocaleString()} · {row.share}%
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--field)]">
+              <div
+                style={{ width: `${row.share}%` }}
+                className="h-full rounded-full bg-[var(--accent)]"
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <table className="sr-only">
+        <caption>Dependencies by {axis}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{axis}</th>
+            <th scope="col">Dependencies</th>
+            <th scope="col">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label}>
+              <th scope="row">{row.label}</th>
+              <td>{row.count}</td>
+              <td>{row.share}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {rows.length < groups.length ? (
+        <p className="text-[var(--card-muted)] text-xs">
+          Showing the largest {rows.length} of {groups.length} groups.
+        </p>
+      ) : null}
+      <TruncationNote view={view} />
+    </figure>
+  );
+}

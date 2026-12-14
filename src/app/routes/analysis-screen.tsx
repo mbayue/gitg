@@ -1,14 +1,48 @@
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { CatchBoundary, useParams, useSearch } from '@tanstack/react-router';
+import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
+
 import { ProgressView } from './analysis/progress-view';
 import { StoppedView } from './analysis/stopped-view';
-import { SummaryView } from './analysis/summary-view';
+
 import { UnavailableView } from './analysis/unavailable-view';
+
+// Sigma ships in the workspace chunk only: the entry page never downloads it.
+const GraphWorkspace = lazy(() =>
+  import('./analysis/graph-workspace').then((module) => ({ default: module.GraphWorkspace })),
+);
+
+/**
+ * Shown when the workspace chunk fails to load (an old chunk deleted by a
+ * deploy, or a dropped connection) or the workspace throws while rendering
+ * (for example Sigma failing to get a WebGL context). The copy stays neutral
+ * because it covers every case. `lazy` caches a failed import, so only a full
+ * reload can fetch the chunk again.
+ */
+function WorkspaceLoadError(): ReactNode {
+  return (
+    <Screen width="mid" heading="Workspace unavailable">
+      <Card>
+        <h1 className="mb-2 text-display font-semibold">The workspace could not load</h1>
+        <p className="mb-5 text-[var(--card-muted)]">
+          Something went wrong loading the workspace. Reload the page to try again.
+        </p>
+        <Button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="h-10 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
+        >
+          Reload
+        </Button>
+      </Card>
+    </Screen>
+  );
+}
 
 /**
  * The one analysis address. It reads the stored analysis and renders the
@@ -21,6 +55,7 @@ import { UnavailableView } from './analysis/unavailable-view';
  */
 export function AnalysisScreen(): ReactNode {
   const { analysisId } = useParams({ from: '/analyses/$analysisId' });
+  const search = useSearch({ from: '/analyses/$analysisId' });
   const epoch = useCredentialStore((state) => state.epoch);
   const analysis = useQuery({
     queryKey: analysisQueryKey(analysisId, epoch),
@@ -53,7 +88,23 @@ export function AnalysisScreen(): ReactNode {
   const view = analysis.data.data;
   const kind = analysisViewKind(view.status);
 
-  if (kind === 'summary') return <SummaryView view={view} />;
+  if (kind === 'summary') {
+    return (
+      <CatchBoundary getResetKey={() => view.id} errorComponent={WorkspaceLoadError}>
+        <Suspense
+          fallback={
+            <Screen width="mid" heading="Loading workspace">
+              <Card>
+                <p className="text-[var(--card-muted)]">Loading workspace…</p>
+              </Card>
+            </Screen>
+          }
+        >
+          <GraphWorkspace view={view} activeView={search.view ?? 'graph'} />
+        </Suspense>
+      </CatchBoundary>
+    );
+  }
   if (kind === 'failed' || kind === 'cancelled') {
     return <StoppedView view={view} kind={kind} />;
   }

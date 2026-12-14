@@ -1,0 +1,91 @@
+/**
+ * Public entrypoint for the Answer UI module: the component library the browser
+ * renders and the spec generator reads, plus the stored-analysis provider every
+ * component uses.
+ */
+
+export {
+  type FocusGraphDirection,
+  GRAPH_ANSWER_COMPONENT_NAMES,
+  type GraphAnswerComponentName,
+  type GraphFocusRequest,
+} from './extensions';
+export {
+  type AnswerFacts,
+  AnswerFactsProvider,
+  DEFAULT_ROW_LIMIT,
+  limitRows,
+  MAX_ROW_LIMIT,
+  type RowWindow,
+  STAT_METRICS,
+  type StatMetric,
+  statLabel,
+  statValue,
+  type TableRowRequest,
+  truncationNotice,
+  useAnswerFacts,
+} from './facts';
+export {
+  type BlastRadiusResult,
+  type BlastRadiusRow,
+  type BlastRadiusSeed,
+  type CommunityRow,
+  FILE_KINDS,
+  type FileKind,
+  type FileKindRow,
+  findGraphNode,
+  type HubFileRow,
+  hubNode,
+  normalizeFileClass,
+  selectBlastRadiusRows,
+  selectCommunityRows,
+  selectFileKindBreakdown,
+  selectHubFiles,
+} from './graph-facts';
+export {
+  buildFocusDirection,
+  type FocusGraphKind,
+  type FocusGraphViewProps,
+  focusBlastRow,
+  focusCommunityRow,
+  focusFileKindRow,
+  focusHubRow,
+  NO_MATCHING_NODES,
+} from './graph-parts';
+export {
+  answerLibrary,
+  answerPromptOptions,
+  BlastRadiusTable,
+  CommunityTable,
+  FileKindBreakdown,
+  FocusGraph,
+  HubFilesTable,
+} from './library';
+export {
+  type AskedQuestion,
+  needsTarget,
+  QUESTION_KINDS,
+  type QuestionKind,
+  type QuestionRequest,
+  type QuestionTemplate,
+  questionFor,
+  questionKey,
+  questionTemplateSchema,
+  resolveQuestions,
+} from './question-template';
+export {
+  type DependencyFilter,
+  type DependencyTableProps,
+  dependencyNameMatches,
+  dependencyQuestion,
+  filterDependencies,
+  filterPackages,
+  normalizeDependencyName,
+  type PackageFilter,
+  type PackageTableProps,
+  packageLabel,
+  packageNameQuestion,
+  packageQuestion,
+  type SharedDependency,
+  sharedDependencies,
+} from './tables';

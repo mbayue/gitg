@@ -11,6 +11,30 @@ import { resolveTestDatabaseUrl } from './server/test-helpers';
  */
 const PORT = Number(process.env.E2E_PORT ?? 4173);
 
+/** Sigma draws through WebGL; SwiftShader renders it without a GPU. */
+const WEBGL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const DESKTOP = {
+  ...devices['Desktop Chrome'],
+  viewport: { width: 1440, height: 900 },
+  launchOptions: { args: WEBGL_ARGS },
+};
+const MOBILE = {
+  ...devices['Pixel 7'],
+  viewport: { width: 390, height: 844 },
+  launchOptions: { args: WEBGL_ARGS },
+};
+/**
+ * The graph workspace journeys again in the dark theme (the app follows the
+ * system colour scheme until a choice is saved). Specs that already loop over
+ * both themes, or that are not about the workspace, run light only.
+ */
+const DARK_JOURNEYS = [
+  'graph.e2e.ts',
+  'graph-controls.e2e.ts',
+  'inspector.e2e.ts',
+  'ask-rail.e2e.ts',
+].map((file) => `**/${file}`);
+
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.e2e.ts',
@@ -28,13 +52,17 @@ export default defineConfig({
     colorScheme: 'light',
   },
   projects: [
+    { name: 'desktop', use: DESKTOP },
+    { name: 'mobile', use: MOBILE },
     {
-      name: 'desktop',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+      name: 'desktop-dark',
+      testMatch: DARK_JOURNEYS,
+      use: { ...DESKTOP, colorScheme: 'dark' },
     },
     {
-      name: 'mobile',
-      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
+      name: 'mobile-dark',
+      testMatch: DARK_JOURNEYS,
+      use: { ...MOBILE, colorScheme: 'dark' },
     },
   ],
   webServer: {

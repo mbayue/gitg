@@ -23,6 +23,7 @@ describe('parseEnv', () => {
     expect(env.MAX_EVENT_STREAMS_PER_PROCESS).toBe(500);
     expect(env.ANALYSIS_QUEUE_NAME).toBe('analysis');
     expect(env.GITHUB_TOKEN).toBeUndefined();
+    expect(env.THESYS_API_KEY).toBeUndefined();
     expect(env.TOKEN_ENCRYPTION_KEY).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -36,6 +37,7 @@ describe('parseEnv', () => {
       RATE_LIMIT_MAX: '250',
       RATE_LIMIT_WINDOW_MS: '15000',
       GITHUB_TOKEN: 'ghp_example_token',
+      THESYS_API_KEY: '  sk-th-example  ',
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
       TOKEN_ENCRYPTION_KEY: 'y'.repeat(40),
     });
@@ -55,6 +57,7 @@ describe('parseEnv', () => {
       MAX_EVENT_STREAMS_PER_PROCESS: 500,
       ANALYSIS_QUEUE_NAME: 'analysis',
       GITHUB_TOKEN: 'ghp_example_token',
+      THESYS_API_KEY: 'sk-th-example',
       TOKEN_HMAC_SECRET: 'x'.repeat(40),
       WORKER_MODE: 'inline',
       TOKEN_ENCRYPTION_KEY: 'y'.repeat(40),
@@ -74,6 +77,12 @@ describe('parseEnv', () => {
     const env = parseEnv({ ...BASE_ENV, GITHUB_TOKEN: '   ' });
 
     expect(env.GITHUB_TOKEN).toBeUndefined();
+  });
+
+  it('treats a blank THESYS_API_KEY as absent', () => {
+    const env = parseEnv({ ...BASE_ENV, THESYS_API_KEY: '   ' });
+
+    expect(env.THESYS_API_KEY).toBeUndefined();
   });
 
   it('rejects a PORT outside the TCP port range', () => {

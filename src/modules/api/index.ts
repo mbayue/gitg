@@ -2,6 +2,7 @@ import type {
   AnalysisView,
   ProblemDetails,
   RepositoryListResponse,
+  StoredGraphBody,
   SuccessEnvelope,
 } from '@/api/contracts';
 
@@ -50,6 +51,9 @@ export const ANALYSIS_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/analysis-no
 export const EVENT_STREAM_LIMIT_PROBLEM = 'https://gitg.xyz/problems/event-stream-limit-exceeded';
 export const PRIVATE_ANALYSIS_UNAVAILABLE_PROBLEM =
   'https://gitg.xyz/problems/private-analysis-unavailable';
+export const ASK_RATE_LIMITED_PROBLEM = 'https://gitg.xyz/problems/ask-rate-limited';
+export const ASK_UNAVAILABLE_PROBLEM = 'https://gitg.xyz/problems/ask-unavailable';
+export const ASK_UPSTREAM_FAILURE_PROBLEM = 'https://gitg.xyz/problems/ask-upstream-failure';
 
 /** A stable problem class the screens act on; never derived from server text. */
 export type ProblemKind =
@@ -59,6 +63,8 @@ export type ProblemKind =
   | 'queue-full'
   | 'stream-limit'
   | 'private-disabled'
+  | 'ask-unavailable'
+  | 'ask-upstream'
   | 'network'
   | 'unknown';
 
@@ -80,6 +86,10 @@ export function problemKind(type: string | undefined, status: number): ProblemKi
       return 'analysis-unavailable';
     case PRIVATE_ANALYSIS_UNAVAILABLE_PROBLEM:
       return 'private-disabled';
+    case ASK_UNAVAILABLE_PROBLEM:
+      return 'ask-unavailable';
+    case ASK_UPSTREAM_FAILURE_PROBLEM:
+      return 'ask-upstream';
     case NETWORK_PROBLEM:
       return 'network';
     default:
@@ -108,6 +118,12 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
     'Private-repository analysis is not enabled on this server.',
   [NETWORK_PROBLEM]: 'Could not reach the server. Check your connection and try again.',
   [UNEXPECTED_PROBLEM]: 'The server sent something unexpected. Try again in a moment.',
+  [ASK_RATE_LIMITED_PROBLEM]:
+    'Ask has answered as many questions as it can right now. Try again when the quota resets.',
+  [ASK_UNAVAILABLE_PROBLEM]:
+    'Ask is not available on this server yet. The rest of the summary still works.',
+  [ASK_UPSTREAM_FAILURE_PROBLEM]:
+    'Ask could not finish that answer. Try the question again in a moment.',
 };
 
 /**
@@ -116,7 +132,7 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
  * readable and never echoes upstream text.
  */
 export function problemMessage(type: string | undefined, status: number): string {
-  // 	ype is server-supplied, so look it up as an own key only: a type such as
+  // `type` is server-supplied, so look it up as an own key only: a type such as
   // constructor must never resolve to an inherited member.
   if (type !== undefined && Object.hasOwn(PROBLEM_MESSAGES, type)) {
     return PROBLEM_MESSAGES[type] ?? GENERIC_PROBLEM_MESSAGE;
@@ -209,6 +225,27 @@ export async function listRepositories(
   return (await response.json()) as RepositoryListResponse;
 }
 
+/**
+ * `POST /api/v1/analyses/:id/ask` — starts one streamed `Answer program`. A
+ * failure before the first byte is an `ApiError`; a later failure breaks the
+ * body stream and the panel offers a retry for that question.
+ */
+export async function askAnalysis(
+  id: string,
+  question: string,
+  options: Pick<RequestOptions, 'signal'> = {},
+): Promise<Response> {
+  return send(
+    `/api/v1/analyses/${encodeURIComponent(id)}/ask`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/plain' },
+      body: JSON.stringify({ question }),
+    },
+    options.signal,
+  );
+}
+
 /** `GET /api/v1/analyses/:id` — the stored analysis, or an `ApiError` (404). */
 export async function getAnalysis(
   id: string,
@@ -220,6 +257,22 @@ export async function getAnalysis(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<AnalysisView>;
+}
+
+/**
+ * `GET /api/v1/analyses/:id/graph` — the stored graph of one completed
+ * analysis by immutable id. Raw body (no envelope), mirroring the server.
+ */
+export async function getAnalysisGraph(
+  id: string,
+  options: RequestOptions = {},
+): Promise<StoredGraphBody> {
+  const response = await send(
+    `/api/v1/analyses/${encodeURIComponent(id)}/graph`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as StoredGraphBody;
 }
 
 export type StartAnalysisResponse =

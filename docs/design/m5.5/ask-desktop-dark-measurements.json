@@ -1,0 +1,328 @@
+[
+  {
+    "state": "open",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "dialog": {
+      "width": 432,
+      "height": 744
+    },
+    "summaryCard": {
+      "x": 170,
+      "width": 644
+    },
+    "packagesSqueeze": 0,
+    "visibleTableHeaders": [
+      {
+        "text": "Name",
+        "width": 188.9
+      },
+      {
+        "text": "Ecosystem",
+        "width": 80.2
+      },
+      {
+        "text": "Deps",
+        "width": 44.1
+      }
+    ],
+    "smallestTapTarget": 44,
+    "smallestRowTarget": null
+  },
+  {
+    "state": "breakdown",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "dialog": {
+      "width": 432,
+      "height": 744
+    },
+    "summaryCard": {
+      "x": 170,
+      "width": 644
+    },
+    "packagesSqueeze": 0,
+    "visibleTableHeaders": [
+      {
+        "text": "Name",
+        "width": 188.9
+      },
+      {
+        "text": "Ecosystem",
+        "width": 80.2
+      },
+      {
+        "text": "Deps",
+        "width": 44.1
+      },
+      {
+        "text": "ecosystem",
+        "width": 80.8
+      },
+      {
+        "text": "Dependencies",
+        "width": 105.5
+      },
+      {
+        "text": "Share",
+        "width": 42.5
+      },
+      {
+        "text": "npm",
+        "width": 80.8
+      },
+      {
+        "text": "pip",
+        "width": 80.8
+      },
+      {
+        "text": "cargo",
+        "width": 80.8
+      },
+      {
+        "text": "docker",
+        "width": 80.8
+      },
+      {
+        "text": "go",
+        "width": 80.8
+      }
+    ],
+    "smallestTapTarget": 44,
+    "smallestRowTarget": 22.5
+  },
+  {
+    "state": "shared",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "dialog": {
+      "width": 432,
+      "height": 744
+    },
+    "summaryCard": {
+      "x": 170,
+      "width": 644
+    },
+    "packagesSqueeze": 0,
+    "visibleTableHeaders": [
+      {
+        "text": "Name",
+        "width": 188.9
+      },
+      {
+        "text": "Ecosystem",
+        "width": 80.2
+      },
+      {
+        "text": "Deps",
+        "width": 44.1
+      },
+      {
+        "text": "Dependency",
+        "width": 208.2
+      },
+      {
+        "text": "Ecosystem",
+        "width": 107.2
+      },
+      {
+        "text": "Packages",
+        "width": 82.6
+      }
+    ],
+    "smallestTapTarget": 44,
+    "smallestRowTarget": 35.6
+  },
+  {
+    "state": "dependents",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "dialog": {
+      "width": 432,
+      "height": 744
+    },
+    "summaryCard": {
+      "x": 170,
+      "width": 644
+    },
+    "packagesSqueeze": 0,
+    "visibleTableHeaders": [
+      {
+        "text": "Name",
+        "width": 188.9
+      },
+      {
+        "text": "Ecosystem",
+        "width": 80.2
+      },
+      {
+        "text": "Deps",
+        "width": 44.1
+      },
+      {
+        "text": "Dependency",
+        "width": 208.2
+      },
+      {
+        "text": "Ecosystem",
+        "width": 107.2
+      },
+      {
+        "text": "Packages",
+        "width": 82.6
+      },
+      {
+        "text": "Dependency",
+        "width": 113
+      },
+      {
+        "text": "Kind",
+        "width": 44.6
+      },
+      {
+        "text": "Ecosystem",
+        "width": 90.6
+      },
+      {
+        "text": "Package",
+        "width": 83.9
+      },
+      {
+        "text": "Manifest",
+        "width": 65.8
+      }
+    ],
+    "smallestTapTarget": 44,
+    "smallestRowTarget": 35.6
+  },
+  {
+    "state": "typed",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "dialog": {
+      "width": 432,
+      "height": 744
+    },
+    "summaryCard": {
+      "x": 170,
+      "width": 644
+    },
+    "packagesSqueeze": 0,
+    "visibleTableHeaders": [
+      {
+        "text": "Name",
+        "width": 188.9
+      },
+      {
+        "text": "Ecosystem",
+        "width": 80.2
+      },
+      {
+        "text": "Deps",
+        "width": 44.1
+      }
+    ],
+    "smallestTapTarget": 44,
+    "smallestRowTarget": null
+  },
+  {
+    "state": "followup",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "dialog": {
+      "width": 432,
+      "height": 744
+    },
+    "summaryCard": {
+      "x": 170,
+      "width": 644
+    },
+    "packagesSqueeze": 0,
+    "visibleTableHeaders": [
+      {
+        "text": "Name",
+        "width": 188.9
+      },
+      {
+        "text": "Ecosystem",
+        "width": 80.2
+      },
+      {
+        "text": "Deps",
+        "width": 44.1
+      }
+    ],
+    "smallestTapTarget": 44,
+    "smallestRowTarget": null
+  },
+  {
+    "state": "packages",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "overflowX": 0,
+    "pageHeight": 900,
+    "dialog": {
+      "width": 432,
+      "height": 744
+    },
+    "summaryCard": {
+      "x": 170,
+      "width": 644
+    },
+    "packagesSqueeze": 0,
+    "visibleTableHeaders": [
+      {
+        "text": "Name",
+        "width": 188.9
+      },
+      {
+        "text": "Ecosystem",
+        "width": 80.2
+      },
+      {
+        "text": "Deps",
+        "width": 44.1
+      },
+      {
+        "text": "Name",
+        "width": 210.6
+      },
+      {
+        "text": "Ecosystem",
+        "width": 95.2
+      },
+      {
+        "text": "Manifest",
+        "width": 92.2
+      }
+    ],
+    "smallestTapTarget": 44,
+    "smallestRowTarget": 35.6
+  }
+]
