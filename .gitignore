@@ -16,3 +16,4 @@ test-results/
 # Local Orca VM provider state (contains personal sandbox/org IDs)
 scripts/orca-vm/instabox-state.json
 scripts/orca-vm/luxor-state.json
+scripts/orca-vm/sandcovery-state.json
