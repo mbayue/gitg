@@ -59,11 +59,14 @@ Screenshots: `screens/graph-<project>-<theme>-<state>.png` (28 frames).
 
 Known notes, not fixed here:
 
-- On 390×844 with the sheet expanded the graph stage is about 200 px tall. The
-  ten most connected `mock/gitg` files are spread across the whole graph, so
-  focusing them still draws small nodes, and some labels overlap. Letting the
-  sheet cover the graph instead of shrinking it is a layout change for a
-  follow-up.
+- On 390×844, when the inspector, an Ask table or a FocusGraph answer opens the
+  sheet, the graph stage shrinks to about 200 px tall (the canvas drops from
+  1023×1039 to 1023×525 device pixels in `graph-mobile-*-measurements.json`).
+  The plain `sheet-expanded` and `sheet-peek` states keep the full 1023×1039
+  canvas, the same as the overview. The ten most connected
+  `mock/gitg` files are spread across the whole graph, so focusing them still
+  draws small nodes, and some labels overlap. Letting the sheet cover the
+  graph instead of shrinking it is a layout change for a follow-up.
 - At the default desktop rail width, the **Most connected files** table
   scrolls sideways to show its last column (Community).
 

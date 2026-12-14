@@ -28,7 +28,7 @@ Evidence:
 | Check | Desktop 1440x900 | Phone 390x844 |
 | --- | --- | --- |
 | Page horizontal overflow (`scrollWidth - clientWidth`) | 0 in all seven states | 0 in all seven states |
-| Panel position | docked at x 886, width 432, height 744; summary card x 170, width 644 — 24 px gap, no overlap | full sheet 390x844, equals the viewport |
+| Panel position | docked at x 886, width 432, height 744; summary card x 170, width 644 — 72 px gap (814 to 886), no overlap | full sheet 390x844, equals the viewport |
 | One-screen fit (document height ≤ viewport) | 900 = 900 in all states | page behind the sheet is 1433 px tall but body scroll is locked while the sheet is open; the sheet itself is 844 px and its feed scrolls inside |
 | Summary Packages table beside the panel | 3 visible columns (Name 188.9, Ecosystem 80.2, Deps 44.1); `scrollWidth - clientWidth` = 0; Path column hidden | 3 visible columns (Name 211.8, Ecosystem 80.2, Deps 32.1); path shown under the name; squeeze 0 |
 
