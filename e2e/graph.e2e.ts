@@ -278,12 +278,14 @@ test.describe('graph workspace', () => {
     const analysis = await analyzeMockRepository(request);
 
     await page.goto(`/analyses/${analysis.id}`);
+    await expect(page.getByRole('main', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     await expect(
       page.getByRole('navigation', { name: 'Workspace view' }).getByRole('link'),
     ).toHaveText(['Summary', 'Graph']);
 
     await page.getByRole('link', { name: 'Graph' }).click();
+    await expect(page.getByRole('main', { name: 'Graph workspace' })).toBeVisible();
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page.getByLabel('Search files, packages and folders').fill('App.tsx');
@@ -292,6 +294,7 @@ test.describe('graph workspace', () => {
 
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/analyses/${analysis.id}$`));
+    await expect(page.getByRole('main', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByTestId('sky')).toHaveCount(1);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(

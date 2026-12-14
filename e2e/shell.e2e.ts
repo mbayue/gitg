@@ -137,7 +137,7 @@ test.describe('analysis address', () => {
     await expect(
       page
         .getByRole('region', { name: 'Analysis progress' })
-        .or(page.getByRole('main', { name: 'Graph workspace' })),
+        .or(page.getByRole('main', { name: 'Analysis summary' })),
     ).toBeVisible();
   });
 

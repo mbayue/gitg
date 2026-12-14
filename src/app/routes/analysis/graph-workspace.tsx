@@ -485,7 +485,7 @@ export function GraphWorkspace({
 
   return (
     <main
-      aria-label="Graph workspace"
+      aria-label={activeView === 'summary' ? 'Analysis summary' : 'Graph workspace'}
       className={`wb-shell relative z-10 flex h-dvh w-full flex-col overflow-hidden text-[var(--wb-ink)] ${
         activeView === 'summary' ? 'bg-transparent' : 'bg-[var(--wb-bg)]'
       }`}
