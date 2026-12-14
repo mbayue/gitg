@@ -8,12 +8,13 @@ import {
 } from 'react';
 
 /**
- * Tracks whether the app shell renders the decorative dithered sky (`'sky'`,
- * used on entry, progress, stopped, unavailable, and 404 screens) or the
- * edge-to-edge architectural workbench (`'workbench'`, used once an analysis
- * is ready).
+ * Tracks whether the app shell renders the decorative dithered sky with the
+ * site header (`'sky'`, used on entry, progress, stopped, unavailable, and 404
+ * screens), the sky behind the workspace summary without the site header
+ * (`'summary'`), or the edge-to-edge architectural workbench with neither sky
+ * nor site header (`'workbench'`, used on the graph view).
  */
-export type ShellMode = 'sky' | 'workbench';
+export type ShellMode = 'sky' | 'summary' | 'workbench';
 
 interface ShellModeContextValue {
   readonly mode: ShellMode;

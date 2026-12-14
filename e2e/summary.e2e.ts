@@ -67,9 +67,8 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
-/** A completed analysis lands on the graph; the summary sits behind the switcher. */
+/** A completed analysis lands on the summary view by default. */
 async function openSummary(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Summary' }).click();
   await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 }
 

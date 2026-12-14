@@ -193,7 +193,7 @@ test.describe('node inspector', () => {
       if (outgoing.method() === 'POST' && url.pathname.endsWith('/ask')) askPosts += 1;
     });
 
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     expect(
       Number(await page.locator('[data-graph-nodes]').getAttribute('data-graph-nodes')),

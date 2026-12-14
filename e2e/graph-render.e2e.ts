@@ -92,7 +92,7 @@ test.describe('webgl render in both themes', () => {
       const analysis = await analyzeMockRepository(request);
       await page.goto('/');
       await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
-      await page.goto(`/analyses/${analysis.id}`);
+      await page.goto(`/analyses/${analysis.id}?view=graph`);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       const surface = page.locator('[data-graph-nodes]');
       await expect(surface).toBeVisible();

@@ -135,14 +135,14 @@ test.describe('graph workspace', () => {
   }, testInfo) => {
     const analysis = await analyzeMockRepository(request);
 
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     // The dark projects really run the workspace dark (system scheme, no saved choice).
     await expect(page.locator('html')).toHaveAttribute(
       'data-theme',
       testInfo.project.use.colorScheme === 'dark' ? 'dark' : 'light',
     );
 
-    // The completed analysis lands on the graph, with no sky backdrop.
+    // The graph view renders the live Sigma stage with no sky backdrop.
     const graphSurface = page.locator('[data-graph-nodes]');
     await expect(graphSurface).toBeVisible();
     await expect(page.getByTestId('sky')).toHaveCount(0);
@@ -264,7 +264,7 @@ test.describe('graph workspace', () => {
     await page.goto(`/analyses/${analysis.id}?view=summary`);
 
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    await expect(page.getByTestId('sky')).toHaveCount(0);
+    await expect(page.getByTestId('sky')).toHaveCount(1);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(
       'aria-current',
       'page',

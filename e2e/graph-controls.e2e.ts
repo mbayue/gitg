@@ -78,7 +78,7 @@ test.describe('graph controls', () => {
     const appKey = nodeKey(nodes, 'App.tsx');
     const surface = page.locator('[data-graph-nodes]');
 
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(surface).toBeVisible();
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
@@ -174,7 +174,7 @@ test.describe('graph controls', () => {
     });
     const surface = page.locator('[data-graph-nodes]');
 
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(surface).toBeVisible();
 
     await page.getByRole('button', { name: 'Color by complexity' }).click();

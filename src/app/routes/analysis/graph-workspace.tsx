@@ -39,7 +39,7 @@ import { SummaryPanel } from './summary-view';
 
 /**
  * The completed-analysis Workbench: full-viewport architectural workspace with
- * a unified top bar (`[ Graph | Summary ]` + theme switcher), crisp segmented
+ * a unified top bar (`[ Summary | Graph ]` + theme switcher), crisp segmented
  * graph controls, desktop resizable 65/35 split (with floating bottom-left
  * camera HUD), and a 390x844 mobile two-detent bottom sheet (`peek` /
  * `expanded`). Deterministic state lives in router search params; `Question`s
@@ -113,7 +113,7 @@ export function GraphWorkspace({
   readonly view: AnalysisView;
   readonly activeView: WorkspaceView;
 }): ReactNode {
-  useShellMode('workbench');
+  useShellMode(activeView === 'summary' ? 'summary' : 'workbench');
   const desktop = useDesktopLayout();
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
@@ -167,7 +167,7 @@ export function GraphWorkspace({
       void navigate({
         to: '/analyses/$analysisId',
         params: { analysisId: view.id },
-        search: (prev) => ({ ...prev, ...patch }),
+        search: (prev) => ({ ...prev, view: prev.view ?? 'graph', ...patch }),
         replace: true,
       });
     },
@@ -221,6 +221,7 @@ export function GraphWorkspace({
   // Escape returns to the full overview and collapses the mobile sheet. Keys
   // typed into a field (search, Ask input) or composing via an IME stay there.
   useEffect(() => {
+    if (activeView !== 'graph') return undefined;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.isComposing) return;
       if (isEditableTarget(event.target)) return;
@@ -230,7 +231,7 @@ export function GraphWorkspace({
     };
     globalThis.addEventListener('keydown', onKey);
     return () => globalThis.removeEventListener('keydown', onKey);
-  }, [selectNode, clearFocus]);
+  }, [activeView, selectNode, clearFocus]);
 
   const graphQuery = useQuery({
     queryKey: ['analysis-graph', view.id, epoch],
@@ -484,7 +485,9 @@ export function GraphWorkspace({
   return (
     <main
       aria-label="Graph workspace"
-      className="wb-shell relative flex h-dvh w-full flex-col overflow-hidden bg-[var(--wb-bg)] text-[var(--wb-ink)]"
+      className={`wb-shell relative z-10 flex h-dvh w-full flex-col overflow-hidden text-[var(--wb-ink)] ${
+        activeView === 'summary' ? 'bg-transparent' : 'bg-[var(--wb-bg)]'
+      }`}
     >
       <a
         href="#workbench-stage"
@@ -493,7 +496,13 @@ export function GraphWorkspace({
         Skip to main view
       </a>
 
-      <header className="shrink-0 border-b border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 py-1.5 sm:px-4">
+      <header
+        className={`shrink-0 border-b px-3 py-1.5 sm:px-4 ${
+          activeView === 'summary'
+            ? 'border-[var(--card-line)] bg-[var(--card)] backdrop-blur-md'
+            : 'border-[var(--wb-line)] bg-[var(--wb-panel)]'
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:flex-nowrap">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Link
@@ -533,13 +542,13 @@ export function GraphWorkspace({
               aria-label="Workspace view"
               className="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] p-0.5"
             >
-              <ViewLink view="graph" activeView={activeView} analysisId={view.id} label="Graph" />
               <ViewLink
                 view="summary"
                 activeView={activeView}
                 analysisId={view.id}
                 label="Summary"
               />
+              <ViewLink view="graph" activeView={activeView} analysisId={view.id} label="Graph" />
             </nav>
             <button
               type="button"

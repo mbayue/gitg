@@ -10,7 +10,6 @@ test.describe('type scale', () => {
   test('renders the summary title and counts at the display size', async ({ page, request }) => {
     const analysis = await analyzeMockRepository(request);
     await page.goto(`/analyses/${analysis.id}`);
-    await page.getByRole('link', { name: 'Summary' }).click();
     await expect(page.getByText('Files indexed')).toBeVisible();
 
     const sizes = await page.evaluate(() => {

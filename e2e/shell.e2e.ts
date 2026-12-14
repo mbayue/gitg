@@ -146,7 +146,7 @@ test.describe('analysis address', () => {
 
     await page.goto(`/analyses/${analysis.id}`);
 
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByRole('heading', { name: analysis.repository.fullName })).toBeVisible();
   });
 

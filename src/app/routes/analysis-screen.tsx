@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
-
+import type { WorkspaceView } from './analysis/graph-workspace';
 import { ProgressView } from './analysis/progress-view';
 import { StoppedView } from './analysis/stopped-view';
 
@@ -42,6 +42,30 @@ function WorkspaceLoadError(): ReactNode {
       </Card>
     </Screen>
   );
+}
+
+interface WorkspaceSearch {
+  readonly view?: WorkspaceView;
+  readonly node?: string;
+  readonly kinds?: string;
+  readonly classes?: string;
+  readonly colorBy?: 'community' | 'complexity';
+  readonly sizeBy?: 'imports' | 'complexity';
+}
+
+/** Shared graph links with graph-only params open Graph; bare URLs default to Summary. */
+function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
+  if (search.view !== undefined) return search.view;
+  if (
+    search.node !== undefined ||
+    search.kinds !== undefined ||
+    search.classes !== undefined ||
+    search.colorBy !== undefined ||
+    search.sizeBy !== undefined
+  ) {
+    return 'graph';
+  }
+  return 'summary';
 }
 
 /**
@@ -100,7 +124,7 @@ export function AnalysisScreen(): ReactNode {
             </Screen>
           }
         >
-          <GraphWorkspace view={view} activeView={search.view ?? 'graph'} />
+          <GraphWorkspace view={view} activeView={defaultWorkspaceView(search)} />
         </Suspense>
       </CatchBoundary>
     );

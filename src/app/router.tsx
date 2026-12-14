@@ -30,7 +30,7 @@ function ShellFrame(): ReactNode {
 
   return (
     <>
-      {mode === 'sky' && <SkyCanvas />}
+      {mode !== 'workbench' && <SkyCanvas />}
       {mode === 'sky' && <SiteHeader />}
       <Outlet />
     </>
