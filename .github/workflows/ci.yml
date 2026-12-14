@@ -18,7 +18,7 @@ concurrency:
 jobs:
   quality:
     name: Biome and typecheck
-    runs-on: ubuntu-latest
+    runs-on: sandcovery/2x4
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -46,7 +46,7 @@ jobs:
 
   test:
     name: Integration tests (Postgres + pgvector)
-    runs-on: ubuntu-latest
+    runs-on: sandcovery/4x8
     timeout-minutes: 15
     services:
       postgres:
@@ -89,7 +89,7 @@ jobs:
 
   e2e:
     name: Playwright e2e (desktop + mobile)
-    runs-on: ubuntu-latest
+    runs-on: sandcovery/4x8
     timeout-minutes: 20
     services:
       postgres:
