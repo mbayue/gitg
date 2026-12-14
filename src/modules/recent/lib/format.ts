@@ -6,8 +6,11 @@ import type { RepositoryListResponse } from '@/api/contracts';
  * Kept free of React so the formatting rules are testable on their own.
  */
 
-/** Rows requested per page: compact, and well inside the server's maximum of 100. */
-export const RECENT_PAGE_SIZE = 12;
+/**
+ * Rows requested per page: 6 gives 3 balanced 2-column rows on desktop, stays
+ * compact on mobile, and sits well inside the server's maximum of 100.
+ */
+export const RECENT_PAGE_SIZE = 6;
 
 const MONTHS = [
   'Jan',

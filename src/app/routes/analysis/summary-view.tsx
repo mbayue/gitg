@@ -3,6 +3,7 @@ import type { AnalysisView } from '@/api/contracts';
 import { Card } from '@/app/screen';
 import { useCredentialStore } from '@/modules/credential';
 import { CountUp, MotionTableBody, MotionTableRow } from '@/modules/motion';
+import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 import {
   formatCompletedAt,
   type SummaryDiagnosticRow,
@@ -14,9 +15,10 @@ import {
 /**
  * The summary tables of a completed analysis: stats, packages and
  * diagnostics, read only from the stored analysis. Shown full-width behind
- * the workspace `[ Graph | Summary ]` switcher; the graph view owns Ask.
+ * the workspace `[ Summary | Graph ]` switcher; the graph view owns Ask.
  */
 export function SummaryPanel({ view }: { readonly view: AnalysisView }): ReactNode {
+  useSkyLift(DEFAULT_SKY_LIFT);
   // Ask sends the question and a digest to a provider: never for private data.
   const hasToken = useCredentialStore((state) => state.hasToken);
   // Only the progress screen counts as watching: a result that finished after

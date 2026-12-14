@@ -158,7 +158,7 @@ test.describe('keyboard and focus', () => {
     request,
   }) => {
     const analysis = await analyzeMockRepository(request);
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
 
     const focused = await collectFocus(page, 10);
@@ -355,7 +355,7 @@ test.describe('layout and contrast', () => {
   }) => {
     const analysis = await analyzeMockRepository(request);
 
-    await eachTheme(page, `/analyses/${analysis.id}`, async (theme) => {
+    await eachTheme(page, `/analyses/${analysis.id}?view=graph`, async (theme) => {
       await expect(page.locator('[data-graph-nodes]')).toBeVisible();
       const ratios = await page.evaluate(() => {
         const parse = (value: string): [number, number, number, number] => {

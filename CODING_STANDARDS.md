@@ -81,7 +81,14 @@ the happy-path tests never reach. Review every new background path for these:
 - TanStack Query sets `isError` when a background refetch fails while data is
   still cached. Before swapping a working view for an error view, check
   `data === undefined` (or use `isRefetchError` / `isFetchNextPageError`) and
-  keep the cached view for a transient refetch failure.
+  keep the cached view for a transient refetch failure. When that cached view
+  hosts a live session (SSE or polling) that relies on `invalidateQueries` to
+  swap views, ensure the live session still enters its stopped/retry state if a
+  transient refetch failure leaves the view mounted.
+- When one mounted component switches between views via URL state
+  (`activeView`) while keeping TanStack Query data cached across views, effects
+  that write URL search params or bind view-specific keyboard shortcuts must
+  guard on `activeView`, not only on cached data.
 
 ## Module boundaries
 

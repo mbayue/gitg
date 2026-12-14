@@ -145,8 +145,10 @@ describe('toRecentRows', () => {
 });
 
 describe('page size', () => {
-  it('requests a compact first page well inside the server maximum', () => {
+  it('requests a compact, even first page well inside the server maximum', () => {
     expect(RECENT_PAGE_SIZE).toBeGreaterThan(0);
     expect(RECENT_PAGE_SIZE).toBeLessThanOrEqual(20);
+    expect(RECENT_PAGE_SIZE % 2).toBe(0);
+    expect(RECENT_PAGE_SIZE).toBe(6);
   });
 });

@@ -15,6 +15,7 @@ import { EntryScreen } from './routes/entry-screen';
 import { NotFoundScreen } from './routes/not-found-screen';
 import { ShellModeProvider, useShellModeValue } from './shell-mode';
 import { SiteHeader } from './site-header';
+import { workspaceSearchSchema } from './workspace-search';
 
 /**
  * Two screens: the entry screen at `/` and one analysis address that shows
@@ -30,7 +31,7 @@ function ShellFrame(): ReactNode {
 
   return (
     <>
-      {mode === 'sky' && <SkyCanvas />}
+      {mode !== 'workbench' && <SkyCanvas />}
       {mode === 'sky' && <SiteHeader />}
       <Outlet />
     </>
@@ -62,15 +63,6 @@ const entryRoute = createRoute({
   path: '/',
   validateSearch: entrySearchSchema,
   component: EntryScreen,
-});
-
-const workspaceSearchSchema = z.object({
-  view: z.enum(['graph', 'summary']).optional().catch(undefined),
-  node: z.string().optional().catch(undefined),
-  kinds: z.string().optional().catch(undefined),
-  classes: z.string().optional().catch(undefined),
-  colorBy: z.enum(['community', 'complexity']).optional().catch(undefined),
-  sizeBy: z.enum(['imports', 'complexity']).optional().catch(undefined),
 });
 
 const analysisRoute = createRoute({

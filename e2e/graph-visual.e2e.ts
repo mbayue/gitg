@@ -162,7 +162,7 @@ test('captures graph workspace screens and measurements', async ({ page, request
   for (const theme of THEMES) {
     await page.goto('/');
     await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     await page.waitForTimeout(1_500);

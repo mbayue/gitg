@@ -40,7 +40,7 @@ test.describe('client-side navigation', () => {
     request,
   }) => {
     const analysis = await analyzeMockRepository(request);
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     await markDocument(page);
 
@@ -52,7 +52,7 @@ test.describe('client-side navigation', () => {
 
   test('the logo returns home without a reload', async ({ page, request }) => {
     const analysis = await analyzeMockRepository(request);
-    await page.goto(`/analyses/${analysis.id}`);
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
     await markDocument(page);
 

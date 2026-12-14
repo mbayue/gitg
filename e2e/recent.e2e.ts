@@ -13,6 +13,9 @@ import { startAnalysis, waitForAnalysis } from './helpers';
 
 const DATABASE_URL = resolveTestDatabaseUrl();
 
+/** Matches `RECENT_PAGE_SIZE` in `src/modules/recent/lib/format.ts` without importing React in Playwright. */
+const RECENT_PAGE_SIZE = 6;
+
 /** Every fixture owner starts with this, so cleanup only ever touches our rows. */
 const SEED_PREFIX = `recent-${process.pid}-`;
 const SEED_OWNER = `${SEED_PREFIX}owner`;
@@ -133,8 +136,8 @@ test.describe('recently analyzed list', () => {
 
       await newerRow.click();
       await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
-      await expect(page.getByRole('main', { name: 'Graph workspace' })).toBeVisible();
-      await expect(page.getByText(`${SEED_OWNER}/${newer}`)).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: `${SEED_OWNER}/${newer}` })).toBeVisible();
 
       expect(startRequests).toEqual([]);
     } finally {
@@ -161,7 +164,7 @@ test.describe('recently analyzed list', () => {
     await row(list, 'mock/gitg').click();
 
     await expect(page).toHaveURL(new RegExp(`/analyses/${latest?.latestAnalysis.id}$`));
-    await expect(page.getByRole('main', { name: 'Graph workspace' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
   });
 
   test('shows a loading placeholder while the first page is in flight', async ({ page }) => {
@@ -228,7 +231,10 @@ test.describe('recently analyzed list', () => {
   test('follows the cursor with Show more', async ({ page }) => {
     const client = new Client({ connectionString: DATABASE_URL });
     await client.connect();
-    const names = Array.from({ length: 13 }, (_, index) => `${SEED_PREFIX}more-${index}`);
+    const names = Array.from(
+      { length: RECENT_PAGE_SIZE + 1 },
+      (_, index) => `${SEED_PREFIX}more-${index}`,
+    );
     const pageOwner = `${SEED_PREFIX}page`;
     try {
       for (const [index, name] of names.entries()) {
@@ -250,8 +256,8 @@ test.describe('recently analyzed list', () => {
       await page.goto('/');
       const list = page.getByRole('region', { name: 'Recently analyzed' });
       await expect(row(list, `${pageOwner}/${names[0]}`)).toBeVisible();
-      await expect(row(list, `${pageOwner}/${names[11]}`)).toBeVisible();
-      const lastRow = row(list, `${pageOwner}/${names[12]}`);
+      await expect(row(list, `${pageOwner}/${names[RECENT_PAGE_SIZE - 1]}`)).toBeVisible();
+      const lastRow = row(list, `${pageOwner}/${names[RECENT_PAGE_SIZE]}`);
       await expect(lastRow).toBeHidden();
 
       await page.getByRole('button', { name: 'Show more' }).click();
@@ -267,7 +273,10 @@ test.describe('recently analyzed list', () => {
   test('keeps the loaded rows and says so when a later page fails', async ({ page }) => {
     const client = new Client({ connectionString: DATABASE_URL });
     await client.connect();
-    const names = Array.from({ length: 13 }, (_, index) => `${SEED_PREFIX}fail-${index}`);
+    const names = Array.from(
+      { length: RECENT_PAGE_SIZE + 1 },
+      (_, index) => `${SEED_PREFIX}fail-${index}`,
+    );
     const pageOwner = `${SEED_PREFIX}failpage`;
     try {
       for (const [index, name] of names.entries()) {
