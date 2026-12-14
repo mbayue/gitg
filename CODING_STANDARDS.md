@@ -68,9 +68,16 @@ the happy-path tests never reach. Review every new background path for these:
   asserted value to its own label or row; assert a non-empty sample before an
   `every()`; match URLs on the exact pathname. A new regression test is shown
   failing against the old code before it is trusted.
+- A stubbed request that must stay in flight while the test asserts on it is
+  released by the test (a promise the test resolves), never by a timer; a
+  timer that is long enough locally expires early on a slower CI runner.
 
 ## Frontend data
 
+- An effect that creates a long-lived renderer or worker (Sigma, a layout
+  worker, a WebGL context) lists only the data it renders in its deps and
+  reads callback props through a ref. Callers pass inline arrows, so a
+  callback in the deps tears the renderer down and rebuilds it every render.
 - TanStack Query sets `isError` when a background refetch fails while data is
   still cached. Before swapping a working view for an error view, check
   `data === undefined` (or use `isRefetchError` / `isFetchNextPageError`) and

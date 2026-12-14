@@ -38,13 +38,28 @@ const RULES: readonly PatternRule[] = [
     allow: new Set<string>(),
     fix: 'an in-app <a href="/..."> reloads the SPA, drops the in-memory token and restarts the sky; use Link from @tanstack/react-router',
   },
+  {
+    name: 'no-tab-in-source',
+    glob: '**/*.{ts,tsx}',
+    pattern: /\t/,
+    // Both hold tabs inside template strings on purpose (heredoc and tar fixtures).
+    allow: new Set([
+      'scripts/orca-vm/luxor-base-snapshot.ts',
+      'server/modules/repositories/lib/mock-client.ts',
+    ]),
+    fix: 'Biome indents with spaces, so a literal tab usually means a PowerShell edit turned a backtick escape (`t) into a tab; restore the original text with a targeted edit tool, or write \\t inside strings',
+  },
 ];
+
+/** Third-party and build output trees that no rule scans. */
+const SKIPPED_ROOTS = ['node_modules/', 'dist/'];
 
 let failures = 0;
 
 for (const rule of RULES) {
   for await (const path of new Bun.Glob(rule.glob).scan({ cwd: '.' })) {
     const normalized = path.replaceAll('\\', '/');
+    if (SKIPPED_ROOTS.some((root) => normalized.startsWith(root))) continue;
     if (rule.allow.has(normalized) || normalized.includes('/tests/')) continue;
     const lines = (await Bun.file(normalized).text()).split('\n');
     lines.forEach((line, index) => {
