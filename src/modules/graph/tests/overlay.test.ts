@@ -8,6 +8,7 @@ import {
   complexityRange,
   complexitySize,
   defaultGraphFilter,
+  fileClassChipState,
   filterFromSearchParams,
   isEdgeVisible,
   isNodeVisible,
@@ -191,6 +192,24 @@ describe('folder and file-class filters', () => {
     expect(isNodeVisible(mustNode('file-low'), filter)).toBe(false);
     expect(isNodeVisible(mustNode('pkg-app'), filter)).toBe(false);
     expect(filter.edgeTypes.has('contains')).toBe(true);
+  });
+
+  it('file-class chips read pressed for every visible class, all of them by default', () => {
+    const all = defaultGraphFilter();
+    expect(fileClassChipState(all, 'source')).toEqual({ pressed: true, action: 'only' });
+    expect(fileClassChipState(all, 'test')).toEqual({ pressed: true, action: 'only' });
+
+    const sourceOnly = toggleFileClass(all, 'source');
+    expect(fileClassChipState(sourceOnly, 'source')).toEqual({ pressed: true, action: 'all' });
+    expect(fileClassChipState(sourceOnly, 'test')).toEqual({ pressed: false, action: 'show' });
+
+    const sourceAndTest = toggleFileClass(sourceOnly, 'test');
+    expect(fileClassChipState(sourceAndTest, 'test')).toEqual({ pressed: true, action: 'hide' });
+
+    // Removing the last picked class returns to every class, every chip pressed.
+    const backToAll = toggleFileClass(sourceOnly, 'source');
+    expect(backToAll.fileClasses.size).toBe(0);
+    expect(fileClassChipState(backToAll, 'doc').pressed).toBe(true);
   });
 });
 

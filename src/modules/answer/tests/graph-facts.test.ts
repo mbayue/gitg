@@ -110,6 +110,51 @@ describe('selectBlastRadiusRows', () => {
     });
     expect(selectBlastRadiusRows(null).missingTarget).toBe(false);
   });
+
+  it('credits a workspace import of a package to its index file, like the server', () => {
+    // `a.ts` imports the `packages/ui` package node, not `index.ts` itself
+    // (server/engines/graph/tests/graph-blast-radius.test.ts).
+    const workspace: ParsedGraph = {
+      analysisId: GRAPH_FIXTURE.analysisId,
+      sha: GRAPH_FIXTURE.sha,
+      truncated: false,
+      nodes: [
+        {
+          key: 'package:packages/ui',
+          attributes: { kind: 'package', path: 'packages/ui', label: 'ui' },
+        },
+        {
+          key: 'file:packages/ui/index.ts',
+          attributes: { kind: 'file', path: 'packages/ui/index.ts', label: 'index.ts' },
+        },
+        {
+          key: 'file:packages/app/a.ts',
+          attributes: { kind: 'file', path: 'packages/app/a.ts', label: 'a.ts' },
+        },
+      ],
+      edges: [
+        {
+          key: 'c1',
+          source: 'package:packages/ui',
+          target: 'file:packages/ui/index.ts',
+          attributes: { type: 'contains' },
+        },
+        {
+          key: 'i1',
+          source: 'file:packages/app/a.ts',
+          target: 'package:packages/ui',
+          attributes: { type: 'imports' },
+        },
+      ],
+    };
+
+    const result = selectBlastRadiusRows(workspace, 'packages/ui/index.ts');
+
+    expect(result.seed?.nodeId).toBe('file:packages/ui/index.ts');
+    expect(result.rows.map((row) => [row.nodeId, row.hop])).toEqual([
+      ['file:packages/app/a.ts', 1],
+    ]);
+  });
 });
 
 describe('selectCommunityRows', () => {

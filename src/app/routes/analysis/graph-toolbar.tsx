@@ -2,6 +2,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COMMUNITY_COLORS_BY_THEME,
   COMPLEXITY_COLOR_STOPS,
+  type FileClassChipAction,
+  fileClassChipState,
   GRAPH_FILE_CLASS_LABELS,
   GRAPH_FILE_CLASSES,
   type GraphColorBy,
@@ -46,6 +48,17 @@ const ACTION_BUTTON_CLASS =
   'inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)] disabled:cursor-not-allowed disabled:opacity-50';
 
 const SEARCH_LISTBOX_ID = 'graph-search-results';
+
+/**
+ * Chip hints for `fileClassChipState`: an empty class set shows every class,
+ * so in that state every chip is pressed and a click narrows to one class.
+ */
+const FILE_CLASS_HINTS: Record<FileClassChipAction, (label: string) => string> = {
+  only: (label) => `All file classes shown. Show only ${label} files`,
+  hide: (label) => `Hide ${label} files`,
+  show: (label) => `Show ${label} files too`,
+  all: () => 'Show every file class again',
+};
 
 function searchOptionId(index: number): string {
   return `${SEARCH_LISTBOX_ID}-${index}`;
@@ -163,7 +176,7 @@ export function GraphToolbar({
       <div className="flex items-center gap-1.5 lg:w-[230px] lg:shrink-0">
         <div ref={searchBoxRef} className="relative min-w-0 flex-1">
           <label className="sr-only" htmlFor="graph-search">
-            Search files and packages
+            Search files, packages and folders
           </label>
           {/* ARIA combobox: focus stays in the input while Arrow keys move the
               active option, which `aria-activedescendant` names for screen readers. */}
@@ -179,7 +192,7 @@ export function GraphToolbar({
             value={query}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Search files and packages…"
+            placeholder="Search files, packages and folders…"
             onChange={(event) => {
               setQuery(event.target.value);
               setHighlightedIndex(0);
@@ -305,17 +318,22 @@ export function GraphToolbar({
         </fieldset>
 
         <fieldset aria-label="File classes" className={TRACK_CLASS}>
-          {GRAPH_FILE_CLASSES.map((fileClass: GraphFileClass) => (
-            <button
-              key={fileClass}
-              type="button"
-              aria-pressed={filter.fileClasses.has(fileClass)}
-              onClick={() => onFilterChange(toggleFileClass(filter, fileClass))}
-              className={segmentClass(filter.fileClasses.has(fileClass))}
-            >
-              {GRAPH_FILE_CLASS_LABELS[fileClass]}
-            </button>
-          ))}
+          {GRAPH_FILE_CLASSES.map((fileClass: GraphFileClass) => {
+            const chip = fileClassChipState(filter, fileClass);
+            const label = GRAPH_FILE_CLASS_LABELS[fileClass];
+            return (
+              <button
+                key={fileClass}
+                type="button"
+                aria-pressed={chip.pressed}
+                title={FILE_CLASS_HINTS[chip.action](label)}
+                onClick={() => onFilterChange(toggleFileClass(filter, fileClass))}
+                className={segmentClass(chip.pressed)}
+              >
+                {label}
+              </button>
+            );
+          })}
         </fieldset>
 
         <div className="flex shrink-0 items-center gap-1.5">

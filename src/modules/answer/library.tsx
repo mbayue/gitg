@@ -1,4 +1,5 @@
 import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/react-lang';
+import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import { z } from 'zod';
 import { DependencyBreakdownView } from './breakdown';
 import { DiagnosticGroupsView } from './diagnostic-groups';
@@ -54,6 +55,17 @@ const selector = z
   .max(80)
   .optional()
   .describe('An exact name to filter by, copied from the question. The component reads the rows.');
+
+/**
+ * A file, folder or package path copied from the question. A deep path can
+ * be as long as the question it came from, so the cap is the question cap.
+ */
+const pathSelector = z
+  .string()
+  .min(1)
+  .max(MAX_QUESTION_LENGTH)
+  .optional()
+  .describe('An exact name or path copied from the question. The component reads the rows.');
 
 /** The schema is the rule; the renderer drops text that breaks it. */
 function readLabel(text: string): string | null {
@@ -289,7 +301,7 @@ export const FocusGraph = defineComponent({
         'isolated',
       ])
       .describe('Which slice of the graph to show.'),
-    target: selector.describe(
+    target: pathSelector.describe(
       'A file, package, folder or file-class name copied from the question. Required for blastRadius, package, folder and fileClass when the question names one; omit for hubs, community, diagnostics and isolated.',
     ),
     community: z
@@ -330,7 +342,7 @@ export const BlastRadiusTable = defineComponent({
   description:
     'Files impacted by one file, grouped by how many import hops away they are, read from the graph. Name the file copied from the question, or omit it to use the most connected file. Tapping a row flies the graph straight to that file.',
   props: z.object({
-    target: selector.describe('The file to measure impact from, copied from the question.'),
+    target: pathSelector.describe('The file to measure impact from, copied from the question.'),
     maxDepth: z
       .number()
       .int()

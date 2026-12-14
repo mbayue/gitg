@@ -89,7 +89,7 @@ test.describe('graph controls', () => {
     // Let the bounded worker settle so the flight target stands still.
     await page.waitForTimeout(2_000);
 
-    await page.getByLabel('Search files and packages').fill('App.tsx');
+    await page.getByLabel('Search files, packages and folders').fill('App.tsx');
     await page.getByRole('button', { name: /Fly to App\.tsx/ }).click();
     await expect(surface).toHaveAttribute('data-selected-node', appKey);
     await expect(page).toHaveURL(/node=/);

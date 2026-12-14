@@ -163,7 +163,7 @@ test.describe('keyboard and focus', () => {
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('← New analysis');
-    expect(names(focused).join(' | ')).toContain('Search files and packages');
+    expect(names(focused).join(' | ')).toContain('Search files, packages and folders');
     expectAllIndicated(focused);
   });
 });

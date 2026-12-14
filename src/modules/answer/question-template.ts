@@ -1,3 +1,4 @@
+import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import { z } from 'zod';
 import type { AnalysisView } from '@/api/contracts';
 import type { ParsedGraph } from '@/modules/graph';
@@ -34,7 +35,7 @@ export const questionTemplateSchema = z.object({
   target: z
     .string()
     .min(1)
-    .max(80)
+    .max(MAX_QUESTION_LENGTH)
     .optional()
     .describe(
       'A file, folder or package name copied from the question. Required for blast-radius and package-deps; omit it for every other kind.',
@@ -94,7 +95,10 @@ export function questionFor(kind: QuestionKind, targetLabel?: string): string {
  * Resolves a `package-deps` target against the stored packages first (the
  * analysis is authoritative for package names), then against package nodes
  * in the loaded graph. Returns the canonical label gitg should use, the same
- * `packageLabel` the package table rows show.
+ * `packageLabel` the package table rows show. A graph package node only
+ * resolves through the stored package whose `rootPath` is the node's path,
+ * so its label is never the server-computed node label; without one there
+ * is no chip.
  */
 function resolvePackageTarget(
   graph: ParsedGraph | null,
@@ -114,7 +118,8 @@ function resolvePackageTarget(
   if (graph === null) return undefined;
   const node = findGraphNode(graph, target);
   if (node === undefined || node.attributes.kind !== 'package') return undefined;
-  return node.attributes.label;
+  const stored = packages.find((pkg) => pkg.rootPath === node.attributes.path);
+  return stored === undefined ? undefined : packageLabel(stored);
 }
 
 /**

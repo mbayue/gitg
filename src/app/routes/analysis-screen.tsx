@@ -19,8 +19,10 @@ const GraphWorkspace = lazy(() =>
 
 /**
  * Shown when the workspace chunk fails to load (an old chunk deleted by a
- * deploy, or a dropped connection) or the workspace throws. `lazy` caches a
- * failed import, so only a full reload can fetch the chunk again.
+ * deploy, or a dropped connection) or the workspace throws while rendering
+ * (for example Sigma failing to get a WebGL context). The copy stays neutral
+ * because it covers every case. `lazy` caches a failed import, so only a full
+ * reload can fetch the chunk again.
  */
 function WorkspaceLoadError(): ReactNode {
   return (
@@ -28,7 +30,7 @@ function WorkspaceLoadError(): ReactNode {
       <Card>
         <h1 className="mb-2 text-display font-semibold">The workspace could not load</h1>
         <p className="mb-5 text-[var(--card-muted)]">
-          gitg may have been updated, or the connection dropped. Reload the page to try again.
+          Something went wrong loading the workspace. Reload the page to try again.
         </p>
         <Button
           type="button"

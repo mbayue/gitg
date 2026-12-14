@@ -77,6 +77,12 @@ describe('golden package and dependency programs', () => {
     expect(filterPackages(TABLE_VIEW.packages, { ecosystem: 'python' })).toEqual([]);
   });
 
+  it('matches nameContains against the label a row shows, path included for unnamed packages', () => {
+    expect(
+      filterPackages(TABLE_VIEW.packages, { nameContains: 'cmd/go' }).map(packageLabel),
+    ).toEqual(['cmd/go']);
+  });
+
   it('renders an explicit empty state when no package matches', () => {
     const html = render('root = Stack([rows])\nrows = PackageTable("rust", null, 5)');
 

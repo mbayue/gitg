@@ -65,7 +65,9 @@ export function filterPackages(
   const nameContains = (filter.nameContains ?? '').trim().toLowerCase();
   return (packages ?? []).filter((pkg) => {
     if (ecosystem !== '' && pkg.ecosystem.toLowerCase() !== ecosystem) return false;
-    if (nameContains !== '' && !(pkg.name ?? '').toLowerCase().includes(nameContains)) return false;
+    if (nameContains !== '' && !packageLabel(pkg).toLowerCase().includes(nameContains)) {
+      return false;
+    }
     return true;
   });
 }

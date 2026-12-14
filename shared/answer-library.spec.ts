@@ -377,7 +377,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
           target: {
             type: 'string',
             minLength: 1,
-            maxLength: 80,
+            maxLength: 300,
           },
           community: {
             type: 'integer',
@@ -419,7 +419,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
           target: {
             type: 'string',
             minLength: 1,
-            maxLength: 80,
+            maxLength: 300,
           },
           maxDepth: {
             type: 'integer',
@@ -482,7 +482,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
                 target: {
                   type: 'string',
                   minLength: 1,
-                  maxLength: 80,
+                  maxLength: 300,
                 },
               },
               required: ['kind'],

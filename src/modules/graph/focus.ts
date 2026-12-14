@@ -107,6 +107,13 @@ export function containedFileIds(graph: ParsedGraph, seedIds: readonly string[])
 /**
  * Reverse-`imports` hop depth from the seeds: every seed at hop 0, then each
  * file that directly (hop 1) or transitively imports them, depth-capped.
+ *
+ * Mirrors the server engine's `blastRadius` (`server/engines/graph`): Go and
+ * Java directory imports and workspace imports target a folder or package
+ * rather than a file, so reaching a file also credits the importers of every
+ * containment ancestor (folder, package or repo) that is itself an `imports`
+ * target. Those importers count as one hop from the file, and each ancestor
+ * expands once, so a popular folder is never rescanned per contained file.
  */
 export function blastRadiusHops(
   graph: ParsedGraph,
@@ -114,24 +121,56 @@ export function blastRadiusHops(
   maxDepth = Number.POSITIVE_INFINITY,
 ): Map<string, number> {
   const importers = new Map<string, string[]>();
+  const parents = new Map<string, string>();
   for (const edge of graph.edges) {
+    if (edge.attributes.type === 'contains') {
+      parents.set(edge.target, edge.source);
+      continue;
+    }
     if (edge.attributes.type !== 'imports') continue;
     const list = importers.get(edge.target) ?? [];
     list.push(edge.source);
     importers.set(edge.target, list);
   }
+  const fileIds = new Set(
+    graph.nodes.filter((node) => node.attributes.kind === 'file').map((node) => node.key),
+  );
+
+  /** Containment ancestors of one file that some `imports` edge targets. */
+  const importTargetAncestors = (fileId: string): string[] => {
+    const ancestors: string[] = [];
+    const seen = new Set<string>([fileId]);
+    let current = parents.get(fileId);
+    while (current !== undefined && !seen.has(current)) {
+      seen.add(current);
+      if (importers.has(current)) ancestors.push(current);
+      current = parents.get(current);
+    }
+    return ancestors;
+  };
+
   const hops = new Map<string, number>(seedIds.map((id) => [id, 0]));
+  const expanded = new Set<string>();
+  const creditImportersOf = (target: string, depth: number, next: string[]): void => {
+    if (expanded.has(target)) return;
+    expanded.add(target);
+    for (const importer of importers.get(target) ?? []) {
+      if (!hops.has(importer)) {
+        hops.set(importer, depth);
+        next.push(importer);
+      }
+    }
+  };
   let frontier = [...hops.keys()];
   let depth = 0;
   while (frontier.length > 0 && depth < maxDepth) {
     depth += 1;
     const next: string[] = [];
     for (const current of frontier) {
-      for (const importer of importers.get(current) ?? []) {
-        if (!hops.has(importer)) {
-          hops.set(importer, depth);
-          next.push(importer);
-        }
+      creditImportersOf(current, depth, next);
+      if (!fileIds.has(current)) continue;
+      for (const ancestor of importTargetAncestors(current)) {
+        creditImportersOf(ancestor, depth, next);
       }
     }
     frontier = next;
@@ -141,7 +180,8 @@ export function blastRadiusHops(
 
 /**
  * Blast radius of the seeds: the seeds plus every file that directly or
- * transitively imports them (reverse `imports` walk, depth-capped).
+ * transitively imports them, or a containing folder or package of them
+ * (see `blastRadiusHops`), depth-capped.
  */
 export function blastRadiusIds(
   graph: ParsedGraph,

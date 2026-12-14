@@ -78,6 +78,9 @@ export {
   complexityScoreOf,
   complexitySize,
   DEFAULT_OVERLAY,
+  type FileClassChipAction,
+  type FileClassChipState,
+  fileClassChipState,
   filterFromSearchParams,
   GRAPH_FILE_CLASS_LABELS,
   GRAPH_FILE_CLASSES,
@@ -101,4 +104,9 @@ export {
   toggleNodeKind,
   WORKSPACE_NODE_KINDS,
 } from './overlay';
+export {
+  type SelectionUrlSync,
+  selectionHydrationKey,
+  selectionUrlSync,
+} from './selection-sync';
 export { type GraphUiState, useGraphUiStore } from './store';

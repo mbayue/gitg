@@ -230,6 +230,30 @@ export function toggleFileClass(filter: GraphFilter, fileClass: GraphFileClass):
   return buildGraphFilter({ kinds: filter.nodeKinds, fileClasses: classes });
 }
 
+/** What clicking a file-class chip does next, so its hint can say so. */
+export type FileClassChipAction = 'only' | 'hide' | 'show' | 'all';
+
+export interface FileClassChipState {
+  /** True when files of this class are visible (an empty set shows every class). */
+  readonly pressed: boolean;
+  readonly action: FileClassChipAction;
+}
+
+/**
+ * The truthful pressed state and next action of one file-class chip under
+ * `toggleFileClass`. An empty class set means every class is shown, so every
+ * chip reads pressed and a click narrows to that class only; removing the
+ * last picked class returns to every class.
+ */
+export function fileClassChipState(
+  filter: GraphFilter,
+  fileClass: GraphFileClass,
+): FileClassChipState {
+  if (filter.fileClasses.size === 0) return { pressed: true, action: 'only' };
+  if (!filter.fileClasses.has(fileClass)) return { pressed: false, action: 'show' };
+  return { pressed: true, action: filter.fileClasses.size === 1 ? 'all' : 'hide' };
+}
+
 function searchRank(node: StoredGraphNode, query: string): number | null {
   const label = node.attributes.label.toLowerCase();
   const path = node.attributes.path.toLowerCase();

@@ -24,6 +24,8 @@ import {
   overlayFromSearchParams,
   parseGraphBody,
   resolveFocusGraph,
+  selectionHydrationKey,
+  selectionUrlSync,
   serializeFileClassesParam,
   serializeNodeKindsParam,
   useGraphUiStore,
@@ -49,6 +51,17 @@ export type SheetDetent = 'peek' | 'expanded';
 
 const HUD_BUTTON_CLASS =
   'inline-flex min-h-9 items-center rounded-[7px] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] disabled:cursor-not-allowed disabled:opacity-45';
+
+/** True for a text field, select or contenteditable host, where Escape belongs to the field. */
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  );
+}
 
 function useDesktopLayout(): boolean {
   const [desktop, setDesktop] = useState(
@@ -182,7 +195,8 @@ export function GraphWorkspace({
     // Keep the outgoing node marked applied: the navigate below lands
     // asynchronously, and the hydrate effect must not re-select it from the
     // stale URL param in between.
-    appliedNodeRef.current = urlNodeParam === undefined ? null : `${view.id}:${urlNodeParam}`;
+    appliedNodeRef.current =
+      urlNodeParam === undefined ? null : selectionHydrationKey(view.id, urlNodeParam);
     pendingHydrateRef.current = null;
     resetGraph();
     setSheetDetent('peek');
@@ -204,10 +218,12 @@ export function GraphWorkspace({
     return () => resetGraph();
   }, [resetGraph, view.id]);
 
-  // Escape returns to the full overview and collapses the mobile sheet.
+  // Escape returns to the full overview and collapses the mobile sheet. Keys
+  // typed into a field (search, Ask input) or composing via an IME stay there.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.isComposing) return;
+      if (isEditableTarget(event.target)) return;
       selectNode(null);
       clearFocus();
       setSheetDetent('peek');
@@ -239,7 +255,7 @@ export function GraphWorkspace({
   // sync effect (same commit, stale closure) cannot clear the incoming node.
   useEffect(() => {
     if (graph === null || urlNodeParam === undefined) return;
-    const key = `${view.id}:${urlNodeParam}`;
+    const key = selectionHydrationKey(view.id, urlNodeParam);
     if (appliedNodeRef.current === key) return;
     appliedNodeRef.current = key;
     if (byKey.has(urlNodeParam) && selectedNodeId !== urlNodeParam) {
@@ -250,20 +266,23 @@ export function GraphWorkspace({
 
   // Selection is the one store field mirrored into the URL (replace, so the
   // back button never replays every click). Runs only once the graph loaded.
+  // While a hydration for the current URL is pending the sync waits, even
+  // when a stale node is still selected (`selectionUrlSync` documents the
+  // A -> B sequence that would otherwise write A back).
   useEffect(() => {
     if (graph === null) return;
     const urlNode = urlNodeParam ?? null;
-    if (selectedNodeId === urlNode) {
+    const next = selectionUrlSync({
+      viewId: view.id,
+      selectedNodeId,
+      urlNodeId: urlNode,
+      pendingHydrateKey: pendingHydrateRef.current,
+    });
+    if (next === 'settled') {
       pendingHydrateRef.current = null;
       return;
     }
-    if (
-      selectedNodeId === null &&
-      urlNode !== null &&
-      pendingHydrateRef.current === `${view.id}:${urlNode}`
-    ) {
-      return;
-    }
+    if (next === 'wait') return;
     updateSearch({ node: selectedNodeId ?? undefined });
   }, [graph, selectedNodeId, urlNodeParam, view.id, updateSearch]);
 

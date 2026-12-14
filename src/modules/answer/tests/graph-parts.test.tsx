@@ -66,15 +66,26 @@ function factsWithSpies(): {
   return { facts, calls };
 }
 
+/** Each tappable graph row as `[path, first cell text]`, in rendered order. */
+function renderedRows(html: string): Array<readonly [string, string]> {
+  const rows: Array<readonly [string, string]> = [];
+  for (const match of html.matchAll(/<tr[^>]*aria-label="Select ([^"]+)"[^>]*>(.*?)<\/tr>/g)) {
+    const firstCell = /<td[^>]*>(.*?)<\/td>/.exec(match[2] ?? '')?.[1] ?? '';
+    rows.push([match[1] ?? '', firstCell.replace(/<[^>]+>/g, '')]);
+  }
+  return rows;
+}
+
 describe('the graph-backed tables', () => {
   it('renders HubFilesTable ranked by import degree from the graph', () => {
     const html = render('root = Stack([rows])\nrows = HubFilesTable()');
+    const paths = renderedRows(html).map(([path]) => path);
 
     expect(html).toContain('Most connected files');
-    expect(html).toContain('a.ts');
-    expect(html).toContain('Select src/a.ts');
-    // a.ts is imported by 2 files and imports none.
-    expect(html).toContain('src/a.ts');
+    // a.ts and b.ts both have degree 2; a.ts has more imports in, so it ranks first.
+    expect(paths[0]).toBe('src/a.ts');
+    expect(paths.indexOf('src/a.ts')).toBeLessThan(paths.indexOf('src/b.ts'));
+    expect(paths).toEqual(selectHubFiles(GRAPH_FIXTURE).map((row) => row.path));
   });
 
   it('filters HubFilesTable by file class from the graph', () => {
@@ -88,9 +99,12 @@ describe('the graph-backed tables', () => {
     const html = render('root = Stack([rows])\nrows = BlastRadiusTable("src/a.ts")');
 
     expect(html).toContain('Blast radius of a.ts');
-    expect(html).toContain('b.ts');
-    expect(html).toContain('c.ts');
-    expect(html).toContain('Select src/c.ts');
+    // b.ts and the test import a.ts directly (hop 1); c.ts imports b.ts (hop 2).
+    expect(renderedRows(html)).toEqual([
+      ['src/b.ts', '1'],
+      ['src/a.test.ts', '1'],
+      ['src/c.ts', '2'],
+    ]);
   });
 
   it('renders a calm fallback for a blast target that matches nothing', () => {
@@ -125,15 +139,26 @@ describe('the graph-backed tables', () => {
 
 describe('FocusGraph stage direction rendering', () => {
   it('renders nothing on a hit for hubs, blast radius and community', () => {
-    for (const program of [
-      'root = Stack([f, t])\nf = FocusGraph("hubs")\nt = Heading("Hubs")',
-      'root = Stack([f, t])\nf = FocusGraph("blastRadius", "src/a.ts")\nt = Heading("Impact")',
-      'root = Stack([f, t])\nf = FocusGraph("community", null, 1)\nt = Heading("Cluster")',
-      'root = Stack([f, t])\nf = FocusGraph("diagnostics")\nt = Heading("Problems")',
-    ]) {
-      const html = render(program);
-      expect(html).toContain('</h3>');
-      expect(html).not.toContain(NO_MATCHING_NODES);
+    for (const [program, without] of [
+      [
+        'root = Stack([f, t])\nf = FocusGraph("hubs")\nt = Heading("Hubs")',
+        'root = Stack([t])\nt = Heading("Hubs")',
+      ],
+      [
+        'root = Stack([f, t])\nf = FocusGraph("blastRadius", "src/a.ts")\nt = Heading("Impact")',
+        'root = Stack([t])\nt = Heading("Impact")',
+      ],
+      [
+        'root = Stack([f, t])\nf = FocusGraph("community", null, 1)\nt = Heading("Cluster")',
+        'root = Stack([t])\nt = Heading("Cluster")',
+      ],
+      [
+        'root = Stack([f, t])\nf = FocusGraph("diagnostics")\nt = Heading("Problems")',
+        'root = Stack([t])\nt = Heading("Problems")',
+      ],
+    ] as const) {
+      // A hit adds no markup: the program renders exactly as it would without FocusGraph.
+      expect(render(program)).toBe(render(without));
     }
   });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import {
   needsTarget,
   QUESTION_KINDS,
@@ -94,12 +95,56 @@ describe('resolving a template against the graph and analysis', () => {
     }
   });
 
-  it('falls back to graph package nodes when the analysis lists none', () => {
+  it('resolves a graph package node through the stored package at its root path', () => {
+    // `web` names the graph node (label `web`, path `apps/web`) but no stored
+    // package label, so the chip uses the stored package's own label.
+    const view = analysis({
+      packages: [
+        {
+          ecosystem: 'npm',
+          manager: 'npm',
+          name: '@acme/site',
+          rootPath: 'apps/web',
+          manifestPath: 'apps/web/package.json',
+        },
+      ],
+    });
+    const asked = resolveQuestions(GRAPH_FIXTURE, view, [{ kind: 'package-deps', target: 'web' }]);
+
+    expect(asked).toEqual([
+      { kind: 'package-deps', target: '@acme/site', label: 'What does @acme/site depend on?' },
+    ]);
+  });
+
+  it('drops a graph package node that no stored package backs', () => {
     const asked = resolveQuestions(GRAPH_FIXTURE, analysis({ packages: null }), [
       { kind: 'package-deps', target: 'web' },
     ]);
 
-    expect(asked[0]?.target).toBe('web');
+    expect(asked).toEqual([]);
+  });
+
+  it('accepts a target as long as the question it was copied from', () => {
+    const deep = `${'deep/'.repeat(30)}file.ts`;
+    const graph = {
+      ...GRAPH_FIXTURE,
+      nodes: [
+        ...GRAPH_FIXTURE.nodes,
+        { key: 'file-deep', attributes: { kind: 'file' as const, path: deep, label: 'file.ts' } },
+      ],
+    };
+
+    expect(deep.length).toBeGreaterThan(80);
+    expect(
+      resolveQuestions(graph, VIEW_WITH_PACKAGE, [{ kind: 'blast-radius', target: deep }]),
+    ).toEqual([
+      { kind: 'blast-radius', target: deep, label: 'What is the blast radius of file.ts?' },
+    ]);
+    expect(
+      resolveQuestions(graph, VIEW_WITH_PACKAGE, [
+        { kind: 'blast-radius', target: 'x'.repeat(MAX_QUESTION_LENGTH + 1) },
+      ]),
+    ).toEqual([]);
   });
 
   it('drops a package-deps target that is a file, not a package', () => {
