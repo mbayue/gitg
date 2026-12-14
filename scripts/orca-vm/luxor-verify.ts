@@ -6,9 +6,10 @@
  *
  * Commit first: the VM receives the committed branch as a git bundle, so
  * nothing is pushed. It runs `bun run check` and `bun run test:e2e` on the
- * prepared snapshot (Postgres, Bun, Chromium), downloads the logs and any
- * Playwright `test-results/` to `$TEMP/gitg-luxor-verify/<stamp>/`, closes
- * the session and exits non-zero when a step failed.
+ * prepared snapshot (Postgres, Bun, Chromium), downloads `check.log`,
+ * `e2e.log` and, when Playwright failed, `test-results.tgz` (extract it with
+ * `tar -xzf`) to `$TEMP/gitg-luxor-verify/<stamp>/`, closes the session and
+ * exits non-zero when a step failed.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,6 +20,7 @@ import {
   execInSession,
   logVm,
   prepareLuxorSshTarget,
+  quoteBashSingle,
   readLuxorState,
 } from './luxor-common.ts';
 
@@ -48,11 +50,13 @@ logVm(`Bundled ${branch} at ${git(['rev-parse', '--short', 'HEAD'])}`);
 
 const state = readLuxorState();
 const projectRoot = state.projectRoot;
+const qRoot = quoteBashSingle(projectRoot);
+const qRefspec = quoteBashSingle(`${branch}:verify-branch`);
 const ENV = `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 export DATABASE_URL="postgres://gitg:gitg@localhost:5432/gitg"
 export TEST_DATABASE_URL="postgres://gitg:gitg@localhost:5432/gitg_test"
 export POSTGRES_PORT="5432"
-cd '${projectRoot}'`;
+cd ${qRoot}`;
 
 const { publicKey } = ensureLocalSshKeypair();
 const sandbox = createLuxorClient();
@@ -123,7 +127,7 @@ try {
       session,
       `set -euo pipefail
 ${ENV}
-git fetch /tmp/branch.bundle '${branch}:verify-branch'
+git fetch /tmp/branch.bundle ${qRefspec}
 git checkout -f verify-branch
 git clean -fd
 git log -1 --oneline
@@ -154,7 +158,7 @@ bun run db:migrate`,
       `set -uo pipefail
 mkdir -p /tmp/out
 cp /tmp/check.log /tmp/e2e.log /tmp/out/ 2>/dev/null || true
-cd '${projectRoot}' && if [ -d test-results ]; then tar -czf /tmp/out/test-results.tgz test-results; fi`,
+cd ${qRoot} && if [ -d test-results ]; then tar -czf /tmp/out/test-results.tgz test-results; fi`,
       120_000,
     );
     const download = Bun.spawnSync([...sshArgs, 'tar -C /tmp/out -cf - .'], {
@@ -164,9 +168,16 @@ cd '${projectRoot}' && if [ -d test-results ]; then tar -czf /tmp/out/test-resul
     if (download.exitCode === 0) {
       const tarPath = join(workDir, 'out.tar');
       await Bun.write(tarPath, download.stdout);
-      Bun.spawnSync(['tar', '-xf', tarPath, '-C', workDir]);
+      const untar = Bun.spawnSync(['tar', '-xf', tarPath, '-C', workDir], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
       rmSync(tarPath, { force: true });
-      logVm(`Logs saved to ${workDir}`);
+      if (untar.exitCode === 0) {
+        logVm(`Logs saved to ${workDir}`);
+      } else {
+        logVm(`Log extraction failed: ${new TextDecoder().decode(untar.stderr)}`);
+      }
     } else {
       logVm(`Log download failed: ${new TextDecoder().decode(download.stderr)}`);
     }

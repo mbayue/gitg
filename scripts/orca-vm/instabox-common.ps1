@@ -361,18 +361,27 @@ function Ensure-PerBoxIdentityFile {
   $certDir = Split-Path -Parent $CertFilePath
   $aliasPath = Join-Path $certDir $SandboxId
   $needsCopy = (-not (Test-Path -LiteralPath $aliasPath)) -or (
+    (Get-Item -LiteralPath $aliasPath).Length -eq 0
+  ) -or (
     (Get-Item -LiteralPath $SourceKeyPath).LastWriteTimeUtc -gt (Get-Item -LiteralPath $aliasPath).LastWriteTimeUtc
   )
 
   if ($needsCopy) {
-    # Create (or truncate) an empty alias and apply the source key's ACL before
-    # any key bytes land in it, so the key is never readable under the
-    # directory's inherited permissions. Writing to the existing file keeps
-    # that ACL.
-    [System.IO.File]::WriteAllBytes($aliasPath, [byte[]]::new(0))
-    $acl = Get-Acl -LiteralPath $SourceKeyPath
-    $null = Set-Acl -LiteralPath $aliasPath -AclObject $acl
-    [System.IO.File]::WriteAllBytes($aliasPath, [System.IO.File]::ReadAllBytes($SourceKeyPath))
+    # Write a temp file in the same directory, apply the source key's ACL
+    # before any key bytes land in it (so the key is never readable under the
+    # directory's inherited permissions), then move it over the alias. A
+    # failure leaves no empty or half-written alias for the staleness check
+    # to accept on the next run.
+    $tempPath = "$aliasPath.tmp-$PID"
+    try {
+      [System.IO.File]::WriteAllBytes($tempPath, [byte[]]::new(0))
+      $acl = Get-Acl -LiteralPath $SourceKeyPath
+      $null = Set-Acl -LiteralPath $tempPath -AclObject $acl
+      [System.IO.File]::WriteAllBytes($tempPath, [System.IO.File]::ReadAllBytes($SourceKeyPath))
+      Move-Item -LiteralPath $tempPath -Destination $aliasPath -Force
+    } finally {
+      if (Test-Path -LiteralPath $tempPath) { Remove-Item -LiteralPath $tempPath -Force }
+    }
   }
 
   return $aliasPath
