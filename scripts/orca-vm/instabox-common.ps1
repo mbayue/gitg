@@ -365,9 +365,14 @@ function Ensure-PerBoxIdentityFile {
   )
 
   if ($needsCopy) {
-    [System.IO.File]::Copy($SourceKeyPath, $aliasPath, $true)
+    # Create (or truncate) an empty alias and apply the source key's ACL before
+    # any key bytes land in it, so the key is never readable under the
+    # directory's inherited permissions. Writing to the existing file keeps
+    # that ACL.
+    [System.IO.File]::WriteAllBytes($aliasPath, [byte[]]::new(0))
     $acl = Get-Acl -LiteralPath $SourceKeyPath
     $null = Set-Acl -LiteralPath $aliasPath -AclObject $acl
+    [System.IO.File]::WriteAllBytes($aliasPath, [System.IO.File]::ReadAllBytes($SourceKeyPath))
   }
 
   return $aliasPath

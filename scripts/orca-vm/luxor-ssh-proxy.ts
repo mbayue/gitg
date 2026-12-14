@@ -1,10 +1,11 @@
-import { createLuxorClient, logVm } from './luxor-common.ts';
+import { assertSafeSessionId, createLuxorClient, logVm } from './luxor-common.ts';
 
-const sessionId = process.argv[2]?.trim();
-if (!sessionId) {
+const rawSessionId = process.argv[2]?.trim();
+if (!rawSessionId) {
   logVm('Usage: bun luxor-ssh-proxy.ts <sessionId>');
   process.exit(1);
 }
+const sessionId = assertSafeSessionId(rawSessionId);
 
 const sandbox = createLuxorClient();
 const conn = await sandbox.ssh(sessionId);

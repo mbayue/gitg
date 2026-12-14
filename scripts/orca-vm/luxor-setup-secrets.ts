@@ -109,23 +109,49 @@ try {
       'Token Harbor API key for omp',
     );
 
+    // Luxor rules match `pathPrefix` only (no exact-path form), so every prefix
+    // ends at a path segment boundary to keep sibling repos (`mbayue/gitg2`) out.
     const rules: SecretRequestRule[] = [
       {
+        // Git smart HTTP for the `.git` clone URL (`state.repoUrl`):
+        // GET `/info/refs`, POST `/git-upload-pack` and `/git-receive-pack`.
+        // This credential can push, force-push and delete refs; ref protection
+        // relies on GitHub branch rules for `main`, not on this policy.
         origin: 'https://github.com',
         methods: ['GET', 'POST'],
-        pathPrefix: '/mbayue/gitg',
+        pathPrefix: '/mbayue/gitg.git/',
         header: 'Authorization',
         secrets: ['GH_GIT_BASIC'],
       },
       {
+        // API reads for this repo only.
         origin: 'https://api.github.com',
-        // Read and create only (issues, PRs, comments). No PUT/PATCH/DELETE, so a
-        // sandbox agent cannot merge PRs, change settings, or delete refs.
-        methods: ['GET', 'HEAD', 'POST'],
-        pathPrefix: '/repos/mbayue/gitg',
+        methods: ['GET', 'HEAD'],
+        pathPrefix: '/repos/mbayue/gitg/',
         header: 'Authorization',
         secrets: ['GH_TOKEN'],
       },
+      {
+        // Issue and issue-comment creation (`/issues`, `/issues/{n}/comments`).
+        // Prefix matching also admits other POSTs under `/issues/` (labels).
+        origin: 'https://api.github.com',
+        methods: ['POST'],
+        pathPrefix: '/repos/mbayue/gitg/issues',
+        header: 'Authorization',
+        secrets: ['GH_TOKEN'],
+      },
+      {
+        // PR creation and PR review comments (`/pulls`, `/pulls/{n}/comments`).
+        // Prefix matching also admits other POSTs under `/pulls/` (reviews).
+        origin: 'https://api.github.com',
+        methods: ['POST'],
+        pathPrefix: '/repos/mbayue/gitg/pulls',
+        header: 'Authorization',
+        secrets: ['GH_TOKEN'],
+      },
+      // Not credentialed on the API: PUT/PATCH/DELETE (merge, settings, ref
+      // deletion) and every POST outside `/issues` and `/pulls` (for example
+      // workflow dispatches).
       {
         origin: 'https://tokenharbor.ai',
         methods: ['GET', 'POST'],
