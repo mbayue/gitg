@@ -61,9 +61,11 @@ export function registerAnalysisGraphRoute<const App extends AnyElysia>(
         'x-request-id': requestId,
         vary,
         etag,
-        // Immutable public snapshots cache forever; a token-bearing response
-        // is never stored by a shared cache.
-        'cache-control': hasToken ? 'private, no-store' : 'public, max-age=31536000, immutable',
+        // A public snapshot never changes, but its repository can turn
+        // private, so caches must revalidate (cheap 304 via the ETag) and the
+        // scope check runs on every read. A token-bearing response is never
+        // stored by a shared cache.
+        'cache-control': hasToken ? 'private, no-store' : 'public, no-cache',
       };
 
       if (matchesEtag(request.headers.get('if-none-match'), etag)) {
@@ -92,7 +94,7 @@ export function registerAnalysisGraphRoute<const App extends AnyElysia>(
       detail: {
         summary: 'Fetch the graph of one analysis',
         description:
-          'Serves the stored graph snapshot by immutable analysis id, without resolving any live ref. The body deliberately omits the `{ data, meta }` envelope so the stored gzip bytes can be served without parsing: with `Accept-Encoding: gzip` the exact stored bytes are returned; otherwise they are gunzipped once. `Vary: Accept-Encoding, x-github-token`, an analysis-derived `ETag` and `If-None-Match`/304 are supported. Anonymous responses send `Cache-Control: public, max-age=31536000, immutable`; a token-bearing response sends `private, no-store`. Reads check the stored scope, never GitHub.',
+          'Serves the stored graph snapshot by immutable analysis id, without resolving any live ref. The body deliberately omits the `{ data, meta }` envelope so the stored gzip bytes can be served without parsing: with `Accept-Encoding: gzip` the exact stored bytes are returned; otherwise they are gunzipped once. `Vary: Accept-Encoding, x-github-token`, an analysis-derived `ETag` and `If-None-Match`/304 are supported. Anonymous responses send `Cache-Control: public, no-cache`, so every reuse revalidates against the scope check; a token-bearing response sends `private, no-store`. Reads check the stored scope, never GitHub.',
         tags: ['analyses'],
         responses: analysisGraphResponses,
       },

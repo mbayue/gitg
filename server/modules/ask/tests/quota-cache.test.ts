@@ -282,13 +282,13 @@ describe('Ask per-IP quota', () => {
     expect(model.doStreamCalls).toHaveLength(11);
   });
 
-  it('answers the sixty-first ask in an hour with 429', async () => {
+  it('answers the twenty-first ask in an hour with 429', async () => {
     let nowMs = Date.parse('2026-12-12T10:00:00.000Z');
     const model = fakeModel();
     const app = await appOf(wiredApp({ model, now: () => nowMs }));
     const client = { 'x-forwarded-for': '198.51.100.9' };
 
-    for (let minute = 0; minute < 6; minute += 1) {
+    for (let minute = 0; minute < 2; minute += 1) {
       for (let index = 0; index < 10; index += 1) {
         const response = await app.handle(
           askRequest(`hour ${minute}-${index}`, { headers: client }),
@@ -299,11 +299,34 @@ describe('Ask per-IP quota', () => {
       nowMs += 61_000;
     }
 
-    const limited = await app.handle(askRequest('hour 6-0', { headers: client }));
+    const limited = await app.handle(askRequest('hour 2-0', { headers: client }));
 
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(model.doStreamCalls).toHaveLength(20);
+  }, 15_000);
+
+  it('keeps one client under the shared daily cap of eighty', async () => {
+    let nowMs = Date.parse('2026-12-12T00:00:00.000Z');
+    const model = fakeModel();
+    const app = await appOf(wiredApp({ model, now: () => nowMs }));
+    const client = { 'x-forwarded-for': '198.51.100.10' };
+
+    // Spend the per-IP budget for three hours at the fastest allowed pace.
+    for (let hour = 0; hour < 3; hour += 1) {
+      for (let index = 0; index < 25; index += 1) {
+        await (await app.handle(askRequest(`pace ${hour}-${index}`, { headers: client }))).text();
+        nowMs += 61_000;
+      }
+      nowMs = Date.parse('2026-12-12T00:00:00.000Z') + (hour + 1) * 3_600_000 + 1_000;
+    }
+
     expect(model.doStreamCalls).toHaveLength(60);
+    // Another client still gets an answer the same day.
+    const other = await app.handle(
+      askRequest('another client', { headers: { 'x-forwarded-for': '198.51.100.11' } }),
+    );
+    expect(other.status).toBe(200);
   }, 15_000);
 });
 
@@ -374,6 +397,21 @@ describe('Ask answer cache', () => {
     nowMs += 1_500;
     await (await app.handle(askRequest('How many files?'))).text();
 
+    expect(model.doStreamCalls).toHaveLength(2);
+  });
+
+  it('keeps a production answer cached for a day, not ten minutes', async () => {
+    let nowMs = Date.parse('2026-12-12T10:00:00.000Z');
+    const model = fakeModel();
+    const app = await appOf(wiredApp({ model, now: () => nowMs }));
+
+    await (await app.handle(askRequest('How many files?'))).text();
+    nowMs += 23 * 60 * 60 * 1000;
+    await (await app.handle(askRequest('How many files?'))).text();
+    expect(model.doStreamCalls).toHaveLength(1);
+
+    nowMs += 60 * 60 * 1000 + 1_000;
+    await (await app.handle(askRequest('How many files?'))).text();
     expect(model.doStreamCalls).toHaveLength(2);
   });
 
@@ -477,6 +515,79 @@ describe('Ask per-request limits', () => {
     expect(retry.status).toBe(200);
     expect(await retry.text()).toBe(PROGRAM);
     expect(model.doStreamCalls).toHaveLength(2);
+  });
+
+  it('streams a shared generation to a joiner chunk by chunk before it finishes', async () => {
+    const second = Promise.withResolvers<void>();
+    const last = Promise.withResolvers<void>();
+    let finished = false;
+    const model = new MockLanguageModelV3({
+      modelId: 'fake-answer',
+      doStream: async () => ({
+        stream: new ReadableStream<StreamPart>({
+          async start(controller) {
+            controller.enqueue({ type: 'text-start', id: 'answer' });
+            controller.enqueue({
+              type: 'text-delta',
+              id: 'answer',
+              delta: 'root = Stack([total])\n',
+            });
+            await second.promise;
+            controller.enqueue({ type: 'text-delta', id: 'answer', delta: 'total = ' });
+            await last.promise;
+            controller.enqueue({ type: 'text-delta', id: 'answer', delta: 'Stat("files")' });
+            controller.enqueue({ type: 'text-end', id: 'answer' });
+            controller.enqueue({
+              type: 'finish',
+              finishReason: { unified: 'stop', raw: 'stop' },
+              usage: {
+                inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 5, text: 5, reasoning: 0 },
+              },
+            });
+            finished = true;
+            controller.close();
+          },
+        }),
+        warnings: [],
+      }),
+    });
+    const app = await appOf(makeApp(makeService({ model })));
+
+    const leader = await app.handle(askRequest('How many files?'));
+    const joiner = await app.handle(askRequest('How many files?'));
+    expect(leader.status).toBe(200);
+    expect(joiner.status).toBe(200);
+    const leaderText = leader.text();
+
+    const reader = joiner.body?.getReader();
+    if (reader === undefined) throw new Error('the joiner response has no body');
+    const decoder = new TextDecoder();
+    const received: string[] = [];
+    const readChunk = async (): Promise<string | null> => {
+      const next = await reader.read();
+      if (next.done) return null;
+      const text = decoder.decode(next.value);
+      received.push(text);
+      return text;
+    };
+
+    // The joiner replays the buffered first chunk, then follows a live one
+    // while the provider still holds back the rest of the answer.
+    expect(await readChunk()).toBe('root = Stack([total])\n');
+    second.resolve();
+    expect(await readChunk()).toBe('total = ');
+    expect(finished).toBe(false);
+
+    last.resolve();
+    while ((await readChunk()) !== null) {
+      // Drain the rest of the joiner's stream.
+    }
+
+    expect(received.length).toBeGreaterThan(2);
+    expect(received.join('')).toBe(PROGRAM);
+    expect(await leaderText).toBe(PROGRAM);
+    expect(model.doStreamCalls).toHaveLength(1);
   });
 
   it('keeps a shared generation alive for a joiner when the leader disconnects', async () => {

@@ -11,7 +11,10 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { answerLibrary, answerPromptOptions } from '../src/modules/answer';
 
-const OUTPUT = join(import.meta.dir, '..', 'shared', 'answer-library.spec.ts');
+const ROOT = join(import.meta.dir, '..');
+const OUTPUT = join(ROOT, 'shared', 'answer-library.spec.ts');
+/** The repo's own Biome, run by Bun so no global install or `node` is needed. */
+const BIOME = join(ROOT, 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
 
 const spec = {
   ...answerLibrary.toSpec(),
@@ -31,4 +34,16 @@ export const answerLibrarySpec: AnswerLibrarySpec = ${JSON.stringify(spec, null,
 `;
 
 await writeFile(OUTPUT, source, 'utf8');
+
+// `JSON.stringify` output is not in the repo's Biome style (quotes, keys,
+// line width), so format the file with the repo config before finishing.
+const format = Bun.spawnSync([process.execPath, BIOME, 'format', '--write', OUTPUT], {
+  cwd: ROOT,
+  stdout: 'inherit',
+  stderr: 'inherit',
+});
+if (format.exitCode !== 0) {
+  throw new Error(`Biome could not format ${OUTPUT} (exit code ${format.exitCode}).`);
+}
+
 process.stdout.write(`Wrote ${OUTPUT}\n`);

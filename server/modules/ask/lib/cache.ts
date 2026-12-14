@@ -15,7 +15,15 @@ export interface AskCacheOptions {
 }
 
 const DEFAULT_MAX_ENTRIES = 500;
+/** Short library default; the composition root passes {@link ASK_CACHE_TTL_MS}. */
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Production TTL, set by `server/app.ts`: a finished answer lives for 24 hours
+ * so starters warmed by `scripts/warm-ask.ts` still save provider calls and
+ * quota for visitors who arrive later. `maxEntries` keeps the cache bounded.
+ */
+export const ASK_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface Entry {
   readonly value: string;

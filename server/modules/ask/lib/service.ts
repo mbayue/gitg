@@ -114,8 +114,125 @@ interface Generation {
   readonly fail: (error: unknown) => void;
 }
 
+type FeedState = 'open' | 'done' | 'failed';
+
+/**
+ * The text of one shared generation as it streams. The leader's provider reads
+ * push every delta here, so a joiner replays the chunks buffered so far and
+ * then follows live ones until the generation settles. The buffer holds at
+ * most one answer (`ASK_MAX_OUTPUT_TOKENS`) per in-flight entry.
+ */
+interface TextFeed {
+  readonly chunks: readonly string[];
+  /** Resolves on the first chunk (or a chunk-less finish); rejects on a failure before it. */
+  readonly first: Promise<void>;
+  state(): FeedState;
+  error(): unknown;
+  /** Settles on the next push, finish or failure. */
+  next(): Promise<void>;
+  push(text: string): void;
+  finish(): void;
+  fail(error: unknown): void;
+}
+
+function createTextFeed(): TextFeed {
+  const chunks: string[] = [];
+  const first = Promise.withResolvers<void>();
+  first.promise.catch(() => undefined);
+  let wake = Promise.withResolvers<void>();
+  let state: FeedState = 'open';
+  let failure: unknown;
+
+  const notify = (): void => {
+    const current = wake;
+    wake = Promise.withResolvers<void>();
+    current.resolve();
+  };
+
+  return {
+    chunks,
+    first: first.promise,
+    state: () => state,
+    error: () => failure,
+    next: () => wake.promise,
+    push(text) {
+      if (state !== 'open') return;
+      chunks.push(text);
+      first.resolve();
+      notify();
+    },
+    finish() {
+      if (state !== 'open') return;
+      state = 'done';
+      first.resolve();
+      notify();
+    },
+    fail(error) {
+      if (state !== 'open') return;
+      state = 'failed';
+      failure = error;
+      first.reject(error);
+      notify();
+    },
+  };
+}
+
+/**
+ * A joiner's body: the buffered chunks, then live ones. Its subscription is
+ * released when the stream ends, fails, is cancelled or its client leaves.
+ */
+function followFeed(
+  feed: TextFeed,
+  signal: AbortSignal,
+  release: () => void,
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  let index = 0;
+  let ended = false;
+  const end = (): void => {
+    if (ended) return;
+    ended = true;
+    release();
+  };
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      for (;;) {
+        if (signal.aborted) {
+          end();
+          controller.error(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const chunk = feed.chunks[index];
+        if (chunk !== undefined) {
+          index += 1;
+          controller.enqueue(encoder.encode(chunk));
+          return;
+        }
+        const state = feed.state();
+        if (state === 'done') {
+          end();
+          controller.close();
+          return;
+        }
+        if (state === 'failed') {
+          end();
+          const error = feed.error();
+          controller.error(error instanceof ApiProblemError ? error : askUpstreamFailure());
+          return;
+        }
+        // Checked and subscribed in one synchronous step, so no push is missed.
+        await raceWithAbort(feed.next(), signal).catch(() => undefined);
+      }
+    },
+    cancel() {
+      end();
+    },
+  });
+}
+
 interface InflightGeneration {
-  readonly promise: Promise<string>;
+  readonly feed: TextFeed;
   readonly attach: (signal: AbortSignal) => () => void;
 }
 
@@ -131,6 +248,8 @@ function startGeneration(input: {
   readonly signal: AbortSignal;
   readonly leaderSignal: AbortSignal;
   readonly onStreamCancel: () => void;
+  /** Receives every text delta as the provider sends it (the joiners' feed). */
+  readonly onText: (text: string) => void;
 }): Generation {
   const {
     promise: text,
@@ -176,6 +295,7 @@ function startGeneration(input: {
     }
     if (firstError !== undefined) throw providerProblem(firstError);
     if (!sawText) throw askUpstreamFailure();
+    input.onText(firstText);
 
     let accumulated = firstText;
     let streamClosed = false;
@@ -215,6 +335,7 @@ function startGeneration(input: {
               if (part.type === 'error') throw providerProblem(part.error);
               if (part.type !== 'text-delta') continue;
               accumulated += part.text;
+              input.onText(part.text);
               if (!streamClosed) controller.enqueue(encoder.encode(part.text));
             }
             if (!streamClosed) {
@@ -292,22 +413,26 @@ export function createAskService(options: AskServiceOptions): AskService {
 
       const shared = inflight.get(key);
       if (shared !== undefined) {
+        // A joiner streams the shared generation too: it waits for the first
+        // chunk (so a refusal is still a problem response), then replays the
+        // buffered chunks and follows live ones.
         const releaseJoiner = shared.attach(request.signal);
         try {
-          return textResponse(await raceWithAbort(shared.promise, request.signal));
+          await raceWithAbort(shared.feed.first, request.signal);
         } catch (error) {
-          throw error instanceof ApiProblemError ? error : askUpstreamFailure();
-        } finally {
           releaseJoiner();
+          throw error instanceof ApiProblemError ? error : askUpstreamFailure();
         }
+        return new Response(followFeed(shared.feed, request.signal, releaseJoiner), {
+          headers: TEXT_HEADERS,
+        });
       }
 
       dailyCap.consume();
 
       // Claim the key before the first await: an identical question that
       // arrives while the graph facts are read shares this one generation.
-      const pending = Promise.withResolvers<string>();
-      pending.promise.catch(() => undefined);
+      const feed = createTextFeed();
       const upstream = new AbortController();
       const timeout = AbortSignal.timeout(requestTimeoutMs);
       const generationSignal = AbortSignal.any([upstream.signal, timeout]);
@@ -334,7 +459,7 @@ export function createAskService(options: AskServiceOptions): AskService {
         return release;
       };
 
-      const entry: InflightGeneration = { promise: pending.promise, attach };
+      const entry: InflightGeneration = { feed, attach };
       // Keep the map bounded; the oldest entry simply stops being shared.
       if (inflight.size >= MAX_INFLIGHT) {
         const oldest = inflight.keys().next();
@@ -363,6 +488,7 @@ export function createAskService(options: AskServiceOptions): AskService {
         signal: generationSignal,
         leaderSignal: request.signal,
         onStreamCancel: releaseLeader,
+        onText: (text) => feed.push(text),
       });
 
       generation.response.catch((error: unknown) => {
@@ -372,11 +498,15 @@ export function createAskService(options: AskServiceOptions): AskService {
 
       generation.text
         .then((text) => {
+          // Settled before the feed finishes, so a joiner that releases on
+          // the finish never aborts a generation that already completed.
+          settled = true;
           cache.set(key, text);
-          pending.resolve(text);
+          feed.finish();
         })
         .catch((error: unknown) => {
-          pending.reject(error);
+          settled = true;
+          feed.fail(error);
         })
         .finally(() => {
           settled = true;

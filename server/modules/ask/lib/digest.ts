@@ -3,12 +3,13 @@ import type { AnalysisView } from '@server/modules/analyses';
 
 /**
  * The small, fixed-vocabulary summary of an `Analysis` the model may see.
- * Repository text (dependency names, paths, folder names, diagnostic
- * messages) never enters the prompt, so repository content cannot instruct
- * the model (ADR 0009). Only analyzer enums and booleans travel.
+ * Owner-chosen repository text (the repository name, dependency names, paths,
+ * folder names, diagnostic messages) never enters the prompt, so repository
+ * content cannot instruct the model (ADR 0009). Only analyzer enums and
+ * booleans travel: the model only chooses components, and every component
+ * reads its facts from the stored analysis.
  */
 export interface AnalysisDigest {
-  readonly repository: string;
   readonly ecosystems: readonly string[];
   readonly dependencyKinds: readonly string[];
   readonly diagnosticCodes: readonly string[];
@@ -36,11 +37,6 @@ export interface GraphDigestFacts {
  */
 const VOCABULARY_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 
-/** GitHub's own repository-name charset, so no repository text can break the block. */
-const REPOSITORY_NAME = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
-const MAX_REPOSITORY_LENGTH = 140;
-const UNKNOWN_REPOSITORY = 'unknown repository';
-
 /** Keeps only values that are analyzer vocabulary, deduplicated and sorted. */
 function vocabulary(values: readonly (string | undefined)[]): string[] {
   const kept = new Set<string>();
@@ -48,17 +44,6 @@ function vocabulary(values: readonly (string | undefined)[]): string[] {
     if (typeof value === 'string' && VOCABULARY_TOKEN.test(value)) kept.add(value);
   }
   return [...kept].sort();
-}
-
-/**
- * The digest carries the repository name only when it is a real GitHub name.
- * A stored value that is not (control characters, markup, prompt text) becomes
- * the fixed fallback instead of reaching the model.
- */
-function repositoryName(fullName: string): string {
-  return fullName.length <= MAX_REPOSITORY_LENGTH && REPOSITORY_NAME.test(fullName)
-    ? fullName
-    : UNKNOWN_REPOSITORY;
 }
 
 export function buildDigest(view: AnalysisView, facts?: GraphDigestFacts | null): AnalysisDigest {
@@ -69,7 +54,6 @@ export function buildDigest(view: AnalysisView, facts?: GraphDigestFacts | null)
     }
   }
   return {
-    repository: repositoryName(view.repository.fullName),
     ecosystems: vocabulary((view.dependencies ?? []).map((dependency) => dependency.ecosystem)),
     dependencyKinds: vocabulary((view.dependencies ?? []).map((dependency) => dependency.kind)),
     diagnosticCodes: vocabulary((view.diagnostics ?? []).map((diagnostic) => diagnostic.code)),

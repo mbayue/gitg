@@ -4,7 +4,12 @@
  * mapping, and the ask route. It imports no browser code.
  */
 
-export { type AskCache, type AskCacheOptions, createMemoryAskCache } from './lib/cache';
+export {
+  ASK_CACHE_TTL_MS,
+  type AskCache,
+  type AskCacheOptions,
+  createMemoryAskCache,
+} from './lib/cache';
 export { type AnalysisDigest, buildDigest, type GraphDigestFacts } from './lib/digest';
 export {
   type AskDailyCap,

@@ -76,7 +76,7 @@ export interface AnalysisGraphView {
  * Fixed graph facts for the Ask digest (ADR 0009): analyzer file classes and
  * booleans only, never a path, folder name or dependency name.
  */
-export interface GraphDigestFacts {
+export interface AnalysisGraphFacts {
   readonly fileClasses: readonly string[];
   readonly hasInternalImports: boolean;
   readonly hasCommunities: boolean;

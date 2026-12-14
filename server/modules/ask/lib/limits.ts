@@ -28,14 +28,20 @@ export function createAskQuotaGate(options: {
   };
 }
 
-/** The global daily provider-call cap, below the free tier's daily allowance. */
+/**
+ * The global daily provider-call cap, below the free tier's daily allowance.
+ *
+ * The counter lives in this process's memory: the cap is per process, and it
+ * resets to zero on every restart or deploy. It bounds provider calls per UTC
+ * day only while one process runs; it is not a persisted or shared budget.
+ */
 export interface AskDailyCap {
   consume(): void;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Trivial default: a counter reset at UTC midnight. */
+/** Trivial default: an in-memory counter reset at UTC midnight (and on restart). */
 export function createDailyCap(options: {
   readonly max: number;
   readonly now?: () => number;

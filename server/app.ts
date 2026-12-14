@@ -20,9 +20,11 @@ import {
   registerAnalysisRoutes,
 } from '@server/modules/analyses';
 import {
+  ASK_CACHE_TTL_MS,
   type AskService,
   createAskQuotaGate,
   createAskService,
+  createMemoryAskCache,
   registerAskRoutes,
 } from '@server/modules/ask';
 import { healthRoutes } from '@server/modules/health';
@@ -144,8 +146,9 @@ export function createApp(deps: AppDependencies) {
   });
   const askQuota = createAskQuotaGate({
     minute: createRateLimiter({
-      // Per IP: ten asks a minute and sixty an hour, so one client's burst
-      // can never spend the whole shared daily cap.
+      // Per IP: ten asks a minute and twenty an hour. The hour limit sits well
+      // under the shared daily cap of eighty provider calls, so one client
+      // alone needs four hours of maximum use to spend it.
       max: 10,
       windowMs: 60_000,
       now: deps.now,
@@ -153,7 +156,7 @@ export function createApp(deps: AppDependencies) {
       trustProxy: deps.trustProxy,
     }),
     hour: createRateLimiter({
-      max: 60,
+      max: 20,
       windowMs: 3_600_000,
       now: deps.now,
       store: askHourStore,
@@ -161,6 +164,11 @@ export function createApp(deps: AppDependencies) {
     }),
   });
   const analysisService = deps.analysisService;
+  // Finished answers stay cached for a day, so the starters warmed by
+  // `scripts/warm-ask.ts` keep saving provider calls and quota for later
+  // visitors. The cache stays bounded by its default entry cap.
+  // The service's daily provider-call cap (eighty) is a counter in this
+  // process: it is per process and resets to zero on every restart or deploy.
   const askService: AskService | undefined =
     deps.askService ??
     (analysisService === undefined
@@ -172,6 +180,7 @@ export function createApp(deps: AppDependencies) {
           logger: deps.logger,
           now: deps.now,
           quota: askQuota,
+          cache: createMemoryAskCache({ ttlMs: ASK_CACHE_TTL_MS, now: deps.now }),
         }));
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;

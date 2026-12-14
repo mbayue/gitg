@@ -1,16 +1,21 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
-import { createDatabase, type Database, runMigrations } from '@server/db';
+import { analyses, createDatabase, type Database, graphSnapshots, runMigrations } from '@server/db';
 import { ApiProblemError } from '@server/lib/http/problem';
 import { createLogger } from '@server/lib/logger';
-import { createAnalysisService, graphResponseSchema } from '@server/modules/analyses';
+import {
+  type AnalysisService,
+  createAnalysisService,
+  graphResponseSchema,
+} from '@server/modules/analyses';
 import { createRepositoryService, type RepositoryService } from '@server/modules/repositories';
 import {
   captureLogs,
   resolveTestDatabaseUrl,
   waitForAnalysisCompletion,
 } from '@server/test-helpers';
+import { eq } from 'drizzle-orm';
 import { PgBoss } from 'pg-boss';
 
 const TEST_DATABASE_URL = resolveTestDatabaseUrl();
@@ -66,6 +71,7 @@ function withVisibility(base: RepositoryService, visibility: Visibility): Reposi
 
 const visibility: Visibility = { private: false, acceptedTokens: new Set([OWNER_TOKEN]) };
 let app: ReturnType<typeof createApp>;
+let analysisService: AnalysisService;
 let stopService: () => Promise<void> = async () => undefined;
 const queues = new Set<string>();
 
@@ -100,6 +106,7 @@ beforeAll(async () => {
     enableMockScenarios: true,
   });
   queues.add(queueName);
+  analysisService = service;
   stopService = () => service.stop();
   await service.start();
 
@@ -148,14 +155,14 @@ interface GraphBody {
 }
 
 describe('GET /analyses/:id/graph', () => {
-  it('serves the stored graph plain with immutable public caching', async () => {
+  it('serves the stored graph plain with revalidated public caching', async () => {
     visibility.private = false;
     const id = await completeAnalysis();
 
     const response = await app.handle(request(`/api/v1/analyses/${id}/graph`));
 
     expect(response.status).toBe(200);
-    expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(response.headers.get('cache-control')).toBe('public, no-cache');
     expect(response.headers.get('etag')).toBe(`W/"graph-${id}"`);
     expect(response.headers.get('vary')).toContain('Accept-Encoding');
     expect(response.headers.get('vary')).toContain('x-github-token');
@@ -303,5 +310,49 @@ describe('GET /analyses/:id/graph', () => {
     const response = await app.handle(request(`/api/v1/analyses/${id}/world`));
 
     expect(response.status).toBe(404);
+  });
+});
+
+describe('getGraphDigestFacts', () => {
+  it('parses a snapshot once per analysis id but checks scope on every read', async () => {
+    visibility.private = false;
+    const id = await completeAnalysis();
+    const [stored] = await database.db
+      .select({ bytes: graphSnapshots.bytes })
+      .from(graphSnapshots)
+      .where(eq(graphSnapshots.analysisId, id));
+    const [row] = await database.db
+      .select({ expiresAt: analyses.expiresAt })
+      .from(analyses)
+      .where(eq(analyses.id, id));
+    if (stored === undefined || row === undefined) throw new Error('analysis was not stored');
+
+    try {
+      const first = await analysisService.getGraphDigestFacts(id);
+      expect(first.fileClasses.length).toBeGreaterThan(0);
+
+      // Unreadable bytes would now 404 on a re-parse, so a hit proves the memo.
+      await database.db
+        .update(graphSnapshots)
+        .set({ bytes: new Uint8Array([1, 2, 3]) })
+        .where(eq(graphSnapshots.analysisId, id));
+      expect(await analysisService.getGraphDigestFacts(id)).toEqual(first);
+
+      // An expired analysis is refused even though its facts are remembered.
+      await database.db
+        .update(analyses)
+        .set({ expiresAt: new Date(Date.now() - 1_000) })
+        .where(eq(analyses.id, id));
+      await expect(analysisService.getGraphDigestFacts(id)).rejects.toBeInstanceOf(ApiProblemError);
+    } finally {
+      await database.db
+        .update(graphSnapshots)
+        .set({ bytes: stored.bytes })
+        .where(eq(graphSnapshots.analysisId, id));
+      await database.db
+        .update(analyses)
+        .set({ expiresAt: row.expiresAt })
+        .where(eq(analyses.id, id));
+    }
   });
 });

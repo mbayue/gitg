@@ -19,12 +19,12 @@ import { reportStage } from './events';
 import {
   ANALYSIS_QUEUE,
   ANALYZER_VERSION,
+  type AnalysisGraphFacts,
   type AnalysisGraphView,
   type AnalysisJobData,
   type AnalysisStage,
   type AnalysisStatus,
   type AnalysisView,
-  type GraphDigestFacts,
   STAGE_PROGRESS,
 } from './model';
 import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from './problems';
@@ -153,7 +153,7 @@ export interface AnalysisService {
   /** The stored graph bytes of one completed analysis, by immutable id. */
   getGraphByAnalysisId(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphView>;
   /** Fixed digest facts (file classes, booleans) of one completed analysis. */
-  getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<GraphDigestFacts>;
+  getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphFacts>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
   /** Deletes expired private analyses, prunes old public ones, and sweeps stored jobs. */
@@ -194,6 +194,12 @@ const KEEP_COMPLETED_PUBLIC_ANALYSES = 5;
 /** Public failed/cancelled analyses stay readable for one hour, then are removed. */
 const STALE_PUBLIC_ANALYSIS_TTL_MS = 60 * 60 * 1000;
 const DEFAULT_CLEANUP_CRON = '0 * * * *';
+/**
+ * Bound on memoized Ask graph facts. A completed snapshot never changes, so a
+ * facts entry stays valid for its analysis id; the cap keeps caller-chosen ids
+ * from growing memory.
+ */
+const MAX_GRAPH_FACTS_ENTRIES = 256;
 
 type IdentityOutcome =
   | { readonly kind: 'completed'; readonly row: AnalysisRow }
@@ -248,7 +254,7 @@ function readStoredGraphExport(bytes: Uint8Array): StoredGraphExport | null {
  * Fixed digest facts from a stored graph: the file classes present plus two
  * booleans. No path, folder name or dependency name is read here (ADR 0009).
  */
-function digestFactsFromGraph(graph: StoredGraphExport): GraphDigestFacts {
+function digestFactsFromGraph(graph: StoredGraphExport): AnalysisGraphFacts {
   const fileClasses = new Set<string>();
   let hasCommunities = false;
   for (const node of graph.nodes) {
@@ -424,6 +430,8 @@ class AnalysisServiceImpl implements AnalysisService {
   readonly #eventHeartbeatMs: number;
   readonly #streamLimiter: StreamLimiter;
   readonly #applicationName: string | undefined;
+  /** Ask graph facts per completed analysis id; see {@link MAX_GRAPH_FACTS_ENTRIES}. */
+  readonly #graphFacts = new Map<string, AnalysisGraphFacts>();
 
   #boss: Awaited<ReturnType<typeof createAnalysisQueue>> | null = null;
   #pool: ComputePool | null = null;
@@ -755,27 +763,55 @@ class AnalysisServiceImpl implements AnalysisService {
     return this.#readCompletedSnapshot(id, query);
   }
 
-  async getGraphDigestFacts(id: string, query: AnalysisReadQuery = {}): Promise<GraphDigestFacts> {
+  async getGraphDigestFacts(
+    id: string,
+    query: AnalysisReadQuery = {},
+  ): Promise<AnalysisGraphFacts> {
+    const remembered = this.#graphFacts.get(id);
+    if (remembered !== undefined) {
+      // A completed snapshot never changes, so only the scope, expiry and
+      // status checks run again; the stored graph is not re-read or re-parsed.
+      await this.#assertCompletedReadable(id, query);
+      return remembered;
+    }
+
     const { bytes } = await this.#readCompletedSnapshot(id, query);
     const graph = readStoredGraphExport(bytes);
     if (graph === null) throw repositoryNotFound();
-    return digestFactsFromGraph(graph);
+    const facts = digestFactsFromGraph(graph);
+    // Bounded, insertion-order eviction: analysis ids are caller-chosen.
+    this.#graphFacts.delete(id);
+    this.#graphFacts.set(id, facts);
+    while (this.#graphFacts.size > MAX_GRAPH_FACTS_ENTRIES) {
+      const oldest = this.#graphFacts.keys().next();
+      if (oldest.done === true) break;
+      this.#graphFacts.delete(oldest.value);
+    }
+    return facts;
   }
 
   /**
-   * The stored graph of one completed, unexpired analysis the caller may
-   * read. Every miss (unknown, out of scope, expired, still running) is the
-   * same neutral `404`: a running analysis has no graph yet.
+   * The same checks as {@link #readCompletedSnapshot} without reading the
+   * snapshot bytes: the analysis is completed, unexpired, readable by the
+   * caller and has a stored graph.
    */
-  async #readCompletedSnapshot(id: string, query: AnalysisReadQuery): Promise<AnalysisGraphView> {
+  async #assertCompletedReadable(id: string, query: AnalysisReadQuery): Promise<void> {
     const [row] = await this.#database.db
-      .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
+      .select({ analysis: analyses, repository: repositories })
       .from(analyses)
       .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
       .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
       .where(eq(analyses.id, id))
       .limit(1);
 
+    this.#checkCompletedReadable(row, query);
+  }
+
+  /** Every miss (unknown, out of scope, expired, still running) is the same neutral `404`. */
+  #checkCompletedReadable<Row extends AnalysisWithRepository>(
+    row: Row | undefined,
+    query: AnalysisReadQuery,
+  ): Row {
     if (row === undefined) throw repositoryNotFound();
 
     const token = normalizeToken(query.token);
@@ -784,7 +820,24 @@ class AnalysisServiceImpl implements AnalysisService {
     }
     if (isExpired(row.analysis.expiresAt, this.#now())) throw repositoryNotFound();
     if (row.analysis.status !== 'completed') throw repositoryNotFound();
+    return row;
+  }
 
+  /**
+   * The stored graph of one completed, unexpired analysis the caller may
+   * read. Every miss (unknown, out of scope, expired, still running) is the
+   * same neutral `404`: a running analysis has no graph yet.
+   */
+  async #readCompletedSnapshot(id: string, query: AnalysisReadQuery): Promise<AnalysisGraphView> {
+    const [found] = await this.#database.db
+      .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
+      .from(analyses)
+      .innerJoin(repositories, eq(repositories.id, analyses.repositoryId))
+      .innerJoin(graphSnapshots, eq(graphSnapshots.analysisId, analyses.id))
+      .where(eq(analyses.id, id))
+      .limit(1);
+
+    const row = this.#checkCompletedReadable(found, query);
     return { analysisId: row.analysis.id, bytes: row.snapshot.bytes };
   }
 

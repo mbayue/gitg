@@ -1,7 +1,5 @@
+import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import { z } from 'zod';
-
-/** The maximum length of a `Question` after trimming, in UTF-16 code units. */
-const ASK_MAX_QUESTION_LENGTH = 300;
 
 /**
  * Control characters (C0, DEL and C1) and the Unicode line separators would let
@@ -11,13 +9,14 @@ const DISALLOWED_CHARACTERS = /[\p{Cc}\u2028\u2029]/u;
 
 /**
  * One visitor `Question` as the route accepts it: trimmed, non-empty, at most
- * `ASK_MAX_QUESTION_LENGTH` characters, and free of control characters.
+ * `MAX_QUESTION_LENGTH` characters (shared with the browser input), and free
+ * of control characters.
  */
 export const askQuestionSchema = z
   .string()
   .trim()
   .min(1, 'Ask a question.')
-  .max(ASK_MAX_QUESTION_LENGTH, `Ask a question of at most ${ASK_MAX_QUESTION_LENGTH} characters.`)
+  .max(MAX_QUESTION_LENGTH, `Ask a question of at most ${MAX_QUESTION_LENGTH} characters.`)
   .refine((question) => !DISALLOWED_CHARACTERS.test(question), {
     message: 'A question cannot contain control characters.',
   });

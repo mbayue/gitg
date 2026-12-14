@@ -1,4 +1,5 @@
 import { Renderer } from '@openuidev/react-lang';
+import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import {
   type FormEvent,
   type ReactNode,
@@ -33,8 +34,6 @@ import { type ParsedGraph, useGraphUiStore } from '@/modules/graph';
  * unavailable (M5.5 behaviour). Graph row taps resolve through the
  * `focusGraph`/`selectGraphNode` seams.
  */
-
-const MAX_QUESTION_LENGTH = 300;
 
 type AnswerStatus = 'ready' | 'streaming' | 'error' | 'cancelled';
 
