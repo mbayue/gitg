@@ -30,8 +30,10 @@ const KIND_LABELS: Record<string, string> = {
   folder: 'Folders',
 };
 
+// `gap-0.5` keeps two pressed multi-select toggles (Files + Packages) as
+// separate pills instead of one fused block.
 const TRACK_CLASS =
-  'inline-flex shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] p-0.5';
+  'inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] p-0.5';
 
 function segmentClass(active: boolean): string {
   return active
