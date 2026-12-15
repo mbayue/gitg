@@ -24,6 +24,9 @@ import {
   overlayFromSearchParams,
   parseGraphBody,
   resolveFocusGraph,
+  resolveSheetDragDetent,
+  resolveSheetFlickDetent,
+  type SheetDetent,
   selectionHydrationKey,
   selectionUrlSync,
   serializeFileClassesParam,
@@ -47,10 +50,10 @@ import { SummaryPanel } from './summary-view';
  */
 
 export type WorkspaceView = 'graph' | 'summary';
-export type SheetDetent = 'peek' | 'expanded';
+export type { SheetDetent };
 
 const HUD_BUTTON_CLASS =
-  'inline-flex min-h-9 items-center rounded-[7px] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] disabled:cursor-not-allowed disabled:opacity-45';
+  'inline-flex min-h-9 items-center rounded-[7px] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45';
 
 /** True for a text field, select or contenteditable host, where Escape belongs to the field. */
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -97,8 +100,8 @@ function ViewLink({
       aria-current={active ? 'page' : undefined}
       className={
         active
-          ? 'inline-flex min-h-8 items-center rounded-[7px] bg-[var(--wb-accent)] px-3 text-sm font-medium text-[var(--wb-accent-ink)]'
-          : 'inline-flex min-h-8 items-center rounded-[7px] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]'
+          ? 'inline-flex min-h-11 sm:min-h-8 items-center rounded-[7px] bg-[var(--wb-accent)] px-3 text-sm font-medium text-[var(--wb-accent-ink)] transition-[transform] duration-[140ms] ease-[var(--ease)] active:scale-[0.97] motion-reduce:active:scale-100'
+          : 'inline-flex min-h-11 sm:min-h-8 items-center rounded-[7px] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100'
       }
     >
       {label}
@@ -128,9 +131,16 @@ export function GraphWorkspace({
 
   const [sheetDetent, setSheetDetent] = useState<SheetDetent>('peek');
   const [sheetStatus, setSheetStatus] = useState('');
-  const dragStateRef = useRef<{ readonly active: boolean; readonly startY: number }>({
+  const dragStateRef = useRef<{
+    readonly active: boolean;
+    readonly pointerId: number | null;
+    readonly startY: number;
+    readonly startTime: number;
+  }>({
     active: false,
+    pointerId: null,
     startY: 0,
+    startTime: 0,
   });
 
   const navigate = useNavigate();
@@ -321,25 +331,42 @@ export function GraphWorkspace({
     [graph, setFocus, clearFocus, view.diagnostics],
   );
 
+  const resetDrag = (target: HTMLDivElement, pointerId: number | null): void => {
+    if (pointerId !== null && target.hasPointerCapture?.(pointerId)) {
+      target.releasePointerCapture?.(pointerId);
+    }
+    dragStateRef.current = { active: false, pointerId: null, startY: 0, startTime: 0 };
+  };
+
   const onSheetPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if ((event.target as HTMLElement | null)?.closest('button') !== null) return;
-    dragStateRef.current = { active: true, startY: event.clientY };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    dragStateRef.current = {
+      active: true,
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startTime: event.timeStamp,
+    };
   };
 
   const onSheetPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!dragStateRef.current.active) return;
-    const delta = event.clientY - dragStateRef.current.startY;
-    if (delta < -36) {
-      dragStateRef.current = { active: false, startY: 0 };
-      changeDetent('expanded', true);
-    } else if (delta > 36) {
-      dragStateRef.current = { active: false, startY: 0 };
-      changeDetent('peek', true);
+    if (!dragStateRef.current.active || event.pointerId !== dragStateRef.current.pointerId) return;
+    const next = resolveSheetDragDetent(event.clientY - dragStateRef.current.startY);
+    if (next !== null) {
+      resetDrag(event.currentTarget, event.pointerId);
+      changeDetent(next, true);
     }
   };
 
-  const onSheetPointerEnd = (): void => {
-    dragStateRef.current = { active: false, startY: 0 };
+  const onSheetPointerEnd = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!dragStateRef.current.active || event.pointerId !== dragStateRef.current.pointerId) return;
+    const delta = event.clientY - dragStateRef.current.startY;
+    const duration = event.timeStamp - dragStateRef.current.startTime;
+    resetDrag(event.currentTarget, event.pointerId);
+    if (event.type === 'pointerup') {
+      const flick = resolveSheetFlickDetent(delta, duration);
+      if (flick !== null) changeDetent(flick, true);
+    }
   };
 
   const selectedLabel =
@@ -360,14 +387,18 @@ export function GraphWorkspace({
       aria-label="Repository graph"
       className="relative h-full w-full overflow-hidden bg-[var(--wb-canvas)]"
     >
-      {graphQuery.isPending && <p className="p-6 text-sm text-[var(--wb-muted)]">Loading graph…</p>}
+      {graphQuery.isPending && (
+        <div className="flex h-full w-full items-center justify-center p-6">
+          <p className="text-sm text-[var(--wb-muted)]">Loading graph…</p>
+        </div>
+      )}
       {graphQuery.isError && graphQuery.data === undefined && (
         <div className="p-6">
           <p className="text-sm text-[var(--danger)]">The graph could not be loaded.</p>
           <button
             type="button"
             onClick={() => void graphQuery.refetch()}
-            className="mt-3 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-4 text-sm font-medium text-[var(--wb-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]"
+            className="mt-3 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-4 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
           >
             Try again
           </button>
@@ -445,11 +476,16 @@ export function GraphWorkspace({
         <div
           className={
             desktop
-              ? 'max-h-[48%] shrink-0 overflow-y-auto overscroll-contain border-b border-[var(--wb-line)] p-4'
+              ? 'max-h-[48%] shrink-0 overflow-y-auto overscroll-contain scroll-py-3 border-b border-[var(--wb-line)] bg-[var(--wb-surface)]/30 px-4 pb-4'
               : 'mb-3 border-b border-[var(--wb-line)] pb-3'
           }
         >
-          <NodeInspector graph={graph} view={view} nodeId={selectedNodeId} />
+          <NodeInspector
+            graph={graph}
+            view={view}
+            nodeId={selectedNodeId}
+            onFocusNodes={(ids) => cameraRef.current?.focusNodes(ids)}
+          />
         </div>
       )}
       {focusLabel !== null && (
@@ -466,7 +502,7 @@ export function GraphWorkspace({
           <button
             type="button"
             onClick={() => clearFocus()}
-            className="inline-flex min-h-9 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)]"
+            className="inline-flex min-h-11 sm:min-h-9 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] active:scale-[0.97] motion-reduce:active:scale-100"
           >
             Clear focus
           </button>
@@ -516,7 +552,7 @@ export function GraphWorkspace({
             </Link>
             <Link
               to="/"
-              className="inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
             >
               <span aria-hidden="true">←</span>&nbsp;New analysis
             </Link>
@@ -541,7 +577,7 @@ export function GraphWorkspace({
           <div className="flex shrink-0 items-center gap-2">
             <nav
               aria-label="Workspace view"
-              className="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] p-0.5"
+              className="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] p-0.5"
             >
               <ViewLink
                 view="summary"
@@ -554,7 +590,7 @@ export function GraphWorkspace({
             <button
               type="button"
               onClick={toggleTheme}
-              className="inline-flex min-h-9 min-w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
+              className="inline-flex min-h-11 sm:min-h-9 min-w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
             >
               {theme === 'dark' ? 'Light' : 'Dark'}
               <span className="sr-only"> theme</span>
@@ -624,7 +660,7 @@ export function GraphWorkspace({
           <section
             aria-label="Workspace sheet"
             data-sheet-detent={sheetDetent}
-            className={`flex shrink-0 flex-col overflow-hidden rounded-t-[var(--radius-md)] border-t border-[var(--wb-line-strong)] bg-[var(--wb-panel)] pb-[env(safe-area-inset-bottom)] text-[var(--wb-ink)] shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.28)] transition-[height] duration-[200ms] ease-[var(--ease)] motion-reduce:transition-none ${
+            className={`flex shrink-0 flex-col overflow-hidden rounded-t-[var(--radius-md)] border-t border-[var(--wb-line-strong)] bg-[var(--wb-panel)] pb-[env(safe-area-inset-bottom)] text-[var(--wb-ink)] shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.28)] transition-[height] duration-[200ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
               sheetDetent === 'expanded' ? 'h-[430px] max-h-[60dvh]' : 'h-[232px]'
             }`}
           >
@@ -651,7 +687,7 @@ export function GraphWorkspace({
                 type="button"
                 aria-expanded={sheetDetent === 'expanded'}
                 onClick={() => changeDetent(sheetDetent === 'expanded' ? 'peek' : 'expanded', true)}
-                className="inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]"
+                className="inline-flex min-h-11 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
               >
                 {sheetDetent === 'expanded' ? 'Collapse panel' : 'Expand panel'}
               </button>
@@ -659,7 +695,7 @@ export function GraphWorkspace({
             <section
               aria-label="Ask and node details"
               data-rail-scroller=""
-              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain p-3"
+              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-py-3 p-3"
             >
               {railContent}
             </section>

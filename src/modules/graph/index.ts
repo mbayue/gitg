@@ -109,4 +109,9 @@ export {
   selectionHydrationKey,
   selectionUrlSync,
 } from './selection-sync';
+export {
+  resolveSheetDragDetent,
+  resolveSheetFlickDetent,
+  type SheetDetent,
+} from './sheet-drag';
 export { type GraphUiState, useGraphUiStore } from './store';

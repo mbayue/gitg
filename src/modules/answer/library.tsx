@@ -86,8 +86,8 @@ export const Stat = defineComponent({
     if (facts === null) return <MissingAnalysis />;
     const value = statValue(facts.view, props.metric);
     return (
-      <div className="rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3">
-        <p className="text-[var(--card-muted)] text-sm">{statLabel(props.metric)}</p>
+      <div className="rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3">
+        <p className="text-[var(--wb-muted)] text-sm">{statLabel(props.metric)}</p>
         <p className="text-display font-semibold leading-tight tracking-[-0.02em]">
           {value === null ? (
             <>
@@ -128,7 +128,7 @@ export const Note = defineComponent({
   component: ({ props }) => {
     const text = readLabel(props.text);
     if (text === null) return null;
-    return <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">{text}</p>;
+    return <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">{text}</p>;
   },
 });
 
@@ -178,7 +178,7 @@ export const FollowUps = defineComponent({
                 }
                 facts?.ask(question.label);
               }}
-              className="inline-flex min-h-11 items-center rounded-full border border-[var(--card-line)] bg-[var(--pill)] px-3 text-[var(--card-ink)] text-sm transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2"
+              className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-[var(--wb-ink)] text-sm transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
             >
               {question.label}
             </button>

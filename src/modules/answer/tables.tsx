@@ -191,13 +191,13 @@ export function CountNote({
   const label = total === 1 ? singular : noun;
   if (shown < total) {
     return (
-      <p className="text-[var(--card-muted)] text-sm tabular-nums">
+      <p className="text-[var(--wb-muted)] text-sm tabular-nums">
         Showing {shown.toLocaleString()} of {total.toLocaleString()} {label}.
       </p>
     );
   }
   return (
-    <p className="text-[var(--card-muted)] text-sm tabular-nums">
+    <p className="text-[var(--wb-muted)] text-sm tabular-nums">
       {total.toLocaleString()} {label}.
     </p>
   );
@@ -237,7 +237,7 @@ function AskRow({
           onAsk();
         }
       }}
-      className="cursor-pointer border-[var(--card-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:-outline-offset-2"
+      className="cursor-pointer border-[var(--wb-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:-outline-offset-2"
     >
       {children}
     </tr>
@@ -256,7 +256,7 @@ export function HeadCell({
   return (
     <th
       scope="col"
-      className={`border-[var(--card-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
+      className={`border-[var(--wb-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
         hiddenInNarrow ? 'hidden @md:table-cell' : ''
       } ${alignRight ? 'text-right' : ''}`}
     >
@@ -278,7 +278,7 @@ export function Cell({
 }): ReactNode {
   return (
     <td
-      className={`border-[var(--card-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 break-words [hyphens:none] ${
+      className={`border-[var(--wb-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 break-words [hyphens:none] ${
         hiddenInNarrow ? 'hidden @md:table-cell' : ''
       } ${alignRight ? 'text-right tabular-nums' : ''} ${strong ? 'font-semibold' : ''}`}
     >
@@ -319,7 +319,7 @@ export function PackageTableBody({
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)]">
+              <tr className="text-[var(--wb-muted)]">
                 <HeadCell>Name</HeadCell>
                 <HeadCell>Ecosystem</HeadCell>
                 <HeadCell hiddenInNarrow>Manifest</HeadCell>
@@ -346,7 +346,7 @@ export function PackageTableBody({
                       <span translate="no">{label}</span>
                       <span
                         translate="no"
-                        className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
                       >
                         {pkg.manifestPath}
                       </span>
@@ -413,7 +413,7 @@ export function DependencyTableBody({
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)]">
+              <tr className="text-[var(--wb-muted)]">
                 <HeadCell>{filteredByName ? 'Package' : 'Dependency'}</HeadCell>
                 <HeadCell hiddenInNarrow>Kind</HeadCell>
                 <HeadCell hiddenInNarrow>Ecosystem</HeadCell>
@@ -448,7 +448,7 @@ export function DependencyTableBody({
                       <span translate="no">{filteredByName ? owner : dependency.name}</span>
                       <span
                         translate="no"
-                        className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
                       >
                         {dependency.kind} · {dependency.ecosystem}
                         {filteredByName
@@ -509,7 +509,7 @@ export function TopDependenciesBody({
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)]">
+              <tr className="text-[var(--wb-muted)]">
                 <HeadCell>Dependency</HeadCell>
                 <HeadCell>Ecosystem</HeadCell>
                 <HeadCell alignRight>Packages</HeadCell>

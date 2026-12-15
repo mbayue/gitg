@@ -67,14 +67,27 @@ function installMatchMedia(): void {
   });
 }
 
+let themeColorContent = '';
+
 beforeEach(() => {
   stored = null;
   mediaMatches = false;
+  themeColorContent = '';
   installStorage();
   installMatchMedia();
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
-    value: { documentElement: { dataset: {} as Record<string, string>, style: {} } },
+    value: {
+      documentElement: { dataset: {} as Record<string, string>, style: {} },
+      querySelector: (selector: string) =>
+        selector === 'meta[name="theme-color"]'
+          ? {
+              setAttribute: (name: string, value: string) => {
+                if (name === 'content') themeColorContent = value;
+              },
+            }
+          : null,
+    },
   });
 });
 
@@ -123,5 +136,20 @@ describe('theme store', () => {
 
     stop();
     expect(mediaListeners).toHaveLength(0);
+  });
+
+  it('syncs the theme-color meta tag on explicit and system theme changes', () => {
+    useThemeStore.getState().setTheme('dark');
+    expect(themeColorContent).toBe('#040d14');
+
+    useThemeStore.getState().setTheme('light');
+    expect(themeColorContent).toBe('#e9f4ee');
+
+    useThemeStore.setState({ followSystem: true, theme: 'light' });
+    const stop = watchSystemTheme();
+    mediaMatches = true;
+    for (const listener of mediaListeners) listener();
+    expect(themeColorContent).toBe('#040d14');
+    stop();
   });
 });

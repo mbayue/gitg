@@ -45,7 +45,7 @@ function keyedDependencies(
 }
 
 const ACTION_CLASS =
-  'inline-flex min-h-11 scroll-mt-24 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]';
+  'inline-flex min-h-11 sm:min-h-9 scroll-mt-24 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100';
 
 function Metric({ label, value }: { readonly label: string; readonly value: number }): ReactNode {
   return (
@@ -104,10 +104,12 @@ export function NodeInspector({
   graph,
   view,
   nodeId,
+  onFocusNodes,
 }: {
   readonly graph: ParsedGraph;
   readonly view: AnalysisView;
   readonly nodeId: string;
+  readonly onFocusNodes?: (nodeIds: readonly string[]) => void;
 }): ReactNode {
   const selectNode = useGraphUiStore((state) => state.selectNode);
   const setFocus = useGraphUiStore((state) => state.setFocus);
@@ -173,7 +175,7 @@ export function NodeInspector({
 
   return (
     <section aria-label="Node inspector">
-      <div className="flex items-start justify-between gap-2">
+      <div className="sticky top-0 z-10 -mx-3 lg:-mx-4 mb-3 flex items-start justify-between gap-2 border-b border-[var(--wb-line)] bg-[var(--wb-panel)]/95 px-3 lg:px-4 py-2.5 backdrop-blur-xs">
         <div className="min-w-0">
           <h2 translate="no" className="truncate text-body font-semibold text-[var(--wb-ink)]">
             {inspection.label}
@@ -189,14 +191,14 @@ export function NodeInspector({
           type="button"
           aria-label="Close inspector"
           onClick={close}
-          className="inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
+          className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
         >
           Close
         </button>
       </div>
 
       {/* Plain typographic metadata strip instead of decorative badge pills. */}
-      <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--wb-muted)]">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--wb-muted)]">
         <span className="font-medium text-[var(--wb-ink)]">{inspection.kind}</span>
         {inspection.fileClass !== undefined && (
           <>
@@ -236,9 +238,11 @@ export function NodeInspector({
           <button
             type="button"
             className={ACTION_CLASS}
-            onClick={() =>
-              actions.blastRadius && setFocus(actions.blastRadius.ids, actions.blastRadius.label)
-            }
+            onClick={() => {
+              if (actions.blastRadius === null) return;
+              setFocus(actions.blastRadius.ids, actions.blastRadius.label);
+              onFocusNodes?.(actions.blastRadius.ids);
+            }}
           >
             Trace blast radius
           </button>
@@ -247,9 +251,11 @@ export function NodeInspector({
           <button
             type="button"
             className={ACTION_CLASS}
-            onClick={() =>
-              actions.community && setFocus(actions.community.ids, actions.community.label)
-            }
+            onClick={() => {
+              if (actions.community === null) return;
+              setFocus(actions.community.ids, actions.community.label);
+              onFocusNodes?.(actions.community.ids);
+            }}
           >
             Focus community
           </button>
@@ -258,9 +264,11 @@ export function NodeInspector({
           <button
             type="button"
             className={ACTION_CLASS}
-            onClick={() =>
-              actions.dependents && setFocus(actions.dependents.ids, actions.dependents.label)
-            }
+            onClick={() => {
+              if (actions.dependents === null) return;
+              setFocus(actions.dependents.ids, actions.dependents.label);
+              onFocusNodes?.(actions.dependents.ids);
+            }}
           >
             Who depends on this?
           </button>

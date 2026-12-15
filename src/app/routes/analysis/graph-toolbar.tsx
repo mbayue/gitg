@@ -36,16 +36,16 @@ const KIND_LABELS: Record<string, string> = {
 // `gap-0.5` keeps two pressed multi-select toggles (Files + Packages) as
 // separate pills instead of one fused block.
 const TRACK_CLASS =
-  'inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] p-0.5';
+  'inline-flex shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] p-0.5';
 
 function segmentClass(active: boolean): string {
   return active
-    ? 'inline-flex min-h-8 shrink-0 items-center rounded-[7px] bg-[var(--wb-accent)] px-2.5 text-sm font-medium text-[var(--wb-accent-ink)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)]'
-    : 'inline-flex min-h-8 shrink-0 items-center rounded-[7px] px-2.5 text-sm text-[var(--wb-ink)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]';
+    ? 'inline-flex min-h-11 sm:min-h-8 shrink-0 items-center rounded-[7px] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] px-2 xl:px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease)] active:scale-[0.97] motion-reduce:active:scale-100'
+    : 'inline-flex min-h-11 sm:min-h-8 shrink-0 items-center rounded-[7px] border border-transparent px-2 xl:px-2.5 text-sm text-[var(--wb-muted)] transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]/65 hover:text-[var(--wb-ink)] active:scale-[0.97] motion-reduce:active:scale-100';
 }
 
 const ACTION_BUTTON_CLASS =
-  'inline-flex min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)] disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex min-h-11 sm:min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-50';
 
 const SEARCH_LISTBOX_ID = 'graph-search-results';
 
@@ -170,10 +170,10 @@ export function GraphToolbar({
   return (
     <section
       aria-label="Graph controls"
-      className="relative z-20 shrink-0 border-b border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 py-1.5 text-[var(--wb-ink)] lg:flex lg:flex-wrap lg:items-center lg:gap-2"
+      className="relative z-20 shrink-0 border-b border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 py-1.5 text-[var(--wb-ink)] lg:flex lg:flex-wrap lg:items-center lg:gap-1.5 xl:gap-2"
     >
       {/* Search row (+ primary Fit/Reset actions right beside Search on narrow viewports). */}
-      <div className="flex items-center gap-1.5 lg:w-[230px] lg:shrink-0">
+      <div className="flex items-center gap-1.5 lg:w-[196px] xl:w-[230px] lg:shrink-0">
         <div ref={searchBoxRef} className="relative min-w-0 flex-1">
           <label className="sr-only" htmlFor="graph-search">
             Search files, packages and folders
@@ -220,7 +220,7 @@ export function GraphToolbar({
                 if (picked !== undefined) jumpTo(picked.key);
               }
             }}
-            className="min-h-9 w-full rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
+            className="min-h-11 sm:min-h-9 w-full rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
           />
           {hasQuery && results.length === 0 && (
             <p
@@ -295,7 +295,7 @@ export function GraphToolbar({
       </div>
 
       {/* Horizontally scrollable strip on mobile so every filter & camera tool stays 1-row without viewport clipping. */}
-      <div className="wb-scroll-strip mt-1.5 flex min-w-0 items-center gap-2 overflow-x-auto pb-0.5 lg:mt-0 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
+      <div className="wb-scroll-strip mt-1.5 flex min-w-0 items-center gap-1.5 xl:gap-2 overflow-x-auto pb-0.5 lg:mt-0 lg:flex-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
         <fieldset aria-label="Node types" className={TRACK_CLASS}>
           {(['file', 'package', 'folder'] as const).map((kind: GraphNodeKind) => {
             const active = filter.nodeKinds.has(kind);
@@ -337,7 +337,9 @@ export function GraphToolbar({
         </fieldset>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className="text-sm font-medium text-[var(--wb-muted)]">Color by</span>
+          <span className="whitespace-nowrap text-sm font-medium text-[var(--wb-muted)]">
+            Color by
+          </span>
           <div className={TRACK_CLASS}>
             <button
               type="button"
@@ -365,7 +367,9 @@ export function GraphToolbar({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className="text-sm font-medium text-[var(--wb-muted)]">Size by</span>
+          <span className="whitespace-nowrap text-sm font-medium text-[var(--wb-muted)]">
+            Size by
+          </span>
           <div className={TRACK_CLASS}>
             <button
               type="button"
@@ -440,7 +444,7 @@ export function GraphToolbar({
           ref={legendRef}
           id="graph-legend"
           aria-label="Graph legend"
-          className="absolute top-full right-3 z-30 mt-1.5 w-[300px] max-w-[calc(100vw-24px)] rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-3.5 text-sm text-[var(--wb-ink)] shadow-[var(--shadow)]"
+          className="origin-top-right absolute top-full right-3 z-30 mt-1.5 w-[300px] max-w-[calc(100vw-24px)] rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-3.5 text-sm text-[var(--wb-ink)] shadow-[var(--shadow)] transition-[opacity,transform] duration-[140ms] ease-[var(--ease)] starting:scale-95 starting:opacity-0 motion-reduce:transition-none motion-reduce:starting:scale-100 motion-reduce:starting:opacity-100"
         >
           <p className="font-semibold">Node color</p>
           {overlay.colorBy === 'community' ? (

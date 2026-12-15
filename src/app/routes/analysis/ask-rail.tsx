@@ -378,17 +378,18 @@ export function AskRail({
           value={question}
           maxLength={MAX_QUESTION_LENGTH}
           autoComplete="off"
+          onFocus={() => onActivity?.()}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about this repository…"
           aria-describedby="ask-privacy ask-count"
-          className="min-h-11 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 py-2 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
+          className="min-h-11 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 py-2 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
         />
         {streaming ? (
           <button
             type="button"
             onClick={onCancel}
             aria-label="Stop answering"
-            className="min-h-11 shrink-0 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-4 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)]"
+            className="min-h-11 shrink-0 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-4 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
           >
             Stop
           </button>
@@ -396,7 +397,7 @@ export function AskRail({
           <button
             type="submit"
             disabled={question.trim().length === 0}
-            className="min-h-11 shrink-0 rounded-[var(--radius-sm)] bg-[var(--wb-accent)] px-4 text-sm font-medium text-[var(--wb-accent-ink)] transition-[opacity] duration-[140ms] ease-[var(--ease)] disabled:opacity-50"
+            className="min-h-11 shrink-0 rounded-[var(--radius-sm)] bg-[var(--wb-accent)] px-4 text-sm font-medium text-[var(--wb-accent-ink)] transition-[opacity,transform] duration-[140ms] ease-[var(--ease)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:opacity-50"
           >
             Ask
           </button>
@@ -416,7 +417,7 @@ export function AskRail({
               <button
                 type="button"
                 onClick={() => askLocal(starter.question, programForKind(starter.kind))}
-                className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
+                className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
               >
                 {starter.question}
               </button>
@@ -468,7 +469,7 @@ export function AskRail({
                 <button
                   type="button"
                   onClick={() => void ask(entry.question, entry.id)}
-                  className="mt-2 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color] duration-[140ms] ease-[var(--ease)] hover:border-[var(--wb-line-strong)] hover:bg-[var(--wb-panel)]"
+                  className="mt-2 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
                 >
                   Try again
                 </button>
