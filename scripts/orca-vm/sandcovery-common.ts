@@ -21,9 +21,9 @@ const DEFAULT_STATE: SandcoveryState = {
 };
 
 /** Starts `gitg-postgres` (creating it if absent) and ensures `gitg_test` + `vector` exist. */
-export const POSTGRES_ENSURE_SCRIPT = `docker start gitg-postgres >/dev/null 2>&1 || docker run -d --name gitg-postgres -p 5432:5432 -e POSTGRES_USER=gitg -e POSTGRES_PASSWORD=gitg -e POSTGRES_DB=gitg pgvector/pgvector:pg17 >/dev/null
+export const POSTGRES_ENSURE_SCRIPT = `docker start gitg-postgres >/dev/null 2>&1 || docker run -d --name gitg-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_USER=gitg -e POSTGRES_PASSWORD=gitg -e POSTGRES_DB=gitg pgvector/pgvector:pg17 >/dev/null
 for i in $(seq 1 30); do
-  if docker exec gitg-postgres pg_isready -U gitg -d gitg >/dev/null 2>&1; then break; fi
+  if docker exec gitg-postgres pg_isready -h 127.0.0.1 -U gitg -d gitg >/dev/null 2>&1; then break; fi
   sleep 1
 done
 docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg -c "CREATE EXTENSION IF NOT EXISTS vector;"
