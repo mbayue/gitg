@@ -253,7 +253,7 @@ export function GraphToolbar({
                     aria-label={`Fly to ${node.attributes.label}, ${node.attributes.path}`}
                     onClick={() => jumpTo(node.key)}
                     translate="no"
-                    className={`flex min-h-10 w-full flex-col items-start justify-center rounded-[var(--radius-sm)] px-3 py-1.5 text-left transition-[background-color] duration-[140ms] ease-[var(--ease)] ${
+                    className={`flex min-h-11 sm:min-h-9 w-full flex-col items-start justify-center rounded-[var(--radius-sm)] px-3 py-1.5 text-left transition-[background-color] duration-[140ms] ease-[var(--ease)] ${
                       index === activeIndex
                         ? 'bg-[var(--wb-accent-soft)]'
                         : 'hover:bg-[var(--wb-accent-soft)]'

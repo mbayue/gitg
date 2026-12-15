@@ -477,7 +477,7 @@ export function GraphWorkspace({
           className={
             desktop
               ? 'max-h-[48%] shrink-0 overflow-y-auto overscroll-contain scroll-py-3 border-b border-[var(--wb-line)] bg-[var(--wb-surface)]/30 px-4 pb-4'
-              : 'mb-3 border-b border-[var(--wb-line)] pb-3'
+              : '-mx-3 -mt-3 mb-3 border-b border-[var(--wb-line)] bg-[var(--wb-surface)]/30 px-3 pb-3'
           }
         >
           <NodeInspector

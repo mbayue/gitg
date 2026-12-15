@@ -4,6 +4,7 @@ import {
   dependentsFocus,
   focusCommunityAction,
   type InspectorConnection,
+  type InspectorFocusResult,
   inspectNode,
   type NodeInspection,
   type ParsedGraph,
@@ -173,6 +174,12 @@ export function NodeInspector({
     clearFocus();
   };
 
+  const focusAction = (action: InspectorFocusResult | null): void => {
+    if (action === null) return;
+    setFocus(action.ids, action.label);
+    onFocusNodes?.(action.ids);
+  };
+
   return (
     <section aria-label="Node inspector">
       <div className="sticky top-0 z-10 -mx-3 lg:-mx-4 mb-3 flex items-start justify-between gap-2 border-b border-[var(--wb-line)] bg-[var(--wb-panel)]/95 px-3 lg:px-4 py-2.5 backdrop-blur-xs">
@@ -238,11 +245,7 @@ export function NodeInspector({
           <button
             type="button"
             className={ACTION_CLASS}
-            onClick={() => {
-              if (actions.blastRadius === null) return;
-              setFocus(actions.blastRadius.ids, actions.blastRadius.label);
-              onFocusNodes?.(actions.blastRadius.ids);
-            }}
+            onClick={() => focusAction(actions.blastRadius)}
           >
             Trace blast radius
           </button>
@@ -251,11 +254,7 @@ export function NodeInspector({
           <button
             type="button"
             className={ACTION_CLASS}
-            onClick={() => {
-              if (actions.community === null) return;
-              setFocus(actions.community.ids, actions.community.label);
-              onFocusNodes?.(actions.community.ids);
-            }}
+            onClick={() => focusAction(actions.community)}
           >
             Focus community
           </button>
@@ -264,11 +263,7 @@ export function NodeInspector({
           <button
             type="button"
             className={ACTION_CLASS}
-            onClick={() => {
-              if (actions.dependents === null) return;
-              setFocus(actions.dependents.ids, actions.dependents.label);
-              onFocusNodes?.(actions.dependents.ids);
-            }}
+            onClick={() => focusAction(actions.dependents)}
           >
             Who depends on this?
           </button>

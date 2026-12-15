@@ -51,14 +51,14 @@ const RULES: readonly PatternRule[] = [
   },
   {
     name: 'no-transition-all',
-    glob: 'src/**/*.tsx',
+    glob: 'src/**/*.{ts,tsx}',
     pattern: /\btransition-all\b/,
     allow: new Set<string>(),
     fix: 'animate explicit properties (e.g. transition-[background-color,border-color,transform]) instead of transition-all',
   },
   {
     name: 'no-text-xs',
-    glob: 'src/**/*.tsx',
+    glob: 'src/**/*.{ts,tsx}',
     pattern: /\btext-xs\b/,
     allow: new Set<string>(),
     fix: 'use text-sm (13px) or larger; never render < 13px text in the UI',
