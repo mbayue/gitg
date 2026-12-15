@@ -6,9 +6,10 @@
  *   bun scripts/orca-vm/sandcovery-verify.ts --check    # bun run check only
  *
  * Commit first: the sandbox receives the committed branch as a git bundle, so
- * nothing is pushed. It runs `bun run check` and `bun run test:e2e` on the
- * prepared EC2 snapshot (Docker pgvector, Bun, Chromium), downloads `check.log`,
- * `e2e.log` and, when Playwright failed, `test-results.tgz` to
+ * nothing is pushed. It runs `bun run check` and `bun run test:e2e` (built once
+ * then run per Playwright project over `execStream` so long runs stay live) on
+ * the prepared EC2 snapshot (Docker pgvector, Bun, Chromium), downloads
+ * `check.log`, `e2e.log` and, when Playwright failed, `test-results.tgz` to
  * `$TEMP/gitg-sandcovery-verify/<stamp>/`, destroys the sandbox and exits
  * non-zero when a step failed.
  */
@@ -28,8 +29,9 @@ const slugFlagIndex = process.argv.indexOf('--slug');
 const SLUG_OVERRIDE = slugFlagIndex !== -1 ? process.argv[slugFlagIndex + 1]?.trim() : undefined;
 
 const CHECK_TIMEOUT_SECONDS = 600;
-const E2E_TIMEOUT_SECONDS = 1800;
+const E2E_PROJECT_TIMEOUT_SECONDS = 900;
 const SANDBOX_TTL_SECONDS = 2400;
+const PLAYWRIGHT_PROJECTS = ['desktop', 'mobile', 'desktop-dark', 'mobile-dark'] as const;
 
 function git(args: string[]): string {
   const res = Bun.spawnSync(['git', ...args], { stdout: 'pipe', stderr: 'pipe' });
@@ -71,7 +73,7 @@ cd ${qRoot}`;
 
 const exits: Record<string, string> = {};
 
-async function step(
+async function streamStep(
   client: Sandcovery,
   sandboxId: string,
   label: string,
@@ -79,14 +81,17 @@ async function step(
   timeoutSeconds: number,
 ): Promise<void> {
   try {
-    const res = await client.sandboxes.exec(sandboxId, {
+    let exitCode: number | null = null;
+    for await (const event of client.sandboxes.execStream(sandboxId, {
       command,
       timeout_seconds: timeoutSeconds,
-    });
-    if (res.stdout) process.stdout.write(res.stdout);
-    if (res.stderr) process.stderr.write(res.stderr);
-    const match = /(?:CHECK|E2E)_EXIT=(\d+)/.exec(res.stdout);
-    exits[label] = match?.[1] ?? String(res.exit_code);
+    })) {
+      if (event.type === 'stdout') process.stdout.write(event.data);
+      else if (event.type === 'stderr') process.stderr.write(event.data);
+      else if (event.type === 'exit') exitCode = event.exit_code;
+      else if (event.type === 'error') throw new Error(`${event.provider}: ${event.message}`);
+    }
+    exits[label] = exitCode === null ? 'unknown' : String(exitCode);
   } catch (err) {
     exits[label] = `error: ${(err as Error).message}`;
   }
@@ -129,23 +134,27 @@ bun run db:migrate`,
     );
 
     logSandcovery('bun run check...');
-    await step(
+    await streamStep(
       client,
       sandbox.id,
       'check',
-      `${ENV}\nbun run check > /tmp/check.log 2>&1; echo "CHECK_EXIT=$?"; grep -E "^ *[0-9]+ (pass|fail)|^Ran |\\(fail\\)" /tmp/check.log | tail -20 || true`,
+      `${ENV}\nset -o pipefail\nbun run check 2>&1 | tee /tmp/check.log`,
       CHECK_TIMEOUT_SECONDS,
     );
 
     if (!CHECK_ONLY) {
-      logSandcovery('bun run test:e2e...');
-      await step(
-        client,
-        sandbox.id,
-        'e2e',
-        `${ENV}\nbun run test:e2e -- --reporter=line > /tmp/e2e.log 2>&1; echo "E2E_EXIT=$?"; grep -E "passed|failed|flaky|skipped|^  [0-9]+\\) " /tmp/e2e.log | tail -40 || true`,
-        E2E_TIMEOUT_SECONDS,
-      );
+      logSandcovery('bun run build...');
+      await execInSandbox(client, sandbox.id, `${ENV}\nbun run build > /tmp/e2e.log 2>&1`, 300);
+      for (const project of PLAYWRIGHT_PROJECTS) {
+        logSandcovery(`bunx playwright test --project=${project}...`);
+        await streamStep(
+          client,
+          sandbox.id,
+          `e2e:${project}`,
+          `${ENV}\nset -o pipefail\necho "=== project: ${project} ===" >> /tmp/e2e.log\nbunx playwright test --project=${project} --reporter=line 2>&1 | tee -a /tmp/e2e.log`,
+          E2E_PROJECT_TIMEOUT_SECONDS,
+        );
+      }
     }
 
     await execInSandbox(
