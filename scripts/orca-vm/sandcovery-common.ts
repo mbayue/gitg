@@ -5,7 +5,6 @@ import { Sandcovery } from '@sandcovery/sdk';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 export const SANDCOVERY_STATE_PATH = resolve(SCRIPT_DIR, 'sandcovery-state.json');
-export const SANDCOVERY_STATE_EXAMPLE_PATH = resolve(SCRIPT_DIR, 'sandcovery-state.example.json');
 
 export interface SandcoveryState {
   readonly baseName: string;
@@ -21,6 +20,16 @@ const DEFAULT_STATE: SandcoveryState = {
   projectRoot: '/root/gitg',
 };
 
+/** Starts `gitg-postgres` (creating it if absent) and ensures `gitg_test` + `vector` exist. */
+export const POSTGRES_ENSURE_SCRIPT = `docker start gitg-postgres >/dev/null 2>&1 || docker run -d --name gitg-postgres -p 5432:5432 -e POSTGRES_USER=gitg -e POSTGRES_PASSWORD=gitg -e POSTGRES_DB=gitg pgvector/pgvector:pg17 >/dev/null
+for i in $(seq 1 30); do
+  if docker exec gitg-postgres pg_isready -U gitg -d gitg >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg -c "CREATE EXTENSION IF NOT EXISTS vector;"
+docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg -tc "SELECT 1 FROM pg_database WHERE datname = 'gitg_test';" | grep -qx ' *1' || docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg -c "CREATE DATABASE gitg_test OWNER gitg;"
+docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg_test -c "CREATE EXTENSION IF NOT EXISTS vector;"`;
+
 export function logSandcovery(message: string): void {
   process.stderr.write(`[sandcovery] ${message}\n`);
 }
@@ -33,17 +42,19 @@ export function quoteBashSingle(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+function nonEmptyString(value: unknown, fallback: string): string {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+}
+
 export function readSandcoveryState(): SandcoveryState {
-  const sourcePath = existsSync(SANDCOVERY_STATE_PATH)
-    ? SANDCOVERY_STATE_PATH
-    : SANDCOVERY_STATE_EXAMPLE_PATH;
-  if (!existsSync(sourcePath)) return { ...DEFAULT_STATE };
-  const raw = JSON.parse(readFileSync(sourcePath, 'utf8')) as Partial<SandcoveryState>;
+  if (!existsSync(SANDCOVERY_STATE_PATH)) return { ...DEFAULT_STATE };
+  const raw = JSON.parse(readFileSync(SANDCOVERY_STATE_PATH, 'utf8')) as Record<string, unknown>;
   return {
-    baseName: raw.baseName?.trim() || DEFAULT_STATE.baseName,
-    slug: raw.slug?.trim() || DEFAULT_STATE.slug,
-    snapshotId: raw.snapshotId?.trim() || DEFAULT_STATE.snapshotId,
-    projectRoot: raw.projectRoot?.trim() || DEFAULT_STATE.projectRoot,
+    baseName: nonEmptyString(raw.baseName, DEFAULT_STATE.baseName),
+    slug: nonEmptyString(raw.slug, DEFAULT_STATE.slug),
+    snapshotId:
+      typeof raw.snapshotId === 'string' ? raw.snapshotId.trim() : DEFAULT_STATE.snapshotId,
+    projectRoot: nonEmptyString(raw.projectRoot, DEFAULT_STATE.projectRoot),
   };
 }
 

@@ -20,6 +20,7 @@ import {
   createSandcoveryClient,
   execInSandbox,
   logSandcovery,
+  POSTGRES_ENSURE_SCRIPT,
   quoteBashSingle,
   readSandcoveryState,
 } from './sandcovery-common.ts';
@@ -29,9 +30,12 @@ const slugFlagIndex = process.argv.indexOf('--slug');
 const SLUG_OVERRIDE = slugFlagIndex !== -1 ? process.argv[slugFlagIndex + 1]?.trim() : undefined;
 
 const CHECK_TIMEOUT_SECONDS = 600;
+const BUILD_TIMEOUT_SECONDS = 300;
 const E2E_PROJECT_TIMEOUT_SECONDS = 900;
-const SANDBOX_TTL_SECONDS = 2400;
 const PLAYWRIGHT_PROJECTS = ['desktop', 'mobile', 'desktop-dark', 'mobile-dark'] as const;
+// Sum worst-case step budgets (300s setup + 600s check + 300s build + 4*900s e2e + 120s pack)
+// with headroom, staying within the verifier key's 7200s max_ttl_seconds.
+const SANDBOX_TTL_SECONDS = 5400;
 
 function git(args: string[]): string {
   const res = Bun.spawnSync(['git', ...args], { stdout: 'pipe', stderr: 'pipe' });
@@ -109,20 +113,17 @@ logSandcovery(`Sandbox running: ${sandbox.id} (${sandbox.slug})`);
 
 try {
   try {
-    logSandcovery('Uploading git bundle...');
-    const bundleBytes = new Uint8Array(await Bun.file(bundlePath).arrayBuffer());
-    await client.sandboxes.writeFile(sandbox.id, '/tmp/branch.bundle', bundleBytes);
+    try {
+      logSandcovery('Uploading git bundle...');
+      const bundleBytes = new Uint8Array(await Bun.file(bundlePath).arrayBuffer());
+      await client.sandboxes.writeFile(sandbox.id, '/tmp/branch.bundle', bundleBytes);
 
-    logSandcovery('Starting Postgres, checking out branch, and migrating...');
-    await execInSandbox(
-      client,
-      sandbox.id,
-      `set -euo pipefail
-docker start gitg-postgres >/dev/null 2>&1 || docker run -d --name gitg-postgres -p 5432:5432 -e POSTGRES_USER=gitg -e POSTGRES_PASSWORD=gitg -e POSTGRES_DB=gitg pgvector/pgvector:pg17 >/dev/null
-for i in $(seq 1 30); do
-  if docker exec gitg-postgres pg_isready -U gitg -d gitg >/dev/null 2>&1; then break; fi
-  sleep 1
-done
+      logSandcovery('Starting Postgres, checking out branch, and migrating...');
+      await execInSandbox(
+        client,
+        sandbox.id,
+        `set -euo pipefail
+${POSTGRES_ENSURE_SCRIPT}
 ${ENV}
 git fetch /tmp/branch.bundle ${qRefspec}
 git checkout -f verify-branch
@@ -130,56 +131,65 @@ git clean -fd
 git log -1 --oneline
 bun install --frozen-lockfile
 bun run db:migrate`,
-      300,
-    );
+        300,
+      );
 
-    logSandcovery('bun run check...');
-    await streamStep(
-      client,
-      sandbox.id,
-      'check',
-      `${ENV}\nset -o pipefail\nbun run check 2>&1 | tee /tmp/check.log`,
-      CHECK_TIMEOUT_SECONDS,
-    );
+      logSandcovery('bun run check...');
+      await streamStep(
+        client,
+        sandbox.id,
+        'check',
+        `${ENV}\nset -o pipefail\nbun run check 2>&1 | tee /tmp/check.log`,
+        CHECK_TIMEOUT_SECONDS,
+      );
 
-    if (!CHECK_ONLY) {
-      logSandcovery('bun run build...');
-      await execInSandbox(client, sandbox.id, `${ENV}\nbun run build > /tmp/e2e.log 2>&1`, 300);
-      for (const project of PLAYWRIGHT_PROJECTS) {
-        logSandcovery(`bunx playwright test --project=${project}...`);
-        await streamStep(
+      if (!CHECK_ONLY) {
+        logSandcovery('bun run build...');
+        await execInSandbox(
           client,
           sandbox.id,
-          `e2e:${project}`,
-          `${ENV}\nset -o pipefail\necho "=== project: ${project} ===" >> /tmp/e2e.log\nbunx playwright test --project=${project} --reporter=line 2>&1 | tee -a /tmp/e2e.log`,
-          E2E_PROJECT_TIMEOUT_SECONDS,
+          `${ENV}\nbun run build > /tmp/e2e.log 2>&1`,
+          BUILD_TIMEOUT_SECONDS,
         );
+        for (const project of PLAYWRIGHT_PROJECTS) {
+          logSandcovery(`bunx playwright test --project=${project}...`);
+          await streamStep(
+            client,
+            sandbox.id,
+            `e2e:${project}`,
+            `${ENV}\nset -o pipefail\necho "=== project: ${project} ===" >> /tmp/e2e.log\nbunx playwright test --project=${project} --output test-results/${project} --reporter=line 2>&1 | tee -a /tmp/e2e.log`,
+            E2E_PROJECT_TIMEOUT_SECONDS,
+          );
+        }
       }
-    }
-
-    await execInSandbox(
-      client,
-      sandbox.id,
-      `set -uo pipefail
+    } finally {
+      try {
+        await execInSandbox(
+          client,
+          sandbox.id,
+          `set -uo pipefail
 mkdir -p /tmp/out
 cp /tmp/check.log /tmp/e2e.log /tmp/out/ 2>/dev/null || true
 cd ${qRoot} && if [ -d test-results ]; then tar -czf /tmp/out/test-results.tgz test-results; fi
 tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
-      120,
-    );
-
-    const outBytes = await client.sandboxes.readFile(sandbox.id, '/tmp/sandcovery-out.tgz');
-    const tgzPath = join(workDir, 'out.tgz');
-    await Bun.write(tgzPath, outBytes);
-    const untar = Bun.spawnSync(['tar', '-xzf', tgzPath, '-C', workDir], {
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    rmSync(tgzPath, { force: true });
-    if (untar.exitCode === 0) {
-      logSandcovery(`Logs saved to ${workDir}`);
-    } else {
-      logSandcovery(`Log extraction failed: ${new TextDecoder().decode(untar.stderr)}`);
+          120,
+        );
+        const outBytes = await client.sandboxes.readFile(sandbox.id, '/tmp/sandcovery-out.tgz');
+        const tgzPath = join(workDir, 'out.tgz');
+        await Bun.write(tgzPath, outBytes);
+        const untar = Bun.spawnSync(['tar', '-xzf', tgzPath, '-C', workDir], {
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
+        rmSync(tgzPath, { force: true });
+        if (untar.exitCode === 0) {
+          logSandcovery(`Logs saved to ${workDir}`);
+        } else {
+          logSandcovery(`Log extraction failed: ${new TextDecoder().decode(untar.stderr)}`);
+        }
+      } catch (err) {
+        logSandcovery(`Warning: failed to collect logs: ${(err as Error).message}`);
+      }
     }
   } finally {
     try {

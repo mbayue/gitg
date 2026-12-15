@@ -3,11 +3,15 @@ import {
   emitJsonLine,
   execInSandbox,
   logSandcovery,
+  POSTGRES_ENSURE_SCRIPT,
   quoteBashSingle,
   readSandcoveryState,
   writeSandcoveryState,
 } from './sandcovery-common.ts';
 
+// Bun is installed from the pinned GitHub release zip and verified against the
+// SHASUMS256.txt published in that same release; this detects corrupt downloads
+// rather than a tampered upstream release.
 const BUN_VERSION = 'bun-v1.4.5';
 const REPO_URL = 'https://github.com/mbayue/gitg.git';
 const BUILDER_TTL_SECONDS = 2400;
@@ -63,14 +67,7 @@ bunx --version`,
     `set -euo pipefail
 docker pull -q pgvector/pgvector:pg17
 docker rm -f gitg-postgres >/dev/null 2>&1 || true
-docker run -d --name gitg-postgres -p 5432:5432 -e POSTGRES_USER=gitg -e POSTGRES_PASSWORD=gitg -e POSTGRES_DB=gitg pgvector/pgvector:pg17 >/dev/null
-for i in $(seq 1 30); do
-  if docker exec gitg-postgres pg_isready -U gitg -d gitg >/dev/null 2>&1; then break; fi
-  sleep 1
-done
-docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg -c "CREATE EXTENSION IF NOT EXISTS vector;"
-docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg -c "CREATE DATABASE gitg_test OWNER gitg;"
-docker exec gitg-postgres psql -v ON_ERROR_STOP=1 -U gitg -d gitg_test -c "CREATE EXTENSION IF NOT EXISTS vector;"
+${POSTGRES_ENSURE_SCRIPT}
 docker stop gitg-postgres >/dev/null`,
     600,
   );
@@ -87,7 +84,7 @@ git clone --depth=1 ${qRepo} ${qRoot}
 cd ${qRoot}
 bun install --frozen-lockfile
 bunx playwright install chromium
-bun -e "import { chromium } from 'playwright'; const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); const p = await b.newPage(); const gl = await p.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl'))); await b.close(); if (!gl) throw new Error('WebGL unavailable'); console.log('PLAYWRIGHT_WEBGL_OK');"`,
+bun -e "import { chromium } from '@playwright/test'; const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); const p = await b.newPage(); const gl = await p.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl'))); await b.close(); if (!gl) throw new Error('WebGL unavailable'); console.log('PLAYWRIGHT_WEBGL_OK');"`,
     600,
   );
 
@@ -95,15 +92,20 @@ bun -e "import { chromium } from 'playwright'; const b = await chromium.launch({
   const created = await client.sandboxes.snapshot(sandbox.id);
   logSandcovery(`Snapshot created: ${created.id} (waiting for status=ready)...`);
 
-  const deadline = Date.now() + SNAPSHOT_TIMEOUT_MS;
-  let status = created.status;
-  while (status !== 'ready') {
-    if (Date.now() > deadline) {
-      throw new Error(`Snapshot ${created.id} did not become ready within 15 minutes.`);
+  try {
+    const deadline = Date.now() + SNAPSHOT_TIMEOUT_MS;
+    let status = created.status;
+    while (status !== 'ready') {
+      if (Date.now() > deadline) {
+        throw new Error(`Snapshot ${created.id} did not become ready within 15 minutes.`);
+      }
+      await Bun.sleep(10_000);
+      const current = await client.sandboxes.getSnapshot(created.id);
+      status = current.status;
     }
-    await Bun.sleep(10_000);
-    const current = await client.sandboxes.getSnapshot(created.id);
-    status = current.status;
+  } catch (err) {
+    await client.sandboxes.deleteSnapshot(created.id).catch(() => undefined);
+    throw err;
   }
 
   const nextState = writeSandcoveryState({ snapshotId: created.id });
