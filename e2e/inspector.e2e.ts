@@ -106,6 +106,25 @@ function expectedCommunity(graph: FixtureGraph, key: string): string[] | null {
     .sort();
 }
 
+function expectedConnectionCounts(
+  graph: FixtureGraph,
+  key: string,
+): { readonly incoming: number; readonly outgoing: number } {
+  const known = new Set(graph.nodes.map((node) => node.key));
+  const incoming = new Set<string>();
+  const outgoing = new Set<string>();
+  for (const edge of graph.edges) {
+    if (edge.attributes.type === 'contains') continue;
+    if (edge.target === key && known.has(edge.source)) {
+      incoming.add(`${edge.source}:${edge.attributes.type}`);
+    }
+    if (edge.source === key && known.has(edge.target)) {
+      outgoing.add(`${edge.target}:${edge.attributes.type}`);
+    }
+  }
+  return { incoming: incoming.size, outgoing: outgoing.size };
+}
+
 /** Viewport position of the largest file node, via the mounted Sigma instance. */
 async function largestFileNodePosition(
   page: Page,
@@ -227,8 +246,13 @@ test.describe('node inspector', () => {
     }
     await expect(inspector.getByRole('button', { name: 'Trace blast radius' })).toBeVisible();
     await expect(inspector.getByRole('button', { name: 'Who depends on this?' })).toBeVisible();
-    await expect(inspector.getByRole('heading', { name: /Imported by.*[0-9]/ })).toBeVisible();
-    await expect(inspector.getByRole('heading', { name: /Imports.*[0-9]/ })).toBeVisible();
+    const counts = expectedConnectionCounts(graph, selectedKey);
+    await expect(
+      inspector.getByRole('heading', { name: new RegExp(`^Imported by\\s*${counts.incoming}$`) }),
+    ).toBeVisible();
+    await expect(
+      inspector.getByRole('heading', { name: new RegExp(`^Imports\\s*${counts.outgoing}$`) }),
+    ).toBeVisible();
     expect(askPosts).toBe(0);
 
     // Click a neighbor in a connection list: selection switches, still zero Ask.
@@ -247,7 +271,15 @@ test.describe('node inspector', () => {
     if (neighborEdge !== undefined) {
       const neighborKey = outgoingEdge !== undefined ? neighborEdge.target : neighborEdge.source;
       const neighbor = mustNode(graph, neighborKey);
-      await inspector.getByTitle(neighbor.attributes.path, { exact: true }).first().click();
+      await inspector
+        .getByRole('button')
+        .and(
+          inspector.getByTitle(neighbor.attributes.path || neighbor.attributes.label, {
+            exact: true,
+          }),
+        )
+        .first()
+        .click();
       await expect(page.locator('[data-graph-nodes]')).toHaveAttribute(
         'data-selected-node',
         neighborKey,

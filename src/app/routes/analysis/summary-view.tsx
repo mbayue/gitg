@@ -609,7 +609,7 @@ function PackagesTable({
                           onClick={() => onOpenNode(matchedNodeId)}
                           className="inline-flex min-h-11 sm:min-h-0 items-center text-left text-[var(--wb-accent)] hover:underline"
                         >
-                          {row.name}
+                          <span>{row.name}</span>
                         </button>
                       ) : (
                         <span>{row.name}</span>

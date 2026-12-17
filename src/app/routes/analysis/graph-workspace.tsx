@@ -934,7 +934,7 @@ export function GraphWorkspace({
         activeCommunities={activeCommunitySet}
         revealTick={revealTick}
         onSelectFile={(nodeId) => {
-          handleSelectNode(nodeId, { fly: true, mobileDetent: 'peek' });
+          handleSelectNode(nodeId, { fly: true });
         }}
         onTraceFile={(nodeId) => {
           onTraceTarget(nodeId);
@@ -1585,7 +1585,7 @@ export function GraphWorkspace({
       {activeView === 'summary' && <SummarySky />}
       <header className="wb-head">
         <div className="wb-top">
-          <Link to="/" aria-label="← New analysis" title="New analysis" className="wb-brand">
+          <Link to="/" aria-label="gitg — New analysis" title="New analysis" className="wb-brand">
             <Wordmark />
           </Link>
           {activeView === 'graph' && (

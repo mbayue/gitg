@@ -188,8 +188,12 @@ test('captures graph workspace screens and measurements', async ({ page, request
 
     // Ask table answer (fixed starter, zero model calls).
     await capture(theme, 'ask-table', async () => {
-      if (project === 'mobile') {
-        await page.getByRole('button', { name: 'Expand panel' }).click();
+      await page.getByRole('tab', { name: 'Ask' }).click();
+      if (testInfo.project.use.isMobile) {
+        await expect(page.getByRole('region', { name: 'Workspace sheet' })).toHaveAttribute(
+          'data-sheet-detent',
+          'expanded',
+        );
       }
       await page.getByRole('button', { name: 'Which files are the most connected?' }).click();
       await expect(

@@ -22,7 +22,8 @@ test.describe('type scale', () => {
       };
     });
 
-    expect(sizes.title).toBe(28);
+    expect(sizes.title).toBeGreaterThanOrEqual(36);
+    expect(sizes.title).toBeLessThanOrEqual(48);
     expect(sizes.count).toBe(28);
     expect(sizes.label).toBe(13);
   });

@@ -378,9 +378,8 @@ export function FileTree({
         )}
       </div>
 
-      <nav
+      <div
         ref={scrollRef}
-        aria-label="Repository files"
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]"
       >
@@ -576,7 +575,7 @@ export function FileTree({
             })}
           </div>
         )}
-      </nav>
+      </div>
     </div>
   );
 }
