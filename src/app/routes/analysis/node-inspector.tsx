@@ -14,7 +14,7 @@ import {
   Waypoints,
   X,
 } from 'lucide-react';
-import { type MouseEventHandler, type ReactNode, useMemo, useState } from 'react';
+import { type MouseEventHandler, type ReactNode, useEffect, useMemo, useState } from 'react';
 import type { AnalysisDependency, AnalysisView, StoredGraphNode } from '@/api/contracts';
 import {
   type BlastRadiusAnalysis,
@@ -43,6 +43,9 @@ import { useThemeStore } from '@/modules/theme';
 
 const MAX_DECLARED_DEPENDENCIES_SHOWN = 20;
 const INITIAL_HOP_ROWS = 40;
+const HOP_STEP_ROWS = 40;
+const CONNECTION_INITIAL_ROWS = 5;
+const CONNECTION_STEP_ROWS = 50;
 
 function keyedDependencies(
   dependencies: readonly AnalysisDependency[],
@@ -68,7 +71,7 @@ function parentDirOf(path: string): string {
 }
 
 const SECONDARY_ACTION_CLASS =
-  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel-alt)] active:scale-[0.98] motion-reduce:active:scale-100';
+  'inline-flex min-h-11 sm:min-h-9 items-center justify-center gap-1.5 rounded-[8px] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel-alt)] active:scale-[0.98] motion-reduce:active:scale-100';
 
 function ConnectionList({
   heading,
@@ -89,22 +92,25 @@ function ConnectionList({
   readonly onSelect: (key: string) => void;
   readonly onHover: (key: string | null) => void;
 }): ReactNode {
-  const [expanded, setExpanded] = useState(false);
-  const visible = expanded ? connections : connections.slice(0, 5);
+  const [visibleLimit, setVisibleLimit] = useState(CONNECTION_INITIAL_ROWS);
+  const visible = connections.slice(0, visibleLimit);
+  const remaining = connections.length - visible.length;
   return (
     <section className="mt-5">
-      <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-[var(--wb-ink)]">
-        {direction === 'in' ? (
-          <ArrowDownLeft aria-hidden="true" className="size-4 text-[var(--wb-edge-in)]" />
-        ) : (
-          <ArrowUpRight aria-hidden="true" className="size-4 text-[var(--wb-edge-out)]" />
-        )}
-        <span>{heading}</span>
-        <span className="rounded-[5px] bg-[var(--wb-surface)] px-1.5 py-0.5 text-sm font-medium text-[var(--wb-muted)] tabular-nums">
-          {connections.length}
-        </span>
+      <div className="mb-2 flex items-center gap-1.5">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[var(--wb-ink)]">
+          {direction === 'in' ? (
+            <ArrowDownLeft aria-hidden="true" className="size-4 text-[var(--wb-edge-in)]" />
+          ) : (
+            <ArrowUpRight aria-hidden="true" className="size-4 text-[var(--wb-edge-out)]" />
+          )}
+          <span>{heading}</span>
+          <span className="rounded-[5px] bg-[var(--wb-surface)] px-1.5 py-0.5 text-sm font-medium text-[var(--wb-muted)] tabular-nums">
+            {connections.length}
+          </span>
+        </h3>
         {action}
-      </h3>
+      </div>
       {connections.length === 0 ? (
         <p className="text-sm text-[var(--wb-muted)]">None recorded.</p>
       ) : (
@@ -122,7 +128,7 @@ function ConnectionList({
                   }}
                   onPointerLeave={() => onHover(null)}
                   title={item.path || item.label}
-                  className="flex min-h-10 w-full items-center gap-2 px-1.5 py-1.5 text-left transition-[background-color] duration-[120ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)]"
+                  className="flex min-h-11 sm:min-h-10 w-full items-center gap-2 px-1.5 py-1.5 text-left transition-[background-color] duration-[120ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)]"
                 >
                   <span
                     aria-hidden="true"
@@ -156,15 +162,31 @@ function ConnectionList({
           })}
         </ul>
       )}
-      {connections.length > 5 && (
-        <button
-          type="button"
-          className="mt-2 py-1 text-sm font-medium text-[var(--wb-accent)]"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? 'Show fewer' : `Show all ${connections.length} connections`}
-        </button>
+      {connections.length > CONNECTION_INITIAL_ROWS && (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          {remaining > 0 && (
+            <button
+              type="button"
+              className="inline-flex min-h-11 sm:min-h-0 items-center py-1 text-sm font-medium text-[var(--wb-accent)]"
+              onClick={() =>
+                setVisibleLimit((limit) =>
+                  Math.min(connections.length, limit + CONNECTION_STEP_ROWS),
+                )
+              }
+            >
+              Show {Math.min(CONNECTION_STEP_ROWS, remaining).toLocaleString()} more
+            </button>
+          )}
+          {visibleLimit > CONNECTION_INITIAL_ROWS && (
+            <button
+              type="button"
+              className="inline-flex min-h-11 sm:min-h-0 items-center py-1 text-sm font-medium text-[var(--wb-muted)] hover:text-[var(--wb-ink)]"
+              onClick={() => setVisibleLimit(CONNECTION_INITIAL_ROWS)}
+            >
+              Show fewer
+            </button>
+          )}
+        </div>
       )}
     </section>
   );
@@ -209,7 +231,12 @@ export function NodeInspector({
   const setHovered = useGraphUiStore((state) => state.setHovered);
   const setFocus = useGraphUiStore((state) => state.setFocus);
 
-  const [expandedHops, setExpandedHops] = useState<ReadonlySet<number>>(() => new Set());
+  const [hopLimits, setHopLimits] = useState<ReadonlyMap<number, number>>(() => new Map());
+
+  useEffect(() => {
+    void nodeId;
+    setHopLimits(new Map());
+  }, [nodeId]);
 
   const byKey = useMemo(() => nodesByKey(graph.nodes), [graph]);
 
@@ -259,6 +286,9 @@ export function NodeInspector({
       : [{ label: 'Dev deps', value: inspection.devDependencyCount }]),
   ];
 
+  const nonContainsOut = inspection.outgoing.filter((link) => link.edgeType !== 'contains').length;
+  const nonContainsIn = inspection.incoming.filter((link) => link.edgeType !== 'contains').length;
+
   const structuralLinks = [...inspection.incoming, ...inspection.outgoing].filter(
     (link) => link.edgeType === 'contains',
   );
@@ -306,7 +336,7 @@ export function NodeInspector({
                   title="Reveal in file tree"
                   aria-label="Reveal in file tree"
                   onClick={onRevealInTree}
-                  className="grid size-8 place-items-center rounded-[7px] text-[var(--wb-muted)] transition-[background-color,color] duration-[140ms] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)]"
+                  className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-8 place-items-center rounded-[7px] text-[var(--wb-muted)] transition-[background-color,color] duration-[140ms] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)]"
                 >
                   <LocateFixed aria-hidden="true" className="size-4" />
                 </button>
@@ -316,7 +346,7 @@ export function NodeInspector({
                 aria-label="Close inspector"
                 title="Close inspector"
                 onClick={onClose}
-                className="grid size-8 place-items-center rounded-[7px] text-[var(--wb-muted)] transition-[background-color,color] duration-[140ms] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)]"
+                className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-8 place-items-center rounded-[7px] text-[var(--wb-muted)] transition-[background-color,color] duration-[140ms] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)]"
               >
                 <X aria-hidden="true" className="size-4" />
               </button>
@@ -360,7 +390,9 @@ export function NodeInspector({
       </p>
 
       {/* Primary metrics strip (only recorded numbers; never invented zeros) */}
-      <div className="my-5 grid grid-cols-4 gap-0 border-y border-[var(--wb-line)] py-2.5">
+      <div
+        className={`wb-metrics my-5 grid ${inspection.metrics !== undefined ? 'grid-cols-4' : 'grid-cols-3'} gap-0 border-y border-[var(--wb-line)] py-2.5`}
+      >
         {inspection.metrics !== undefined && (
           <div className="px-1.5 py-1">
             <div className="text-body font-semibold leading-tight text-[var(--wb-ink)] tabular-nums">
@@ -371,13 +403,13 @@ export function NodeInspector({
         )}
         <div className="px-1.5 py-1">
           <div className="text-body font-semibold leading-tight text-[var(--wb-ink)] tabular-nums">
-            {(inspection.importsOut ?? inspection.outgoing.length).toLocaleString()}
+            {(inspection.importsOut ?? nonContainsOut).toLocaleString()}
           </div>
           <div className="text-sm text-[var(--wb-muted)]">imports</div>
         </div>
         <div className="px-1.5 py-1">
           <div className="text-body font-semibold leading-tight text-[var(--wb-ink)] tabular-nums">
-            {(inspection.importsIn ?? inspection.incoming.length).toLocaleString()}
+            {(inspection.importsIn ?? nonContainsIn).toLocaleString()}
           </div>
           <div className="text-sm text-[var(--wb-muted)]">importers</div>
         </div>
@@ -427,7 +459,7 @@ export function NodeInspector({
           <button
             type="button"
             onClick={() => focusAction(dependentsFocus(graph, inspection.key))}
-            className="text-sm text-[var(--wb-accent)] mb-2"
+            className="mb-2 inline-flex min-h-11 sm:min-h-0 items-center text-sm text-[var(--wb-accent)]"
           >
             Who depends on this?
           </button>
@@ -453,7 +485,7 @@ export function NodeInspector({
           </div>
 
           {inspection.kind === 'file' &&
-            blastAnalysis.directCount > (inspection.importsIn ?? inspection.incoming.length) && (
+            blastAnalysis.directCount > (inspection.importsIn ?? nonContainsIn) && (
               <p className="mt-2 text-sm text-[var(--wb-muted)]">
                 Direct impact also includes files that import the containing folder or package.
               </p>
@@ -486,7 +518,7 @@ export function NodeInspector({
                             (activePathIndex - 1 + tracedChains.length) % tracedChains.length,
                           )
                         }
-                        className="grid size-6 place-items-center rounded-[5px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel)] hover:text-[var(--wb-ink)]"
+                        className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-6 place-items-center rounded-[5px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel)] hover:text-[var(--wb-ink)]"
                       >
                         <ChevronLeft aria-hidden="true" className="size-3.5" />
                       </button>
@@ -499,7 +531,7 @@ export function NodeInspector({
                         onClick={() =>
                           onSelectPathIndex((activePathIndex + 1) % tracedChains.length)
                         }
-                        className="grid size-6 place-items-center rounded-[5px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel)] hover:text-[var(--wb-ink)]"
+                        className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-6 place-items-center rounded-[5px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel)] hover:text-[var(--wb-ink)]"
                       >
                         <ChevronRight aria-hidden="true" className="size-3.5" />
                       </button>
@@ -510,7 +542,7 @@ export function NodeInspector({
                     aria-label="Clear chain trace"
                     title="Clear trace"
                     onClick={() => onTraceTarget(null)}
-                    className="grid size-7 place-items-center rounded-[6px] text-[var(--wb-muted)] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)]"
+                    className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-7 place-items-center rounded-[6px] text-[var(--wb-muted)] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)]"
                   >
                     <X aria-hidden="true" className="size-4" />
                   </button>
@@ -582,7 +614,7 @@ export function NodeInspector({
                             type="button"
                             title={`Inspect ${stepNode.attributes.label}`}
                             onClick={() => onSelectNode(stepId)}
-                            className="h-7 shrink-0 rounded-[6px] bg-[var(--wb-accent-soft)] px-2 text-sm font-medium text-[var(--wb-accent)] transition-[opacity] hover:opacity-85"
+                            className="inline-flex min-h-11 sm:min-h-0 sm:h-7 shrink-0 items-center rounded-[6px] bg-[var(--wb-accent-soft)] px-2 text-sm font-medium text-[var(--wb-accent)] transition-[opacity] hover:opacity-85"
                           >
                             Inspect
                           </button>
@@ -601,7 +633,7 @@ export function NodeInspector({
               <button
                 type="button"
                 onClick={() => onTraceTarget(blastAnalysis.deepestNode?.key ?? null)}
-                className="flex min-h-9 w-full items-center gap-2 rounded-[8px] border border-[var(--wb-edge-trace-line)] bg-[var(--wb-edge-trace-soft)] px-3 py-1.5 text-left text-sm font-medium text-[var(--wb-edge-trace)] transition-[opacity] hover:opacity-90"
+                className="flex min-h-11 sm:min-h-9 w-full items-center gap-2 rounded-[8px] border border-[var(--wb-edge-trace-line)] bg-[var(--wb-edge-trace-soft)] px-3 py-1.5 text-left text-sm font-medium text-[var(--wb-edge-trace)] transition-[opacity] hover:opacity-90"
               >
                 <Waypoints aria-hidden="true" className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate" translate="no">
@@ -620,8 +652,8 @@ export function NodeInspector({
 
           {/* Hop-grouped downstream lists */}
           {blastAnalysis.hopGroups.map(({ hop, nodes }) => {
-            const showAll = expandedHops.has(hop);
-            const displayed = showAll ? nodes : nodes.slice(0, INITIAL_HOP_ROWS);
+            const hopLimit = hopLimits.get(hop) ?? INITIAL_HOP_ROWS;
+            const displayed = nodes.slice(0, hopLimit);
             const hiddenCount = nodes.length - displayed.length;
             return (
               <section key={hop} className="mt-4">
@@ -658,7 +690,7 @@ export function NodeInspector({
                           type="button"
                           onClick={() => onTraceTarget(isTraced ? null : node.key)}
                           title={`Trace how ${node.attributes.path || node.attributes.label} connects to ${inspection.label}`}
-                          className="flex min-h-10 min-w-0 flex-1 items-center gap-2 px-1.5 text-left text-sm"
+                          className="flex min-h-11 sm:min-h-10 min-w-0 flex-1 items-center gap-2 px-1.5 text-left text-sm"
                         >
                           <span
                             aria-hidden="true"
@@ -686,7 +718,7 @@ export function NodeInspector({
                           aria-label={`Inspect ${node.attributes.label}`}
                           title={`Inspect ${node.attributes.label}`}
                           onClick={() => onSelectNode(node.key)}
-                          className="grid size-9 shrink-0 place-items-center rounded-[6px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel-alt)] hover:text-[var(--wb-ink)]"
+                          className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-9 shrink-0 place-items-center rounded-[6px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel-alt)] hover:text-[var(--wb-ink)]"
                         >
                           <ChevronRight aria-hidden="true" className="size-4" />
                         </button>
@@ -694,20 +726,45 @@ export function NodeInspector({
                     );
                   })}
                 </ul>
-                {hiddenCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedHops((prev) => {
-                        const next = new Set(prev);
-                        next.add(hop);
-                        return next;
-                      })
-                    }
-                    className="mt-1.5 px-1.5 py-1 text-sm font-medium text-[var(--wb-accent)] hover:underline"
-                  >
-                    Show {hiddenCount.toLocaleString()} more
-                  </button>
+                {nodes.length > INITIAL_HOP_ROWS && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                    {hiddenCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHopLimits((prev) => {
+                            const next = new Map(prev);
+                            next.set(
+                              hop,
+                              Math.min(
+                                nodes.length,
+                                (prev.get(hop) ?? INITIAL_HOP_ROWS) + HOP_STEP_ROWS,
+                              ),
+                            );
+                            return next;
+                          })
+                        }
+                        className="inline-flex min-h-11 sm:min-h-0 items-center px-1.5 py-1 text-sm font-medium text-[var(--wb-accent)] hover:underline"
+                      >
+                        Show {Math.min(HOP_STEP_ROWS, hiddenCount).toLocaleString()} more
+                      </button>
+                    )}
+                    {hopLimit > INITIAL_HOP_ROWS && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHopLimits((prev) => {
+                            const next = new Map(prev);
+                            next.delete(hop);
+                            return next;
+                          })
+                        }
+                        className="inline-flex min-h-11 sm:min-h-0 items-center px-1.5 py-1 text-sm font-medium text-[var(--wb-muted)] hover:text-[var(--wb-ink)]"
+                      >
+                        Show fewer
+                      </button>
+                    )}
+                  </div>
                 )}
               </section>
             );
@@ -719,12 +776,11 @@ export function NodeInspector({
             action={
               <button
                 type="button"
-                aria-label="Who depends on this?"
                 title="Highlight direct dependents on the graph"
-                className="ml-auto font-medium text-[var(--wb-accent)] hover:underline"
+                className="ml-auto inline-flex min-h-11 sm:min-h-0 items-center font-medium text-[var(--wb-accent)] hover:underline"
                 onClick={() => focusAction(dependentsFocus(graph, inspection.key))}
               >
-                Highlight
+                Who depends on this?
               </button>
             }
             key={`${inspection.key}-in`}
@@ -751,6 +807,7 @@ export function NodeInspector({
 
       {structuralLinks.length > 0 && (
         <ConnectionList
+          key={`${inspection.key}-struct`}
           heading="Structure"
           direction="out"
           connections={structuralLinks}

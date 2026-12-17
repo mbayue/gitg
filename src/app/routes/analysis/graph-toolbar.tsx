@@ -44,6 +44,7 @@ const ACTION_BUTTON_CLASS =
   'inline-flex min-h-11 sm:min-h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel-alt)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45';
 
 const SEARCH_LISTBOX_ID = 'graph-search-results';
+const MAX_COMMUNITY_CHIPS = 24;
 
 const FILE_CLASS_HINTS: Record<FileClassChipAction, (label: string) => string> = {
   only: (label) => `All file classes shown. Show only ${label} files`,
@@ -107,9 +108,15 @@ export function GraphToolbar({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [panel, setPanel] = useState<'filters' | 'legend' | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [communityLimit, setCommunityLimit] = useState(MAX_COMMUNITY_CHIPS);
   const panelRef = useRef<HTMLElement | null>(null);
   const filtersButtonRef = useRef<HTMLButtonElement | null>(null);
   const legendButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    void areas.length;
+    setCommunityLimit(MAX_COMMUNITY_CHIPS);
+  }, [areas.length]);
 
   const filterCount =
     Number(
@@ -243,7 +250,7 @@ export function GraphToolbar({
               if (picked !== undefined) jumpTo(picked.key);
             }
           }}
-          className="min-h-11 sm:min-h-9 w-full rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] pr-8 pl-9 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)] focus:border-[var(--wb-accent)]"
+          className="min-h-11 sm:min-h-9 w-full rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] pr-11 sm:pr-8 pl-9 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)] focus:border-[var(--wb-accent)]"
         />
         {hasQuery ? (
           <button
@@ -254,7 +261,7 @@ export function GraphToolbar({
               setQuery('');
               setHighlightedIndex(0);
             }}
-            className="absolute top-1/2 right-2 grid size-6 -translate-y-1/2 place-items-center rounded-[5px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel)] hover:text-[var(--wb-ink)]"
+            className="absolute top-1/2 right-0 sm:right-2 grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-6 -translate-y-1/2 place-items-center rounded-[5px] text-[var(--wb-muted)] hover:bg-[var(--wb-panel)] hover:text-[var(--wb-ink)]"
           >
             <X aria-hidden="true" className="size-3.5" />
           </button>
@@ -281,45 +288,41 @@ export function GraphToolbar({
             {results.map((node, index) => {
               const dotColor = communityColor(node.attributes.community, theme);
               return (
-                <div
+                <button
                   key={node.key}
                   id={searchOptionId(index)}
+                  type="button"
                   role="option"
                   tabIndex={-1}
                   aria-selected={index === activeIndex}
+                  aria-label={`Fly to ${node.attributes.label}, ${node.attributes.path}`}
+                  onPointerDown={(event) => event.preventDefault()}
+                  onClick={() => jumpTo(node.key)}
+                  translate="no"
+                  className={`flex min-h-11 sm:min-h-9 w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left transition-[background-color] duration-[120ms] ease-[var(--ease)] ${
+                    index === activeIndex
+                      ? 'bg-[var(--wb-accent-soft)]'
+                      : 'hover:bg-[var(--wb-accent-soft)]'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    aria-label={`Fly to ${node.attributes.label}, ${node.attributes.path}`}
-                    onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => jumpTo(node.key)}
-                    translate="no"
-                    className={`flex min-h-11 sm:min-h-9 w-full items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left transition-[background-color] duration-[120ms] ease-[var(--ease)] ${
-                      index === activeIndex
-                        ? 'bg-[var(--wb-accent-soft)]'
-                        : 'hover:bg-[var(--wb-accent-soft)]'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: dotColor }}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-[var(--wb-ink)]">
-                        {node.attributes.label}
-                      </span>
-                      <span className="block truncate text-sm text-[var(--wb-muted)]">
-                        {node.attributes.path || node.attributes.kind}
-                      </span>
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: dotColor }}
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-[var(--wb-ink)]">
+                      {node.attributes.label}
                     </span>
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-[var(--wb-muted)]"
-                    />
-                  </button>
-                </div>
+                    <span className="block truncate text-sm text-[var(--wb-muted)]">
+                      {node.attributes.path || node.attributes.kind}
+                    </span>
+                  </span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-[var(--wb-muted)]"
+                  />
+                </button>
               );
             })}
           </div>
@@ -357,7 +360,7 @@ export function GraphToolbar({
             aria-pressed={impactLayout === 'map'}
             title="Keep architectural map positions"
             onClick={() => onImpactLayoutChange('map')}
-            className={`h-9 sm:h-7 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
+            className={`min-h-11 sm:min-h-0 sm:h-7 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
               impactLayout === 'map'
                 ? 'bg-[var(--wb-accent-soft)] text-[var(--wb-accent)]'
                 : 'text-[var(--wb-muted)] hover:text-[var(--wb-ink)]'
@@ -370,7 +373,7 @@ export function GraphToolbar({
             aria-pressed={impactLayout === 'layers'}
             title="Arrange left-to-right by hop depth"
             onClick={() => onImpactLayoutChange('layers')}
-            className={`h-9 sm:h-7 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
+            className={`min-h-11 sm:min-h-0 sm:h-7 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
               impactLayout === 'layers'
                 ? 'bg-[var(--wb-accent-soft)] text-[var(--wb-accent)]'
                 : 'text-[var(--wb-muted)] hover:text-[var(--wb-ink)]'
@@ -451,14 +454,14 @@ export function GraphToolbar({
                   <button
                     type="button"
                     onClick={onResetCommunities}
-                    className="text-sm font-medium text-[var(--wb-accent)] hover:underline"
+                    className="inline-flex min-h-11 sm:min-h-0 items-center px-1 text-sm font-medium text-[var(--wb-accent)] hover:underline"
                   >
                     Show all
                   </button>
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-                {areas.map((area) => {
+                {areas.slice(0, communityLimit).map((area) => {
                   const active =
                     activeCommunities === null || activeCommunities.has(area.community);
                   const locked = lockedCommunity === area.community;
@@ -489,6 +492,16 @@ export function GraphToolbar({
                     </button>
                   );
                 })}
+                {areas.length > communityLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setCommunityLimit((limit) => limit + MAX_COMMUNITY_CHIPS)}
+                    className="inline-flex min-h-11 sm:min-h-8 items-center rounded-[7px] border border-[var(--wb-line)] px-2.5 text-sm font-medium text-[var(--wb-accent)] hover:bg-[var(--wb-surface)]"
+                  >
+                    Show {Math.min(MAX_COMMUNITY_CHIPS, areas.length - communityLimit)} more
+                    communities
+                  </button>
+                )}
               </div>
             </div>
           )}

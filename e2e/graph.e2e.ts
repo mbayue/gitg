@@ -290,7 +290,7 @@ test.describe('graph workspace', () => {
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page.getByLabel('Search files, packages and folders').fill('App.tsx');
-    await page.getByRole('button', { name: /Fly to App\.tsx/ }).click();
+    await page.getByRole('option', { name: /Fly to App\.tsx/ }).click();
     await expect(page).toHaveURL(/node=/);
 
     await page.goBack();

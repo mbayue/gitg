@@ -1,519 +1,504 @@
 /* The workspace has a single command row. Overlay panels stay aligned to
    their triggers without taking space from the map. */
-.wb-shell {
-  --wb-panel: var(--card-solid);
-  --wb-ink: var(--card-ink);
-  --wb-muted: var(--card-muted);
-  --wb-surface: var(--field);
-  --wb-line: var(--card-line);
-  --wb-line-strong: color-mix(in srgb, var(--card-muted) 42%, var(--card-solid));
-  --wb-dot: color-mix(in srgb, var(--accent) 15%, var(--wb-canvas));
-  --wb-shadow: 0 8px 24px -14px rgb(4 13 20 / 28%);
-  --wb-edge-in: #ac5608;
-}
-[data-theme="dark"] .wb-shell {
-  --wb-bg: var(--bg);
-  --wb-canvas: var(--bg);
-  --wb-edge-in: #ffbe7f;
-}
-.wb-head {
-  position: relative;
-  z-index: 30;
-  background: var(--wb-panel);
-  border-bottom: 1px solid var(--wb-line);
-}
-.wb-top,
-.wb-tools,
-.wb-panel-toggle,
-.wb-brand,
-.wb-sha,
-.wb-local-actions,
-.wb-impact {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.wb-top {
-  min-height: 64px;
-  padding: 8px 18px;
-  gap: 12px;
-}
-.wb-top > h1 {
-  max-width: 24vw;
-  flex: 0 1 auto;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-.wb-brand {
-  /* The light workspace has a white header, so the sky's white g would disappear. */
-  --brand-mark: var(--accent);
-  flex-shrink: 0;
-  padding-right: 17px;
-  border-right: 1px solid var(--wb-line);
-}
-.wb-sha {
-  font:
-    12px ui-monospace,
-    Consolas,
-    monospace;
-  color: var(--wb-muted);
-  gap: 5px;
-}
-[data-view="summary"] .wb-head .wb-top {
-  max-width: 1280px;
-  margin-inline: auto;
-  padding-inline: 24px;
-}
-[data-view="summary"] .wb-head .wb-brand {
-  --brand-mark: inherit;
-  padding-right: 0;
-  border: 0;
-}
-.wb-top nav {
-  background: transparent;
-  margin-left: auto;
-  gap: 4px;
-}
-.wb-top nav a {
-  background: transparent;
-  color: var(--wb-muted);
-  border-radius: var(--radius-sm);
-  padding: 0 12px;
-  min-height: 40px;
-}
-.wb-top nav a[aria-current="page"] {
-  background: var(--wb-accent-soft);
-  color: var(--wb-accent);
-}
-.wb-top nav a:hover {
-  background: var(--wb-surface);
-  color: var(--wb-ink);
-}
-.wb-tools {
-  position: relative;
-  flex: 1;
-  max-width: 610px;
-  margin-inline: auto;
-  min-width: 0;
-  gap: 5px;
-}
-.wb-tools > button,
-.wb-panel-toggle {
-  padding: 0 10px;
-  border: none;
-  height: 40px;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--wb-muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-.wb-panel-toggle {
-  color: var(--wb-ink);
-  flex-shrink: 0;
-}
-.wb-panel-toggle[aria-expanded="false"] {
-  background: var(--wb-surface);
-}
-.wb-panel-toggle svg {
-  color: var(--wb-accent);
-}
-.wb-tools input {
-  background: var(--field);
-  border-color: var(--wb-line);
-  min-height: 40px;
-  border-radius: var(--radius-sm);
-}
-.wb-tools input:focus {
-  border-color: var(--wb-accent);
-}
-.wb-tools kbd {
-  border-color: var(--wb-line-strong);
-}
-.wb-tools #graph-filters,
-.wb-tools #graph-legend {
-  box-shadow: var(--wb-shadow);
-  border-color: var(--wb-line);
-  top: calc(100% + 6px);
-}
-.wb-tools #graph-filters {
-  left: 0;
-  max-width: calc(100vw - 1.5rem);
-}
-.wb-tools #graph-legend {
-  right: 0;
-}
-.wb-stage {
-  container-type: inline-size;
-  background-image:
-    linear-gradient(to right, var(--wb-canvas) 22px, transparent 22px),
-    linear-gradient(to bottom, var(--wb-canvas) 22px, var(--wb-dot) 22px);
-  background-size: 24px 24px;
-}
-.wb-stage fieldset[aria-label="Graph camera controls"] {
-  box-shadow: var(--wb-shadow);
-  border-color: var(--wb-line);
-  padding: 5px;
-  border-radius: var(--radius-md);
-}
-.wb-key {
-  font:
-    12px ui-monospace,
-    Consolas,
-    monospace;
-}
-.wb-key > section {
-  font:
-    13px "Inter Variable",
-    sans-serif;
-}
-.wb-key > span {
-  background: var(--wb-canvas);
-  padding: 5px;
-  border-radius: 5px;
-}
-@container (max-width: 780px) {
-  .wb-key > span {
-    display: none;
+@layer components {
+  .wb-head {
+    position: relative;
+    z-index: 30;
+    background: var(--wb-panel);
+    border-bottom: 1px solid var(--wb-line);
   }
-}
-@container (max-width: 545px) {
-  .wb-key {
-    display: none;
-  }
-  .wb-key[data-scope="near"] {
+  .wb-top,
+  .wb-tools,
+  .wb-panel-toggle,
+  .wb-brand,
+  .wb-sha,
+  .wb-local-actions,
+  .wb-impact {
     display: flex;
-    inset: 8px 0 auto;
-    justify-content: center;
-  }
-}
-.wb-inspector > p {
-  line-height: 1.7;
-}
-.wb-impact {
-  justify-content: center;
-  width: 100%;
-  background: var(--wb-accent);
-  color: var(--wb-accent-ink);
-  height: 44px;
-  padding: 0 14px;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  font-weight: 600;
-  transition: opacity 150ms ease-out;
-}
-.wb-impact:hover {
-  opacity: 0.88;
-}
-.wb-local-actions {
-  gap: 8px;
-  margin-top: 9px;
-  flex-wrap: wrap;
-}
-.wb-local-actions button {
-  flex: 1;
-  border: 0;
-  font-weight: 500;
-  background: var(--wb-panel-alt);
-  color: var(--wb-ink);
-  white-space: nowrap;
-  padding-inline: 6px;
-}
-.wb-inspector > section {
-  margin-top: 24px;
-}
-.wb-inspector > section li button {
-  padding-block: 10px;
-}
-.wb-shell [aria-label="Workspace panel"] button {
-  font-size: 13px;
-}
-.wb-top button:hover {
-  background: var(--wb-surface);
-  color: var(--wb-ink);
-}
-.wb-tools > button:is([aria-expanded="true"], [aria-pressed="true"], .wb-exit) {
-  color: var(--wb-accent);
-  background: var(--wb-accent-soft);
-}
-.wb-local-actions button:hover {
-  background: var(--wb-surface);
-}
-.wb-inspector > section li button:hover {
-  background: var(--wb-surface);
-}
-.wb-shell [aria-label="File explorer"] input {
-  min-width: 0;
-}
-@media (max-width: 1330px) {
-  .wb-sha {
-    display: none;
-  }
-  .wb-tools > button[aria-pressed] span,
-  .wb-tools > button[title="Filters"] span:first-of-type {
-    display: none;
+    align-items: center;
+    gap: 8px;
   }
   .wb-top {
-    gap: 7px;
-    padding-inline: 12px;
+    min-height: 64px;
+    padding: 8px 18px;
+    gap: 12px;
   }
   .wb-top > h1 {
-    max-width: 16vw;
-  }
-}
-@media (max-width: 1050px) {
-  .wb-top nav a svg {
-    display: none;
+    max-width: 24vw;
+    flex: 0 1 auto;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
   }
   .wb-brand {
-    padding-right: 8px;
+    /* The light workspace has a white header, so the sky's white g would disappear. */
+    --brand-mark: var(--accent);
+    flex-shrink: 0;
+    padding-right: 17px;
+    border-right: 1px solid var(--wb-line);
   }
-  .wb-top nav a {
-    padding: 0 8px;
-  }
-  .wb-top > h1 {
-    max-width: 18vw;
-  }
-}
-@media (max-width: 960px) {
-  .wb-top {
-    flex-wrap: wrap;
-    gap: 4px;
-    min-height: 50px;
-    padding: 4px 10px;
-  }
-  .wb-top > h1 {
-    max-width: none;
-    min-width: 0;
-    flex: 1;
-    font-size: 14px;
-  }
-  .wb-tools {
-    order: 5;
-    flex: 0 0 100%;
-    max-width: none;
-    margin-bottom: 4px;
-    gap: 4px;
-  }
-  .wb-tools > button,
-  .wb-panel-toggle {
-    min-width: 40px;
-    min-height: 40px;
-    padding-inline: 9px;
-    justify-content: center;
-  }
-  .wb-tools input {
-    min-height: 40px;
-  }
-  .wb-tools .wb-exit span {
-    display: none;
-  }
-  .wb-tools > fieldset {
-    min-height: 40px;
-  }
-  .wb-tools > fieldset button {
-    padding-inline: 6px;
-  }
-  .wb-top nav {
-    gap: 0;
-  }
-  .wb-top nav a {
-    min-height: 40px;
-  }
-  .wb-tools input[type="search"] {
-    padding-right: 6px;
-  }
-  .wb-tools input[type="search"]:not(:placeholder-shown) {
-    padding-right: 32px;
-  }
-
-  .wb-tools #graph-filters,
-  .wb-tools #graph-legend {
-    max-height: calc(100dvh - 130px);
-  }
-  .wb-tools #graph-search-results {
-    max-width: calc(100vw - 22px);
+  .wb-sha {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-sm);
+    color: var(--wb-muted);
+    gap: 5px;
   }
   [data-view="summary"] .wb-head .wb-top {
-    padding-inline: 16px;
-    min-height: 64px;
+    max-width: 1280px;
+    margin-inline: auto;
+    padding-inline: 24px;
   }
-  [data-view="graph"] .wb-top > button:last-child {
-    padding-inline: 10px;
-    font-size: var(--text-sm);
+  [data-view="summary"] .wb-head .wb-brand {
+    --brand-mark: inherit;
+    padding-right: 0;
+    border: 0;
   }
-}
-@media (max-width: 530px) {
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) {
-    flex-wrap: wrap;
+  .wb-top nav {
+    background: transparent;
+    margin-left: auto;
+    gap: 4px;
   }
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > fieldset {
-    order: 5;
+  .wb-top nav a {
+    background: transparent;
+    color: var(--wb-muted);
+    border-radius: var(--radius-sm);
+    padding: 0 12px;
+    min-height: 40px;
   }
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > .wb-exit {
-    display: flex;
-    order: 6;
+  .wb-top nav a[aria-current="page"] {
+    background: var(--wb-accent-soft);
+    color: var(--wb-accent);
   }
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > div:first-of-type {
-    min-width: calc(100% - 100px);
+  .wb-top nav a:hover {
+    background: var(--wb-surface);
+    color: var(--wb-ink);
   }
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > .wb-exit span {
-    display: inline;
-  }
-  .wb-inspector .grid-cols-4 > div > div:first-child {
-    font-size: 16px;
-  }
-}
-
-.wb-shell[data-view="summary"] {
-  background: var(--bg);
-}
-[data-view="summary"] .wb-head {
-  background: transparent;
-  border: 0;
-}
-[data-view="summary"] .wb-head nav {
-  background: var(--chrome);
-  border: 1px solid var(--card-line);
-}
-[data-view="summary"] .wb-head nav a:not([aria-current="page"]) {
-  color: var(--fg);
-}
-.wb-sky {
-  position: absolute;
-  inset: 0 0 auto;
-  width: 100%;
-  height: 425px;
-  z-index: -1;
-  pointer-events: none;
-  image-rendering: pixelated;
-  mask-image:
-    linear-gradient(black 45%, transparent 98%),
-    radial-gradient(ellipse 48% 46% at 50% 39%, rgb(0 0 0 / 54%), black);
-  mask-composite: intersect;
-}
-.wb-title {
-  color: var(--fg);
-  text-align: center;
-  padding-top: clamp(32px, 5vh, 64px);
-  margin-bottom: 28px;
-}
-.wb-title h1 {
-  font-size: clamp(2.25rem, 4vw, 3rem);
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  line-height: 1.05;
-}
-.wb-title > div {
-  color: var(--fg);
-  font-weight: 500;
-}
-.wb-summary > section,
-.wb-summary > div > section {
-  background: var(--card);
-  box-shadow: var(--wb-shadow);
-}
-@media (max-width: 640px) {
-  .wb-sky {
-    height: 380px;
-  }
-  .wb-title {
-    margin-bottom: 20px;
-  }
-}
-.wb-summary h2 {
-  font-size: 17px;
-  letter-spacing: -0.025em;
-}
-.wb-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(146px, 45%), 1fr));
-  gap: 20px 12px;
-  margin-top: 16px;
-  padding: 18px 0 4px;
-  border-top: 1px solid var(--wb-line);
-}
-@media (min-width: 1150px) {
-  .wb-stats:has(> div:nth-child(6)) {
-    grid-template-columns: 1fr 1fr 1.25fr 1fr 1fr 1.3fr;
-  }
-}
-.wb-stats > div {
-  background: none;
-  border: none;
-  padding: 0;
-  display: flex;
-  flex-direction: column-reverse;
-  justify-content: flex-end;
-  gap: 3px;
-}
-.wb-stats dd {
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
-}
-.wb-inspector > div:first-child h2 {
-  font-size: 18px;
-  letter-spacing: -0.035em;
-}
-.wb-inspector > div:first-child code {
-  font-size: 12px;
-}
-.wb-inspector .grid-cols-4 > div {
-  padding-inline: 1px;
-}
-.wb-inspector .grid-cols-4 > div > div:first-child {
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-.wb-inspector .grid-cols-4 > div > div:last-child {
-  font-size: 12px;
-  margin-top: 4px;
-}
-.wb-shell [aria-label="Blast radius hop layers"] {
-  overflow: hidden;
-  max-width: 90%;
-}
-@container (max-width: 600px) {
-  .wb-stage [aria-label="Blast radius hop layers"] {
-    display: none;
-  }
-  .wb-stage fieldset[aria-label="Graph camera controls"] {
-    bottom: 8px;
-    left: 8px;
-    gap: 0;
-    padding: 2px;
-  }
-  .wb-stage fieldset[aria-label="Graph camera controls"] button {
-    min-width: 38px;
-    min-height: 38px;
-  }
-}
-
-@media (min-width: 961px) and (max-width: 1250px) {
-  .wb-tools .wb-exit span {
-    display: none;
+  .wb-tools {
+    position: relative;
+    flex: 1;
+    max-width: 610px;
+    margin-inline: auto;
+    min-width: 0;
+    gap: 5px;
   }
   .wb-tools > button,
   .wb-panel-toggle {
-    padding-inline: 7px;
-  }
-  .wb-top > h1 {
-    max-width: 14vw;
-  }
-}
-@media (max-width: 530px) {
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > .wb-exit {
-    margin-left: auto;
-  }
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > fieldset {
-    border: 0;
+    padding: 0 10px;
+    border: none;
+    height: 40px;
+    border-radius: var(--radius-sm);
     background: transparent;
+    color: var(--wb-muted);
+    font-size: 13px;
+    font-weight: 500;
   }
-  .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > fieldset button {
-    padding-inline: 12px;
+  .wb-panel-toggle {
+    color: var(--wb-ink);
+    flex-shrink: 0;
+  }
+  .wb-panel-toggle[aria-expanded="false"] {
+    background: var(--wb-surface);
+  }
+  .wb-panel-toggle svg {
+    color: var(--wb-accent);
+  }
+  .wb-tools input {
+    background: var(--field);
+    border-color: var(--wb-line);
+    min-height: 40px;
+    border-radius: var(--radius-sm);
+  }
+  .wb-tools input:focus {
+    border-color: var(--wb-accent);
+  }
+  .wb-tools kbd {
+    border-color: var(--wb-line-strong);
+  }
+  .wb-tools #graph-filters,
+  .wb-tools #graph-legend {
+    box-shadow: var(--wb-shadow);
+    border-color: var(--wb-line);
+    top: calc(100% + 6px);
+  }
+  .wb-tools #graph-filters {
+    left: 0;
+    max-width: calc(100vw - 1.5rem);
+  }
+  .wb-tools #graph-legend {
+    right: 0;
+  }
+  .wb-stage {
+    container-type: inline-size;
+    background-image:
+      linear-gradient(to right, var(--wb-canvas) 22px, transparent 22px),
+      linear-gradient(to bottom, var(--wb-canvas) 22px, var(--wb-dot) 22px);
+    background-size: 24px 24px;
+  }
+  .wb-stage fieldset[aria-label="Graph camera controls"] {
+    box-shadow: var(--wb-shadow);
+    border-color: var(--wb-line);
+    padding: 5px;
+    border-radius: var(--radius-md);
+  }
+  .wb-key {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: var(--text-sm);
+  }
+  .wb-key > section {
+    font-family: var(--font-sans);
+    font-size: 13px;
+  }
+  .wb-key > span {
+    background: var(--wb-canvas);
+    padding: 5px;
+    border-radius: 5px;
+  }
+  @container (max-width: 780px) {
+    .wb-key > span {
+      display: none;
+    }
+  }
+  @container (max-width: 545px) {
+    .wb-key {
+      display: none;
+    }
+    .wb-key[data-scope="near"] {
+      display: flex;
+      inset: 8px 0 auto;
+      justify-content: center;
+    }
+  }
+  .wb-inspector > p {
+    line-height: 1.7;
+  }
+  .wb-impact {
+    justify-content: center;
+    width: 100%;
+    background: var(--wb-accent);
+    color: var(--wb-accent-ink);
+    height: 44px;
+    padding: 0 14px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    font-weight: 600;
+    transition: opacity 150ms ease-out;
+  }
+  .wb-impact:hover {
+    opacity: 0.88;
+  }
+  .wb-local-actions {
+    gap: 8px;
+    margin-top: 9px;
+    flex-wrap: wrap;
+  }
+  .wb-local-actions button {
+    flex: 1;
+    border: 0;
+    font-weight: 500;
+    background: var(--wb-panel-alt);
+    color: var(--wb-ink);
+    white-space: nowrap;
+    padding-inline: 6px;
+  }
+  .wb-inspector > section {
+    margin-top: 24px;
+  }
+  .wb-inspector > section li button {
+    padding-block: 10px;
+  }
+  .wb-shell [aria-label="Workspace panel"] button {
+    font-size: 13px;
+  }
+  .wb-tools > button:hover,
+  .wb-panel-toggle:hover {
+    background: var(--wb-surface);
+    color: var(--wb-ink);
+  }
+  .wb-tools > button:is([aria-expanded="true"], [aria-pressed="true"], .wb-exit) {
+    color: var(--wb-accent);
+    background: var(--wb-accent-soft);
+  }
+  .wb-local-actions button:hover {
+    background: var(--wb-surface);
+  }
+  .wb-inspector > section li button:hover {
+    background: var(--wb-surface);
+  }
+  .wb-shell [aria-label="File explorer"] input {
+    min-width: 0;
+  }
+  @media (max-width: 1330px) {
+    .wb-sha {
+      display: none;
+    }
+    .wb-tools > button[aria-pressed] span,
+    .wb-tools > button[title="Filters"] span:first-of-type {
+      display: none;
+    }
+    .wb-top {
+      gap: 7px;
+      padding-inline: 12px;
+    }
+    .wb-top > h1 {
+      max-width: 16vw;
+    }
+  }
+  @media (max-width: 1050px) {
+    .wb-top nav a svg {
+      display: none;
+    }
+    .wb-brand {
+      padding-right: 8px;
+    }
+    .wb-top nav a {
+      padding: 0 8px;
+    }
+    .wb-top > h1 {
+      max-width: 18vw;
+    }
+  }
+  @media (max-width: 960px) {
+    .wb-top {
+      flex-wrap: wrap;
+      gap: 4px;
+      min-height: 50px;
+      padding: 4px 10px;
+    }
+    .wb-top > h1 {
+      max-width: none;
+      min-width: 0;
+      flex: 1;
+      font-size: 14px;
+    }
+    .wb-tools {
+      order: 5;
+      flex: 0 0 100%;
+      max-width: none;
+      margin-bottom: 4px;
+      gap: 4px;
+    }
+    .wb-tools > button,
+    .wb-panel-toggle {
+      min-width: 44px;
+      min-height: 44px;
+      padding-inline: 9px;
+      justify-content: center;
+    }
+    .wb-tools input {
+      min-height: 44px;
+    }
+    .wb-tools .wb-exit span {
+      display: none;
+    }
+    .wb-tools > fieldset {
+      min-height: 44px;
+    }
+    .wb-tools > fieldset button {
+      min-width: 44px;
+      min-height: 44px;
+      padding-inline: 6px;
+    }
+    .wb-top nav {
+      gap: 0;
+    }
+    .wb-top nav a {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .wb-tools input[type="search"] {
+      padding-right: 6px;
+    }
+    .wb-tools input[type="search"]:not(:placeholder-shown) {
+      padding-right: 32px;
+    }
+
+    .wb-tools #graph-filters,
+    .wb-tools #graph-legend {
+      max-height: calc(100dvh - 130px);
+    }
+    .wb-tools #graph-search-results {
+      max-width: calc(100vw - 22px);
+    }
+    [data-view="summary"] .wb-head .wb-top {
+      padding-inline: 16px;
+      min-height: 64px;
+    }
+    [data-view="graph"] .wb-top > button:last-child {
+      padding-inline: 10px;
+      font-size: var(--text-sm);
+    }
+  }
+  @media (max-width: 530px) {
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) {
+      flex-wrap: wrap;
+    }
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > fieldset {
+      order: 5;
+    }
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > .wb-exit {
+      display: flex;
+      order: 6;
+    }
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > div:first-of-type {
+      min-width: calc(100% - 100px);
+    }
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > .wb-exit span {
+      display: inline;
+    }
+    .wb-inspector .wb-metrics > div > div:first-child {
+      font-size: 16px;
+    }
+  }
+
+  .wb-shell[data-view="summary"] {
+    background: var(--bg);
+  }
+  [data-view="summary"] .wb-head {
+    background: transparent;
+    border: 0;
+  }
+  [data-view="summary"] .wb-head nav {
+    background: var(--chrome);
+    border: 1px solid var(--card-line);
+  }
+  [data-view="summary"] .wb-head nav a:not([aria-current="page"]) {
+    color: var(--fg);
+  }
+  .wb-sky {
+    position: absolute;
+    inset: 0 0 auto;
+    width: 100%;
+    height: 425px;
+    z-index: -1;
+    pointer-events: none;
+    image-rendering: pixelated;
+    mask-image:
+      linear-gradient(black 45%, transparent 98%),
+      radial-gradient(ellipse 48% 46% at 50% 39%, rgb(0 0 0 / 54%), black);
+    mask-composite: intersect;
+  }
+  .wb-title {
+    color: var(--fg);
+    text-align: center;
+    padding-top: clamp(32px, 5vh, 64px);
+    margin-bottom: 28px;
+  }
+  .wb-title h1 {
+    font-size: clamp(2.25rem, 4vw, 3rem);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+  }
+  .wb-title > div {
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .wb-summary > section,
+  .wb-summary > div > section {
+    background: var(--card);
+    box-shadow: var(--wb-shadow);
+  }
+  @media (max-width: 640px) {
+    .wb-sky {
+      height: 380px;
+    }
+    .wb-title {
+      margin-bottom: 20px;
+    }
+  }
+  .wb-summary h2 {
+    font-size: 17px;
+    letter-spacing: -0.025em;
+  }
+  .wb-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(146px, 45%), 1fr));
+    gap: 20px 12px;
+    margin-top: 16px;
+    padding: 18px 0 4px;
+    border-top: 1px solid var(--wb-line);
+  }
+  @media (min-width: 1150px) {
+    .wb-stats:has(> div:nth-child(6)) {
+      grid-template-columns: 1fr 1fr 1.25fr 1fr 1fr 1.3fr;
+    }
+  }
+  .wb-stats > div {
+    background: none;
+    border: none;
+    padding: 0;
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: 3px;
+  }
+  .wb-stats dd {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-inspector > div:first-child h2 {
+    font-size: 18px;
+    letter-spacing: -0.035em;
+  }
+  .wb-inspector > div:first-child code {
+    font-size: var(--text-sm);
+  }
+  .wb-inspector .wb-metrics > div {
+    padding-inline: 1px;
+  }
+  .wb-inspector .wb-metrics > div > div:first-child {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+  .wb-inspector .wb-metrics > div > div:last-child {
+    font-size: var(--text-sm);
+    margin-top: 4px;
+  }
+  .wb-shell [aria-label="Blast radius hop layers"] {
+    overflow: hidden;
+    max-width: 90%;
+  }
+  @container (max-width: 600px) {
+    .wb-stage [aria-label="Blast radius hop layers"] {
+      display: none;
+    }
+    .wb-stage fieldset[aria-label="Graph camera controls"] {
+      bottom: 8px;
+      left: 8px;
+      gap: 0;
+      padding: 2px;
+    }
+    .wb-stage fieldset[aria-label="Graph camera controls"] button {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+
+  @media (min-width: 961px) and (max-width: 1250px) {
+    .wb-tools .wb-exit span {
+      display: none;
+    }
+    .wb-tools > button,
+    .wb-panel-toggle {
+      padding-inline: 7px;
+    }
+    .wb-top > h1 {
+      max-width: 14vw;
+    }
+  }
+  @media (max-width: 530px) {
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > .wb-exit {
+      margin-left: auto;
+    }
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > fieldset {
+      border: 0;
+      background: transparent;
+    }
+    .wb-tools:has(fieldset[aria-label="Blast radius layout"]) > fieldset button {
+      padding-inline: 12px;
+    }
   }
 }

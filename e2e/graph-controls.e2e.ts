@@ -90,7 +90,7 @@ test.describe('graph controls', () => {
     await page.waitForTimeout(2_000);
 
     await page.getByLabel('Search files, packages and folders').fill('App.tsx');
-    await page.getByRole('button', { name: /Fly to App\.tsx/ }).click();
+    await page.getByRole('option', { name: /Fly to App\.tsx/ }).click();
     await expect(surface).toHaveAttribute('data-selected-node', appKey);
     await expect(page).toHaveURL(/node=/);
     await expect(page.getByRole('button', { name: 'Focus selection' })).toBeEnabled();

@@ -172,7 +172,7 @@ test('captures graph workspace screens and measurements', async ({ page, request
     // Inspector via search-and-jump to App.tsx.
     await capture(theme, 'inspector', async () => {
       await page.getByLabel('Search files, packages and folders').fill('App.tsx');
-      await page.getByRole('button', { name: /Fly to App\.tsx/ }).click();
+      await page.getByRole('option', { name: /Fly to App\.tsx/ }).click();
       await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-selected-node', /.+/);
       await expect(page.getByRole('region', { name: 'Node inspector' })).toBeVisible();
     });

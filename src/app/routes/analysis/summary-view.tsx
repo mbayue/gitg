@@ -4,7 +4,7 @@ import type { AnalysisView } from '@/api/contracts';
 import { useCredentialStore } from '@/modules/credential';
 import { communityColor, type GraphInsights, type ParsedGraph } from '@/modules/graph';
 import { CountUp, MotionTableBody, MotionTableRow } from '@/modules/motion';
-import { createSkyEngine, DEFAULT_SKY_LIFT } from '@/modules/sky';
+import { createSkyEngine, DEFAULT_SKY_LIFT, type SkyEngine } from '@/modules/sky';
 import {
   formatCompletedAt,
   type SummaryDiagnosticRow,
@@ -29,28 +29,53 @@ export interface SummaryNavigationHandlers {
 /** One still frame of the landing sky. The report scrolls without a second animation loop. */
 export function SummarySky(): ReactNode {
   const ref = useRef<HTMLCanvasElement>(null);
+  const engineRef = useRef<SkyEngine | null>(null);
   const theme = useThemeStore((state) => state.theme);
+
   useEffect(() => {
     const canvas = ref.current;
-    if (canvas === null) return;
+    if (canvas === null) return undefined;
     const engine = createSkyEngine({
       canvas,
-      theme,
+      theme: useThemeStore.getState().theme,
       viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
       lift: DEFAULT_SKY_LIFT,
       reducedMotion: true,
       now: () => 0,
     });
-    engine.start();
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) engine.resize(entry.contentRect);
-    });
-    observer.observe(canvas);
+    engineRef.current = engine;
+    let started = false;
+    if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+      started = true;
+      engine.start();
+    }
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(([entry]) => {
+            if (!entry) return;
+            const { width, height } = entry.contentRect;
+            if (width <= 0 || height <= 0) return;
+            if (!started) {
+              started = true;
+              engine.resize({ width, height });
+              engine.start();
+              return;
+            }
+            engine.resize({ width, height });
+          })
+        : null;
+    observer?.observe(canvas);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       engine.stop();
+      engineRef.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.setTheme(theme);
   }, [theme]);
+
   return <canvas ref={ref} tabIndex={-1} aria-hidden="true" className="wb-sky" />;
 }
 
@@ -206,7 +231,7 @@ export function SummaryPanel({
                   type="button"
                   aria-pressed={hubMode === 'connected'}
                   onClick={() => setHubMode('connected')}
-                  className={`h-8 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
+                  className={`min-h-11 sm:min-h-0 sm:h-8 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
                     hubMode === 'connected'
                       ? 'bg-[var(--wb-surface)] text-[var(--wb-ink)]'
                       : 'text-[var(--wb-muted)] hover:text-[var(--wb-ink)]'
@@ -218,7 +243,7 @@ export function SummaryPanel({
                   type="button"
                   aria-pressed={hubMode === 'blast'}
                   onClick={() => setHubMode('blast')}
-                  className={`h-8 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
+                  className={`min-h-11 sm:min-h-0 sm:h-8 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
                     hubMode === 'blast'
                       ? 'bg-[var(--wb-surface)] text-[var(--wb-ink)]'
                       : 'text-[var(--wb-muted)] hover:text-[var(--wb-ink)]'
@@ -298,7 +323,7 @@ export function SummaryPanel({
                       onClick={() => onOpenCommunity?.(area.community, area.hubNodeId)}
                       className="flex w-full flex-col gap-1.5 rounded-[9px] px-2.5 py-2 text-left transition-[background-color] duration-[120ms] hover:bg-[var(--wb-surface)]"
                     >
-                      <div className="flex w-full items-center justify-between gap-2 text-sm">
+                      <span className="flex w-full items-center justify-between gap-2 text-sm">
                         <span className="inline-flex min-w-0 items-center gap-2 text-[var(--wb-ink)]">
                           <span
                             aria-hidden="true"
@@ -312,8 +337,8 @@ export function SummaryPanel({
                         <strong className="shrink-0 font-semibold text-[var(--wb-ink)] tabular-nums">
                           {area.fileCount.toLocaleString()}
                         </strong>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--wb-surface)]">
+                      </span>
+                      <span className="block h-1.5 w-full overflow-hidden rounded-full bg-[var(--wb-surface)]">
                         <span
                           className="block h-full rounded-full"
                           style={{
@@ -321,7 +346,7 @@ export function SummaryPanel({
                             width: `${Math.max(4, Math.min(100, area.sharePct))}%`,
                           }}
                         />
-                      </div>
+                      </span>
                     </button>
                   );
                 })}
@@ -363,7 +388,7 @@ export function SummaryPanel({
                   insights.longestChain?.target.key ?? '',
                 )
               }
-              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-[9px] border border-[var(--wb-edge-trace-line)] bg-[var(--wb-edge-trace-soft)] px-3.5 text-sm font-medium text-[var(--wb-edge-trace)] transition-[opacity] hover:opacity-90"
+              className="inline-flex min-h-11 sm:min-h-0 sm:h-10 shrink-0 items-center gap-2 rounded-[9px] border border-[var(--wb-edge-trace-line)] bg-[var(--wb-edge-trace-soft)] px-3.5 text-sm font-medium text-[var(--wb-edge-trace)] transition-[opacity] hover:opacity-90"
             >
               <Waypoints aria-hidden="true" className="size-4" />
               <span>Trace in graph</span>
@@ -371,29 +396,54 @@ export function SummaryPanel({
             </button>
           </div>
           <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-            {insights.longestChain.chain.map((step, index) => (
-              <div key={step.key} className="inline-flex items-center gap-1.5">
-                {index > 0 && (
+            {(insights.longestChain.chain.length > 8
+              ? [
+                  ...insights.longestChain.chain
+                    .slice(0, 4)
+                    .map((step) => ({ kind: 'step' as const, step })),
+                  { kind: 'ellipsis' as const, count: insights.longestChain.chain.length - 8 },
+                  ...insights.longestChain.chain
+                    .slice(-4)
+                    .map((step) => ({ kind: 'step' as const, step })),
+                ]
+              : insights.longestChain.chain.map((step) => ({ kind: 'step' as const, step }))
+            ).map((item, index) =>
+              item.kind === 'ellipsis' ? (
+                <div key="chain-ellipsis" className="inline-flex items-center gap-1.5">
                   <ChevronRight
                     aria-hidden="true"
                     className="size-3.5 shrink-0 text-[var(--wb-edge-trace)]"
                   />
-                )}
-                <button
-                  type="button"
-                  onClick={() => onOpenNode?.(step.key)}
-                  title={step.attributes.path}
-                  className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--wb-line-strong)] bg-[var(--wb-panel-alt)] px-2.5 py-1 text-sm text-[var(--wb-ink)] transition-[border-color] hover:border-[var(--wb-accent)]"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: communityColor(step.attributes.community, theme) }}
-                  />
-                  <span translate="no">{step.attributes.label}</span>
-                </button>
-              </div>
-            ))}
+                  <span className="px-1.5 text-sm text-[var(--wb-muted)]">
+                    … {item.count.toLocaleString()} more …
+                  </span>
+                </div>
+              ) : (
+                <div key={item.step.key} className="inline-flex items-center gap-1.5">
+                  {index > 0 && (
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-[var(--wb-edge-trace)]"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenNode?.(item.step.key)}
+                    title={item.step.attributes.path}
+                    className="inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-[7px] border border-[var(--wb-line-strong)] bg-[var(--wb-panel-alt)] px-2.5 py-1 text-sm text-[var(--wb-ink)] transition-[border-color] hover:border-[var(--wb-accent)]"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: communityColor(item.step.attributes.community, theme),
+                      }}
+                    />
+                    <span translate="no">{item.step.attributes.label}</span>
+                  </button>
+                </div>
+              ),
+            )}
           </div>
         </section>
       )}
@@ -442,7 +492,7 @@ function CopyLink(): ReactNode {
       <button
         type="button"
         onClick={() => void onCopy()}
-        className="inline-flex min-h-10 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 font-medium text-[var(--fg)] transition-colors hover:bg-[var(--pill-hover)]"
+        className="inline-flex min-h-11 sm:min-h-10 items-center rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 font-medium text-[var(--fg)] transition-colors hover:bg-[var(--pill-hover)]"
       >
         {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy unavailable' : 'Copy link'}
       </button>
@@ -551,13 +601,13 @@ function PackagesTable({
                 const matchedNodeId =
                   row.path === 'Repository root' ? undefined : nodeIdByPath.get(row.path);
                 return (
-                  <Row key={`${row.path}\u0000${row.name}`}>
+                  <Row key={`${row.path}\u0000${row.ecosystem}\u0000${row.name}`}>
                     <td className="border-b border-[var(--wb-line)] py-2.5 pr-3 font-semibold [overflow-wrap:anywhere]">
                       {matchedNodeId !== undefined && onOpenNode !== undefined ? (
                         <button
                           type="button"
                           onClick={() => onOpenNode(matchedNodeId)}
-                          className="text-left text-[var(--wb-accent)] hover:underline"
+                          className="inline-flex min-h-11 sm:min-h-0 items-center text-left text-[var(--wb-accent)] hover:underline"
                         >
                           {row.name}
                         </button>
@@ -626,7 +676,7 @@ function DiagnosticsList({
                   <button
                     type="button"
                     onClick={() => onOpenNode(matchedNodeId)}
-                    className="mt-0.5 block text-left text-sm text-[var(--wb-accent)] [overflow-wrap:anywhere] hover:underline"
+                    className="mt-0.5 flex min-h-11 sm:min-h-0 items-center text-left text-sm text-[var(--wb-accent)] [overflow-wrap:anywhere] hover:underline"
                   >
                     {row.path}
                   </button>

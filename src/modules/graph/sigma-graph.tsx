@@ -175,6 +175,15 @@ export const SigmaGraph = forwardRef<
     [activeCommunities],
   );
 
+  // Split pinned vs hover-preview trace so hover previews never re-trigger
+  // framing effects, imperative handles, or DOM attribute serialization.
+  const pinnedTrace = useMemo(() => {
+    if (scope === 'impact' && tracedTargetId !== null && tracedChains.length > 0) {
+      return resolveTraceHighlights(graph, tracedChains, activePathIndex);
+    }
+    return EMPTY_TRACE;
+  }, [scope, tracedTargetId, tracedChains, activePathIndex, graph]);
+
   // Live hover preview trace in impact mode when no target is pinned yet.
   const previewTraceChains = useMemo(() => {
     if (
@@ -187,18 +196,29 @@ export const SigmaGraph = forwardRef<
     ) {
       return [];
     }
-    return traceShortestPaths(graph, blastAnalysis, hoveredNodeId, 4);
-  }, [scope, tracedTargetId, blastAnalysis, hoveredNodeId, selectedNodeId, graph]);
+    return traceShortestPaths(graph, blastAnalysis, hoveredNodeId, 4, byKey);
+  }, [scope, tracedTargetId, blastAnalysis, hoveredNodeId, selectedNodeId, graph, byKey]);
 
   const effectiveTrace = useMemo(() => {
-    if (scope === 'impact' && tracedTargetId !== null && tracedChains.length > 0) {
-      return resolveTraceHighlights(graph, tracedChains, activePathIndex);
-    }
+    if (pinnedTrace !== EMPTY_TRACE) return pinnedTrace;
     if (previewTraceChains.length > 0) {
       return resolveTraceHighlights(graph, previewTraceChains, 0);
     }
     return EMPTY_TRACE;
-  }, [scope, tracedTargetId, tracedChains, activePathIndex, previewTraceChains, graph]);
+  }, [pinnedTrace, previewTraceChains, graph]);
+
+  const baseScopeNodes = useMemo((): ReadonlySet<string> | null => {
+    if (scope === 'near' && selectedNodeId !== null) {
+      const { incoming, outgoing } = neighborsOf(graph, selectedNodeId);
+      return new Set([selectedNodeId, ...incoming, ...outgoing]);
+    }
+    if (scope === 'impact' && blastAnalysis !== null && blastAnalysis.depths.size > 0) {
+      const scoped = new Set(blastAnalysis.depths.keys());
+      for (const id of pinnedTrace.ancestorNodes) scoped.add(id);
+      return scoped;
+    }
+    return null;
+  }, [graph, scope, selectedNodeId, blastAnalysis, pinnedTrace.ancestorNodes]);
 
   const visualState = useMemo(
     () =>
@@ -217,7 +237,7 @@ export const SigmaGraph = forwardRef<
     (key: string): boolean => {
       const stored = byKey.get(key);
       if (stored === undefined || !isNodeVisible(stored, filter)) return false;
-      if (visualState.scopeNodes !== null && !visualState.scopeNodes.has(key)) return false;
+      if (baseScopeNodes !== null && !baseScopeNodes.has(key)) return false;
       if (
         activeCommunitySet !== null &&
         stored.attributes.kind === 'file' &&
@@ -229,7 +249,14 @@ export const SigmaGraph = forwardRef<
       }
       return true;
     },
-    [byKey, filter, visualState.scopeNodes, activeCommunitySet, selectedNodeId],
+    [byKey, filter, baseScopeNodes, activeCommunitySet, selectedNodeId],
+  );
+  const isNodeShownRef = useRef(isNodeShown);
+  isNodeShownRef.current = isNodeShown;
+
+  const focusedNodesAttr = useMemo(
+    () => (baseScopeNodes === null ? focusedIds.join(',') : [...baseScopeNodes].sort().join(',')),
+    [baseScopeNodes, focusedIds],
   );
 
   const visibleCount = useMemo(() => {
@@ -374,6 +401,9 @@ export const SigmaGraph = forwardRef<
         if (sigma === null) return;
         const point = framedPoint(sigma, nodeId);
         if (point === null) return;
+        if (visualRef.current.selectedNodeId !== nodeId) {
+          manualFlightNodeRef.current = nodeId;
+        }
         if (
           graph.nodes.length > 100 &&
           visualRef.current.selectedNodeId !== nodeId &&
@@ -382,9 +412,6 @@ export const SigmaGraph = forwardRef<
           const { incoming, outgoing } = neighborsOf(graph, nodeId);
           frameNodes([nodeId, ...incoming, ...outgoing], cameraDuration());
           return;
-        }
-        if (visualRef.current.selectedNodeId !== nodeId) {
-          manualFlightNodeRef.current = nodeId;
         }
         const camera = sigma.getCamera();
         const ratio = camera.getBoundedRatio(
@@ -1009,24 +1036,16 @@ export const SigmaGraph = forwardRef<
     const sigma = sigmaRef.current;
     if (sigma === null) return;
     if (scope === 'near' || (scope === 'impact' && impactLayout === 'layers')) return;
-    if (scope === 'impact' && tracedTargetId !== null && effectiveTrace.activeChain !== null) {
-      frameNodes(effectiveTrace.activeChain, reducedMotion() ? 0 : 280);
+    if (scope === 'impact' && tracedTargetId !== null && pinnedTrace.activeChain !== null) {
+      frameNodes(pinnedTrace.activeChain, reducedMotion() ? 0 : 280);
       return;
     }
     if (scope === 'impact' && blastAnalysis !== null && blastAnalysis.depths.size > 0) {
-      const keys = [...blastAnalysis.depths.keys()].filter((key) => isNodeShown(key));
+      const keys = [...blastAnalysis.depths.keys()].filter((key) => isNodeShownRef.current(key));
       frameNodes(keys, reducedMotion() ? 0 : 280);
       return;
     }
-  }, [
-    scope,
-    impactLayout,
-    tracedTargetId,
-    effectiveTrace.activeChain,
-    blastAnalysis,
-    isNodeShown,
-    frameNodes,
-  ]);
+  }, [scope, impactLayout, tracedTargetId, pinnedTrace.activeChain, blastAnalysis, frameNodes]);
 
   // Smoothly frame the selected node and its immediate neighborhood on selection change.
   useEffect(() => {
@@ -1050,11 +1069,7 @@ export const SigmaGraph = forwardRef<
     <div
       className="relative h-full w-full"
       data-graph-nodes={visibleCount}
-      data-focused-nodes={
-        visualState.scopeNodes === null
-          ? focusedIds.join(',')
-          : [...visualState.scopeNodes].sort().join(',')
-      }
+      data-focused-nodes={focusedNodesAttr}
       data-selected-node={selectedNodeId ?? ''}
       data-graph-scope={scope}
       data-graph-layout={scope === 'impact' ? impactLayout : 'map'}

@@ -35,7 +35,13 @@ import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import type { AnalysisView } from '@/api/contracts';
 import { useShellMode } from '@/app/shell-mode';
 import { ThemeToggle, Wordmark } from '@/app/site-header';
-import { nodeKey, type RepositoryAddress, workspaceLocation } from '@/app/workspace-search';
+import {
+  nodeKey,
+  type RepositoryAddress,
+  repositoryLocation,
+  type WorkspaceSearch,
+  workspaceLocation,
+} from '@/app/workspace-search';
 import { shortSha } from '@/modules/analysis';
 import type { GraphFocusRequest } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
@@ -61,8 +67,6 @@ import {
   resolveSheetDragDetent,
   resolveSheetFlickDetent,
   type SheetDetent,
-  selectionHydrationKey,
-  selectionUrlSync,
   serializeFileClassesParam,
   serializeNodeKindsParam,
   traceShortestPaths,
@@ -228,9 +232,7 @@ export function GraphWorkspace({
   const urlNodeParam = address ? nodeKey(node) : node;
   const urlTraceParam = address ? nodeKey(trace) : trace;
   const cameraRef = useRef<GraphCameraHandle | null>(null);
-  const appliedNodeRef = useRef<string | null>(null);
-  const pendingHydrateRef = useRef<string | null>(null);
-  const hydratedExtraRef = useRef<string | null>(null);
+  const lastUrlKeyRef = useRef<string | null>(null);
   const filter = useMemo(() => filterFromSearchParams({ kinds, classes }), [kinds, classes]);
   const overlay = useMemo(() => overlayFromSearchParams({ colorBy, sizeBy }), [colorBy, sizeBy]);
 
@@ -254,12 +256,25 @@ export function GraphWorkspace({
       }>,
       options?: { readonly replace?: boolean },
     ): void => {
+      const targetView = patch.view ?? activeView;
+      const merge = (prev: WorkspaceSearch): WorkspaceSearch =>
+        workspaceLocation(view.id, address, targetView, { ...prev, ...patch }).search;
+      if (!address) {
+        void navigate({
+          to: '/analyses/$analysisId',
+          params: { analysisId: view.id },
+          search: merge,
+          replace: options?.replace ?? true,
+        });
+        return;
+      }
       void navigate({
-        ...workspaceLocation(view.id, address, patch.view ?? activeView, { ...search, ...patch }),
+        ...repositoryLocation(address, targetView),
+        search: merge,
         replace: options?.replace ?? true,
       });
     },
-    [navigate, view.id, address, activeView, search],
+    [navigate, view.id, address, activeView],
   );
 
   const onFilterChange = useCallback(
@@ -283,10 +298,6 @@ export function GraphWorkspace({
   );
 
   const onReset = useCallback((): void => {
-    appliedNodeRef.current =
-      urlNodeParam === undefined ? null : selectionHydrationKey(view.id, urlNodeParam);
-    pendingHydrateRef.current = null;
-    hydratedExtraRef.current = null;
     resetGraph();
     setRailTab('ask');
     setSheetDetent('peek');
@@ -301,14 +312,14 @@ export function GraphWorkspace({
       layout: undefined,
     });
     cameraRef.current?.fitView();
-  }, [resetGraph, updateSearch, urlNodeParam, view.id]);
+  }, [resetGraph, updateSearch]);
 
   useEffect(() => {
     void view.id;
     resetGraph();
     setRailTab('ask');
     setSheetDetent('peek');
-    hydratedExtraRef.current = null;
+    lastUrlKeyRef.current = null;
     return () => resetGraph();
   }, [resetGraph, view.id]);
 
@@ -431,17 +442,6 @@ export function GraphWorkspace({
     desktop && railTab === 'files' ? (selectedNode !== undefined ? 'details' : 'ask') : railTab;
   const detailsOpen = effectiveRailTab === 'details' && selectedNode !== undefined;
 
-  // Switch to Details when selecting a node; expand mobile sheet on selection.
-  useEffect(() => {
-    if (selectedNodeId !== null) {
-      if (desktop) showPanel();
-      setRailTab((current) =>
-        current === 'ask' || current === 'files' || current === 'history' ? 'details' : current,
-      );
-      if (!desktop) setSheetDetent('expanded');
-    }
-  }, [desktop, selectedNodeId, showPanel]);
-
   const detailsNodeId = detailsOpen ? selectedNodeId : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: Reset scroll when the displayed node changes.
   useEffect(() => {
@@ -449,67 +449,70 @@ export function GraphWorkspace({
     if (desktopDetailsRef.current !== null) desktopDetailsRef.current.scrollTop = 0;
   }, [detailsNodeId]);
 
-  // Hydrate shared-link selection & blast-radius trace params once graph loads.
+  // Single URL -> Store hydration effect (shared links, reloads, Back/Forward).
   useEffect(() => {
     if (activeView !== 'graph' || graph === null) return;
-    if (urlNodeParam !== undefined) {
-      const key = selectionHydrationKey(view.id, urlNodeParam);
-      if (appliedNodeRef.current !== key) {
-        appliedNodeRef.current = key;
-        if (byKey.has(urlNodeParam) && selectedNodeId !== urlNodeParam) {
-          pendingHydrateRef.current = key;
-          selectNode(urlNodeParam);
-        }
+    const urlStateKey = `${view.id}|${urlNodeParam ?? ''}|${urlScopeParam ?? ''}|${urlTraceParam ?? ''}|${urlLayoutParam ?? ''}`;
+    if (lastUrlKeyRef.current === urlStateKey) return;
+    lastUrlKeyRef.current = urlStateKey;
+
+    const current = useGraphUiStore.getState();
+    const validNode = urlNodeParam !== undefined && byKey.has(urlNodeParam) ? urlNodeParam : null;
+    if (validNode === null) {
+      if (current.selectedNodeId !== null) selectNode(null);
+      if (current.scope !== 'all') setScope('all');
+      if (current.tracedTargetId !== null) setTraceTarget(null);
+      if (current.impactLayout !== 'map') setImpactLayout('map');
+      if (
+        urlNodeParam !== undefined ||
+        urlScopeParam !== undefined ||
+        urlTraceParam !== undefined ||
+        urlLayoutParam !== undefined
+      ) {
+        updateSearch({
+          node: undefined,
+          scope: undefined,
+          trace: undefined,
+          layout: undefined,
+        });
       }
+      return;
     }
 
-    const extraKey = `${view.id}:${urlNodeParam ?? ''}:${urlScopeParam ?? ''}:${urlTraceParam ?? ''}:${urlLayoutParam ?? ''}`;
-    if (hydratedExtraRef.current !== extraKey) {
-      hydratedExtraRef.current = extraKey;
-      if (urlScopeParam !== undefined) {
-        setScope(urlScopeParam);
-      }
-      if (urlLayoutParam !== undefined) {
-        setImpactLayout(urlLayoutParam);
-      }
-      if (urlTraceParam !== undefined && byKey.has(urlTraceParam)) {
-        setTraceTarget(urlTraceParam);
-      }
+    if (current.selectedNodeId !== validNode) {
+      selectNode(validNode);
+      if (desktop) showPanel();
+      setRailTab('details');
+      if (!desktop) setSheetDetent('expanded');
     }
+
+    const nextTrace =
+      urlTraceParam !== undefined && byKey.has(urlTraceParam) ? urlTraceParam : null;
+    const nextScope: GraphScope = nextTrace !== null ? 'impact' : (urlScopeParam ?? 'all');
+    const nextLayout: ImpactLayoutMode =
+      nextScope === 'impact' && urlLayoutParam === 'layers' ? 'layers' : 'map';
+
+    const afterSelect = useGraphUiStore.getState();
+    if (afterSelect.scope !== nextScope) setScope(nextScope);
+    if (afterSelect.impactLayout !== nextLayout) setImpactLayout(nextLayout);
+    if (afterSelect.tracedTargetId !== nextTrace) setTraceTarget(nextTrace);
   }, [
     activeView,
     graph,
+    view.id,
     urlNodeParam,
     urlScopeParam,
     urlTraceParam,
     urlLayoutParam,
-    view.id,
     byKey,
-    selectedNodeId,
+    desktop,
+    showPanel,
     selectNode,
     setScope,
     setImpactLayout,
     setTraceTarget,
+    updateSearch,
   ]);
-
-  // Mirror store selection back to `?node=` URL search param.
-  useEffect(() => {
-    if (activeView !== 'graph' || graph === null) return;
-    const urlNode = urlNodeParam ?? null;
-    const next = selectionUrlSync({
-      viewId: view.id,
-      activeView,
-      selectedNodeId,
-      urlNodeId: urlNode,
-      pendingHydrateKey: pendingHydrateRef.current,
-    });
-    if (next === 'settled') {
-      pendingHydrateRef.current = null;
-      return;
-    }
-    if (next === 'wait') return;
-    updateSearch({ node: selectedNodeId ?? undefined });
-  }, [activeView, graph, selectedNodeId, urlNodeParam, view.id, updateSearch]);
 
   // Keyboard shortcuts: `/` search, `[` toggle file tree, `Escape` step back.
   useEffect(() => {
@@ -533,10 +536,12 @@ export function GraphWorkspace({
         selectNode(null);
         clearFocus();
         setSheetDetent('peek');
+        updateSearch({ node: undefined, scope: undefined, trace: undefined, layout: undefined });
         return;
       }
 
       if (editable) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
 
       if (event.key === '/') {
         event.preventDefault();
@@ -563,9 +568,14 @@ export function GraphWorkspace({
   const handleSelectNode = useCallback(
     (
       nodeId: string,
-      options?: { readonly nextScope?: GraphScope; readonly fly?: boolean },
+      options?: {
+        readonly nextScope?: GraphScope;
+        readonly fly?: boolean;
+        readonly mobileDetent?: SheetDetent;
+      },
     ): void => {
-      showPanel();
+      if (desktop) showPanel();
+      else setSheetDetent(options?.mobileDetent ?? 'expanded');
       const nextScope = options?.nextScope ?? 'all';
       selectNode(nodeId);
       setScope(nextScope);
@@ -590,6 +600,7 @@ export function GraphWorkspace({
       if (options?.fly) cameraRef.current?.flyToNode(nodeId);
     },
     [
+      desktop,
       selectNode,
       showPanel,
       setScope,
@@ -683,9 +694,10 @@ export function GraphWorkspace({
       }
       setScope('all');
       setFocus(result.ids, result.label);
+      updateSearch({ scope: undefined, trace: undefined, layout: undefined });
       cameraRef.current?.focusNodes(result.ids);
     },
-    [graph, setScope, setFocus, clearFocus, view.diagnostics],
+    [graph, setScope, setFocus, clearFocus, updateSearch, view.diagnostics],
   );
 
   const onRevealInTree = useCallback((): void => {
@@ -708,6 +720,8 @@ export function GraphWorkspace({
       setTraceTarget(null);
       setImpactLayout('map');
       setRailTab('details');
+      if (desktop) showPanel();
+      else setSheetDetent('expanded');
       updateSearch(
         {
           view: 'graph',
@@ -719,7 +733,16 @@ export function GraphWorkspace({
         { replace: false },
       );
     },
-    [selectNode, setScope, setTraceTarget, setImpactLayout, setActiveCommunities, updateSearch],
+    [
+      desktop,
+      showPanel,
+      selectNode,
+      setScope,
+      setTraceTarget,
+      setImpactLayout,
+      setActiveCommunities,
+      updateSearch,
+    ],
   );
 
   const openCommunityFromSummary = useCallback(
@@ -730,6 +753,8 @@ export function GraphWorkspace({
       setTraceTarget(null);
       setImpactLayout('map');
       setRailTab('details');
+      if (desktop) showPanel();
+      else setSheetDetent('expanded');
       updateSearch(
         {
           view: 'graph',
@@ -741,7 +766,16 @@ export function GraphWorkspace({
         { replace: false },
       );
     },
-    [setActiveCommunities, selectNode, setScope, setTraceTarget, setImpactLayout, updateSearch],
+    [
+      desktop,
+      showPanel,
+      setActiveCommunities,
+      selectNode,
+      setScope,
+      setTraceTarget,
+      setImpactLayout,
+      updateSearch,
+    ],
   );
 
   const openChainFromSummary = useCallback(
@@ -753,6 +787,8 @@ export function GraphWorkspace({
       setImpactLayout('layers');
       setTraceTarget(targetId);
       setRailTab('details');
+      if (desktop) showPanel();
+      else setSheetDetent('expanded');
       updateSearch(
         {
           view: 'graph',
@@ -764,7 +800,16 @@ export function GraphWorkspace({
         { replace: false },
       );
     },
-    [setActiveCommunities, selectNode, setScope, setImpactLayout, setTraceTarget, updateSearch],
+    [
+      desktop,
+      showPanel,
+      setActiveCommunities,
+      selectNode,
+      setScope,
+      setImpactLayout,
+      setTraceTarget,
+      updateSearch,
+    ],
   );
 
   // Mobile sheet drag handlers.
@@ -889,8 +934,7 @@ export function GraphWorkspace({
         activeCommunities={activeCommunitySet}
         revealTick={revealTick}
         onSelectFile={(nodeId) => {
-          handleSelectNode(nodeId, { fly: true });
-          if (!desktop) changeDetent('peek', false);
+          handleSelectNode(nodeId, { fly: true, mobileDetent: 'peek' });
         }}
         onTraceFile={(nodeId) => {
           onTraceTarget(nodeId);
@@ -936,12 +980,21 @@ export function GraphWorkspace({
               if (nodeId !== null) {
                 setRailTab('details');
                 showPanel();
+                if (!desktop) setSheetDetent('expanded');
+                updateSearch({ node: nodeId, trace: undefined });
+                return;
               }
-              if (!nodeId && desktop && startCollapsed && detailsOpen) {
+              updateSearch({
+                node: undefined,
+                scope: undefined,
+                trace: undefined,
+                layout: undefined,
+              });
+              if (desktop && startCollapsed && detailsOpen) {
                 sidePanel.current?.collapse();
                 setRailTab('ask');
               }
-              if (!desktop && nodeId === null) changeDetent('peek', false);
+              if (!desktop) changeDetent('peek', false);
             }}
             onTraceNode={(nodeId) => onTraceTarget(nodeId)}
             ref={cameraRef}
@@ -1508,6 +1561,7 @@ export function GraphWorkspace({
           onSelectNode={(id) => {
             selectNode(id);
             setRailTab('ask');
+            updateSearch({ node: id, trace: undefined });
           }}
           onActivity={!desktop ? () => changeDetent('expanded', false) : undefined}
         />
