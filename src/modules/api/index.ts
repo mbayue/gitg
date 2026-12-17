@@ -1,6 +1,7 @@
 import type {
   AnalysisView,
   ProblemDetails,
+  RepositoryDetail,
   RepositoryListResponse,
   StoredGraphBody,
   SuccessEnvelope,
@@ -206,6 +207,20 @@ async function send(path: string, init: RequestInit, signal?: AbortSignal): Prom
 
   if (!response.ok) throw await toApiError(response);
   return response;
+}
+
+export async function getSavedRepository(
+  owner: string,
+  repo: string,
+  commit: string | undefined,
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<RepositoryDetail>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?saved=${encodeURIComponent(commit ?? 'latest')}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<RepositoryDetail>;
 }
 
 /** `GET /api/v1/repositories` — public repositories with a completed analysis. */

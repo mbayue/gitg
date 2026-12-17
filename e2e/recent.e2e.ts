@@ -135,7 +135,7 @@ test.describe('recently analyzed list', () => {
       expect(newerIndex).toBeLessThan(olderIndex);
 
       await newerRow.click();
-      await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(`/${SEED_OWNER}/${newer}`);
       await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
       await expect(page.getByRole('heading', { name: `${SEED_OWNER}/${newer}` })).toBeVisible();
 
@@ -163,7 +163,7 @@ test.describe('recently analyzed list', () => {
     const list = page.getByRole('region', { name: 'Recently analyzed' });
     await row(list, 'mock/gitg').click();
 
-    await expect(page).toHaveURL(new RegExp(`/analyses/${latest?.latestAnalysis.id}$`));
+    await expect(page).toHaveURL('/mock/gitg');
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
   });
 
@@ -369,7 +369,7 @@ test.describe('recently analyzed list', () => {
       expect(focused).toBe(true);
 
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(`/${SEED_OWNER}/${name}`);
     } finally {
       await cleanup(client);
       await client.end();

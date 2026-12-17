@@ -150,6 +150,17 @@ export interface RepositoryAnalysisSummary {
   readonly completedAt: string;
 }
 
+export interface RepositoryDetail {
+  readonly repository: AnalysisView['repository'] & {
+    readonly defaultBranch: string;
+    readonly description: string | null;
+    readonly private: boolean;
+    readonly language: string | null;
+    readonly stars: number;
+  };
+  readonly latestAnalysis: RepositoryAnalysisSummary | null;
+}
+
 /** One row of `GET /api/v1/repositories`. */
 export interface RepositoryListItem {
   readonly owner: string;

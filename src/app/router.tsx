@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  defaultStringifySearch,
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
@@ -13,19 +14,11 @@ import { SkyCanvas } from '@/modules/sky';
 import { AnalysisScreen } from './routes/analysis-screen';
 import { EntryScreen } from './routes/entry-screen';
 import { NotFoundScreen } from './routes/not-found-screen';
+import { RepositoryScreen } from './routes/repository-screen';
 import { ShellModeProvider, useShellModeValue } from './shell-mode';
 import { SiteHeader } from './site-header';
 import { workspaceSearchSchema } from './workspace-search';
 
-/**
- * Two screens: the entry screen at `/` and one analysis address that shows
- * progress, summary or an error state depending on the stored analysis. Every
- * address renders the shared header over the animated sky, and the router owns
- * the URL.
- *
- * Each screen owns its entrance stagger through the motion module's public
- * primitives, so the shell stays a plain frame.
- */
 function ShellFrame(): ReactNode {
   const mode = useShellModeValue();
 
@@ -72,17 +65,43 @@ const analysisRoute = createRoute({
   component: AnalysisScreen,
 });
 
+// The parent owns the workspace so switching views preserves the graph store.
+const repositoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/$owner/$repo',
+  validateSearch: workspaceSearchSchema,
+  component: RepositoryScreen,
+});
+const graphRoute = createRoute({ getParentRoute: () => repositoryRoute, path: 'graph' });
+const commitRoute = createRoute({ getParentRoute: () => repositoryRoute, path: 'commit/$sha' });
+const commitGraphRoute = createRoute({ getParentRoute: () => commitRoute, path: 'graph' });
+
 const notFoundRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$',
   component: NotFoundScreen,
 });
 
-const routeTree = rootRoute.addChildren([entryRoute, analysisRoute, notFoundRoute]);
+const routeTree = rootRoute.addChildren([
+  entryRoute,
+  analysisRoute,
+  repositoryRoute.addChildren([graphRoute, commitRoute.addChildren([commitGraphRoute])]),
+  notFoundRoute,
+]);
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent' });
+export const router = createRouter({
+  routeTree,
+  defaultPreload: 'intent',
+  stringifySearch: (search) =>
+    defaultStringifySearch(search).replace(/([?&](?:node|trace)=)[^&]*/g, (value) =>
+      value.replaceAll('%2F', '/'),
+    ),
+});
 
 declare module '@tanstack/react-router' {
+  interface HistoryState {
+    afterAnalysis?: 'latest' | 'commit';
+  }
   interface Register {
     router: typeof router;
   }
@@ -106,10 +125,12 @@ const queryClient = new QueryClient({
 // hides it. Living next to the client means it works on every screen.
 useCredentialStore.subscribe((state, previous) => {
   if (state.epoch === previous.epoch) return;
-  queryClient.removeQueries({
-    queryKey: ['analysis'],
-    predicate: (query) => query.queryKey[2] !== state.epoch,
-  });
+  for (const key of ['analysis', 'analysis-graph', 'repository']) {
+    queryClient.removeQueries({
+      queryKey: [key],
+      predicate: (query) => query.queryKey[2] !== state.epoch,
+    });
+  }
 });
 
 export function App(): ReactNode {

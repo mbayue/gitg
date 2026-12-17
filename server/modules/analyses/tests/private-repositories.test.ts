@@ -360,6 +360,13 @@ describe('private repositories', () => {
     const detailBody = (await detail.json()) as { data: { latestAnalysis: { id: string } | null } };
     expect(detailBody.data.latestAnalysis?.id).toBe(analysisId);
 
+    const link = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg?saved=latest', OWNER_TOKEN),
+    );
+    expect(link.status).toBe(200);
+    expectIsolationHeaders(link);
+    expect(await link.json()).toMatchObject({ data: { latestAnalysis: { id: analysisId } } });
+
     // Private analyses never appear in the public repository list.
     const list = await harness.app.handle(request('/api/v1/repositories'));
     expect(list.status).toBe(200);
@@ -388,6 +395,7 @@ describe('private repositories', () => {
         ),
         harness.app.handle(withToken('/api/v1/repositories/mock/gitg/graph', token)),
         harness.app.handle(withToken('/api/v1/repositories/mock/gitg', token)),
+        harness.app.handle(withToken('/api/v1/repositories/mock/gitg?saved=latest', token)),
       ]);
 
       for (const response of responses) {

@@ -14,11 +14,15 @@ export interface GetRepositoryRouteOptions {
 
 const detailParamsSchema = z.object({ owner: ownerSchema, repo: repoNameSchema });
 
+const detailQuerySchema = z.object({
+  saved: z.union([z.literal('latest'), z.string().regex(/^[a-fA-F0-9]{7,40}$/)]).optional(),
+});
+
 const detailJsonSchema: Record<string, unknown> = z.toJSONSchema(repositoryDetailResponseSchema);
 
 const detailResponses: DocumentDecoration['responses'] = {
   200: json(
-    'Live GitHub metadata plus the latest completed analysis summary for the default branch in the caller’s scope, or `null` before any analysis.',
+    'Repository metadata and a matching completed analysis in the caller’s scope, or null.',
     detailJsonSchema,
   ),
   400: problem('RFC 9457 problem returned when owner or repo is invalid.'),
@@ -27,6 +31,7 @@ const detailResponses: DocumentDecoration['responses'] = {
   404: problem(
     'RFC 9457 problem returned when the repository does not exist or the caller cannot see it.',
   ),
+  409: problem('The abbreviated commit matches multiple saved commits.'),
   429: problem('RFC 9457 problem returned when the GitHub rate limit was reached.'),
   502: problem('RFC 9457 problem returned when GitHub is unreachable.'),
   504: problem('RFC 9457 problem returned when GitHub does not respond in time.'),
@@ -39,7 +44,7 @@ export function registerGetRepositoryRoute<const App extends AnyElysia>(
 ) {
   return app.get(
     '/repositories/:owner/:repo',
-    async ({ params, request, requestId, set }) => {
+    async ({ params, query, request, requestId, set }) => {
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
       const vary = appendVary(set, GITHUB_TOKEN_HEADER);
@@ -50,6 +55,7 @@ export function registerGetRepositoryRoute<const App extends AnyElysia>(
         detail = await options.analysisService.getRepositoryDetail({
           owner: params.owner,
           repo: params.repo,
+          saved: query.saved,
           ...(token !== undefined ? { token } : {}),
         });
       } catch (error) {
@@ -62,10 +68,11 @@ export function registerGetRepositoryRoute<const App extends AnyElysia>(
     },
     {
       params: detailParamsSchema,
+      query: detailQuerySchema,
       detail: {
         summary: 'Read one repository',
         description:
-          'Resolves live GitHub metadata, then returns the latest completed analysis summary for the default branch in the caller’s analysis scope, or `null` before any analysis. Unknown or unreadable repositories return 404 REPO_NOT_FOUND.',
+          'By default resolves live GitHub metadata and the latest saved default-branch analysis. Use saved=latest for the newest saved result across revisions or saved=<SHA> for one commit. Saved hits use stored metadata. A miss resolves live metadata with no analysis.',
         tags: ['repositories'],
         responses: detailResponses,
       },

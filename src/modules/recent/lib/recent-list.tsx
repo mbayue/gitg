@@ -121,11 +121,12 @@ export function RecentList(): ReactNode {
  * long ago it finished. A row is a link to the saved result.
  */
 function RecentRowLink({ row }: { readonly row: RecentRow }): ReactNode {
+  const [owner = '', repo = ''] = row.fullName.split('/');
   return (
     <li>
       <Link
-        to="/analyses/$analysisId"
-        params={{ analysisId: row.analysisId }}
+        to="/$owner/$repo"
+        params={{ owner, repo }}
         className="flex min-h-11 items-center justify-between gap-3 rounded-[var(--radius-sm)] border-[var(--card-line)] border-t px-1 transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--field)]"
       >
         <span className="min-w-0 truncate font-medium text-[var(--card-ink)]">{row.fullName}</span>

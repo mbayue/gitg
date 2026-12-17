@@ -1,6 +1,7 @@
 /**
  * Public entrypoint for the Graph UI module: pure snapshot parsing, filters,
- * ring coordinates and `FocusGraph` resolution, plus the ephemeral UI store.
+ * ring coordinates, blast-radius path tracing, file tree, insights, and
+ * `FocusGraph` resolution, plus the ephemeral UI store.
  *
  * The Sigma renderer lives in the sibling entrypoint `sigma-graph.tsx`:
  * importing `sigma` at module scope crashes non-DOM runtimes, so pure unit
@@ -57,6 +58,13 @@ export {
   hubDegree,
   resolveFocusGraph,
 } from './focus';
+export {
+  type CommunityAreaStat,
+  computeGraphInsights,
+  type GraphHotspot,
+  type GraphInsights,
+  type LongestChainSpotlight,
+} from './insights';
 export {
   dependentsFocus,
   focusCommunityAction,
@@ -115,3 +123,36 @@ export {
   type SheetDetent,
 } from './sheet-drag';
 export { type GraphUiState, useGraphUiStore } from './store';
+export {
+  type BlastRadiusAnalysis,
+  buildReverseImportIndex,
+  computeBlastRadius,
+  computeGraphVisualState,
+  computeLayeredCoordinates,
+  DIRECTIONAL_COLORS,
+  type GraphScope,
+  type GraphVisualInput,
+  type GraphVisualState,
+  type HopGroup,
+  type ImpactLayoutMode,
+  isEdgeInScope,
+  type LayeredColumn,
+  type LayeredLayoutResult,
+  type ReverseImportIndex,
+  resolveTraceHighlights,
+  type TraceHighlights,
+  traceShortestPaths,
+} from './trace';
+export {
+  ancestorFolderPaths,
+  buildFileTree,
+  communityAreaLabel,
+  countAffectedInFolder,
+  type FileTreeFile,
+  type FileTreeFolder,
+  type FileTreeModel,
+  type FilteredTreeFolder,
+  type FlatTreeRow,
+  filterFileTree,
+  flattenFileTree,
+} from './tree';

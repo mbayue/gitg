@@ -1,8 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { CatchBoundary, useParams, useSearch } from '@tanstack/react-router';
+import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
-import type { WorkspaceSearch } from '@/app/workspace-search';
+import {
+  type RepositoryAddress,
+  repositoryLocation,
+  type WorkspaceSearch,
+} from '@/app/workspace-search';
 import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
@@ -53,7 +57,10 @@ function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
     search.kinds !== undefined ||
     search.classes !== undefined ||
     search.colorBy !== undefined ||
-    search.sizeBy !== undefined
+    search.sizeBy !== undefined ||
+    search.scope !== undefined ||
+    search.trace !== undefined ||
+    search.layout !== undefined
   ) {
     return 'graph';
   }
@@ -72,6 +79,28 @@ function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
 export function AnalysisScreen(): ReactNode {
   const { analysisId } = useParams({ from: '/analyses/$analysisId' });
   const search = useSearch({ from: '/analyses/$analysisId' });
+  const afterAnalysis = useLocation({ select: (location) => location.state.afterAnalysis });
+  return (
+    <AnalysisResult
+      analysisId={analysisId}
+      activeView={defaultWorkspaceView(search)}
+      afterAnalysis={afterAnalysis}
+    />
+  );
+}
+
+export function AnalysisResult({
+  analysisId,
+  activeView,
+  address,
+  afterAnalysis,
+}: {
+  analysisId: string;
+  activeView: WorkspaceView;
+  address?: RepositoryAddress;
+  afterAnalysis?: 'latest' | 'commit' | undefined;
+}): ReactNode {
+  const search = useSearch({ strict: false });
   const epoch = useCredentialStore((state) => state.epoch);
   const analysis = useQuery({
     queryKey: analysisQueryKey(analysisId, epoch),
@@ -104,6 +133,18 @@ export function AnalysisScreen(): ReactNode {
   const view = analysis.data.data;
   const kind = analysisViewKind(view.status);
 
+  if (kind === 'summary' && afterAnalysis) {
+    const { owner, repo } = view.repository;
+    const target =
+      afterAnalysis === 'commit' ? { owner, repo, sha: view.commitSha } : { owner, repo };
+    return (
+      <Navigate
+        {...repositoryLocation(target, activeView)}
+        search={{ ...search, view: undefined }}
+        replace
+      />
+    );
+  }
   if (kind === 'summary') {
     return (
       <CatchBoundary getResetKey={() => view.id} errorComponent={WorkspaceLoadError}>
@@ -116,7 +157,7 @@ export function AnalysisScreen(): ReactNode {
             </Screen>
           }
         >
-          <GraphWorkspace view={view} activeView={defaultWorkspaceView(search)} />
+          <GraphWorkspace key={view.id} view={view} activeView={activeView} address={address} />
         </Suspense>
       </CatchBoundary>
     );

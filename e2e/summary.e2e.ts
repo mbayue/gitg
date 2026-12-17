@@ -183,9 +183,7 @@ test.describe('analysis summary', () => {
     await page.goto(`/analyses/${analysis.id}`);
     await expectSummaryVisible(page);
 
-    await expect(
-      page.getByText('This commit was already analyzed, so the saved result opened right away.'),
-    ).toBeVisible();
+    await expect(page.getByText('Saved result', { exact: true })).toBeVisible();
   });
 
   test('copies the current address', async ({ page, request, context }, testInfo) => {

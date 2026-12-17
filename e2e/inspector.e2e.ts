@@ -227,8 +227,8 @@ test.describe('node inspector', () => {
     }
     await expect(inspector.getByRole('button', { name: 'Trace blast radius' })).toBeVisible();
     await expect(inspector.getByRole('button', { name: 'Who depends on this?' })).toBeVisible();
-    await expect(inspector.getByText(/Incoming \(\d+\)/)).toBeVisible();
-    await expect(inspector.getByText(/Outgoing \(\d+\)/)).toBeVisible();
+    await expect(inspector.getByRole('heading', { name: /Imported by.*[0-9]/ })).toBeVisible();
+    await expect(inspector.getByRole('heading', { name: /Imports.*[0-9]/ })).toBeVisible();
     expect(askPosts).toBe(0);
 
     // Click a neighbor in a connection list: selection switches, still zero Ask.
@@ -247,11 +247,7 @@ test.describe('node inspector', () => {
     if (neighborEdge !== undefined) {
       const neighborKey = outgoingEdge !== undefined ? neighborEdge.target : neighborEdge.source;
       const neighbor = mustNode(graph, neighborKey);
-      await inspector
-        .locator('button')
-        .filter({ hasText: neighbor.attributes.path })
-        .first()
-        .click();
+      await inspector.getByTitle(neighbor.attributes.path, { exact: true }).first().click();
       await expect(page.locator('[data-graph-nodes]')).toHaveAttribute(
         'data-selected-node',
         neighborKey,

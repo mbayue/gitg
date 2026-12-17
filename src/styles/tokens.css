@@ -54,6 +54,7 @@
   --wb-bg: #f4f7f6;
   --wb-canvas: #f9fbfa;
   --wb-panel: #ffffff;
+  --wb-panel-alt: #f3f7f6;
   --wb-surface: #eef2f1;
   --wb-line: #d6e0de;
   --wb-line-strong: #617471;
@@ -62,6 +63,13 @@
   --wb-accent: var(--accent);
   --wb-accent-ink: #ffffff;
   --wb-accent-soft: #e2f2ef;
+  --wb-edge-out: #2563eb;
+  --wb-edge-out-soft: rgba(37, 99, 235, 0.12);
+  --wb-edge-in: #d97706;
+  --wb-edge-in-soft: rgba(217, 119, 6, 0.13);
+  --wb-edge-trace: #b45309;
+  --wb-edge-trace-soft: rgba(217, 119, 6, 0.14);
+  --wb-edge-trace-line: rgba(180, 83, 9, 0.36);
 
   --radius-sm: 10px;
   --radius-md: 16px;
@@ -132,6 +140,7 @@
   --wb-bg: #071118;
   --wb-canvas: #09151e;
   --wb-panel: #0c1b26;
+  --wb-panel-alt: #102230;
   --wb-surface: #122634;
   --wb-line: #1d3444;
   --wb-line-strong: #648ba3;
@@ -140,6 +149,13 @@
   --wb-accent: var(--accent);
   --wb-accent-ink: #04201c;
   --wb-accent-soft: #103138;
+  --wb-edge-out: #67b3ff;
+  --wb-edge-out-soft: rgba(103, 179, 255, 0.14);
+  --wb-edge-in: #f5a65b;
+  --wb-edge-in-soft: rgba(245, 166, 91, 0.14);
+  --wb-edge-trace: #ffd173;
+  --wb-edge-trace-soft: rgba(255, 209, 115, 0.13);
+  --wb-edge-trace-line: rgba(255, 209, 115, 0.38);
 }
 
 @theme inline {

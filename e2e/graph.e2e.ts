@@ -228,7 +228,7 @@ test.describe('graph workspace', () => {
       }
     }
     await expect(page.getByRole('link', { name: 'Graph' })).toHaveAttribute('aria-current', 'page');
-    await page.getByRole('button', { name: 'Questions' }).click();
+    await page.getByRole('tab', { name: 'Ask' }).click();
     await expect(page.getByLabel('Ask a question about this analysis')).toBeVisible();
 
     // The retired overview endpoint stays retired.

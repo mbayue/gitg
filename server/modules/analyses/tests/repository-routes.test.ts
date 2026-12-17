@@ -453,6 +453,20 @@ describe('GET /repositories/:owner/:repo', () => {
     expect(body.data.latestAnalysis?.commitSha).toBe(String(main.commitSha));
     expect(body.data.latestAnalysis?.ref).toBe('main');
     expect(typeof body.data.latestAnalysis?.completedAt).toBe('string');
+
+    for (const [saved, id] of [
+      ['latest', developId],
+      [String(main.commitSha).slice(0, 7), mainId],
+      [String(develop.commitSha), developId],
+      ['f00bad1234567', null],
+    ] as const) {
+      const response = await app.handle(request(`/api/v1/repositories/mock/gitg?saved=${saved}`));
+      expect(response.status).toBe(200);
+      const detail = (await response.json()) as { data: { latestAnalysis: { id: string } | null } };
+      expect(detail.data.latestAnalysis?.id ?? null).toBe(id);
+    }
+    const invalid = await app.handle(request('/api/v1/repositories/mock/gitg?saved=not-a-sha'));
+    expect(invalid.status).toBe(400);
   }, 60_000);
 
   it('returns 404 REPO_NOT_FOUND for an unknown repository', async () => {
