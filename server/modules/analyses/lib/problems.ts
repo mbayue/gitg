@@ -6,6 +6,7 @@ export const EVENT_STREAM_LIMIT_EXCEEDED_TYPE =
   'https://gitg.xyz/problems/event-stream-limit-exceeded';
 export const PRIVATE_ANALYSIS_UNAVAILABLE_TYPE =
   'https://gitg.xyz/problems/private-analysis-unavailable';
+export const COMMIT_PREFIX_AMBIGUOUS_TYPE = 'https://gitg.xyz/problems/commit-prefix-ambiguous';
 
 /** The `429` returned when one client IP has spent its `analyze` quota. */
 export function analyzeQuotaExceeded(retryAfterSeconds: number): ApiProblemError {
@@ -68,5 +69,13 @@ export function repositoryNotFound(): ApiProblemError {
   return new ApiProblemError(404, 'The repository was not found.', {
     type: 'https://gitg.xyz/problems/repository-not-found',
     title: 'Repository Not Found',
+  });
+}
+
+/** The `409` returned when a short commit SHA matches multiple saved analyses. */
+export function commitPrefixAmbiguous(): ApiProblemError {
+  return new ApiProblemError(409, 'Multiple commits match this prefix. Use the full commit SHA.', {
+    type: COMMIT_PREFIX_AMBIGUOUS_TYPE,
+    title: 'Ambiguous Commit Prefix',
   });
 }

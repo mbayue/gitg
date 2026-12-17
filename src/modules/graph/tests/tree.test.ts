@@ -3,7 +3,7 @@ import {
   ancestorFolderPaths,
   buildFileTree,
   computeBlastRadius,
-  countAffectedInFolder,
+  countAffectedByFolder,
   filterFileTree,
   flattenFileTree,
   parseGraphBody,
@@ -54,11 +54,57 @@ describe('filterFileTree and flattenFileTree', () => {
       depths: blast.depths,
     });
     expect(blastFiltered?.visibleCount).toBe(4);
-    const srcFolder = model.root.folders[0];
-    expect(srcFolder).toBeDefined();
-    if (srcFolder !== undefined) {
-      expect(countAffectedInFolder(srcFolder, blast.depths, 'file-a')).toBe(3);
-    }
+    const counts = countAffectedByFolder(model.root, blast.depths);
+    expect(counts.get('src')).toBe(3);
+
+    const folderBlast = computeBlastRadius(graph, 'folder-src');
+    const folderCounts = countAffectedByFolder(model.root, folderBlast.depths);
+    // folder-src contains file-a/b/c (depth 0 seeds) while src/a.test.ts imports file-a (depth 1).
+    expect(folderCounts.get('src')).toBe(1);
+  });
+
+  it('handles 2,040-deep directory trees iteratively without stack overflow or descendant Set bloat', () => {
+    const deepPath = `${Array.from({ length: 2040 }, (_, i) => `d${i % 10}`).join('/')}/leaf.ts`;
+    const deepGraph = parseGraphBody({
+      analysisId: '11111111-2222-4333-8444-555555555555',
+      sha: 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678',
+      truncated: false,
+      graph: {
+        options: {},
+        attributes: {},
+        nodes: [
+          {
+            key: 'file:origin',
+            attributes: { kind: 'file', label: 'origin.ts', path: 'origin.ts' },
+          },
+          {
+            key: 'file:deep',
+            attributes: { kind: 'file', label: 'leaf.ts', path: deepPath },
+          },
+        ],
+        edges: [
+          {
+            key: 'imp:deep>origin',
+            source: 'file:deep',
+            target: 'file:origin',
+            attributes: { type: 'imports' },
+          },
+        ],
+      },
+    });
+
+    const model = buildFileTree(deepGraph, 'deep');
+    expect(model.totalFiles).toBe(2);
+    expect(model.allFolderPaths).toHaveLength(2040);
+
+    const filtered = filterFileTree(model.root, { query: 'leaf' });
+    expect(filtered?.visibleCount).toBe(1);
+    const flat = flattenFileTree(filtered, new Set(), true);
+    expect(flat).toHaveLength(2041);
+
+    const blast = computeBlastRadius(deepGraph, 'file:origin');
+    const counts = countAffectedByFolder(model.root, blast.depths);
+    expect(counts.get('d0')).toBe(1);
   });
 
   it('respects collapsed vs expanded folders when flattening', () => {

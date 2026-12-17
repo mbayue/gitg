@@ -14,7 +14,7 @@ import {
   ancestorFolderPaths,
   type BlastRadiusAnalysis,
   communityColor,
-  countAffectedInFolder,
+  countAffectedByFolder,
   type FileTreeModel,
   filterFileTree,
   flattenFileTree,
@@ -80,6 +80,21 @@ export function FileTree({
     blastAnalysis !== null
       ? Math.max(0, blastAnalysis.depths.size - blastAnalysis.seedIds.size)
       : 0;
+
+  const selectedAncestors = useMemo(
+    () =>
+      new Set(
+        selectedNodeId?.startsWith('file:') && selectedPath !== undefined
+          ? ancestorFolderPaths(selectedPath)
+          : [],
+      ),
+    [selectedNodeId, selectedPath],
+  );
+
+  const affectedByFolder = useMemo(
+    () => (scope === 'impact' && depths !== null ? countAffectedByFolder(tree.root, depths) : null),
+    [scope, depths, tree.root],
+  );
 
   useEffect(() => {
     if (scope !== 'impact' && affectedOnly) setAffectedOnly(false);
@@ -309,12 +324,8 @@ export function FileTree({
 
               if (row.kind === 'folder') {
                 const { folder, isOpen, visibleCount } = row;
-                const containsSelected =
-                  selectedNodeId !== null && folder.descendantIds.has(selectedNodeId);
-                const affectedCount =
-                  scope === 'impact' && depths !== null
-                    ? countAffectedInFolder(folder, depths, selectedNodeId)
-                    : 0;
+                const containsSelected = selectedAncestors.has(folder.path);
+                const affectedCount = affectedByFolder?.get(folder.path) ?? 0;
 
                 return (
                   <div

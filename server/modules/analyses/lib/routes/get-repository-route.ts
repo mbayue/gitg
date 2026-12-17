@@ -25,7 +25,7 @@ const detailResponses: DocumentDecoration['responses'] = {
     'Repository metadata and a matching completed analysis in the caller’s scope, or null.',
     detailJsonSchema,
   ),
-  400: problem('RFC 9457 problem returned when owner or repo is invalid.'),
+  400: problem('RFC 9457 problem returned when owner, repo, or saved is invalid.'),
   401: problem('RFC 9457 problem returned when GitHub rejects the supplied token.'),
   403: problem('RFC 9457 problem returned when GitHub denies access.'),
   404: problem(
@@ -37,7 +37,7 @@ const detailResponses: DocumentDecoration['responses'] = {
   504: problem('RFC 9457 problem returned when GitHub does not respond in time.'),
 };
 
-/** `GET /repositories/:owner/:repo` — live metadata plus the latest default-branch analysis. */
+/** `GET /repositories/:owner/:repo` — live metadata plus a matching completed analysis. */
 export function registerGetRepositoryRoute<const App extends AnyElysia>(
   app: App,
   options: GetRepositoryRouteOptions,
@@ -72,7 +72,7 @@ export function registerGetRepositoryRoute<const App extends AnyElysia>(
       detail: {
         summary: 'Read one repository',
         description:
-          'By default resolves live GitHub metadata and the latest saved default-branch analysis. Use saved=latest for the newest saved result across revisions or saved=<SHA> for one commit. Saved hits use stored metadata. A miss resolves live metadata with no analysis.',
+          'Resolves live GitHub metadata and visibility, then returns a matching completed analysis in the caller’s scope or null. By default returns the latest default-branch analysis; saved=latest prefers the default branch and falls back to the newest saved revision; saved=<SHA> matches one saved commit (409 on ambiguous prefix).',
         tags: ['repositories'],
         responses: detailResponses,
       },

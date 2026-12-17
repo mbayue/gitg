@@ -61,9 +61,7 @@ export {
 export {
   type CommunityAreaStat,
   computeGraphInsights,
-  type GraphHotspot,
   type GraphInsights,
-  type LongestChainSpotlight,
 } from './insights';
 export {
   dependentsFocus,
@@ -125,34 +123,17 @@ export {
 export { type GraphUiState, useGraphUiStore } from './store';
 export {
   type BlastRadiusAnalysis,
-  buildReverseImportIndex,
   computeBlastRadius,
-  computeGraphVisualState,
-  computeLayeredCoordinates,
   DIRECTIONAL_COLORS,
   type GraphScope,
-  type GraphVisualInput,
-  type GraphVisualState,
-  type HopGroup,
   type ImpactLayoutMode,
-  isEdgeInScope,
-  type LayeredColumn,
-  type LayeredLayoutResult,
-  type ReverseImportIndex,
-  resolveTraceHighlights,
-  type TraceHighlights,
   traceShortestPaths,
 } from './trace';
 export {
   ancestorFolderPaths,
   buildFileTree,
-  communityAreaLabel,
-  countAffectedInFolder,
-  type FileTreeFile,
-  type FileTreeFolder,
+  countAffectedByFolder,
   type FileTreeModel,
-  type FilteredTreeFolder,
-  type FlatTreeRow,
   filterFileTree,
   flattenFileTree,
 } from './tree';

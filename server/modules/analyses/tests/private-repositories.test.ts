@@ -460,12 +460,20 @@ describe('private repositories', () => {
     expect(detail.status).toBe(200);
     const body = (await detail.json()) as { data: { latestAnalysis: unknown } };
     expect(body.data.latestAnalysis).toBeNull();
+
+    const savedDetail = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg?saved=latest', OWNER_TOKEN),
+    );
+    expect(savedDetail.status).toBe(200);
+    expectIsolationHeaders(savedDetail);
+    const savedBody = (await savedDetail.json()) as { data: { latestAnalysis: unknown } };
+    expect(savedBody.data.latestAnalysis).toBeNull();
   }, 60_000);
 
   it('stops serving a public analysis once live metadata turns private', async () => {
     const harness = await createHarness();
     harness.visibility.private = false;
-    await completeAnalysis(harness.app, 'gitg');
+    const analysisId = await completeAnalysis(harness.app, 'gitg');
 
     // Served from the public scope while the repository is public.
     const before = await harness.app.handle(request('/api/v1/repositories/mock/gitg/graph'));
@@ -473,6 +481,12 @@ describe('private repositories', () => {
 
     harness.visibility.private = true;
     harness.visibility.acceptedTokens.add(OWNER_TOKEN);
+
+    // Anonymous saved lookups are blocked once GitHub visibility turns private.
+    const anonSaved = await harness.app.handle(
+      request('/api/v1/repositories/mock/gitg?saved=latest'),
+    );
+    expect(anonSaved.status).toBe(404);
 
     // The old public-scope analysis is not reachable even with a valid token.
     const graph = await harness.app.handle(
@@ -486,6 +500,17 @@ describe('private repositories', () => {
     expect(detail.status).toBe(200);
     const body = (await detail.json()) as { data: { latestAnalysis: unknown } };
     expect(body.data.latestAnalysis).toBeNull();
+
+    const ownerSaved = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg?saved=latest', OWNER_TOKEN),
+    );
+    expect(ownerSaved.status).toBe(200);
+    expectIsolationHeaders(ownerSaved);
+    const savedBody = (await ownerSaved.json()) as { data: { latestAnalysis: unknown } };
+    expect(savedBody.data.latestAnalysis).toBeNull();
+
+    const anonById = await harness.app.handle(request(`/api/v1/analyses/${analysisId}`));
+    expect(anonById.status).toBe(404);
   }, 60_000);
 
   it('leaves no job row after a permanent failure', async () => {

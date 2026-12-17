@@ -56,7 +56,13 @@ function RepositoryLookup({
         </Card>
       </Screen>
     );
-  if (result.isError) return <UnavailableView error={result.error} repository />;
+  if (
+    result.isError &&
+    (result.data === undefined ||
+      (result.error instanceof ApiError && [401, 403, 404].includes(result.error.status)))
+  )
+    return <UnavailableView error={result.error} repository />;
+  if (result.data === undefined) return null;
   const { repository, latestAnalysis } = result.data.data;
   if (latestAnalysis)
     return (

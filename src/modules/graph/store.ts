@@ -97,15 +97,21 @@ export const useGraphUiStore = create<GraphUiState>()((set) => ({
   setActiveCommunities: (activeCommunities) => set({ activeCommunities }),
   toggleCommunity: (community, allCommunities, lockedCommunity) =>
     set((state) => {
-      if (lockedCommunity !== undefined && community === lockedCommunity) return state;
-      const current = new Set(state.activeCommunities ?? allCommunities);
+      const valid = new Set(allCommunities);
+      const current = new Set(
+        state.activeCommunities === null
+          ? valid
+          : state.activeCommunities.filter((id) => valid.has(id)),
+      );
       if (current.has(community)) {
-        if (current.size <= 1) return state;
+        if ((lockedCommunity !== undefined && community === lockedCommunity) || current.size <= 1) {
+          return state;
+        }
         current.delete(community);
       } else {
         current.add(community);
       }
-      if (current.size >= allCommunities.length) {
+      if (valid.size > 0 && current.size >= valid.size) {
         return { activeCommunities: null };
       }
       return { activeCommunities: [...current].sort((a, b) => a - b) };

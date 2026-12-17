@@ -2,13 +2,17 @@ import { describe, expect, it } from 'bun:test';
 import type { StoredGraphBody } from '@/api/contracts';
 import {
   computeBlastRadius,
-  computeGraphVisualState,
-  computeLayeredCoordinates,
   defaultGraphFilter,
   parseGraphBody,
-  resolveTraceHighlights,
   traceShortestPaths,
 } from '@/modules/graph';
+import {
+  buildReverseImportIndex,
+  computeGraphVisualState,
+  computeLayeredCoordinates,
+  isEdgeInScope,
+  resolveTraceHighlights,
+} from '../trace';
 import { node } from './graph-fixture';
 
 type StoredEdge = StoredGraphBody['graph']['edges'][number];
@@ -119,6 +123,73 @@ describe('computeBlastRadius and traceShortestPaths', () => {
 
     const trace = resolveTraceHighlights(monorepo, chains, 0);
     expect([...trace.primaryEdges].sort()).toEqual(['e-app-pkg-ui', 'e-page-main']);
+    expect(trace.ancestorNodes.has('pkg-ui')).toBe(true);
+
+    const visual = computeGraphVisualState(monorepo, {
+      scope: 'impact',
+      selectedNodeId: 'ui-index',
+      hoveredNodeId: null,
+      focusedIds: [],
+      blastAnalysis: analysis,
+      trace,
+    });
+    expect(isEdgeInScope(imports('app-main', 'pkg-ui', 'e-app-pkg-ui'), visual.scopeNodes)).toBe(
+      true,
+    );
+  });
+
+  it('traces chains deeper than 600 hops and normalizes non-finite or fractional activeIndex', () => {
+    const hopCount = 650;
+    const chainNodes = Array.from({ length: hopCount + 1 }, (_, i) =>
+      node(`f${i}`, 'file', `src/f${i}.ts`),
+    );
+    const chainEdges = Array.from({ length: hopCount }, (_, i) =>
+      imports(`f${i + 1}`, `f${i}`, `e-${i}`),
+    );
+    const deep = makeGraph(chainNodes, chainEdges);
+
+    const analysis = computeBlastRadius(deep, 'f0');
+    const chains = traceShortestPaths(deep, analysis, `f${hopCount}`, 6);
+    expect(chains).toHaveLength(1);
+    expect(chains[0]).toHaveLength(hopCount + 1);
+    expect(chains[0]?.[0]).toBe('f0');
+    expect(chains[0]?.[hopCount]).toBe(`f${hopCount}`);
+
+    const diamondAnalysis = computeBlastRadius(diamond, 'core');
+    const diamondChains = traceShortestPaths(diamond, diamondAnalysis, 'leaf', 6);
+    expect(resolveTraceHighlights(diamond, diamondChains, Number.NaN).activeChain).toEqual(
+      diamondChains[0] ?? null,
+    );
+    expect(resolveTraceHighlights(diamond, diamondChains, 1.9).activeChain).toEqual(
+      diamondChains[1] ?? null,
+    );
+  });
+
+  it('computes high-fan-in and deep-ancestor blast radius in bounded time', () => {
+    const nodes: StoredGraphBody['graph']['nodes'] = [
+      node('hub', 'file', 'src/hub.ts'),
+      ...Array.from({ length: 400 }, (_, i) => node(`dir${i}`, 'folder', `d/${i}`)),
+      ...Array.from({ length: 2000 }, (_, i) => node(`leaf${i}`, 'file', `d/leaf${i}.ts`)),
+    ];
+    const edges: StoredEdge[] = [];
+    for (let i = 0; i < 399; i += 1) {
+      edges.push(contains(`dir${i}`, `dir${i + 1}`));
+    }
+    for (let i = 0; i < 2000; i += 1) {
+      edges.push(contains('dir399', `leaf${i}`));
+      edges.push(imports(`leaf${i}`, 'hub', `imp-hub-${i}`));
+      // Duplicate reverse-import edge to verify O(1) deduplication.
+      edges.push(imports(`leaf${i}`, 'hub', `imp-hub-dup-${i}`));
+    }
+    const large = makeGraph(nodes, edges);
+
+    const start = performance.now();
+    const index = buildReverseImportIndex(large);
+    const analysis = computeBlastRadius(large, 'hub', Number.POSITIVE_INFINITY, index);
+    const elapsed = performance.now() - start;
+
+    expect(analysis.directCount).toBe(2000);
+    expect(elapsed).toBeLessThan(1_000);
   });
 });
 

@@ -27,7 +27,6 @@ export interface FileTreeFolder {
   readonly folders: readonly FileTreeFolder[];
   readonly files: readonly FileTreeFile[];
   readonly fileCount: number;
-  readonly descendantIds: ReadonlySet<string>;
 }
 
 export interface FileTreeModel {
@@ -113,31 +112,48 @@ export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): File
     });
   }
 
-  const allFolderPaths: string[] = [];
+  const order: MutableFolder[] = [];
+  const stack: MutableFolder[] = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) break;
+    order.push(current);
+    for (const sub of current.folders.values()) {
+      stack.push(sub);
+    }
+  }
 
-  function finalize(folder: MutableFolder): FileTreeFolder {
+  const built = new Map<MutableFolder, FileTreeFolder>();
+  const allFolderPaths: string[] = [];
+  for (let i = order.length - 1; i >= 0; i -= 1) {
+    const folder = order[i];
+    if (folder === undefined) continue;
     const childFolders = [...folder.folders.values()]
       .sort((a, b) => compareStrings(a.name, b.name))
-      .map(finalize);
+      .map((sub) => built.get(sub))
+      .filter((sub): sub is FileTreeFolder => sub !== undefined);
     const childFiles = [...folder.files].sort(
       (a, b) => compareStrings(a.name, b.name) || compareStrings(a.path, b.path),
     );
-    const descendantIds = new Set<string>(childFiles.map((file) => file.key));
-    for (const sub of childFolders) {
-      for (const id of sub.descendantIds) descendantIds.add(id);
-    }
+    let fileCount = childFiles.length;
+    for (const sub of childFolders) fileCount += sub.fileCount;
     if (folder.path.length > 0) allFolderPaths.push(folder.path);
-    return {
+    built.set(folder, {
       name: folder.name,
       path: folder.path,
       folders: childFolders,
       files: childFiles,
-      fileCount: descendantIds.size,
-      descendantIds,
-    };
+      fileCount,
+    });
   }
 
-  const finalized = finalize(root);
+  const finalized = built.get(root) ?? {
+    name: root.name,
+    path: root.path,
+    folders: [],
+    files: [],
+    fileCount: 0,
+  };
   const rootLabel =
     finalized.folders.length === 1 && finalized.files.length === 0
       ? `${finalized.folders[0]?.name ?? repoName}/`
@@ -182,30 +198,54 @@ export function filterFileTree(
   const needle = options.query.trim().toLowerCase();
   const blastOnly = options.blastRadiusOnly === true && options.depths !== undefined;
 
-  const matchedFiles = folder.files.filter((file) => {
-    if (blastOnly && !options.depths?.has(file.key)) return false;
-    if (needle.length === 0) return true;
-    return file.path.toLowerCase().includes(needle) || file.name.toLowerCase().includes(needle);
-  });
-
-  const matchedFolders: FilteredTreeFolder[] = [];
-  for (const sub of folder.folders) {
-    const filtered = filterFileTree(sub, options);
-    if (filtered !== null) matchedFolders.push(filtered);
+  const order: FileTreeFolder[] = [];
+  const stack: FileTreeFolder[] = [folder];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) break;
+    order.push(current);
+    for (const sub of current.folders) {
+      stack.push(sub);
+    }
   }
 
-  if (matchedFiles.length === 0 && matchedFolders.length === 0) return null;
+  const filteredByNode = new Map<FileTreeFolder, FilteredTreeFolder>();
+  for (let i = order.length - 1; i >= 0; i -= 1) {
+    const current = order[i];
+    if (current === undefined) continue;
 
-  let visibleCount = matchedFiles.length;
-  for (const sub of matchedFolders) visibleCount += sub.visibleCount;
+    const matchedFiles = current.files.filter((file) => {
+      if (blastOnly && !options.depths?.has(file.key)) return false;
+      if (needle.length === 0) return true;
+      return file.path.toLowerCase().includes(needle) || file.name.toLowerCase().includes(needle);
+    });
 
-  return {
-    ...folder,
-    folders: matchedFolders,
-    files: matchedFiles,
-    visibleCount,
-  };
+    const matchedFolders: FilteredTreeFolder[] = [];
+    let visibleCount = matchedFiles.length;
+    for (const sub of current.folders) {
+      const subFiltered = filteredByNode.get(sub);
+      if (subFiltered !== undefined) {
+        matchedFolders.push(subFiltered);
+        visibleCount += subFiltered.visibleCount;
+      }
+    }
+
+    if (matchedFiles.length === 0 && matchedFolders.length === 0) continue;
+
+    filteredByNode.set(current, {
+      ...current,
+      folders: matchedFolders,
+      files: matchedFiles,
+      visibleCount,
+    });
+  }
+
+  return filteredByNode.get(folder) ?? null;
 }
+
+type FlattenStackEntry =
+  | { readonly kind: 'folder'; readonly folder: FilteredTreeFolder; readonly depth: number }
+  | { readonly kind: 'files'; readonly files: readonly FileTreeFile[]; readonly depth: number };
 
 /** Flattens a filtered tree into display rows respecting `openFolders` (or force-open when filtering). */
 export function flattenFileTree(
@@ -215,45 +255,87 @@ export function flattenFileTree(
 ): readonly FlatTreeRow[] {
   if (root === null) return [];
   const rows: FlatTreeRow[] = [];
+  const stack: FlattenStackEntry[] = [];
+  if (root.files.length > 0) {
+    stack.push({ kind: 'files', files: root.files, depth: 0 });
+  }
+  for (let i = root.folders.length - 1; i >= 0; i -= 1) {
+    const sub = root.folders[i];
+    if (sub !== undefined) stack.push({ kind: 'folder', folder: sub, depth: 0 });
+  }
 
-  const visit = (folder: FilteredTreeFolder, depth: number): void => {
-    for (const sub of folder.folders) {
-      const isOpen = forceExpandAll || openFolders.has(sub.path);
-      rows.push({
-        kind: 'folder',
-        key: `dir:${sub.path}`,
-        depth,
-        folder: sub,
-        isOpen,
-        visibleCount: sub.visibleCount,
-      });
-      if (isOpen) visit(sub, depth + 1);
+  while (stack.length > 0) {
+    const entry = stack.pop();
+    if (entry === undefined) break;
+    if (entry.kind === 'files') {
+      for (const file of entry.files) {
+        rows.push({
+          kind: 'file',
+          key: file.key,
+          depth: entry.depth,
+          file,
+        });
+      }
+      continue;
     }
-    for (const file of folder.files) {
-      rows.push({
-        kind: 'file',
-        key: file.key,
-        depth,
-        file,
-      });
-    }
-  };
 
-  visit(root, 0);
+    const { folder, depth } = entry;
+    const isOpen = forceExpandAll || openFolders.has(folder.path);
+    rows.push({
+      kind: 'folder',
+      key: `dir:${folder.path}`,
+      depth,
+      folder,
+      isOpen,
+      visibleCount: folder.visibleCount,
+    });
+    if (isOpen) {
+      if (folder.files.length > 0) {
+        stack.push({ kind: 'files', files: folder.files, depth: depth + 1 });
+      }
+      for (let i = folder.folders.length - 1; i >= 0; i -= 1) {
+        const sub = folder.folders[i];
+        if (sub !== undefined) stack.push({ kind: 'folder', folder: sub, depth: depth + 1 });
+      }
+    }
+  }
+
   return rows;
 }
 
-/** Counts downstream affected files (excluding the selected origin) inside `folder`. */
-export function countAffectedInFolder(
-  folder: FileTreeFolder,
+/** Counts downstream affected files (`depth > 0`) per folder path in one O(N) bottom-up pass. */
+export function countAffectedByFolder(
+  root: FileTreeFolder,
   depths: ReadonlyMap<string, number>,
-  originId: string | null,
-): number {
-  let count = 0;
-  for (const id of folder.descendantIds) {
-    if (id !== originId && depths.has(id)) count += 1;
+): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  if (depths.size === 0) return counts;
+
+  const order: FileTreeFolder[] = [];
+  const stack: FileTreeFolder[] = [root];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) break;
+    order.push(current);
+    for (const sub of current.folders) {
+      stack.push(sub);
+    }
   }
-  return count;
+
+  for (let i = order.length - 1; i >= 0; i -= 1) {
+    const folder = order[i];
+    if (folder === undefined) continue;
+    let total = 0;
+    for (const file of folder.files) {
+      if ((depths.get(file.key) ?? 0) > 0) total += 1;
+    }
+    for (const sub of folder.folders) {
+      total += counts.get(sub.path) ?? 0;
+    }
+    if (total > 0) counts.set(folder.path, total);
+  }
+
+  return counts;
 }
 
 /** Helper to derive a readable display label for a community cluster from its file paths. */

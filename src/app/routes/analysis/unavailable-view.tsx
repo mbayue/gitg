@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
-import { ApiError } from '@/modules/api';
+import { ApiError, problemKind } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
@@ -27,6 +27,10 @@ export function UnavailableView({
   const setToken = useCredentialStore((state) => state.setToken);
   useSkyLift(DEFAULT_SKY_LIFT);
   const [value, setValue] = useState('');
+  const ambiguous =
+    repository &&
+    error instanceof ApiError &&
+    problemKind(error.code, error.status) === 'commit-prefix-ambiguous';
   const unavailable =
     error instanceof ApiError &&
     (error.status === 404 || (repository && [401, 403].includes(error.status)));
@@ -65,8 +69,8 @@ export function UnavailableView({
             <p className="mb-5 text-[var(--card-muted)]">
               {repository && unavailable
                 ? 'Check the owner and repository name, or enter a GitHub token with access to this repository.'
-                : repository && error instanceof ApiError && error.status === 409
-                  ? 'Multiple commits match this prefix. Use a longer commit SHA.'
+                : ambiguous
+                  ? error.message
                   : unavailable
                     ? 'It may have expired, or it belongs to a private repository. Private results disappear one hour after they finish, and a refresh clears your token. Enter the repository again to start a new analysis.'
                     : error instanceof ApiError
@@ -105,7 +109,7 @@ export function UnavailableView({
                   </Button>
                 </form>
               </div>
-            ) : (
+            ) : !ambiguous ? (
               <Button
                 type="button"
                 onClick={() => void tryAgain()}
@@ -114,7 +118,7 @@ export function UnavailableView({
               >
                 {retrying ? 'Retrying…' : 'Try again'}
               </Button>
-            )}
+            ) : null}
 
             <Link
               to="/"

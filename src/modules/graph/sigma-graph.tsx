@@ -118,6 +118,7 @@ const EMPTY_TRACE: TraceHighlights = {
   primaryEdges: new Set(),
   altNodes: new Set(),
   altEdges: new Set(),
+  ancestorNodes: new Set(),
   stepByNode: new Map(),
 };
 

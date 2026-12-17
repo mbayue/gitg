@@ -22,6 +22,8 @@ export type {
   AnalyzeAcceptedBody,
   AnalyzeAcceptedPayload,
   GraphBody,
+  RepositoryDetailBody,
+  RepositoryDetailPayload,
   RepositoryListBody,
   RepositoryListPayload,
 } from './lib/routes/contracts';

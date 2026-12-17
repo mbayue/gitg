@@ -26,3 +26,10 @@ it('keeps reciprocal links at one position and separates imports from importers'
   expect(coords.get('both')?.x).toBeLessThan(0);
   expect(coords.get('component')?.x).toBeGreaterThan(0);
 });
+
+it('deduplicates repeated node keys in neighborMap without distorting grid positions', () => {
+  const deduped = neighborMap('app', ['u', 'v'], ['w', 'u']);
+  const duplicated = neighborMap('app', ['u', 'u', 'v', 'v'], ['w', 'w', 'u', 'v']);
+  expect(duplicated.size).toBe(4);
+  expect([...duplicated.entries()]).toEqual([...deduped.entries()]);
+});

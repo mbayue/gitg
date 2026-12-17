@@ -27,7 +27,12 @@ import {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './model';
-import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from './problems';
+import {
+  analysisNotFound,
+  commitPrefixAmbiguous,
+  privateAnalysisUnavailable,
+  repositoryNotFound,
+} from './problems';
 import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
@@ -878,6 +883,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+    await this.#markPrivateRepository(owner, repo, resolution.repository.private);
 
     const [row] = await this.#database.db
       .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
@@ -970,49 +976,17 @@ class AnalysisServiceImpl implements AnalysisService {
     return { items: page.map(toRepositoryListItem), nextCursor };
   }
 
+  async #markPrivateRepository(owner: string, repo: string, isPrivate: boolean): Promise<void> {
+    if (!isPrivate) return;
+    await this.#database.db.execute(sql`
+      UPDATE repositories
+      SET private = TRUE
+      WHERE owner = ${owner} AND name = ${repo} AND private = FALSE
+    `);
+  }
+
   async getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView> {
     const token = normalizeToken(query.token);
-
-    // Share links read the same scoped, unexpired rows as an analysis by ID.
-    // Avoid spending GitHub quota or changing a pinned commit on a cache hit.
-    if (query.saved !== undefined) {
-      const owner = query.owner.toLowerCase();
-      const repo = query.repo.toLowerCase();
-      const prefix = query.saved === 'latest' ? null : query.saved.toLowerCase();
-      const privateScope =
-        token === null ? null : resolveAnalysisScope({ private: true }, token, this.#hmacSecret);
-      const result = await this.#database.db.execute<
-        RepositoryAnalysisRow & {
-          readonly metadata: RepositoryMetadataJson;
-          readonly private: boolean;
-        }
-      >(sql`
-        SELECT a.id, a.ref, a.commit_sha, ${COMPLETED_AT_ISO_SQL} AS completed_at, r.metadata, r.private
-        FROM analyses a
-        INNER JOIN repositories r ON r.id = a.repository_id
-        WHERE r.owner = ${owner} AND r.name = ${repo}
-          AND ((r.private = FALSE AND a.scope = ${PUBLIC_SCOPE})
-            OR (r.private = TRUE AND a.scope = ${privateScope}))
-          AND a.status = 'completed' AND a.completed_at IS NOT NULL
-          AND (a.expires_at IS NULL OR a.expires_at > ${new Date(this.#now())})
-          ${prefix === null ? sql`` : sql`AND starts_with(a.commit_sha, ${prefix})`}
-        ORDER BY a.completed_at DESC, a.id DESC
-        LIMIT ${prefix === null ? 1 : 2}
-      `);
-      const saved = result.rows[0];
-      if (saved) {
-        if (result.rows.some((row) => row.commit_sha !== saved.commit_sha)) {
-          throw new ApiProblemError(
-            409,
-            'Multiple commits match this prefix. Use the full commit SHA.',
-          );
-        }
-        return {
-          repository: { ...saved.metadata, owner, repo, private: saved.private },
-          latestAnalysis: toAnalysisSummary(saved),
-        };
-      }
-    }
 
     let resolution: RepositoryResolution;
     try {
@@ -1026,11 +1000,21 @@ class AnalysisServiceImpl implements AnalysisService {
       throw error;
     }
 
-    if (query.saved !== undefined)
-      return { repository: resolution.repository, latestAnalysis: null };
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+    await this.#markPrivateRepository(owner, repo, resolution.repository.private);
+
+    const saved = query.saved;
+    const prefix = saved === undefined || saved === 'latest' ? null : saved.toLowerCase();
+    const refFilter =
+      saved === undefined ? sql`AND a.ref = ${resolution.repository.defaultBranch}` : sql``;
+    const prefixFilter = prefix === null ? sql`` : sql`AND starts_with(a.commit_sha, ${prefix})`;
+    const orderBy =
+      saved === 'latest'
+        ? sql`ORDER BY (a.ref = ${resolution.repository.defaultBranch}) DESC, a.completed_at DESC, a.id DESC`
+        : sql`ORDER BY a.completed_at DESC, a.id DESC`;
+    const limit = prefix === null ? 1 : 2;
 
     const result = await this.#database.db.execute<RepositoryAnalysisRow>(sql`
       SELECT a.id, a.ref, a.commit_sha, ${COMPLETED_AT_ISO_SQL} AS completed_at
@@ -1040,17 +1024,27 @@ class AnalysisServiceImpl implements AnalysisService {
         AND r.name = ${repo}
         AND a.status = 'completed'
         AND a.scope = ${scope}
-        AND a.ref = ${resolution.repository.defaultBranch}
+        AND a.analyzer_version = ${ANALYZER_VERSION}
+        ${refFilter}
         AND a.completed_at IS NOT NULL
         AND (a.expires_at IS NULL OR a.expires_at > ${new Date(this.#now())})
-      ORDER BY a.completed_at DESC, a.id DESC
-      LIMIT 1
+        ${prefixFilter}
+      ${orderBy}
+      LIMIT ${limit}
     `);
 
-    const latest = result.rows[0];
+    const match = result.rows[0];
+    if (
+      prefix !== null &&
+      match !== undefined &&
+      result.rows.some((row) => row.commit_sha !== match.commit_sha)
+    ) {
+      throw commitPrefixAmbiguous();
+    }
+
     return {
       repository: resolution.repository,
-      latestAnalysis: latest === undefined ? null : toAnalysisSummary(latest),
+      latestAnalysis: match === undefined ? null : toAnalysisSummary(match),
     };
   }
 

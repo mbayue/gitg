@@ -8,7 +8,7 @@ import {
   type ParsedGraph,
   type RingCoordinate,
 } from './data';
-import { compareHubNodes, containedFileIds } from './focus';
+import { compareHubNodes } from './focus';
 
 /**
  * Pure blast-radius analysis, shortest-chain enumeration, directional edge
@@ -46,6 +46,7 @@ export interface TraceHighlights {
   readonly primaryEdges: ReadonlySet<string>;
   readonly altNodes: ReadonlySet<string>;
   readonly altEdges: ReadonlySet<string>;
+  readonly ancestorNodes: ReadonlySet<string>;
   readonly stepByNode: ReadonlyMap<string, number>;
 }
 
@@ -68,6 +69,7 @@ export interface ReverseImportIndex {
   readonly containsParent: ReadonlyMap<string, string>;
   readonly containsChildren: ReadonlyMap<string, readonly string[]>;
   readonly fileIds: ReadonlySet<string>;
+  readonly hasNonFileImportTargets: boolean;
 }
 
 const MAX_PARENTS_PER_NODE = 12;
@@ -75,16 +77,18 @@ const MAX_TRACE_WALK_VISITS = 600;
 
 export function buildReverseImportIndex(graph: ParsedGraph): ReverseImportIndex {
   const byKey = nodesByKey(graph.nodes);
-  const importers = new Map<string, string[]>();
+  const importerSets = new Map<string, Set<string>>();
   const containsParent = new Map<string, string>();
   const containsChildren = new Map<string, string[]>();
   const fileIds = new Set<string>();
+  let hasNonFileImportTargets = false;
 
   for (const node of graph.nodes) {
     if (node.attributes.kind === 'file') fileIds.add(node.key);
   }
 
   for (const edge of graph.edges) {
+    if (!byKey.has(edge.source) || !byKey.has(edge.target)) continue;
     if (edge.attributes.type === 'contains') {
       containsParent.set(edge.target, edge.source);
       const list = containsChildren.get(edge.source) ?? [];
@@ -93,12 +97,28 @@ export function buildReverseImportIndex(graph: ParsedGraph): ReverseImportIndex 
       continue;
     }
     if (edge.attributes.type !== 'imports') continue;
-    const list = importers.get(edge.target) ?? [];
-    if (!list.includes(edge.source)) list.push(edge.source);
-    importers.set(edge.target, list);
+    let set = importerSets.get(edge.target);
+    if (set === undefined) {
+      set = new Set<string>();
+      importerSets.set(edge.target, set);
+    }
+    set.add(edge.source);
+    if (!fileIds.has(edge.target)) hasNonFileImportTargets = true;
   }
 
-  return { byKey, importers, containsParent, containsChildren, fileIds };
+  const importers = new Map<string, readonly string[]>();
+  for (const [target, sources] of importerSets) {
+    importers.set(target, [...sources]);
+  }
+
+  return {
+    byKey,
+    importers,
+    containsParent,
+    containsChildren,
+    fileIds,
+    hasNonFileImportTargets,
+  };
 }
 
 function emptyAnalysis(originId: string): BlastRadiusAnalysis {
@@ -130,7 +150,21 @@ export function computeBlastRadius(
   const idx = index ?? buildReverseImportIndex(graph);
   if (!idx.byKey.has(originId)) return emptyAnalysis(originId);
 
-  const seeds = containedFileIds(graph, [originId]);
+  const seeds = new Set<string>([originId]);
+  if (idx.containsChildren.has(originId)) {
+    const stack = [originId];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined) break;
+      for (const child of idx.containsChildren.get(current) ?? []) {
+        if (!seeds.has(child)) {
+          seeds.add(child);
+          stack.push(child);
+        }
+      }
+    }
+  }
+
   const depths = new Map<string, number>();
   const parents = new Map<string, string[]>();
   for (const seed of seeds) {
@@ -138,17 +172,18 @@ export function computeBlastRadius(
     parents.set(seed, []);
   }
 
-  // Track the earliest depth at which each target was expanded so popular
-  // containment ancestors (folders/packages) are never rescanned at deeper
-  // depths, keeping worst-case traversal strictly O(V + E).
+  // Track the earliest depth at which each target was expanded and share walked
+  // containment ancestors across the BFS so nested directories cannot trigger
+  // O(depth * V) parent walks or repeat expansions.
   const expandedAtDepth = new Map<string, number>();
+  const walkedAncestors = new Set<string>();
 
   const importTargetAncestors = (fileId: string): string[] => {
+    if (!idx.hasNonFileImportTargets) return [];
     const ancestors: string[] = [];
-    const seen = new Set<string>([fileId]);
     let current = idx.containsParent.get(fileId);
-    while (current !== undefined && !seen.has(current)) {
-      seen.add(current);
+    while (current !== undefined && current !== fileId && !walkedAncestors.has(current)) {
+      walkedAncestors.add(current);
       if (idx.importers.has(current)) ancestors.push(current);
       current = idx.containsParent.get(current);
     }
@@ -261,27 +296,15 @@ export function traceShortestPaths(
   analysis: BlastRadiusAnalysis,
   targetId: string,
   maxPaths = 6,
+  byKeyArg?: ReadonlyMap<string, StoredGraphNode>,
 ): readonly (readonly string[])[] {
   if (maxPaths <= 0) return [];
   const targetDepth = analysis.depths.get(targetId);
   if (targetDepth === undefined || targetDepth === 0) return [];
 
-  const byKey = nodesByKey(graph.nodes);
-  const chains: string[][] = [];
-  const stack: string[] = [targetId];
-  let visits = 0;
-
-  const walk = (nodeId: string): void => {
-    if (chains.length >= maxPaths || visits >= MAX_TRACE_WALK_VISITS) return;
-    visits += 1;
-    if (analysis.seedIds.has(nodeId)) {
-      chains.push([...stack].reverse());
-      return;
-    }
-    const prevs = analysis.parents.get(nodeId);
-    if (prevs === undefined || prevs.length === 0) return;
-
-    const sortedPrevs = [...prevs].sort((a, b) => {
+  const byKey = byKeyArg ?? nodesByKey(graph.nodes);
+  const sortParents = (prevs: readonly string[]): string[] =>
+    [...prevs].sort((a, b) => {
       if (a === analysis.originId && b !== analysis.originId) return -1;
       if (b === analysis.originId && a !== analysis.originId) return 1;
       const na = byKey.get(a);
@@ -290,16 +313,75 @@ export function traceShortestPaths(
       return a < b ? -1 : a > b ? 1 : 0;
     });
 
-    for (const prev of sortedPrevs) {
-      if (chains.length >= maxPaths || visits >= MAX_TRACE_WALK_VISITS) return;
-      if (stack.includes(prev)) continue;
-      stack.push(prev);
-      walk(prev);
-      stack.pop();
+  // Extract the primary shortest path iteratively first in O(depth) so chains
+  // longer than MAX_TRACE_WALK_VISITS still trace cleanly.
+  const primaryStack: string[] = [targetId];
+  const primarySeen = new Set<string>([targetId]);
+  let cursor = targetId;
+  while (!analysis.seedIds.has(cursor)) {
+    const prevs = analysis.parents.get(cursor);
+    if (prevs === undefined || prevs.length === 0) break;
+    const nextParent = sortParents(prevs).find((prev) => !primarySeen.has(prev));
+    if (nextParent === undefined) break;
+    primarySeen.add(nextParent);
+    primaryStack.push(nextParent);
+    cursor = nextParent;
+  }
+
+  const chains: string[][] = [];
+  let primaryKey: string | null = null;
+  if (analysis.seedIds.has(cursor)) {
+    const primaryChain = primaryStack.reverse();
+    chains.push(primaryChain);
+    primaryKey = primaryChain.join('\u0000');
+  }
+  if (chains.length === 0 || chains.length >= maxPaths) return chains;
+
+  const seenChains = new Set<string>(primaryKey !== null ? [primaryKey] : []);
+  const stack: { prevs: readonly string[]; index: number }[] = [];
+  const path: string[] = [targetId];
+  const inPath = new Set<string>([targetId]);
+  let visits = 0;
+
+  const pushNode = (nodeId: string): boolean => {
+    if (chains.length >= maxPaths || visits >= MAX_TRACE_WALK_VISITS) return false;
+    visits += 1;
+    if (analysis.seedIds.has(nodeId)) {
+      const chain = [...path].reverse();
+      const key = chain.join('\u0000');
+      if (!seenChains.has(key)) {
+        seenChains.add(key);
+        chains.push(chain);
+      }
+      return false;
     }
+    const rawPrevs = analysis.parents.get(nodeId);
+    if (rawPrevs === undefined || rawPrevs.length === 0) return false;
+    stack.push({ prevs: sortParents(rawPrevs), index: 0 });
+    return true;
   };
 
-  walk(targetId);
+  pushNode(targetId);
+  while (stack.length > 0 && chains.length < maxPaths && visits < MAX_TRACE_WALK_VISITS) {
+    const frame = stack[stack.length - 1];
+    if (frame === undefined) break;
+    if (frame.index >= frame.prevs.length) {
+      stack.pop();
+      const popped = path.pop();
+      if (popped !== undefined) inPath.delete(popped);
+      continue;
+    }
+    const prev = frame.prevs[frame.index];
+    frame.index += 1;
+    if (prev === undefined || inPath.has(prev)) continue;
+    path.push(prev);
+    inPath.add(prev);
+    if (!pushNode(prev)) {
+      path.pop();
+      inPath.delete(prev);
+    }
+  }
+
   return chains;
 }
 
@@ -320,11 +402,14 @@ export function resolveTraceHighlights(
       primaryEdges: new Set(),
       altNodes: new Set(),
       altEdges: new Set(),
+      ancestorNodes: new Set(),
       stepByNode: new Map(),
     };
   }
 
-  const clampedIndex = Math.min(Math.max(0, activeIndex), chains.length - 1);
+  const clampedIndex = Number.isFinite(activeIndex)
+    ? Math.min(Math.max(0, Math.trunc(activeIndex)), chains.length - 1)
+    : 0;
   const activeChain = chains[clampedIndex] ?? null;
   const primaryNodes = new Set<string>(activeChain ?? []);
   const stepByNode = new Map<string, number>();
@@ -333,21 +418,26 @@ export function resolveTraceHighlights(
   });
 
   const altNodes = new Set<string>();
+  const chainImporters = new Set<string>();
   chains.forEach((chain, idx) => {
+    for (let i = 1; i < chain.length; i += 1) {
+      const importer = chain[i];
+      if (importer !== undefined) chainImporters.add(importer);
+    }
     if (idx === clampedIndex) return;
     for (const nodeId of chain) {
       if (!primaryNodes.has(nodeId)) altNodes.add(nodeId);
     }
   });
 
-  // Index direct import edges by `${source}\0${target}` and containment parents
-  // so ancestor-import links resolve to their real graph edge too.
+  // Index direct import edges by `${source}\0${target}` for chain importers
+  // and containment parents so ancestor-import links resolve to their real graph edge too.
   const directImportEdges = new Map<string, string[]>();
   const containsParent = new Map<string, string>();
   for (const edge of graph.edges) {
     if (edge.attributes.type === 'contains') {
       containsParent.set(edge.target, edge.source);
-    } else if (edge.attributes.type === 'imports') {
+    } else if (edge.attributes.type === 'imports' && chainImporters.has(edge.source)) {
       const pairKey = `${edge.source}\u0000${edge.target}`;
       const list = directImportEdges.get(pairKey) ?? [];
       list.push(edge.key);
@@ -355,10 +445,17 @@ export function resolveTraceHighlights(
     }
   }
 
-  const collectStepEdges = (importer: string, imported: string, bucket: Set<string>): void => {
+  const ancestorNodes = new Set<string>();
+
+  const collectStepEdges = (
+    importer: string,
+    imported: string,
+    edgeBucket: Set<string>,
+    nodeBucket: Set<string>,
+  ): void => {
     const direct = directImportEdges.get(`${importer}\u0000${imported}`);
     if (direct !== undefined) {
-      for (const edgeKey of direct) bucket.add(edgeKey);
+      for (const edgeKey of direct) edgeBucket.add(edgeKey);
       return;
     }
     // Walk up containment ancestors of `imported` for Go/Java/workspace imports.
@@ -368,7 +465,9 @@ export function resolveTraceHighlights(
       seen.add(ancestor);
       const viaAncestor = directImportEdges.get(`${importer}\u0000${ancestor}`);
       if (viaAncestor !== undefined) {
-        for (const edgeKey of viaAncestor) bucket.add(edgeKey);
+        for (const edgeKey of viaAncestor) edgeBucket.add(edgeKey);
+        ancestorNodes.add(ancestor);
+        nodeBucket.add(ancestor);
         return;
       }
       ancestor = containsParent.get(ancestor);
@@ -381,12 +480,13 @@ export function resolveTraceHighlights(
       const imported = activeChain[i];
       const importer = activeChain[i + 1];
       if (imported !== undefined && importer !== undefined) {
-        collectStepEdges(importer, imported, primaryEdges);
+        collectStepEdges(importer, imported, primaryEdges, primaryNodes);
       }
     }
   }
 
   const altEdges = new Set<string>();
+  const altAncestors = new Set<string>();
   chains.forEach((chain, idx) => {
     if (idx === clampedIndex) return;
     for (let i = 0; i < chain.length - 1; i += 1) {
@@ -394,13 +494,16 @@ export function resolveTraceHighlights(
       const importer = chain[i + 1];
       if (imported !== undefined && importer !== undefined) {
         const temp = new Set<string>();
-        collectStepEdges(importer, imported, temp);
+        collectStepEdges(importer, imported, temp, altAncestors);
         for (const edgeKey of temp) {
           if (!primaryEdges.has(edgeKey)) altEdges.add(edgeKey);
         }
       }
     }
   });
+  for (const id of altAncestors) {
+    if (!primaryNodes.has(id)) altNodes.add(id);
+  }
 
   return {
     activeChain,
@@ -408,6 +511,7 @@ export function resolveTraceHighlights(
     primaryEdges,
     altNodes,
     altEdges,
+    ancestorNodes,
     stepByNode,
   };
 }
@@ -567,6 +671,9 @@ export function computeGraphVisualState(
     scopeNodes = new Set([selectedNodeId, ...incoming, ...outgoing]);
   } else if (scope === 'impact' && blastAnalysis !== null && blastAnalysis.depths.size > 0) {
     scopeNodes = new Set(blastAnalysis.depths.keys());
+    for (const id of trace.ancestorNodes) {
+      scopeNodes.add(id);
+    }
   }
 
   const hasTrace = trace.activeChain !== null && trace.primaryNodes.size > 0;

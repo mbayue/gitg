@@ -130,7 +130,7 @@ export function neighborMap(
 ): Map<string, RingCoordinate> {
   const result = new Map<string, RingCoordinate>([[center, { x: 0, y: 0 }]]);
   const place = (ids: readonly string[], side: number) => {
-    const keys = ids.filter((key) => !result.has(key));
+    const keys = [...new Set(ids)].filter((key) => !result.has(key));
     const rows = Math.max(8, Math.ceil(Math.sqrt(keys.length) * 1.65));
     const columns = Math.ceil(keys.length / rows);
     keys.forEach((key, i) => {

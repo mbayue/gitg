@@ -43,7 +43,7 @@ export function repositoryLocation(address: RepositoryAddress, view: 'summary' |
 
 // Paths are easier to read than storage keys. Keep explicit keys for packages,
 // folders and unusual file paths that look like a key themselves.
-const typedNode = /^(file|package|folder):/;
+const typedNode = /^(repo|file|package|folder):/;
 export function nodeKey(value: string | undefined): string | undefined {
   return value === undefined || typedNode.test(value) ? value : `file:${value}`;
 }

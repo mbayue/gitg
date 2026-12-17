@@ -53,8 +53,73 @@ const repositoryService = createRepositoryService({
   serverToken: env.GITHUB_TOKEN,
   logger,
   enableMockScenarios: true,
-  // The suite is offline: anything but the mock repositories must fail loudly.
-  fetch: (async () => {
+  // The suite is offline: serve DB-seeded `recent-*` fixtures for repository lookups,
+  // and fail loudly on any other upstream GitHub request.
+  fetch: (async (input: RequestInfo | URL) => {
+    const rawUrl =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url = new URL(rawUrl);
+    const match =
+      url.origin === 'https://api.github.com'
+        ? /^\/repos\/(recent-[^/]+)\/([^/]+)(?:\/commits\/([^/]+))?$/.exec(url.pathname)
+        : null;
+    if (match !== null) {
+      const seededOwner = decodeURIComponent(match[1] ?? '').toLowerCase();
+      const seededRepo = decodeURIComponent(match[2] ?? '').toLowerCase();
+      const commitRef = match[3] !== undefined ? decodeURIComponent(match[3]) : null;
+      const found = await database.pool.query<{
+        full_name: string;
+        private: boolean;
+        metadata: Record<string, unknown>;
+      }>(
+        'SELECT full_name, private, metadata FROM repositories WHERE owner = $1 AND name = $2 LIMIT 1',
+        [seededOwner, seededRepo],
+      );
+      const row = found.rows[0];
+      if (row === undefined || row.private) {
+        return new Response(JSON.stringify({ message: 'Not Found' }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (commitRef !== null) {
+        const latestCommit = await database.pool.query<{ commit_sha: string }>(
+          `SELECT a.commit_sha
+           FROM analyses a
+           INNER JOIN repositories r ON r.id = a.repository_id
+           WHERE r.owner = $1 AND r.name = $2 AND a.status = 'completed'
+           ORDER BY a.completed_at DESC, a.id DESC
+           LIMIT 1`,
+          [seededOwner, seededRepo],
+        );
+        return new Response(
+          JSON.stringify({ sha: latestCommit.rows[0]?.commit_sha ?? '0'.repeat(40) }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      }
+      const meta = row.metadata;
+      const license = typeof meta.license === 'string' ? { spdx_id: meta.license } : null;
+      return new Response(
+        JSON.stringify({
+          full_name: meta.fullName ?? row.full_name,
+          html_url: meta.url ?? `https://github.com/${row.full_name}`,
+          description: meta.description ?? null,
+          default_branch: meta.defaultBranch ?? 'main',
+          private: false,
+          stargazers_count: meta.stars ?? 0,
+          forks_count: meta.forks ?? 0,
+          language: meta.language ?? null,
+          topics: Array.isArray(meta.topics) ? meta.topics : [],
+          license,
+          created_at: meta.createdAt ?? '',
+          updated_at: meta.updatedAt ?? '',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
     throw new Error('Unexpected GitHub request in the offline E2E server');
   }) as unknown as typeof fetch,
 });
