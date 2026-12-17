@@ -51,7 +51,7 @@ function GraphRow({
           onAction();
         }
       }}
-      className="cursor-pointer border-[var(--card-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:-outline-offset-2"
+      className="cursor-pointer border-[var(--wb-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:-outline-offset-2"
     >
       {children}
     </tr>
@@ -123,7 +123,7 @@ export function HubFilesTableView({
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)]">
+              <tr className="text-[var(--wb-muted)]">
                 <HeadCell>File</HeadCell>
                 <HeadCell hiddenInNarrow>Path</HeadCell>
                 <HeadCell alignRight>Imported by</HeadCell>
@@ -144,7 +144,7 @@ export function HubFilesTableView({
                     <span translate="no">{row.label}</span>
                     <span
                       translate="no"
-                      className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
                     >
                       {row.path}
                     </span>
@@ -196,8 +196,11 @@ export function BlastRadiusTableView({
   return (
     <section aria-label={`Blast radius of ${result.seed.label}`} className="flex flex-col gap-2">
       <TruncationNote view={facts.view} />
-      <p className="text-[var(--card-muted)] text-sm [overflow-wrap:anywhere]">
-        Impacted by <span className="font-mono">{result.seed.path}</span>
+      <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
+        Impacted by{' '}
+        <span translate="no" className="font-mono">
+          {result.seed.path}
+        </span>
       </p>
       <CountNote
         shown={window.rows.length}
@@ -211,7 +214,7 @@ export function BlastRadiusTableView({
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)]">
+              <tr className="text-[var(--wb-muted)]">
                 <HeadCell alignRight>Hop</HeadCell>
                 <HeadCell>File</HeadCell>
                 <HeadCell hiddenInNarrow>Path</HeadCell>
@@ -230,7 +233,7 @@ export function BlastRadiusTableView({
                     <span translate="no">{row.label}</span>
                     <span
                       translate="no"
-                      className="mt-0.5 block font-normal text-sm text-[var(--card-muted)] @md:hidden"
+                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
                     >
                       {row.path}
                     </span>
@@ -273,7 +276,7 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)]">
+              <tr className="text-[var(--wb-muted)]">
                 <HeadCell>Community</HeadCell>
                 <HeadCell alignRight>Files</HeadCell>
                 <HeadCell>Hub file</HeadCell>
@@ -320,7 +323,7 @@ export function FileKindBreakdownView(): ReactNode {
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
-              <tr className="text-[var(--card-muted)]">
+              <tr className="text-[var(--wb-muted)]">
                 <HeadCell>Kind</HeadCell>
                 <HeadCell alignRight>Files</HeadCell>
                 <HeadCell hiddenInNarrow>Share</HeadCell>
@@ -333,13 +336,15 @@ export function FileKindBreakdownView(): ReactNode {
                   label={`Focus ${row.fileClass} files`}
                   onAction={() => focusFileKindRow(facts, row)}
                 >
-                  <Cell strong>{row.fileClass}</Cell>
+                  <Cell strong>
+                    <span translate="no">{row.fileClass}</span>
+                  </Cell>
                   <Cell alignRight>{row.count.toLocaleString()}</Cell>
                   <Cell hiddenInNarrow>
                     <span className="flex items-center gap-2">
-                      <span className="h-2 w-24 overflow-hidden rounded-full bg-[var(--field)]">
+                      <span className="h-2 w-24 overflow-hidden rounded-full bg-[var(--wb-surface)]">
                         <span
-                          className="block h-full rounded-full bg-[var(--accent)]"
+                          className="block h-full rounded-full bg-[var(--wb-accent)]"
                           style={{ width: `${row.share}%` }}
                         />
                       </span>

@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#e9f4ee" />
     <title>gitg: repository intelligence</title>
     <script>
       // Applied before first paint so the saved (or system) theme never flashes.
@@ -22,6 +23,8 @@
               : 'light';
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme;
+        var themeColor = document.querySelector('meta[name="theme-color"]');
+        if (themeColor) themeColor.setAttribute('content', theme === 'dark' ? '#040d14' : '#e9f4ee');
       })();
     </script>
   </head>

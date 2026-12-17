@@ -63,11 +63,11 @@ export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'ki
       aria-label={`Dependencies by ${axis}: ${rows
         .map((row) => `${row.label} ${row.count}`)
         .join(', ')}`}
-      className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3"
+      className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="font-medium text-sm">Dependencies by {axis}</span>
-        <span className="text-[var(--card-muted)] text-xs tabular-nums">
+        <span className="text-[var(--wb-muted)] text-sm tabular-nums">
           {total.toLocaleString()} declared {total === 1 ? 'dependency' : 'dependencies'}
         </span>
       </div>
@@ -76,15 +76,17 @@ export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'ki
         {rows.map((row) => (
           <li key={row.label} className="flex flex-col gap-1">
             <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="min-w-0 [overflow-wrap:anywhere]">{row.label}</span>
-              <span className="shrink-0 text-[var(--card-muted)] tabular-nums">
+              <span translate="no" className="min-w-0 [overflow-wrap:anywhere]">
+                {row.label}
+              </span>
+              <span className="shrink-0 text-[var(--wb-muted)] tabular-nums">
                 {row.count.toLocaleString()} · {row.share}%
               </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--field)]">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--wb-surface)]">
               <div
                 style={{ width: `${row.share}%` }}
-                className="h-full rounded-full bg-[var(--accent)]"
+                className="h-full rounded-full bg-[var(--wb-accent)]"
               />
             </div>
           </li>
@@ -112,7 +114,7 @@ export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'ki
       </table>
 
       {rows.length < groups.length ? (
-        <p className="text-[var(--card-muted)] text-xs">
+        <p className="text-[var(--wb-muted)] text-sm">
           Showing the largest {rows.length} of {groups.length} groups.
         </p>
       ) : null}

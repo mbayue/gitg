@@ -74,7 +74,11 @@ export function DiagnosticGroupsView({
   if (groups.length === 0) {
     return (
       <EmptyState>
-        No diagnostics with the code <code className="font-mono">{filter}</code> were reported.
+        No diagnostics with the code{' '}
+        <code translate="no" className="font-mono">
+          {filter}
+        </code>{' '}
+        were reported.
       </EmptyState>
     );
   }
@@ -89,7 +93,7 @@ export function DiagnosticGroupsView({
         <span className="font-medium text-sm">
           {filter === undefined ? 'Diagnostics by code' : 'Diagnostics with this code'}
         </span>
-        <span className="text-[var(--card-muted)] text-xs tabular-nums">
+        <span className="text-[var(--wb-muted)] text-sm tabular-nums">
           {total.toLocaleString()} {total === 1 ? 'diagnostic' : 'diagnostics'} in {groups.length}{' '}
           {groups.length === 1 ? 'code' : 'codes'}
         </span>
@@ -99,11 +103,13 @@ export function DiagnosticGroupsView({
         {window.rows.map((group) => (
           <li
             key={group.code}
-            className="flex flex-col gap-1 rounded-[var(--radius-sm)] border border-[var(--card-line)] px-4 py-3"
+            className="flex flex-col gap-1 rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3"
           >
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <code className="font-mono text-sm [overflow-wrap:anywhere]">{group.code}</code>
-              <span className="text-[var(--card-muted)] text-xs tabular-nums">
+              <code translate="no" className="font-mono text-sm [overflow-wrap:anywhere]">
+                {group.code}
+              </code>
+              <span className="text-[var(--wb-muted)] text-sm tabular-nums">
                 {group.total.toLocaleString()} {group.total === 1 ? 'diagnostic' : 'diagnostics'}
               </span>
             </div>
@@ -111,7 +117,10 @@ export function DiagnosticGroupsView({
               <ul className="mt-1 flex flex-col gap-0.5">
                 {group.examples.map((path) => (
                   <li key={path}>
-                    <code className="text-[var(--card-muted)] text-xs [overflow-wrap:anywhere]">
+                    <code
+                      translate="no"
+                      className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]"
+                    >
                       {path}
                     </code>
                   </li>
@@ -123,7 +132,7 @@ export function DiagnosticGroupsView({
       </ul>
 
       {window.hidden > 0 ? (
-        <p className="text-[var(--card-muted)] text-xs">
+        <p className="text-[var(--wb-muted)] text-sm">
           Showing the {window.rows.length} most frequent of {window.total} codes.
         </p>
       ) : null}

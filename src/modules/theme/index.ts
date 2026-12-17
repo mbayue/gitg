@@ -4,6 +4,11 @@ export type Theme = 'light' | 'dark';
 
 const STORAGE_KEY = 'gitg-theme';
 
+const THEME_COLORS: Record<Theme, string> = {
+  light: '#e9f4ee',
+  dark: '#040d14',
+};
+
 /**
  * Reads the saved theme. `null` means "follow the system setting"; only the
  * theme choice itself is ever persisted, never a credential.
@@ -35,6 +40,9 @@ function applyTheme(theme: Theme): void {
   if (root === undefined) return;
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
+  globalThis.document
+    ?.querySelector?.('meta[name="theme-color"]')
+    ?.setAttribute('content', THEME_COLORS[theme]);
 }
 
 export interface ThemeState {
