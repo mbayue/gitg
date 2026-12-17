@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo } from 'react';
+import { type MouseEventHandler, type ReactNode, useMemo } from 'react';
 import type { AnalysisDependency, AnalysisView } from '@/api/contracts';
 import {
   dependentsFocus,
@@ -50,7 +50,7 @@ const ACTION_CLASS =
 
 function Metric({ label, value }: { readonly label: string; readonly value: number }): ReactNode {
   return (
-    <div className="bg-[var(--wb-surface)]/45 px-2.5 py-2">
+    <div className="bg-[var(--wb-panel)] px-2.5 py-2">
       <dt className="text-sm text-[var(--wb-muted)]">{label}</dt>
       <dd className="text-body font-semibold text-[var(--wb-ink)] tabular-nums">{value}</dd>
     </div>
@@ -105,11 +105,13 @@ export function NodeInspector({
   graph,
   view,
   nodeId,
+  onClose,
   onFocusNodes,
 }: {
   readonly graph: ParsedGraph;
   readonly view: AnalysisView;
   readonly nodeId: string;
+  readonly onClose: MouseEventHandler<HTMLButtonElement>;
   readonly onFocusNodes?: (nodeIds: readonly string[]) => void;
 }): ReactNode {
   const selectNode = useGraphUiStore((state) => state.selectNode);
@@ -169,11 +171,6 @@ export function NodeInspector({
   );
   const hiddenDependencyCount = inspection.declaredDependencies.length - shownDependencies.length;
 
-  const close = (): void => {
-    selectNode(null);
-    clearFocus();
-  };
-
   const focusAction = (action: InspectorFocusResult | null): void => {
     if (action === null) return;
     setFocus(action.ids, action.label);
@@ -181,8 +178,8 @@ export function NodeInspector({
   };
 
   return (
-    <section aria-label="Node inspector">
-      <div className="sticky top-0 z-10 -mx-3 lg:-mx-4 mb-3 flex items-start justify-between gap-2 border-b border-[var(--wb-line)] bg-[var(--wb-panel)]/95 px-3 lg:px-4 py-2.5 backdrop-blur-xs">
+    <section aria-label="Node inspector" className="@container">
+      <div className="sticky top-0 z-10 -mx-3 sm:-mx-4 mb-3 flex items-start justify-between gap-2 border-b border-[var(--wb-line)] bg-[var(--wb-panel)]/95 px-3 sm:px-4 py-2.5 backdrop-blur-xs">
         <div className="min-w-0">
           <h2 translate="no" className="truncate text-body font-semibold text-[var(--wb-ink)]">
             {inspection.label}
@@ -197,7 +194,7 @@ export function NodeInspector({
         <button
           type="button"
           aria-label="Close inspector"
-          onClick={close}
+          onClick={onClose}
           className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
         >
           Close
@@ -231,14 +228,6 @@ export function NodeInspector({
           </span>
         )}
       </p>
-
-      {metrics.length > 0 && (
-        <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-line)]">
-          {metrics.map((metric) => (
-            <Metric key={metric.label} label={metric.label} value={metric.value} />
-          ))}
-        </dl>
-      )}
 
       <div className="mt-3 flex flex-wrap gap-1.5">
         {actions.blastRadius !== null && (
@@ -275,6 +264,27 @@ export function NodeInspector({
         )}
       </div>
 
+      <div className="mt-4 grid gap-4 @min-[320px]:grid-cols-2">
+        <ConnectionList
+          heading="Incoming"
+          connections={inspection.incoming}
+          onSelect={(key) => selectNode(key)}
+        />
+        <ConnectionList
+          heading="Outgoing"
+          connections={inspection.outgoing}
+          onSelect={(key) => selectNode(key)}
+        />
+      </div>
+
+      {metrics.length > 0 && (
+        <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-line)]">
+          {metrics.map((metric) => (
+            <Metric key={metric.label} label={metric.label} value={metric.value} />
+          ))}
+        </dl>
+      )}
+
       {shownDependencies.length > 0 && (
         <div className="mt-4">
           <h3 className="text-sm font-medium text-[var(--wb-muted)]">
@@ -294,19 +304,6 @@ export function NodeInspector({
           )}
         </div>
       )}
-
-      <div className="mt-4 space-y-4">
-        <ConnectionList
-          heading="Incoming"
-          connections={inspection.incoming}
-          onSelect={(key) => selectNode(key)}
-        />
-        <ConnectionList
-          heading="Outgoing"
-          connections={inspection.outgoing}
-          onSelect={(key) => selectNode(key)}
-        />
-      </div>
     </section>
   );
 }

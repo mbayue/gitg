@@ -24,7 +24,7 @@ import {
 } from '@/modules/answer';
 import { ApiError, askAnalysis, problemKind } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
-import { type ParsedGraph, useGraphUiStore } from '@/modules/graph';
+import type { ParsedGraph } from '@/modules/graph';
 
 /**
  * The docked Ask rail of the Graph workspace. Typed `Question`s stream an
@@ -136,7 +136,7 @@ function globalNotice(error: ApiError): string | null {
   const kind = problemKind(error.code, error.status);
   if (kind === 'rate-limit') return rateLimitedMessage(error.retryAfterSeconds);
   if (kind === 'ask-unavailable') {
-    return 'Ask is not available on this server right now. The rest of the summary still works.';
+    return 'Ask is not available on this server right now. You can keep exploring the graph.';
   }
   return null;
 }
@@ -145,15 +145,16 @@ export function AskRail({
   view,
   graph = null,
   onFocusGraph,
+  onSelectNode,
   onActivity,
 }: {
   readonly view: AnalysisView;
   readonly graph?: ParsedGraph | null;
   readonly onFocusGraph?: (request: GraphFocusRequest) => void;
+  readonly onSelectNode: (nodeId: string) => void;
   readonly onActivity?: () => void;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
-  const selectGraphNode = useGraphUiStore((state) => state.selectNode);
   const [entries, setEntries] = useState<readonly RailAnswer[]>([]);
   const [question, setQuestion] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -191,7 +192,11 @@ export function AskRail({
     // grows and the sheet scrolls. Wait a frame so a focus banner the answer
     // raises above the rail has already shifted the layout.
     const frame = requestAnimationFrame(() => {
-      const scroller = element.closest<HTMLElement>('[data-rail-scroller]') ?? element;
+      const outer = element.closest<HTMLElement>(
+        '[data-rail-scroller], [data-short-rail-scroller]',
+      );
+      const scroller =
+        outer !== null && getComputedStyle(outer).overflowY === 'auto' ? outer : element;
       const last = element.lastElementChild;
       if (last === null) return;
       const offset = (): number =>
@@ -353,7 +358,10 @@ export function AskRail({
 
   if (hasToken) {
     return (
-      <aside aria-label="Ask gitg" className="@container flex h-full min-h-0 flex-col">
+      <aside
+        aria-label="Ask gitg"
+        className="@container flex h-full min-h-0 flex-col [@media(max-height:520px)]:h-auto"
+      >
         <p className="rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 py-3 text-sm text-[var(--wb-muted)]">
           Ask gitg is public-only, so it is hidden while a GitHub token is in use. The graph still
           works.
@@ -366,7 +374,10 @@ export function AskRail({
   }
 
   return (
-    <aside aria-label="Ask gitg" className="@container flex h-full min-h-0 flex-col">
+    <aside
+      aria-label="Ask gitg"
+      className="@container flex h-full min-h-0 flex-col [@media(max-height:520px)]:h-auto"
+    >
       <form onSubmit={onSubmit} className="flex gap-2">
         <label className="sr-only" htmlFor="ask-question">
           Ask a question about this analysis
@@ -485,7 +496,7 @@ export function AskRail({
                   askTableRow={askTableRow}
                   asked={askedQuestions}
                   {...(onFocusGraph ? { focusGraph: onFocusGraph } : {})}
-                  selectGraphNode={(nodeId) => selectGraphNode(nodeId)}
+                  selectGraphNode={onSelectNode}
                 >
                   <Renderer
                     response={entry.program}

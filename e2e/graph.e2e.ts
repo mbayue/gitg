@@ -228,6 +228,7 @@ test.describe('graph workspace', () => {
       }
     }
     await expect(page.getByRole('link', { name: 'Graph' })).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('button', { name: 'Questions' }).click();
     await expect(page.getByLabel('Ask a question about this analysis')).toBeVisible();
 
     // The retired overview endpoint stays retired.
@@ -264,7 +265,7 @@ test.describe('graph workspace', () => {
     await page.goto(`/analyses/${analysis.id}?view=summary`);
 
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    await expect(page.getByTestId('sky')).toHaveCount(1);
+    await expect(page.getByTestId('sky')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -296,7 +297,7 @@ test.describe('graph workspace', () => {
     await expect(page).toHaveURL(new RegExp(`/analyses/${analysis.id}$`));
     await expect(page.getByRole('main', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    await expect(page.getByTestId('sky')).toHaveCount(1);
+    await expect(page.getByTestId('sky')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(
       'aria-current',
       'page',

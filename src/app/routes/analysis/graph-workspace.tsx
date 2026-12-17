@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { ArrowLeft, Moon, Plus, Sun } from 'lucide-react';
 import {
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   useCallback,
@@ -19,6 +21,7 @@ import {
   filterFromSearchParams,
   type GraphFilter,
   type GraphOverlay,
+  isNodeVisible,
   neighborsOf,
   nodesByKey,
   overlayFromSearchParams,
@@ -32,6 +35,7 @@ import {
   serializeFileClassesParam,
   serializeNodeKindsParam,
   useGraphUiStore,
+  visibleNodes,
 } from '@/modules/graph';
 import { type GraphCameraHandle, SigmaGraph } from '@/modules/graph/sigma-graph';
 import { useThemeStore } from '@/modules/theme';
@@ -40,20 +44,13 @@ import { GraphToolbar } from './graph-toolbar';
 import { NodeInspector } from './node-inspector';
 import { SummaryPanel } from './summary-view';
 
-/**
- * The completed-analysis Workbench: full-viewport architectural workspace with
- * a unified top bar (`[ Summary | Graph ]` + theme switcher), crisp segmented
- * graph controls, desktop resizable 65/35 split (with floating bottom-left
- * camera HUD), and a 390x844 mobile two-detent bottom sheet (`peek` /
- * `expanded`). Deterministic state lives in router search params; `Question`s
- * never enter the URL.
- */
-
 export type WorkspaceView = 'graph' | 'summary';
 export type { SheetDetent };
 
+const WIDE_WORKSPACE = '(min-width: 1024px), (min-width: 720px) and (max-height: 520px)';
+
 const HUD_BUTTON_CLASS =
-  'inline-flex min-h-9 items-center rounded-[7px] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45';
+  'inline-flex min-h-11 min-w-9 justify-center sm:min-h-9 items-center rounded-[7px] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] active:scale-[0.97] motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45';
 
 /** True for a text field, select or contenteditable host, where Escape belongs to the field. */
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -68,10 +65,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function useDesktopLayout(): boolean {
   const [desktop, setDesktop] = useState(
-    () => globalThis.matchMedia?.('(min-width: 1024px)').matches === true,
+    () => globalThis.matchMedia?.(WIDE_WORKSPACE).matches === true,
   );
   useEffect(() => {
-    const query = globalThis.matchMedia?.('(min-width: 1024px)');
+    const query = globalThis.matchMedia?.(WIDE_WORKSPACE);
     if (query === undefined) return;
     const onChange = (event: MediaQueryListEvent): void => setDesktop(event.matches);
     query.addEventListener('change', onChange);
@@ -116,7 +113,7 @@ export function GraphWorkspace({
   readonly view: AnalysisView;
   readonly activeView: WorkspaceView;
 }): ReactNode {
-  useShellMode(activeView === 'summary' ? 'sky-only' : 'workbench');
+  useShellMode('workbench');
   const desktop = useDesktopLayout();
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
@@ -131,6 +128,8 @@ export function GraphWorkspace({
 
   const [sheetDetent, setSheetDetent] = useState<SheetDetent>('peek');
   const [sheetStatus, setSheetStatus] = useState('');
+  const [showQuestions, setShowQuestions] = useState(false);
+  const mobileRailRef = useRef<HTMLElement | null>(null);
   const dragStateRef = useRef<{
     readonly active: boolean;
     readonly pointerId: number | null;
@@ -209,6 +208,7 @@ export function GraphWorkspace({
       urlNodeParam === undefined ? null : selectionHydrationKey(view.id, urlNodeParam);
     pendingHydrateRef.current = null;
     resetGraph();
+    setShowQuestions(false);
     setSheetDetent('peek');
     updateSearch({
       node: undefined,
@@ -224,6 +224,7 @@ export function GraphWorkspace({
     // Fresh ephemeral state per analysis address (the id is the dep).
     void view.id;
     resetGraph();
+    setShowQuestions(false);
     setSheetDetent('peek');
     return () => resetGraph();
   }, [resetGraph, view.id]);
@@ -234,9 +235,12 @@ export function GraphWorkspace({
     if (activeView !== 'graph') return undefined;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.isComposing) return;
-      if (isEditableTarget(event.target)) return;
+      if (isEditableTarget(event.target) && (event.target as HTMLElement).id !== 'graph-search') {
+        return;
+      }
       selectNode(null);
       clearFocus();
+      setShowQuestions(false);
       setSheetDetent('peek');
     };
     globalThis.addEventListener('keydown', onKey);
@@ -256,10 +260,23 @@ export function GraphWorkspace({
   );
   const byKey = useMemo(() => (graph === null ? new Map() : nodesByKey(graph.nodes)), [graph]);
 
-  // Selecting a node brings the inspector forward on mobile automatically.
+  const visibleCount = useMemo(
+    () => (graph === null ? 0 : visibleNodes(graph, filter).length),
+    [graph, filter],
+  );
+  const selectedNode = selectedNodeId === null ? undefined : byKey.get(selectedNodeId);
+  const selectedVisible = selectedNode !== undefined && isNodeVisible(selectedNode, filter);
+  const detailsOpen = selectedNode !== undefined && !showQuestions;
+
   useEffect(() => {
     if (!desktop && selectedNodeId !== null) setSheetDetent('expanded');
   }, [desktop, selectedNodeId]);
+
+  const detailsNodeId = detailsOpen ? selectedNodeId : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset scroll when the displayed node or panel changes.
+  useEffect(() => {
+    if (mobileRailRef.current !== null) mobileRailRef.current.scrollTop = 0;
+  }, [detailsNodeId]);
 
   // Hydrate the shared-link selection once the graph arrives. Declared before
   // the store→URL sync below: it records the pending key synchronously so the
@@ -300,6 +317,7 @@ export function GraphWorkspace({
 
   const onSearchJump = useCallback(
     (nodeId: string): void => {
+      setShowQuestions(false);
       selectNode(nodeId);
       cameraRef.current?.flyToNode(nodeId);
     },
@@ -307,10 +325,10 @@ export function GraphWorkspace({
   );
 
   const onFocusSelection = useCallback((): void => {
-    if (graph === null || selectedNodeId === null) return;
+    if (graph === null || selectedNodeId === null || !selectedVisible) return;
     const { incoming, outgoing } = neighborsOf(graph, selectedNodeId);
     cameraRef.current?.focusNodes([selectedNodeId, ...incoming, ...outgoing]);
-  }, [graph, selectedNodeId]);
+  }, [graph, selectedNodeId, selectedVisible]);
 
   const onFocusGraph = useCallback(
     (request: GraphFocusRequest): void => {
@@ -369,13 +387,28 @@ export function GraphWorkspace({
     }
   };
 
-  const selectedLabel =
-    selectedNodeId === null
-      ? null
-      : (byKey.get(selectedNodeId)?.attributes.label ?? selectedNodeId);
+  const selectedLabel = selectedNode?.attributes.label;
+  const closeInspector = (event: ReactMouseEvent<HTMLButtonElement>): void => {
+    selectNode(null);
+    clearFocus();
+    setShowQuestions(false);
+    if (!desktop) changeDetent('peek');
+    if (event.detail === 0) document.getElementById('graph-search')?.focus();
+  };
+  const revealSelection = (): void => {
+    if (selectedNode === undefined || selectedNode.attributes.kind === 'repo') return;
+    const { kind, fileClass } = selectedNode.attributes;
+    const fileClasses =
+      kind === 'file' && filter.fileClasses.size > 0
+        ? fileClass === undefined
+          ? new Set<string>()
+          : new Set([...filter.fileClasses, fileClass])
+        : filter.fileClasses;
+    onFilterChange({ ...filter, nodeKinds: new Set([...filter.nodeKinds, kind]), fileClasses });
+  };
 
   const liveSummary = [
-    selectedLabel !== null ? `Selected ${selectedLabel}.` : '',
+    selectedLabel !== undefined ? `Selected ${selectedLabel}.` : '',
     focusLabel !== null ? `Focused ${focusedIds.length} nodes: ${focusLabel}.` : '',
     sheetStatus,
   ]
@@ -385,7 +418,7 @@ export function GraphWorkspace({
   const graphPane = (
     <section
       aria-label="Repository graph"
-      className="relative h-full w-full overflow-hidden bg-[var(--wb-canvas)]"
+      className="relative h-full w-full overflow-hidden bg-[var(--wb-canvas)] [background-image:radial-gradient(color-mix(in_srgb,var(--wb-line)_68%,transparent)_1px,transparent_1px)] [background-size:20px_20px]"
     >
       {graphQuery.isPending && (
         <div className="flex h-full w-full items-center justify-center p-6">
@@ -404,22 +437,30 @@ export function GraphWorkspace({
           </button>
         </div>
       )}
-      {graph !== null && (
+      {graph !== null && visibleCount > 0 && (
         <SigmaGraph
           graph={graph}
           filter={filter}
           overlay={overlay}
           onSelect={(nodeId) => {
+            setShowQuestions(false);
             if (!desktop && nodeId === null) changeDetent('peek', false);
           }}
           ref={cameraRef}
         />
       )}
-      {/* Floating bottom-left camera HUD on desktop so the top toolbar stays 1-row. */}
-      {desktop && graph !== null && (
+      {graph !== null && visibleCount === 0 && (
+        <p
+          role="status"
+          className="grid h-full place-items-center px-5 pb-12 text-center text-sm text-[var(--wb-muted)]"
+        >
+          No nodes in this view. Change the filters or reset the view.
+        </p>
+      )}
+      {graph !== null && (
         <fieldset
           aria-label="Graph camera controls"
-          className="absolute bottom-4 left-4 z-10 flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)]/95 p-1 shadow-[var(--shadow)]"
+          className="absolute bottom-2 left-2 z-10 sm:bottom-4 sm:left-4 flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)]/95 p-1 shadow-[var(--shadow)]"
         >
           <button
             type="button"
@@ -440,11 +481,11 @@ export function GraphWorkspace({
           <button
             type="button"
             aria-label="Focus selection"
-            disabled={selectedNodeId === null}
+            disabled={!selectedVisible}
             onClick={onFocusSelection}
             className={HUD_BUTTON_CLASS}
           >
-            Focus selection
+            Focus<span className="hidden sm:inline">&nbsp;selection</span>
           </button>
           <button
             type="button"
@@ -472,22 +513,6 @@ export function GraphWorkspace({
 
   const railContent = (
     <>
-      {selectedNodeId !== null && graph !== null && (
-        <div
-          className={
-            desktop
-              ? 'max-h-[48%] shrink-0 overflow-y-auto overscroll-contain scroll-py-3 border-b border-[var(--wb-line)] bg-[var(--wb-surface)]/30 px-4 pb-4'
-              : '-mx-3 -mt-3 mb-3 border-b border-[var(--wb-line)] bg-[var(--wb-surface)]/30 px-3 pb-3'
-          }
-        >
-          <NodeInspector
-            graph={graph}
-            view={view}
-            nodeId={selectedNodeId}
-            onFocusNodes={(ids) => cameraRef.current?.focusNodes(ids)}
-          />
-        </div>
-      )}
       {focusLabel !== null && (
         <div
           className={
@@ -508,23 +533,95 @@ export function GraphWorkspace({
           </button>
         </div>
       )}
-      <div className={desktop ? 'min-h-0 flex-1 p-4' : 'shrink-0'}>
+      {detailsOpen && selectedNode !== undefined && selectedNodeId !== null && graph !== null && (
+        <div
+          className={
+            desktop
+              ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-4 px-4 pb-4'
+              : 'px-3 pb-3'
+          }
+        >
+          {!selectedVisible && (
+            <div className="my-3 flex flex-wrap items-center gap-x-3 rounded-[var(--radius-sm)] bg-[var(--wb-accent-soft)] px-3 text-sm">
+              {selectedNode.attributes.kind === 'repo' ? (
+                <p className="py-2">The repository root is available in Details only.</p>
+              ) : (
+                <>
+                  <p className="py-2">This node is hidden by the current filters.</p>
+                  <button
+                    type="button"
+                    onClick={revealSelection}
+                    className="min-h-11 font-semibold underline underline-offset-4"
+                  >
+                    Show in graph
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          <NodeInspector
+            graph={graph}
+            view={view}
+            nodeId={selectedNodeId}
+            onClose={closeInspector}
+            onFocusNodes={(ids) => cameraRef.current?.focusNodes(ids)}
+          />
+        </div>
+      )}
+      <div
+        data-short-rail-scroller={desktop ? '' : undefined}
+        className={
+          detailsOpen
+            ? 'hidden'
+            : desktop
+              ? 'min-h-0 flex-1 p-4 [@media(max-height:520px)]:overflow-y-auto [@media(max-height:520px)]:overscroll-contain'
+              : 'px-3 pt-3'
+        }
+      >
         <AskRail
           view={view}
           graph={graph}
           onFocusGraph={onFocusGraph}
+          onSelectNode={(id) => {
+            setShowQuestions(true);
+            selectNode(id);
+          }}
           onActivity={!desktop ? () => changeDetent('expanded', false) : undefined}
         />
       </div>
     </>
   );
 
+  const railNavigation = selectedNode !== undefined && (
+    <fieldset
+      aria-label="Workspace panel"
+      className={
+        desktop ? 'flex gap-3 border-b border-[var(--wb-line)] px-3' : 'flex min-w-0 gap-2'
+      }
+    >
+      <button
+        type="button"
+        aria-pressed={detailsOpen}
+        onClick={() => setShowQuestions(false)}
+        className="min-h-11 border-b-2 border-transparent px-1 text-sm font-semibold hover:text-[var(--wb-accent)] aria-pressed:border-[var(--wb-accent)]"
+      >
+        Details
+      </button>
+      <button
+        type="button"
+        aria-pressed={!detailsOpen}
+        onClick={() => setShowQuestions(true)}
+        className="min-h-11 border-b-2 border-transparent px-1 text-sm font-semibold hover:text-[var(--wb-accent)] aria-pressed:border-[var(--wb-accent)]"
+      >
+        Questions
+      </button>
+    </fieldset>
+  );
+
   return (
     <main
       aria-label={activeView === 'summary' ? 'Analysis summary' : 'Graph workspace'}
-      className={`wb-shell relative z-10 flex h-dvh w-full flex-col overflow-hidden text-[var(--wb-ink)] ${
-        activeView === 'summary' ? 'bg-transparent' : 'bg-[var(--wb-bg)]'
-      }`}
+      className="wb-shell relative z-10 flex h-dvh w-full flex-col overflow-hidden bg-[var(--wb-bg)] text-[var(--wb-ink)]"
     >
       <a
         href="#workbench-stage"
@@ -533,69 +630,61 @@ export function GraphWorkspace({
         Skip to main view
       </a>
 
-      <header
-        className={`shrink-0 border-b px-3 py-1.5 sm:px-4 ${
-          activeView === 'summary'
-            ? 'border-[var(--card-line)] bg-[var(--card)] backdrop-blur-md'
-            : 'border-[var(--wb-line)] bg-[var(--wb-panel)]'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 sm:flex-nowrap">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <Link
-              to="/"
-              aria-label="gitg home"
-              translate="no"
-              className="shrink-0 rounded-sm text-lg font-bold tracking-tight text-[var(--wb-ink)]"
-            >
-              git<span className="text-[var(--wb-accent)]">g</span>
-            </Link>
-            <Link
-              to="/"
-              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-2.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
-            >
-              <span aria-hidden="true">←</span>&nbsp;New analysis
-            </Link>
-          </div>
-
+      <header className="shrink-0 border-b border-[var(--wb-line)] bg-[var(--wb-panel)] px-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2 py-1.5 sm:gap-3">
+          <Link
+            to="/"
+            aria-label="gitg home"
+            translate="no"
+            className="hidden shrink-0 rounded-sm text-lg font-bold tracking-tight text-[var(--wb-ink)] sm:block"
+          >
+            git<span className="text-[var(--wb-accent)]">g</span>
+          </Link>
+          <Link
+            to="/"
+            aria-label="← New analysis"
+            title="New analysis"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-sm font-medium hover:bg-[var(--wb-surface)] sm:h-9 sm:w-auto sm:gap-1.5 sm:px-2"
+          >
+            <ArrowLeft aria-hidden="true" className="hidden size-4 sm:block" />
+            <Plus aria-hidden="true" className="size-5 sm:hidden" />
+            <span className="hidden sm:inline">New analysis</span>
+          </Link>
           {activeView === 'graph' ? (
             <h1
               translate="no"
-              className="order-last basis-full truncate text-body font-semibold tracking-[-0.015em] text-[var(--wb-ink)] sm:order-none sm:min-w-0 sm:flex-1 sm:basis-auto"
+              className="min-w-0 flex-1 truncate text-body font-semibold tracking-[-0.015em]"
             >
               {view.repository.fullName}
             </h1>
           ) : (
             <span
               translate="no"
-              className="hidden min-w-0 flex-1 truncate text-sm font-medium text-[var(--wb-muted)] sm:block"
+              className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--wb-muted)]"
             >
               {view.repository.fullName}
             </span>
           )}
-
-          <div className="flex shrink-0 items-center gap-2">
-            <nav
-              aria-label="Workspace view"
-              className="inline-flex items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] p-0.5"
-            >
-              <ViewLink
-                view="summary"
-                activeView={activeView}
-                analysisId={view.id}
-                label="Summary"
-              />
-              <ViewLink view="graph" activeView={activeView} analysisId={view.id} label="Graph" />
-            </nav>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="inline-flex min-h-11 sm:min-h-9 min-w-11 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
-            >
-              {theme === 'dark' ? 'Light' : 'Dark'}
-              <span className="sr-only"> theme</span>
-            </button>
-          </div>
+          <nav
+            aria-label="Workspace view"
+            className="flex shrink-0 items-center gap-0.5 rounded-[var(--radius-sm)] bg-[var(--wb-surface)] p-0.5"
+          >
+            <ViewLink view="summary" activeView={activeView} analysisId={view.id} label="Summary" />
+            <ViewLink view="graph" activeView={activeView} analysisId={view.id} label="Graph" />
+          </nav>
+          <button
+            type="button"
+            aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            onClick={toggleTheme}
+            className="grid size-11 shrink-0 place-items-center rounded-[var(--radius-sm)] hover:bg-[var(--wb-surface)] sm:size-9"
+          >
+            {theme === 'dark' ? (
+              <Sun aria-hidden="true" className="size-4" />
+            ) : (
+              <Moon aria-hidden="true" className="size-4" />
+            )}
+          </button>
         </div>
       </header>
 
@@ -604,16 +693,10 @@ export function GraphWorkspace({
           graph={graph}
           filter={filter}
           overlay={overlay}
-          selectedNodeId={selectedNodeId}
-          showCameraInline={!desktop}
+          visibleCount={visibleCount}
           onFilterChange={onFilterChange}
           onOverlayChange={onOverlayChange}
           onSearchJump={onSearchJump}
-          onZoomIn={() => cameraRef.current?.zoomIn()}
-          onZoomOut={() => cameraRef.current?.zoomOut()}
-          onFocusSelection={onFocusSelection}
-          onFitView={() => cameraRef.current?.fitView()}
-          onReset={onReset}
         />
       )}
 
@@ -649,6 +732,11 @@ export function GraphWorkspace({
                 aria-label="Ask and node details"
                 className="flex h-full min-h-0 flex-col bg-[var(--wb-panel)] text-[var(--wb-ink)]"
               >
+                {railNavigation || (
+                  <h2 className="border-b border-[var(--wb-line)] px-4 py-3 text-sm font-semibold">
+                    Ask gitg
+                  </h2>
+                )}
                 {railContent}
               </section>
             </Panel>
@@ -656,12 +744,12 @@ export function GraphWorkspace({
         </div>
       ) : (
         <div id="workbench-stage" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="min-h-[200px] flex-1 overflow-hidden">{graphPane}</div>
+          <div className="min-h-0 flex-1 overflow-hidden">{graphPane}</div>
           <section
             aria-label="Workspace sheet"
             data-sheet-detent={sheetDetent}
             className={`flex shrink-0 flex-col overflow-hidden rounded-t-[var(--radius-md)] border-t border-[var(--wb-line-strong)] bg-[var(--wb-panel)] pb-[env(safe-area-inset-bottom)] text-[var(--wb-ink)] shadow-[0_-12px_32px_-16px_rgba(0,0,0,0.28)] transition-[height] duration-[200ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${
-              sheetDetent === 'expanded' ? 'h-[430px] max-h-[60dvh]' : 'h-[232px]'
+              sheetDetent === 'expanded' ? 'h-[430px] max-h-[58%]' : 'h-[184px] max-h-[44%]'
             }`}
           >
             <div
@@ -676,12 +764,7 @@ export function GraphWorkspace({
                   aria-hidden="true"
                   className="h-1 w-8 shrink-0 rounded-full bg-[var(--wb-line-strong)]"
                 />
-                <span
-                  translate="no"
-                  className="truncate text-sm font-medium text-[var(--wb-muted)]"
-                >
-                  {selectedLabel ?? (focusLabel ? `Focused ${focusedIds.length}` : 'Ask & details')}
-                </span>
+                {railNavigation || <span className="truncate text-sm font-medium">Ask gitg</span>}
               </div>
               <button
                 type="button"
@@ -693,9 +776,10 @@ export function GraphWorkspace({
               </button>
             </div>
             <section
+              ref={mobileRailRef}
               aria-label="Ask and node details"
               data-rail-scroller=""
-              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-py-3 p-3"
+              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-py-3"
             >
               {railContent}
             </section>

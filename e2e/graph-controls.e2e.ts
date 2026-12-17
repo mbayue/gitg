@@ -129,6 +129,7 @@ test.describe('graph controls', () => {
     await page.getByRole('button', { name: 'Fit view' }).click();
     await page.getByRole('button', { name: 'Focus selection' }).click();
 
+    await page.getByRole('button', { name: 'Filters' }).click();
     // Folders toggle on adds folder nodes; Source then narrows files only.
     await page.getByRole('button', { name: 'Folders', exact: true }).click();
     await expect(surface).toHaveAttribute(
@@ -142,6 +143,18 @@ test.describe('graph controls', () => {
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
       String(expectedVisible(nodes, ['file', 'package', 'folder'], ['source'])),
+    );
+
+    // The Entry file is still in the inspector after narrowing to Source.
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await expect(page.getByText('This node is hidden by the current filters.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Focus selection' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Show in graph' }).click();
+    await expect(page.getByRole('button', { name: 'Focus selection' })).toBeEnabled();
+    await expect(surface).toHaveAttribute('data-selected-node', appKey);
+    await expect(surface).toHaveAttribute(
+      'data-graph-nodes',
+      String(expectedVisible(nodes, ['file', 'package', 'folder'], ['entry', 'source'])),
     );
 
     // Reset clears selection, filters and overlays, then refits.
@@ -177,6 +190,7 @@ test.describe('graph controls', () => {
     await page.goto(`/analyses/${analysis.id}?view=graph`);
     await expect(surface).toBeVisible();
 
+    await page.getByRole('button', { name: 'Filters' }).click();
     await page.getByRole('button', { name: 'Color by complexity' }).click();
     await expect(page).toHaveURL(/colorBy=complexity/);
     await page.getByRole('button', { name: 'Size by complexity' }).click();
@@ -204,6 +218,7 @@ test.describe('graph controls', () => {
     await page.goto(shared);
     await expect(surface).toBeVisible();
     await expect(surface).toHaveAttribute('data-selected-node', apiKey);
+    await page.getByRole('button', { name: 'Filters' }).click();
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
       String(expectedVisible(nodes, ['file', 'package', 'folder'])),

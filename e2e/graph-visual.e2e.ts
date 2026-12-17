@@ -179,6 +179,7 @@ test('captures graph workspace screens and measurements', async ({ page, request
 
     await capture(theme, 'complexity-legend', async () => {
       await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Filters' }).click();
       await page.getByRole('button', { name: 'Color by complexity' }).click();
       await page.getByRole('button', { name: 'Size by complexity' }).click();
       await page.getByRole('button', { name: 'Legend' }).click();
