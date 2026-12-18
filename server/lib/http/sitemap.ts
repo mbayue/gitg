@@ -29,7 +29,10 @@ function buildSitemapXml(origin: string, repositories: readonly SitemapRepositor
   const entries = [
     `  <url>\n    <loc>${escapeXml(`${origin}/`)}</loc>\n  </url>`,
     ...repositories
-      .filter((entry) => !isApiPath(`/${entry.owner}/${entry.repo}`))
+      .filter(
+        (entry) =>
+          entry.owner.toLowerCase() !== 'analyses' && !isApiPath(`/${entry.owner}/${entry.repo}`),
+      )
       .map(
         (entry) =>
           `  <url>\n    <loc>${escapeXml(`${origin}/${encodeURIComponent(entry.owner)}/${encodeURIComponent(entry.repo)}`)}</loc>\n    <lastmod>${escapeXml(entry.completedAt)}</lastmod>\n  </url>`,

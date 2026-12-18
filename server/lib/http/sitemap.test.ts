@@ -12,6 +12,7 @@ describe('sitemap plugin', () => {
           { owner: 'acme&co', repo: 'web<app>', completedAt: '2026-12-17T12:30:00.000Z' },
           { owner: 'api', repo: 'v1', completedAt: '2026-12-17T12:00:00.000Z' },
           { owner: 'openapi', repo: 'spec', completedAt: '2026-12-17T11:00:00.000Z' },
+          { owner: 'analyses', repo: 'repo', completedAt: '2026-12-17T10:00:00.000Z' },
         ],
       }),
     );
@@ -29,6 +30,7 @@ describe('sitemap plugin', () => {
     expect(xml).toContain('<loc>https://gitg.xyz/acme%26co/web%3Capp%3E</loc>');
     expect(xml).not.toContain('https://gitg.xyz/api/v1');
     expect(xml).not.toContain('https://gitg.xyz/openapi/spec');
+    expect(xml).not.toContain('https://gitg.xyz/analyses/repo');
   });
 
   it('degrades to a root sitemap with no-store cache control and logs when listing throws', async () => {

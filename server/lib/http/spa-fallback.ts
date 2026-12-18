@@ -1,9 +1,8 @@
 import { existsSync } from 'node:fs';
 import {
+  buildRepositorySeo,
   DEFAULT_SEO_DESCRIPTION,
   DEFAULT_SEO_TITLE,
-  defaultRepositorySeoDescription,
-  normalizeSeoDescription,
   normalizeSiteOrigin,
 } from '@shared/seo';
 import { Elysia, NotFoundError } from 'elysia';
@@ -140,15 +139,18 @@ function buildDocumentSeo(
 
   if (repoRoute !== null) {
     if (found !== null) {
-      const slug = `${found.owner}/${found.repo}`;
+      const repoSeo = buildRepositorySeo({
+        owner: found.owner,
+        repo: found.repo,
+        graph: repoRoute.isGraph,
+        hasSha: repoRoute.isCommit,
+        description: found.description,
+      });
       return {
-        title: `${slug}${repoRoute.isGraph ? ' graph' : ''} — gitg`,
-        description: normalizeSeoDescription(
-          found.description,
-          defaultRepositorySeoDescription(slug),
-        ),
-        robots: repoRoute.isCommit ? 'noindex, follow' : 'index, follow',
-        canonicalUrl: `${origin}/${encodeURIComponent(found.owner)}/${encodeURIComponent(found.repo)}`,
+        title: repoSeo.title,
+        description: repoSeo.description,
+        robots: repoSeo.robots,
+        canonicalUrl: `${origin}${repoSeo.canonicalPath}`,
       };
     }
     return {

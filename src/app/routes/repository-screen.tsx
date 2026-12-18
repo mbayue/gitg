@@ -3,7 +3,7 @@ import { Link, useMatch, useNavigate, useParams, useSearch } from '@tanstack/rea
 import { type ReactNode, useMemo, useState } from 'react';
 import type { RepositoryDetail } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
-import { buildRepositorySeo, useDocumentSeo } from '@/app/use-document-seo';
+import { useDocumentSeo } from '@/app/use-document-seo';
 import type { RepositoryAddress } from '@/app/workspace-search';
 import { Button } from '@/components/ui/button';
 import { startFailure, useStartAnalysis } from '@/modules/analysis';
@@ -49,16 +49,6 @@ function RepositoryLookup({
     refetchOnWindowFocus: false,
     gcTime: 0,
   });
-  useDocumentSeo(
-    result.isPending
-      ? buildRepositorySeo({
-          owner,
-          repo,
-          graph,
-          hasSha: sha !== undefined,
-        })
-      : null,
-  );
   if (result.isPending)
     return (
       <Screen heading="Loading repository">

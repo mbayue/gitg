@@ -1,9 +1,9 @@
-import { DEFAULT_SEO_TITLE } from '@shared/seo';
+import { buildRepositorySeo, DEFAULT_SEO_TITLE } from '@shared/seo';
 import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
-import { buildRepositorySeo, type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
+import { type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
 import {
   type RepositoryAddress,
   repositoryLocation,
