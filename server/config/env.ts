@@ -156,6 +156,26 @@ const analysisQueueNameSchema = z
   .default('analysis');
 
 /**
+ * Trust forwarded client IP headers in precedence order (`cf-connecting-ip`,
+ * `x-real-ip`, leftmost `x-forwarded-for`). Defaults to `false`; enable only
+ * behind a sanitized reverse proxy (lock origin to Cloudflare when using
+ * Cloudflare; strip `cf-connecting-ip` and overwrite `x-real-ip` on
+ * non-Cloudflare edge proxies).
+ */
+const trustProxySchema = z.preprocess(
+  (value) => {
+    if (value === undefined) return false;
+    if (typeof value === 'boolean') return value;
+    if (typeof value !== 'string') return value;
+    const normalized = value.trim().toLowerCase();
+    if (normalized === '' || normalized === 'false' || normalized === '0') return false;
+    if (normalized === 'true' || normalized === '1') return true;
+    return value;
+  },
+  z.boolean({ error: 'TRUST_PROXY must be true, false, 1, or 0' }),
+);
+
+/**
  * AES-256-GCM key for private-repository tokens in `AnalysisJob` payloads. A
  * blank `.env` placeholder is treated as absent; inline development and tests
  * generate a fresh per-boot key, while every other mode requires it. Values are
@@ -210,6 +230,7 @@ function buildEnvSchema(options: ParseEnvOptions) {
       PORT: portSchema,
       DATABASE_URL: databaseUrlSchema,
       CORS_ORIGINS: corsOriginsSchema,
+      TRUST_PROXY: trustProxySchema,
       LOG_LEVEL: logLevelSchema,
       RATE_LIMIT_MAX: rateLimitMaxSchema,
       RATE_LIMIT_WINDOW_MS: rateLimitWindowMsSchema,

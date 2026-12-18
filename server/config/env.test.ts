@@ -13,6 +13,7 @@ describe('parseEnv', () => {
     expect(env.PORT).toBe(3000);
     expect(env.DATABASE_URL).toBe(BASE_ENV.DATABASE_URL);
     expect(env.CORS_ORIGINS).toEqual(['http://localhost:5173']);
+    expect(env.TRUST_PROXY).toBe(false);
     expect(env.LOG_LEVEL).toBe('info');
     expect(env.RATE_LIMIT_MAX).toBe(100);
     expect(env.RATE_LIMIT_WINDOW_MS).toBe(60_000);
@@ -33,6 +34,7 @@ describe('parseEnv', () => {
       NODE_ENV: 'production',
       PORT: '8080',
       CORS_ORIGINS: 'https://gitg.xyz,http://localhost:5173',
+      TRUST_PROXY: 'true',
       LOG_LEVEL: 'debug',
       RATE_LIMIT_MAX: '250',
       RATE_LIMIT_WINDOW_MS: '15000',
@@ -47,6 +49,7 @@ describe('parseEnv', () => {
       PORT: 8080,
       DATABASE_URL: 'postgresql://gitg:gitg@localhost:5433/gitg',
       CORS_ORIGINS: ['https://gitg.xyz', 'http://localhost:5173'],
+      TRUST_PROXY: true,
       LOG_LEVEL: 'debug',
       RATE_LIMIT_MAX: 250,
       RATE_LIMIT_WINDOW_MS: 15_000,
@@ -71,6 +74,16 @@ describe('parseEnv', () => {
     });
 
     expect(env.CORS_ORIGINS).toEqual(['https://gitg.xyz', 'http://localhost:5173']);
+  });
+
+  it('parses TRUST_PROXY booleans and rejects invalid strings', () => {
+    expect(parseEnv({ ...BASE_ENV, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(true);
+    expect(parseEnv({ ...BASE_ENV, TRUST_PROXY: '0' }).TRUST_PROXY).toBe(false);
+    expect(parseEnv({ ...BASE_ENV, TRUST_PROXY: 'FALSE' }).TRUST_PROXY).toBe(false);
+    expect(parseEnv({ ...BASE_ENV, TRUST_PROXY: '   ' }).TRUST_PROXY).toBe(false);
+    expect(() => parseEnv({ ...BASE_ENV, TRUST_PROXY: 'yes' })).toThrow(
+      /TRUST_PROXY must be true, false, 1, or 0/,
+    );
   });
 
   it('treats a blank GITHUB_TOKEN as absent', () => {

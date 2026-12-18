@@ -105,8 +105,11 @@ export interface RateLimiterOptions {
   readonly now?: () => number;
   readonly store?: RateLimitStore;
   /**
-   * Trust `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip`. Defaults to
-   * `false`: only enable behind a reverse proxy that overwrites those headers.
+   * Trust `cf-connecting-ip`, `x-real-ip`, and `x-forwarded-for`. Defaults to
+   * `false`: only enable behind a sanitized reverse proxy that strips or
+   * overwrites untrusted client headers (lock origin to Cloudflare when using
+   * Cloudflare; strip `CF-Connecting-IP` and overwrite `X-Real-IP` on
+   * non-Cloudflare edge proxies).
    */
   readonly trustProxy?: boolean;
 }
@@ -126,8 +129,10 @@ export interface RateLimitServer {
  * address wins and forwarded headers are ignored, so a spoofed
  * `x-forwarded-for` cannot rotate a client's quota when the server is directly
  * reachable. Forwarded headers are consulted only when `trustProxy` is true,
- * which is why `server.requestIP` still falls back to a stable `'unknown'` key
- * for offline `app.handle` tests with no socket.
+ * preferring single-value edge headers (`cf-connecting-ip`, then `x-real-ip`)
+ * before leftmost `x-forwarded-for` because Cloudflare preserves client-supplied
+ * XFF values on the left. `server.requestIP` falls back to a stable `'unknown'`
+ * key for offline `app.handle` tests with no socket.
  */
 export function rateLimitKey(
   request: Request,
@@ -135,14 +140,14 @@ export function rateLimitKey(
   trustProxy = false,
 ): string {
   if (trustProxy) {
-    const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-    if (forwarded) return forwarded;
+    const cfConnectingIp = request.headers.get('cf-connecting-ip')?.trim();
+    if (cfConnectingIp) return cfConnectingIp;
 
     const realIp = request.headers.get('x-real-ip')?.trim();
     if (realIp) return realIp;
 
-    const cfConnectingIp = request.headers.get('cf-connecting-ip')?.trim();
-    if (cfConnectingIp) return cfConnectingIp;
+    const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+    if (forwarded) return forwarded;
   }
 
   const socketAddress = server?.requestIP(request)?.address;

@@ -72,10 +72,37 @@ describe('rateLimitKey', () => {
 
   it('ignores spoofed forwarded headers when trustProxy is false', () => {
     const request = new Request('http://localhost/', {
-      headers: { 'x-forwarded-for': '1.2.3.4', 'x-real-ip': '5.6.7.8' },
+      headers: {
+        'cf-connecting-ip': '9.9.9.9',
+        'x-forwarded-for': '1.2.3.4',
+        'x-real-ip': '5.6.7.8',
+      },
     });
 
     expect(rateLimitKey(request, server, false)).toBe('203.0.113.9');
+  });
+
+  it('prefers cf-connecting-ip over x-real-ip and spoofed x-forwarded-for when trustProxy is true', () => {
+    const request = new Request('http://localhost/', {
+      headers: {
+        'cf-connecting-ip': '198.51.100.42',
+        'x-real-ip': '5.6.7.8',
+        'x-forwarded-for': '1.2.3.4, 198.51.100.42',
+      },
+    });
+
+    expect(rateLimitKey(request, server, true)).toBe('198.51.100.42');
+  });
+
+  it('prefers x-real-ip over x-forwarded-for when cf-connecting-ip is absent and trustProxy is true', () => {
+    const request = new Request('http://localhost/', {
+      headers: {
+        'x-real-ip': '5.6.7.8',
+        'x-forwarded-for': '1.2.3.4, 10.0.0.1',
+      },
+    });
+
+    expect(rateLimitKey(request, server, true)).toBe('5.6.7.8');
   });
 
   it('uses the forwarded client IP when trustProxy is true', () => {
