@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia';
+import { isApiPath } from '../lib/http/api-paths';
 
 /**
  * Baseline hardening applied in `onRequest` so the headers are present on
@@ -14,12 +15,7 @@ export function securityHeaders() {
   return new Elysia({ name: 'security-headers' }).onRequest(({ request, set }) => {
     Object.assign(set.headers, SECURITY_HEADERS);
     const { pathname } = new URL(request.url);
-    if (
-      pathname === '/api' ||
-      pathname.startsWith('/api/') ||
-      pathname === '/openapi' ||
-      pathname.startsWith('/openapi/')
-    ) {
+    if (isApiPath(pathname)) {
       set.headers['x-robots-tag'] = 'noindex, nofollow';
     }
   });

@@ -626,6 +626,25 @@ describe('private repositories', () => {
     );
     expect(counts.rows[0]?.count).toBe(1);
   }, 60_000);
+
+  it('excludes private completed analyses from public SEO and sitemap queries while exposing public ones', async () => {
+    const harness = await createHarness();
+    await completeAnalysis(harness.app, 'gitg', OWNER_TOKEN);
+
+    expect(await harness.service.getPublicRepositorySeo('mock', 'gitg')).toBeNull();
+    expect(await harness.service.listPublicRepositoriesForSitemap()).toEqual([]);
+
+    harness.visibility.private = false;
+    await completeAnalysis(harness.app, 'gitg');
+
+    const seo = await harness.service.getPublicRepositorySeo('mock', 'gitg');
+    expect(seo).not.toBeNull();
+    expect(seo?.owner).toBe('mock');
+    expect(seo?.repo).toBe('gitg');
+
+    const sitemap = await harness.service.listPublicRepositoriesForSitemap();
+    expect(sitemap.map((entry) => `${entry.owner}/${entry.repo}`)).toContain('mock/gitg');
+  }, 60_000);
 });
 
 async function jobTotal(): Promise<number> {

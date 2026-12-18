@@ -1,3 +1,4 @@
+import { DEFAULT_SEO_TITLE, defaultRepositorySeoDescription } from '@shared/seo';
 import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
@@ -115,19 +116,25 @@ export function AnalysisResult({
     retry: false,
   });
 
+  // A failed background refetch keeps the cached view; only a first failure or
+  // an authoritative 404 replaces it with the neutral unavailable view.
+  const isFatalError =
+    analysis.isError &&
+    (analysis.data === undefined ||
+      (analysis.error instanceof ApiError && analysis.error.status === 404));
+
   const seo: DocumentSeoInput | null = (() => {
     if (analysis.isPending) {
+      // Public repo routes already carry SSR metadata before client hydration; avoid
+      // overwriting it with noindex while the analysis payload is still loading.
+      if (address !== undefined && repositoryPrivate !== true) return null;
       return {
-        title: 'gitg: repository intelligence',
+        title: DEFAULT_SEO_TITLE,
         robots: 'noindex, nofollow',
         canonicalPath: '/',
       };
     }
-    if (
-      analysis.isError &&
-      (analysis.data === undefined ||
-        (analysis.error instanceof ApiError && analysis.error.status === 404))
-    ) {
+    if (isFatalError) {
       return null;
     }
     const view = analysis.data.data;
@@ -140,7 +147,7 @@ export function AnalysisResult({
         repositoryDescription !== null &&
         repositoryDescription.trim().length > 0
           ? repositoryDescription
-          : `Explore ${view.repository.fullName}'s dependency graph, packages, and blast-radius traces on gitg.`;
+          : defaultRepositorySeoDescription(view.repository.fullName);
       return {
         title: `${view.repository.fullName}${activeView === 'graph' ? ' graph' : ''} — gitg`,
         description: hasAddress ? publicDescription : null,
@@ -179,13 +186,7 @@ export function AnalysisResult({
     );
   }
 
-  // A failed background refetch keeps the cached view; only a first failure or
-  // an authoritative 404 replaces it with the neutral unavailable view.
-  if (
-    analysis.isError &&
-    (analysis.data === undefined ||
-      (analysis.error instanceof ApiError && analysis.error.status === 404))
-  ) {
+  if (isFatalError) {
     return <UnavailableView error={analysis.error} />;
   }
 

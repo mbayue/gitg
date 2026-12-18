@@ -1,8 +1,5 @@
+import { DEFAULT_SITE_ORIGIN, normalizeSeoDescription } from '@shared/seo';
 import { useEffect } from 'react';
-
-const CANONICAL_ORIGIN = 'https://gitg.xyz';
-const DEFAULT_DESCRIPTION =
-  'Explore any GitHub repository as an interactive WebGL dependency graph with blast-radius traces and fact-grounded answers.';
 
 export interface DocumentSeoInput {
   readonly title: string;
@@ -11,42 +8,53 @@ export interface DocumentSeoInput {
   readonly canonicalPath?: string;
 }
 
-function normalizeDescription(raw: string | null | undefined): string {
-  const cleaned = raw?.replace(/\s+/g, ' ').trim() ?? '';
-  if (cleaned.length === 0) return DEFAULT_DESCRIPTION;
-  if (cleaned.length <= 160) return cleaned;
-  return `${cleaned.slice(0, 159).trimEnd()}…`;
+function upsertHeadElement(
+  selector: string,
+  create: () => HTMLElement,
+  apply: (el: HTMLElement) => void,
+): void {
+  let element = document.head.querySelector<HTMLElement>(selector);
+  if (element === null) {
+    element = create();
+    document.head.appendChild(element);
+  }
+  apply(element);
 }
 
 function upsertMeta(attr: 'name' | 'property', key: string, content: string): void {
-  let tag = document.head.querySelector(`meta[${attr}="${key}"]`);
-  if (tag === null) {
-    tag = document.createElement('meta');
-    tag.setAttribute(attr, key);
-    document.head.appendChild(tag);
-  }
-  tag.setAttribute('content', content);
+  upsertHeadElement(
+    `meta[${attr}="${key}"]`,
+    () => {
+      const meta = document.createElement('meta');
+      meta.setAttribute(attr, key);
+      return meta;
+    },
+    (meta) => meta.setAttribute('content', content),
+  );
 }
 
 function upsertCanonical(href: string): void {
-  let link = document.head.querySelector('link[rel="canonical"]');
-  if (link === null) {
-    link = document.createElement('link');
-    link.setAttribute('rel', 'canonical');
-    document.head.appendChild(link);
-  }
-  link.setAttribute('href', href);
+  upsertHeadElement(
+    'link[rel="canonical"]',
+    () => {
+      const link = document.createElement('link');
+      link.setAttribute('rel', 'canonical');
+      return link;
+    },
+    (link) => link.setAttribute('href', href),
+  );
 }
 
 /** Keeps document `<head>` SEO metadata synchronized across client-side navigations. */
 export function useDocumentSeo(seo: DocumentSeoInput | null): void {
   const title = seo?.title;
-  const description = seo === null ? undefined : normalizeDescription(seo.description);
+  const description = seo === null ? undefined : normalizeSeoDescription(seo.description);
   const robots = seo?.robots ?? 'index, follow';
+  const rawPath = seo?.canonicalPath ?? '/';
   const canonicalUrl =
     seo === null
       ? undefined
-      : `${CANONICAL_ORIGIN}${(seo.canonicalPath ?? '/').startsWith('/') ? (seo.canonicalPath ?? '/') : `/${seo.canonicalPath}`}`;
+      : `${DEFAULT_SITE_ORIGIN}${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`;
 
   useEffect(() => {
     if (title === undefined || description === undefined || canonicalUrl === undefined) return;

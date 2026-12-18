@@ -1,17 +1,13 @@
 import { existsSync } from 'node:fs';
+import {
+  DEFAULT_SEO_DESCRIPTION,
+  DEFAULT_SEO_TITLE,
+  defaultRepositorySeoDescription,
+  normalizeSeoDescription,
+  normalizeSiteOrigin,
+} from '@shared/seo';
 import { Elysia, NotFoundError } from 'elysia';
-
-/**
- * Path prefixes the API owns. The single-page app fallback must never answer
- * them, so an unknown API path keeps returning RFC 9457 problem details instead
- * of the app document.
- */
-const API_PATH_PREFIXES = ['/api', '/openapi'] as const;
-
-const DEFAULT_SITE_ORIGIN = 'https://gitg.xyz';
-const DEFAULT_TITLE = 'gitg: repository intelligence';
-const DEFAULT_DESCRIPTION =
-  'Explore any GitHub repository as an interactive WebGL dependency graph with blast-radius traces and fact-grounded answers.';
+import { isApiPath } from './api-paths';
 
 const REPO_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
 const COMMIT_SHA_RE = /^[0-9a-fA-F]{7,40}$/;
@@ -35,12 +31,6 @@ export interface DocumentSeoOptions {
     owner: string,
     repo: string,
   ) => Promise<PublicRepositorySeoLike | null>;
-}
-
-function isApiPath(pathname: string): boolean {
-  return API_PATH_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
 }
 
 /** A browser page load asks for HTML or sets the document fetch destination. */
@@ -68,76 +58,72 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function summarizeRepoDescription(owner: string, repo: string, raw: string | null): string {
-  const normalized = raw?.replace(/\s+/g, ' ').trim() ?? '';
-  if (normalized.length === 0) {
-    return `Explore ${owner}/${repo}'s dependency graph, packages, and blast-radius traces on gitg.`;
-  }
-  if (normalized.length <= 160) return normalized;
-  return `${normalized.slice(0, 159).trimEnd()}…`;
+function normalizePathname(pathname: string): string {
+  return pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
 }
 
-function parseRepositoryRoute(cleanPath: string): {
+function isRepoSegment(segment: string | undefined): segment is string {
+  return (
+    segment !== undefined && segment !== '.' && segment !== '..' && REPO_SEGMENT_RE.test(segment)
+  );
+}
+
+interface ParsedRepositoryRoute {
   readonly owner: string;
   readonly repo: string;
   readonly isGraph: boolean;
   readonly isCommit: boolean;
-} | null {
+}
+
+function parseRepositoryRoute(cleanPath: string): ParsedRepositoryRoute | null {
   if (cleanPath === '/' || !cleanPath.startsWith('/')) return null;
   const segments = cleanPath.slice(1).split('/');
-  if (segments[0] === 'analyses') return null;
+  const [owner, repo, third, fourth, fifth] = segments;
+  if (owner === 'analyses' || !isRepoSegment(owner) || !isRepoSegment(repo)) return null;
 
-  const isRepoSegment = (s: string | undefined): s is string =>
-    s !== undefined && s !== '.' && s !== '..' && REPO_SEGMENT_RE.test(s);
-
-  if (segments.length === 2 && isRepoSegment(segments[0]) && isRepoSegment(segments[1])) {
-    return { owner: segments[0], repo: segments[1], isGraph: false, isCommit: false };
+  if (segments.length === 2) {
+    return { owner, repo, isGraph: false, isCommit: false };
+  }
+  if (segments.length === 3 && third === 'graph') {
+    return { owner, repo, isGraph: true, isCommit: false };
   }
   if (
-    segments.length === 3 &&
-    isRepoSegment(segments[0]) &&
-    isRepoSegment(segments[1]) &&
-    segments[2] === 'graph'
+    third === 'commit' &&
+    fourth !== undefined &&
+    COMMIT_SHA_RE.test(fourth) &&
+    (segments.length === 4 || (segments.length === 5 && fifth === 'graph'))
   ) {
-    return { owner: segments[0], repo: segments[1], isGraph: true, isCommit: false };
-  }
-  if (
-    segments.length === 4 &&
-    isRepoSegment(segments[0]) &&
-    isRepoSegment(segments[1]) &&
-    segments[2] === 'commit' &&
-    segments[3] !== undefined &&
-    COMMIT_SHA_RE.test(segments[3])
-  ) {
-    return { owner: segments[0], repo: segments[1], isGraph: false, isCommit: true };
-  }
-  if (
-    segments.length === 5 &&
-    isRepoSegment(segments[0]) &&
-    isRepoSegment(segments[1]) &&
-    segments[2] === 'commit' &&
-    segments[3] !== undefined &&
-    COMMIT_SHA_RE.test(segments[3]) &&
-    segments[4] === 'graph'
-  ) {
-    return { owner: segments[0], repo: segments[1], isGraph: true, isCommit: true };
+    return { owner, repo, isGraph: segments.length === 5, isCommit: true };
   }
   return null;
 }
 
-/** Resolves per-route `<head>` metadata; never echoes unverified or private repository names. */
-export async function resolveDocumentSeo(
-  pathname: string,
-  options: DocumentSeoOptions = {},
-): Promise<DocumentSeo> {
-  const origin = (options.siteOrigin ?? DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
+async function lookupPublicRepository(
+  options: DocumentSeoOptions | undefined,
+  owner: string,
+  repo: string,
+): Promise<PublicRepositorySeoLike | null> {
+  if (options?.resolvePublicRepository === undefined) return null;
+  try {
+    return await options.resolvePublicRepository(owner, repo);
+  } catch {
+    return null;
+  }
+}
+
+function buildDocumentSeo(
+  cleanPath: string,
+  repoRoute: ParsedRepositoryRoute | null,
+  found: PublicRepositorySeoLike | null,
+  siteOrigin?: string,
+): DocumentSeo {
+  const origin = normalizeSiteOrigin(siteOrigin);
   const homeCanonical = `${origin}/`;
-  const cleanPath = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
 
   if (cleanPath === '/') {
     return {
-      title: DEFAULT_TITLE,
-      description: DEFAULT_DESCRIPTION,
+      title: DEFAULT_SEO_TITLE,
+      description: DEFAULT_SEO_DESCRIPTION,
       robots: 'index, follow',
       canonicalUrl: homeCanonical,
     };
@@ -145,35 +131,29 @@ export async function resolveDocumentSeo(
 
   if (/^\/analyses\/[^/]+$/.test(cleanPath)) {
     return {
-      title: DEFAULT_TITLE,
-      description: DEFAULT_DESCRIPTION,
+      title: DEFAULT_SEO_TITLE,
+      description: DEFAULT_SEO_DESCRIPTION,
       robots: 'noindex, nofollow',
       canonicalUrl: homeCanonical,
     };
   }
 
-  const repoRoute = parseRepositoryRoute(cleanPath);
   if (repoRoute !== null) {
-    let found: PublicRepositorySeoLike | null = null;
-    if (options.resolvePublicRepository !== undefined) {
-      try {
-        found = await options.resolvePublicRepository(repoRoute.owner, repoRoute.repo);
-      } catch {
-        found = null;
-      }
-    }
     if (found !== null) {
       const slug = `${found.owner}/${found.repo}`;
       return {
         title: `${slug}${repoRoute.isGraph ? ' graph' : ''} — gitg`,
-        description: summarizeRepoDescription(found.owner, found.repo, found.description),
+        description: normalizeSeoDescription(
+          found.description,
+          defaultRepositorySeoDescription(slug),
+        ),
         robots: repoRoute.isCommit ? 'noindex, follow' : 'index, follow',
         canonicalUrl: `${origin}/${encodeURIComponent(found.owner)}/${encodeURIComponent(found.repo)}`,
       };
     }
     return {
-      title: DEFAULT_TITLE,
-      description: DEFAULT_DESCRIPTION,
+      title: DEFAULT_SEO_TITLE,
+      description: DEFAULT_SEO_DESCRIPTION,
       robots: 'noindex, follow',
       canonicalUrl: homeCanonical,
     };
@@ -181,10 +161,31 @@ export async function resolveDocumentSeo(
 
   return {
     title: 'Page not found — gitg',
-    description: DEFAULT_DESCRIPTION,
+    description: DEFAULT_SEO_DESCRIPTION,
     robots: 'noindex, nofollow',
     canonicalUrl: homeCanonical,
   };
+}
+
+/** Resolves per-route `<head>` metadata; never echoes unverified or private repository names. */
+export async function resolveDocumentSeo(
+  pathname: string,
+  options: DocumentSeoOptions = {},
+): Promise<DocumentSeo> {
+  const cleanPath = normalizePathname(pathname);
+  const repoRoute = parseRepositoryRoute(cleanPath);
+  const found =
+    repoRoute === null
+      ? null
+      : await lookupPublicRepository(options, repoRoute.owner, repoRoute.repo);
+  return buildDocumentSeo(cleanPath, repoRoute, found, options.siteOrigin);
+}
+
+function upsertHeadTag(html: string, pattern: RegExp, replacement: string): string {
+  if (pattern.test(html)) {
+    return html.replace(pattern, () => replacement);
+  }
+  return html.replace(/<\/head>/i, () => `    ${replacement}\n  </head>`);
 }
 
 /** Rewrites head SEO tags in a static HTML template using safely escaped values. */
@@ -221,29 +222,16 @@ export function applyDocumentSeo(html: string, seo: DocumentSeo): string {
       () => `<meta name="twitter:description" content="${description}" />`,
     );
 
-  if (/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i.test(next)) {
-    next = next.replace(
-      /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
-      () => `<meta name="robots" content="${robots}" />`,
-    );
-  } else {
-    next = next.replace(
-      /<\/head>/i,
-      () => `    <meta name="robots" content="${robots}" />\n  </head>`,
-    );
-  }
-
-  if (/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i.test(next)) {
-    next = next.replace(
-      /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
-      () => `<link rel="canonical" href="${canonical}" />`,
-    );
-  } else {
-    next = next.replace(
-      /<\/head>/i,
-      () => `    <link rel="canonical" href="${canonical}" />\n  </head>`,
-    );
-  }
+  next = upsertHeadTag(
+    next,
+    /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+    `<meta name="robots" content="${robots}" />`,
+  );
+  next = upsertHeadTag(
+    next,
+    /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+    `<link rel="canonical" href="${canonical}" />`,
+  );
 
   return next;
 }
@@ -258,7 +246,9 @@ export interface SpaFallbackOptions {
  * Serves the built app document for any non-API navigation that matched no
  * route, so a deep link such as `/analyses/<id>` survives a refresh. Mounted
  * after the static plugin, so a real file still wins; an API path rethrows
- * `NotFoundError` and falls through to the RFC 9457 problem handler.
+ * `NotFoundError` and falls through to the RFC 9457 problem handler. Dotted
+ * paths belonging to cached public repositories (e.g. `vercel/next.js`) still
+ * receive HTML even when crawlers omit `Accept: text/html`.
  *
  * A route (not an `onError` handler) on purpose: an `onError` registered before
  * `errorHandler()` would answer every error itself and the diagnostics logged
@@ -271,11 +261,21 @@ export function spaFallback(options: SpaFallbackOptions) {
 
   return new Elysia({ name: 'spa-fallback' }).get('/*', async ({ request }) => {
     const { pathname } = new URL(request.url);
-    if (isApiPath(pathname) || (looksLikeFile(pathname) && !isDocumentNavigation(request)))
-      throw new NotFoundError();
+    if (isApiPath(pathname)) throw new NotFoundError();
+
+    const cleanPath = normalizePathname(pathname);
+    let seo: DocumentSeo;
+    if (looksLikeFile(pathname) && !isDocumentNavigation(request)) {
+      const repoRoute = parseRepositoryRoute(cleanPath);
+      if (repoRoute === null) throw new NotFoundError();
+      const found = await lookupPublicRepository(options.seo, repoRoute.owner, repoRoute.repo);
+      if (found === null) throw new NotFoundError();
+      seo = buildDocumentSeo(cleanPath, repoRoute, found, options.seo?.siteOrigin);
+    } else {
+      seo = await resolveDocumentSeo(pathname, options.seo);
+    }
 
     document ??= Bun.file(options.indexPath).text();
-    const seo = await resolveDocumentSeo(pathname, options.seo);
     const html = applyDocumentSeo(await document, seo);
 
     return new Response(html, {

@@ -101,8 +101,6 @@ export interface PublicRepositorySeo {
   readonly owner: string;
   readonly repo: string;
   readonly description: string | null;
-  readonly language: string | null;
-  readonly completedAt: string;
 }
 
 /** Public repository entry included in `/sitemap.xml`. */
@@ -398,7 +396,11 @@ interface PublicRepositorySeoRow extends Record<string, unknown> {
   readonly owner: string;
   readonly name: string;
   readonly description: string | null;
-  readonly language: string | null;
+}
+
+interface SitemapRepositoryRow extends Record<string, unknown> {
+  readonly owner: string;
+  readonly name: string;
   readonly completed_at: string;
 }
 
@@ -1085,9 +1087,7 @@ class AnalysisServiceImpl implements AnalysisService {
       SELECT
         r.owner,
         r.name,
-        r.metadata->>'description' AS description,
-        r.metadata->>'language' AS language,
-        ${COMPLETED_AT_ISO_SQL} AS completed_at
+        r.metadata->>'description' AS description
       FROM analyses a
       INNER JOIN repositories r ON r.id = a.repository_id
       WHERE r.owner = ${normalizedOwner}
@@ -1107,8 +1107,6 @@ class AnalysisServiceImpl implements AnalysisService {
       owner: row.owner,
       repo: row.name,
       description: row.description,
-      language: row.language,
-      completedAt: row.completed_at,
     };
   }
 
@@ -1116,7 +1114,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const cappedLimit = Math.max(1, Math.min(Math.trunc(limit), 5_000));
     const now = new Date(this.#now());
 
-    const result = await this.#database.db.execute<PublicRepositorySeoRow>(sql`
+    const result = await this.#database.db.execute<SitemapRepositoryRow>(sql`
       SELECT
         r.owner,
         r.name,

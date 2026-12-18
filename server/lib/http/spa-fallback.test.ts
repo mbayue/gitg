@@ -42,6 +42,28 @@ describe('spa fallback', () => {
     expect(response.status).toBe(404);
   });
 
+  it('serves cached public dotted repositories without Accept: text/html while keeping missing dotted files 404', async () => {
+    const app = appWithIndex(FULL_TEMPLATE, {
+      resolvePublicRepository: async (owner, repo) =>
+        owner === 'vercel' && repo === 'next.js'
+          ? { owner: 'vercel', repo: 'next.js', description: 'The React Framework' }
+          : null,
+    });
+
+    const dottedRepo = await app.handle(new Request('http://localhost/vercel/next.js'));
+    expect(dottedRepo.status).toBe(200);
+    const html = await dottedRepo.text();
+    expect(html).toContain('<title>vercel/next.js — gitg</title>');
+    expect(html).toContain('<meta name="robots" content="index, follow" />');
+    expect(html).toContain('<link rel="canonical" href="https://gitg.xyz/vercel/next.js" />');
+
+    const unknownRepo = await app.handle(new Request('http://localhost/nobody/missing.js'));
+    expect(unknownRepo.status).toBe(404);
+
+    const missingAsset = await app.handle(new Request('http://localhost/assets/missing.js'));
+    expect(missingAsset.status).toBe(404);
+  });
+
   it('serves the app for a page load of a dotted path so the router shows not-found', async () => {
     const response = await appWithIndex().handle(
       new Request('http://localhost/anything.with.dot', { headers: { accept: 'text/html' } }),

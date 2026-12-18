@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { analyzeMockRepository } from './helpers';
 
 /**
  * The animated sky behind the app shell: decoration that runs at a coarse pixel
@@ -196,22 +197,42 @@ test.describe('animated sky', () => {
     expect(probe.skyDrawsInRaf).toBe(0);
   });
 
-  test('renders opaque cards so the sky horizon seam never bleeds through', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('gitg-theme', 'light'));
+  test('renders opaque cards so the sky horizon seam never bleeds through', async ({
+    page,
+    request,
+  }) => {
     await page.goto('/');
 
-    const lightBg = await page.evaluate(() => {
+    const entryLightBg = await page.evaluate(() => {
       const card = document.querySelector('form > div');
       return card === null ? '' : getComputedStyle(card).backgroundColor;
     });
-    expect(lightBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+    expect(entryLightBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
 
     await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
-    const darkBg = await page.evaluate(() => {
+    const entryDarkBg = await page.evaluate(() => {
       const card = document.querySelector('form > div');
       return card === null ? '' : getComputedStyle(card).backgroundColor;
     });
-    expect(darkBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+    expect(entryDarkBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+
+    // Reset back to light mode and verify the summary card surface too.
+    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    const analysis = await analyzeMockRepository(request);
+    await page.goto(`/analyses/${analysis.id}`);
+    const summarySection = page.locator('.wb-summary > section').first();
+    await expect(summarySection).toBeVisible({ timeout: 20_000 });
+
+    const summaryLightBg = await summarySection.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    expect(summaryLightBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+
+    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    const summaryDarkBg = await summarySection.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    expect(summaryDarkBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
   });
 
   test('adds no progress semantics: the lift is decoration only', async ({ page }) => {

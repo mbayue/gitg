@@ -220,8 +220,43 @@ test.describe('app shell', () => {
     expect(rawHtml).toContain('<meta property="og:title" content="mock/gitg — gitg" />');
     expect(rawHtml).toContain('<link rel="canonical" href="https://gitg.xyz/mock/gitg" />');
 
+    // Client hydration on a cached public repo must never temporarily clobber SSR robots to noindex.
+    await page.addInitScript(() => {
+      const seenRobots: string[] = [];
+      (window as unknown as { __seenRobots: string[] }).__seenRobots = seenRobots;
+      const attach = (): boolean => {
+        const meta = document.head?.querySelector('meta[name="robots"]');
+        if (meta === undefined || meta === null) {
+          return false;
+        }
+        seenRobots.push(meta.getAttribute('content') ?? '');
+        const attrObserver = new MutationObserver(() => {
+          seenRobots.push(meta.getAttribute('content') ?? '');
+        });
+        attrObserver.observe(meta, { attributes: true, attributeFilter: ['content'] });
+        return true;
+      };
+      if (!attach()) {
+        const treeObserver = new MutationObserver(() => {
+          if (attach()) {
+            treeObserver.disconnect();
+          }
+        });
+        treeObserver.observe(document, { childList: true, subtree: true });
+      }
+    });
+
     await page.goto('/mock/gitg/graph');
     await expect(page).toHaveTitle('mock/gitg graph — gitg');
+    await expect(page.locator('head meta[name="robots"]')).toHaveAttribute(
+      'content',
+      'index, follow',
+    );
+    const observedRobots = await page.evaluate(
+      () => (window as unknown as { __seenRobots: string[] }).__seenRobots,
+    );
+    expect(observedRobots.length).toBeGreaterThan(0);
+    expect(observedRobots.every((value) => !value.includes('noindex'))).toBe(true);
     await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute(
       'href',
       'https://gitg.xyz/mock/gitg',

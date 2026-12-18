@@ -1,3 +1,4 @@
+import { normalizeSiteOrigin } from '@shared/seo';
 import { Elysia } from 'elysia';
 
 export interface SitemapRepository {
@@ -10,8 +11,6 @@ export interface SitemapPluginOptions {
   readonly siteOrigin?: string;
   readonly listPublicRepositories?: () => Promise<readonly SitemapRepository[]>;
 }
-
-const DEFAULT_SITE_ORIGIN = 'https://gitg.xyz';
 
 function escapeXml(value: string): string {
   return value
@@ -36,7 +35,7 @@ function buildSitemapXml(origin: string, repositories: readonly SitemapRepositor
 
 /** Serves `/sitemap.xml` for `/` and public analyzed repositories, degrading cleanly on DB errors. */
 export function sitemapPlugin(options: SitemapPluginOptions = {}) {
-  const origin = (options.siteOrigin ?? DEFAULT_SITE_ORIGIN).replace(/\/+$/, '');
+  const origin = normalizeSiteOrigin(options.siteOrigin);
 
   return new Elysia({ name: 'sitemap' }).get('/sitemap.xml', async () => {
     let repositories: readonly SitemapRepository[] = [];
