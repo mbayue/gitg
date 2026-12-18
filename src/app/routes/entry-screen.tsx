@@ -1,3 +1,4 @@
+import { DEFAULT_SEO_TITLE } from '@shared/seo';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   type FormEvent,
@@ -9,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { useDocumentSeo } from '@/app/use-document-seo';
 import { Button } from '@/components/ui/button';
 import {
   type StartFailure,
@@ -63,6 +65,11 @@ function failureMessageFor(failure: StartFailure, retryRemaining: number): strin
 }
 
 export function EntryScreen(): ReactNode {
+  useDocumentSeo({
+    title: DEFAULT_SEO_TITLE,
+    robots: 'index, follow',
+    canonicalPath: '/',
+  });
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
   // Search parameters only seed the fields; they never start anything.
@@ -144,7 +151,8 @@ export function EntryScreen(): ReactNode {
 
     setFailure(null);
     setRetryUntil(null);
-    const request = submitOnce(toStartRequest(parsed, revision));
+    const input = toStartRequest(parsed, revision);
+    const request = submitOnce(input);
     if (request === null) return;
 
     setPending(true);
@@ -153,6 +161,7 @@ export function EntryScreen(): ReactNode {
       await navigate({
         to: '/analyses/$analysisId',
         params: { analysisId: outcome.analysisId },
+        state: { afterAnalysis: input.ref ? 'commit' : 'latest' },
       });
     } catch (cause) {
       const problem = startFailure(cause);
@@ -286,6 +295,12 @@ export function EntryScreen(): ReactNode {
           </fieldset>
         </MotionReveal>
 
+        <MotionReveal>
+          <p className="mx-auto mt-4 w-fit rounded-[var(--radius-sm)] bg-[var(--chrome)] px-3 py-2 text-sm text-[var(--fg)]">
+            On a GitHub repo? Replace <strong translate="no">github.com</strong> with{' '}
+            <strong translate="no">gitg.xyz</strong> in the address bar.
+          </p>
+        </MotionReveal>
         <MotionReveal>
           <RecentSlot />
         </MotionReveal>

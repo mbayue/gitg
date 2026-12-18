@@ -78,19 +78,19 @@ test.describe('end-to-end journeys', () => {
 
     // The run gets its own address before the summary is ready.
     await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
-    const address = page.url();
     await expect(page.getByRole('region', { name: 'Analysis progress' })).toBeVisible();
     await expect(page.getByRole('progressbar', { name: 'Analysis progress' })).toBeVisible();
 
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible({
       timeout: 45_000,
     });
-    await expect(page.getByTestId('sky')).toHaveCount(1);
+    await expect(page).toHaveURL('/mock/gitg-slow');
+    const repoUrl = page.url();
     expect(starts()).toBe(1);
 
-    // A refresh at the analysis address is the same saved result: nothing starts again.
+    // A refresh at the repository address is the same saved result: nothing starts again.
     await page.reload();
-    expect(page.url()).toBe(address);
+    expect(page.url()).toBe(repoUrl);
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     expect(starts()).toBe(1);
   });
@@ -141,9 +141,7 @@ test.describe('end-to-end journeys', () => {
 
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Analysis progress' })).toHaveCount(0);
-    await expect(
-      page.getByText('This commit was already analyzed, so the saved result opened right away.'),
-    ).toBeVisible();
+    await expect(page.getByText('Saved result', { exact: true })).toBeVisible();
     expect(eventRequests).toBe(0);
   });
 

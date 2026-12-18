@@ -150,6 +150,23 @@ export interface RepositoryAnalysisSummary {
   readonly completedAt: string;
 }
 
+export interface RepositoryDetail {
+  readonly repository: AnalysisView['repository'] & {
+    readonly url: string;
+    readonly description: string | null;
+    readonly defaultBranch: string;
+    readonly private: boolean;
+    readonly stars: number;
+    readonly forks: number;
+    readonly language: string | null;
+    readonly topics: string[];
+    readonly license: string | null;
+    readonly createdAt: string;
+    readonly updatedAt: string;
+  };
+  readonly latestAnalysis: RepositoryAnalysisSummary | null;
+}
+
 /** One row of `GET /api/v1/repositories`. */
 export interface RepositoryListItem {
   readonly owner: string;
@@ -184,4 +201,5 @@ export interface RepositoryListResponse {
 
 export type AnalysisResponse = SuccessEnvelope<AnalysisView>;
 export type StoredGraphResponse = StoredGraphBody;
+export type RepositoryDetailResponse = SuccessEnvelope<RepositoryDetail>;
 export type AnalyzeAcceptedResponse = SuccessEnvelope<AnalyzeAccepted>;

@@ -10,6 +10,8 @@ import {
   defaultGraphFilter,
   fileClassChipState,
   filterFromSearchParams,
+  isDefaultFileClasses,
+  isDefaultNodeKinds,
   isEdgeVisible,
   isNodeVisible,
   nodeSize,
@@ -145,30 +147,38 @@ describe('complexity overlay encoding', () => {
   });
 });
 
-describe('folder and file-class filters', () => {
-  it('defaults to file and package without contains edges', () => {
+describe('folder, package, and file-class filters', () => {
+  it('defaults to file and folder with contains edges and entry + source classes', () => {
     const filter = defaultGraphFilter();
-    expect(isNodeVisible(mustNode('folder-src'), filter)).toBe(false);
-    const contains = graph.edges.find((edge) => edge.key === 'e2');
-    if (contains === undefined) throw new Error('missing edge e2');
-    expect(isEdgeVisible(contains, filter, byKey)).toBe(false);
-  });
-
-  it('enabling folders also enables contains edges', () => {
-    const filter = toggleNodeKind(defaultGraphFilter(), 'folder');
     expect(isNodeVisible(mustNode('folder-src'), filter)).toBe(true);
-    expect(filter.edgeTypes.has('contains')).toBe(true);
+    expect(isNodeVisible(mustNode('file-low'), filter)).toBe(true);
+    expect(isNodeVisible(mustNode('pkg-app'), filter)).toBe(false);
+    expect(isNodeVisible(mustNode('file-high'), filter)).toBe(false);
+    expect(isNodeVisible(mustNode('file-unmeasured'), filter)).toBe(false);
     const contains = graph.edges.find((edge) => edge.key === 'e2');
     if (contains === undefined) throw new Error('missing edge e2');
     expect(isEdgeVisible(contains, filter, byKey)).toBe(true);
-    // Toggling back off restores the default frame-1 read.
-    const off = toggleNodeKind(filter, 'folder');
+  });
+
+  it('toggles folders and packages cleanly', () => {
+    const off = toggleNodeKind(defaultGraphFilter(), 'folder');
     expect(isNodeVisible(mustNode('folder-src'), off)).toBe(false);
     expect(off.edgeTypes.has('contains')).toBe(false);
+    const contains = graph.edges.find((edge) => edge.key === 'e2');
+    if (contains === undefined) throw new Error('missing edge e2');
+    expect(isEdgeVisible(contains, off, byKey)).toBe(false);
+
+    const back = toggleNodeKind(off, 'folder');
+    expect(isNodeVisible(mustNode('folder-src'), back)).toBe(true);
+    expect(back.edgeTypes.has('contains')).toBe(true);
+    expect(isEdgeVisible(contains, back, byKey)).toBe(true);
+
+    const withPackages = toggleNodeKind(back, 'package');
+    expect(isNodeVisible(mustNode('pkg-app'), withPackages)).toBe(true);
   });
 
   it('never turns off the last active node kind', () => {
-    const filesOnly = toggleNodeKind(defaultGraphFilter(), 'package');
+    const filesOnly = toggleNodeKind(defaultGraphFilter(), 'folder');
     expect([...filesOnly.nodeKinds]).toEqual(['file']);
 
     const still = toggleNodeKind(filesOnly, 'file');
@@ -178,8 +188,11 @@ describe('folder and file-class filters', () => {
     expect([...filterFromSearchParams({ kinds: 'file' }).nodeKinds]).toEqual(['file']);
   });
 
-  it('file-class filters narrow files but leave packages visible', () => {
-    const filter = toggleFileClass(defaultGraphFilter(), 'source');
+  it('file-class filters narrow files while leaving enabled packages visible', () => {
+    const filter = toggleFileClass(
+      buildGraphFilter({ kinds: ['file', 'package'], fileClasses: [] }),
+      'source',
+    );
     expect(isNodeVisible(mustNode('file-low'), filter)).toBe(true);
     expect(isNodeVisible(mustNode('file-high'), filter)).toBe(false);
     expect(isNodeVisible(mustNode('file-unmeasured'), filter)).toBe(false);
@@ -194,12 +207,13 @@ describe('folder and file-class filters', () => {
     expect(filter.edgeTypes.has('contains')).toBe(true);
   });
 
-  it('file-class chips read pressed for every visible class, all of them by default', () => {
-    const all = defaultGraphFilter();
-    expect(fileClassChipState(all, 'source')).toEqual({ pressed: true, action: 'only' });
-    expect(fileClassChipState(all, 'test')).toEqual({ pressed: true, action: 'only' });
+  it('file-class chips reflect default entry + source and cycle cleanly through all classes', () => {
+    const initial = defaultGraphFilter();
+    expect(fileClassChipState(initial, 'entry')).toEqual({ pressed: true, action: 'hide' });
+    expect(fileClassChipState(initial, 'source')).toEqual({ pressed: true, action: 'hide' });
+    expect(fileClassChipState(initial, 'test')).toEqual({ pressed: false, action: 'show' });
 
-    const sourceOnly = toggleFileClass(all, 'source');
+    const sourceOnly = toggleFileClass(initial, 'entry');
     expect(fileClassChipState(sourceOnly, 'source')).toEqual({ pressed: true, action: 'all' });
     expect(fileClassChipState(sourceOnly, 'test')).toEqual({ pressed: false, action: 'show' });
 
@@ -210,6 +224,10 @@ describe('folder and file-class filters', () => {
     const backToAll = toggleFileClass(sourceOnly, 'source');
     expect(backToAll.fileClasses.size).toBe(0);
     expect(fileClassChipState(backToAll, 'doc').pressed).toBe(true);
+    expect(fileClassChipState(backToAll, 'source')).toEqual({ pressed: true, action: 'only' });
+
+    const backToOne = toggleFileClass(backToAll, 'source');
+    expect([...backToOne.fileClasses]).toEqual(['source']);
   });
 });
 
@@ -227,7 +245,7 @@ describe('searchGraphNodes', () => {
   });
 
   it('respects the active filter and the result limit', () => {
-    const sourceOnly = toggleFileClass(defaultGraphFilter(), 'source');
+    const sourceOnly = toggleFileClass(defaultGraphFilter(), 'entry');
     expect(searchGraphNodes(graph, 'high.ts', sourceOnly).map((n) => n.key)).toEqual([]);
     expect(searchGraphNodes(graph, 'src', undefined, 2)).toHaveLength(2);
     expect(searchGraphNodes(graph, 'src', undefined, 0)).toEqual([]);
@@ -278,8 +296,18 @@ describe('workspace URL search params', () => {
   });
 
   it('serializes in canonical order and round-trips', () => {
-    expect(serializeNodeKindsParam(['folder', 'file'])).toBe('file,folder');
+    expect(serializeNodeKindsParam(['folder', 'file'])).toBeUndefined();
+    expect(serializeNodeKindsParam(['package', 'file'])).toBe('file,package');
     expect(serializeNodeKindsParam([])).toBeUndefined();
+    expect(serializeFileClassesParam(['source', 'entry'])).toBeUndefined();
+    expect(serializeFileClassesParam([])).toBe('all');
+    expect(parseFileClassesParam('all')).toEqual([]);
+    expect(parseFileClassesParam(['all'])).toEqual([]);
+    expect(serializeFileClassesParam(['bogus'])).toBeUndefined();
+    expect(isDefaultNodeKinds(['folder', 'file'])).toBe(true);
+    expect(isDefaultNodeKinds(['file', 'package'])).toBe(false);
+    expect(isDefaultFileClasses(['source', 'entry'])).toBe(true);
+    expect(isDefaultFileClasses(['source'])).toBe(false);
     expect(serializeFileClassesParam(['test', 'source'])).toBe('source,test');
     expect(parseNodeKindsParam(serializeNodeKindsParam(['folder', 'package']))).toEqual([
       'package',
@@ -293,8 +321,10 @@ describe('workspace URL search params', () => {
 
   it('resolves search params into filter and overlay with defaults', () => {
     const fallback = filterFromSearchParams({});
-    expect([...fallback.nodeKinds].sort()).toEqual(['file', 'package']);
-    expect(fallback.fileClasses.size).toBe(0);
+    expect([...fallback.nodeKinds].sort()).toEqual(['file', 'folder']);
+    expect([...fallback.fileClasses].sort()).toEqual(['entry', 'source']);
+    const allClasses = filterFromSearchParams({ classes: 'all' });
+    expect(allClasses.fileClasses.size).toBe(0);
     const restored = filterFromSearchParams({ kinds: 'file,folder', classes: 'source' });
     expect(isNodeVisible(mustNode('folder-src'), restored)).toBe(true);
     expect(isNodeVisible(mustNode('file-low'), restored)).toBe(true);

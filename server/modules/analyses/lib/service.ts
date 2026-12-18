@@ -27,7 +27,12 @@ import {
   type AnalysisView,
   STAGE_PROGRESS,
 } from './model';
-import { analysisNotFound, privateAnalysisUnavailable, repositoryNotFound } from './problems';
+import {
+  analysisNotFound,
+  commitPrefixAmbiguous,
+  privateAnalysisUnavailable,
+  repositoryNotFound,
+} from './problems';
 import { type AnalysisQueueSettings, createAnalysisQueue, DEFAULT_QUEUE_SETTINGS } from './queue';
 import { ACQUIRE_CREATION_LOCK, assertQueueCapacity } from './queue-cap';
 import { decodeRepositoryListCursor, encodeRepositoryListCursor } from './repository-cursor';
@@ -85,9 +90,24 @@ export interface RepositoryListQuery {
 }
 
 export interface RepositoryDetailQuery {
+  readonly saved?: string | undefined;
   readonly owner: string;
   readonly repo: string;
   readonly token?: string;
+}
+
+/** Public cached metadata used by SEO head injection; never touches private repos or GitHub APIs. */
+export interface PublicRepositorySeo {
+  readonly owner: string;
+  readonly repo: string;
+  readonly description: string | null;
+}
+
+/** Public repository entry included in `/sitemap.xml`. */
+export interface SitemapRepositoryEntry {
+  readonly owner: string;
+  readonly repo: string;
+  readonly completedAt: string;
 }
 
 /** Counts reported by one cleanup pass. */
@@ -162,6 +182,10 @@ export interface AnalysisService {
   getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphFacts>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
+  /** Reads DB-cached public metadata for one repository without calling GitHub. */
+  getPublicRepositorySeo(owner: string, repo: string): Promise<PublicRepositorySeo | null>;
+  /** Lists newest completed public repositories for `/sitemap.xml`. */
+  listPublicRepositoriesForSitemap(limit?: number): Promise<readonly SitemapRepositoryEntry[]>;
   /** Deletes expired private analyses, prunes old public ones, and sweeps stored jobs. */
   runCleanup(): Promise<CleanupResult>;
   /** Validates scope, then streams one analysis's stage events (SSE route). */
@@ -365,6 +389,18 @@ interface RepositoryListRow extends Record<string, unknown> {
   readonly ref: string;
   readonly commit_sha: string;
   /** ISO-8601 UTC, formatted by Postgres because raw `execute` yields text timestamps. */
+  readonly completed_at: string;
+}
+
+interface PublicRepositorySeoRow extends Record<string, unknown> {
+  readonly owner: string;
+  readonly name: string;
+  readonly description: string | null;
+}
+
+interface SitemapRepositoryRow extends Record<string, unknown> {
+  readonly owner: string;
+  readonly name: string;
   readonly completed_at: string;
 }
 
@@ -877,6 +913,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+    await this.#syncRepositoryPrivacy(owner, repo, resolution.repository.private);
 
     const [row] = await this.#database.db
       .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
@@ -923,6 +960,7 @@ class AnalysisServiceImpl implements AnalysisService {
             )
           )`;
 
+    const now = new Date(this.#now());
     const result = await this.#database.db.execute<RepositoryListRow>(sql`
       SELECT
         r.owner,
@@ -935,17 +973,25 @@ class AnalysisServiceImpl implements AnalysisService {
         a.commit_sha,
         ${COMPLETED_AT_ISO_SQL} AS completed_at
       FROM (
-        SELECT DISTINCT ON (repository_id)
-          id,
-          repository_id,
-          ref,
-          commit_sha,
-          completed_at
-        FROM analyses
-        WHERE status = 'completed'
-          AND completed_at IS NOT NULL
-          AND scope = ${PUBLIC_SCOPE}
-        ORDER BY repository_id, completed_at DESC, id DESC
+        SELECT DISTINCT ON (a.repository_id)
+          a.id,
+          a.repository_id,
+          a.ref,
+          a.commit_sha,
+          a.completed_at
+        FROM analyses a
+        INNER JOIN repositories r2 ON r2.id = a.repository_id
+        WHERE a.status = 'completed'
+          AND a.analyzer_version = ${ANALYZER_VERSION}
+          AND a.completed_at IS NOT NULL
+          AND (a.expires_at IS NULL OR a.expires_at > ${now})
+          AND a.scope = ${PUBLIC_SCOPE}
+          AND r2.private = FALSE
+        ORDER BY
+          a.repository_id,
+          (a.ref = COALESCE(r2.metadata->>'defaultBranch', '')) DESC,
+          a.completed_at DESC,
+          a.id DESC
       ) a
       INNER JOIN repositories r ON r.id = a.repository_id
       WHERE r.private = FALSE
@@ -969,6 +1015,14 @@ class AnalysisServiceImpl implements AnalysisService {
     return { items: page.map(toRepositoryListItem), nextCursor };
   }
 
+  async #syncRepositoryPrivacy(owner: string, repo: string, isPrivate: boolean): Promise<void> {
+    await this.#database.db.execute(sql`
+      UPDATE repositories
+      SET private = ${isPrivate}
+      WHERE owner = ${owner} AND name = ${repo} AND private IS DISTINCT FROM ${isPrivate}
+    `);
+  }
+
   async getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView> {
     const token = normalizeToken(query.token);
 
@@ -987,6 +1041,18 @@ class AnalysisServiceImpl implements AnalysisService {
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
+    await this.#syncRepositoryPrivacy(owner, repo, resolution.repository.private);
+
+    const saved = query.saved;
+    const prefix = saved === undefined || saved === 'latest' ? null : saved.toLowerCase();
+    const refFilter =
+      saved === undefined ? sql`AND a.ref = ${resolution.repository.defaultBranch}` : sql``;
+    const prefixFilter = prefix === null ? sql`` : sql`AND starts_with(a.commit_sha, ${prefix})`;
+    const orderBy =
+      saved === 'latest'
+        ? sql`ORDER BY (a.ref = ${resolution.repository.defaultBranch}) DESC, a.completed_at DESC, a.id DESC`
+        : sql`ORDER BY a.completed_at DESC, a.id DESC`;
+    const limit = prefix === null ? 1 : 2;
 
     const result = await this.#database.db.execute<RepositoryAnalysisRow>(sql`
       SELECT a.id, a.ref, a.commit_sha, ${COMPLETED_AT_ISO_SQL} AS completed_at
@@ -996,18 +1062,94 @@ class AnalysisServiceImpl implements AnalysisService {
         AND r.name = ${repo}
         AND a.status = 'completed'
         AND a.scope = ${scope}
-        AND a.ref = ${resolution.repository.defaultBranch}
+        AND a.analyzer_version = ${ANALYZER_VERSION}
+        ${refFilter}
         AND a.completed_at IS NOT NULL
         AND (a.expires_at IS NULL OR a.expires_at > ${new Date(this.#now())})
+        ${prefixFilter}
+      ${orderBy}
+      LIMIT ${limit}
+    `);
+
+    const match = result.rows[0];
+    if (
+      prefix !== null &&
+      match !== undefined &&
+      result.rows.some((row) => row.commit_sha !== match.commit_sha)
+    ) {
+      throw commitPrefixAmbiguous();
+    }
+
+    return {
+      repository: resolution.repository,
+      latestAnalysis: match === undefined ? null : toAnalysisSummary(match),
+    };
+  }
+
+  async getPublicRepositorySeo(owner: string, repo: string): Promise<PublicRepositorySeo | null> {
+    const normalizedOwner = owner.toLowerCase();
+    const normalizedRepo = repo.toLowerCase();
+    const now = new Date(this.#now());
+
+    const result = await this.#database.db.execute<PublicRepositorySeoRow>(sql`
+      SELECT
+        r.owner,
+        r.name,
+        r.metadata->>'description' AS description
+      FROM analyses a
+      INNER JOIN repositories r ON r.id = a.repository_id
+      WHERE r.owner = ${normalizedOwner}
+        AND r.name = ${normalizedRepo}
+        AND r.private = FALSE
+        AND a.scope = ${PUBLIC_SCOPE}
+        AND a.status = 'completed'
+        AND a.completed_at IS NOT NULL
+        AND (a.expires_at IS NULL OR a.expires_at > ${now})
       ORDER BY a.completed_at DESC, a.id DESC
       LIMIT 1
     `);
 
-    const latest = result.rows[0];
+    const row = result.rows[0];
+    if (row === undefined) return null;
     return {
-      repository: resolution.repository,
-      latestAnalysis: latest === undefined ? null : toAnalysisSummary(latest),
+      owner: row.owner,
+      repo: row.name,
+      description: row.description,
     };
+  }
+
+  async listPublicRepositoriesForSitemap(limit = 500): Promise<readonly SitemapRepositoryEntry[]> {
+    const cappedLimit = Math.max(1, Math.min(Math.trunc(limit), 5_000));
+    const now = new Date(this.#now());
+
+    const result = await this.#database.db.execute<SitemapRepositoryRow>(sql`
+      SELECT
+        r.owner,
+        r.name,
+        ${COMPLETED_AT_ISO_SQL} AS completed_at
+      FROM (
+        SELECT DISTINCT ON (repository_id)
+          id,
+          repository_id,
+          completed_at
+        FROM analyses
+        WHERE status = 'completed'
+          AND completed_at IS NOT NULL
+          AND scope = ${PUBLIC_SCOPE}
+          AND (expires_at IS NULL OR expires_at > ${now})
+        ORDER BY repository_id, completed_at DESC, id DESC
+      ) a
+      INNER JOIN repositories r ON r.id = a.repository_id
+      WHERE r.private = FALSE
+      ORDER BY date_trunc('milliseconds', a.completed_at) DESC, a.id DESC
+      LIMIT ${cappedLimit}
+    `);
+
+    return result.rows.map((row) => ({
+      owner: row.owner,
+      repo: row.name,
+      completedAt: row.completed_at,
+    }));
   }
 
   async runCleanup(): Promise<CleanupResult> {

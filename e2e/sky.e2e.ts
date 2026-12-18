@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { analyzeMockRepository } from './helpers';
 
 /**
  * The animated sky behind the app shell: decoration that runs at a coarse pixel
@@ -135,6 +136,104 @@ test.describe('animated sky', () => {
       expect(state.opacity).toBe('1');
       expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(state.transform);
     }
+  });
+
+  test('honours reduced motion from the very first engine frame without starting RAF', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => {
+      let skyInits = 0;
+      let skyDrawsInRaf = 0;
+      let inRaf = false;
+      const origGetContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function patched(
+        this: HTMLCanvasElement,
+        type: string,
+        ...args: unknown[]
+      ) {
+        const ctx = origGetContext.apply(this, [type, ...args] as never);
+        if (type === '2d' && this.dataset?.testid === 'sky') {
+          skyInits += 1;
+        }
+        return ctx;
+      } as typeof HTMLCanvasElement.prototype.getContext;
+
+      const origPut = CanvasRenderingContext2D.prototype.putImageData;
+      CanvasRenderingContext2D.prototype.putImageData = function patchedPut(
+        this: CanvasRenderingContext2D,
+        ...args: unknown[]
+      ) {
+        if (this.canvas?.dataset?.testid === 'sky' && inRaf) skyDrawsInRaf += 1;
+        return origPut.apply(this, args as never);
+      } as typeof CanvasRenderingContext2D.prototype.putImageData;
+
+      const origRaf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) =>
+        origRaf((ts) => {
+          inRaf = true;
+          try {
+            callback(ts);
+          } finally {
+            inRaf = false;
+          }
+        });
+
+      (
+        window as unknown as { __skyProbe: () => { skyInits: number; skyDrawsInRaf: number } }
+      ).__skyProbe = () => ({ skyInits, skyDrawsInRaf });
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await page.waitForTimeout(300);
+
+    const probe = await page.evaluate(() =>
+      (
+        window as unknown as { __skyProbe: () => { skyInits: number; skyDrawsInRaf: number } }
+      ).__skyProbe(),
+    );
+    expect(probe.skyInits).toBe(1);
+    expect(probe.skyDrawsInRaf).toBe(0);
+  });
+
+  test('renders opaque cards so the sky horizon seam never bleeds through', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+
+    const entryLightBg = await page.evaluate(() => {
+      const card = document.querySelector('form > div');
+      return card === null ? '' : getComputedStyle(card).backgroundColor;
+    });
+    expect(entryLightBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+
+    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    const entryDarkBg = await page.evaluate(() => {
+      const card = document.querySelector('form > div');
+      return card === null ? '' : getComputedStyle(card).backgroundColor;
+    });
+    expect(entryDarkBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+
+    // Reset back to light mode and verify the summary card surface too.
+    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    const analysis = await analyzeMockRepository(request);
+    await page.goto(`/analyses/${analysis.id}`);
+    const summarySection = page.locator('.wb-summary > section').first();
+    await expect(summarySection).toBeVisible({ timeout: 20_000 });
+
+    const summaryLightBg = await summarySection.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    expect(summaryLightBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+
+    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    const summaryDarkBg = await summarySection.evaluate(
+      (el) => getComputedStyle(el).backgroundColor,
+    );
+    expect(summaryDarkBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
   });
 
   test('adds no progress semantics: the lift is decoration only', async ({ page }) => {

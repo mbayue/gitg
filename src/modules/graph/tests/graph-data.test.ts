@@ -29,23 +29,25 @@ function mustNode(key: string): StoredGraphBody['graph']['nodes'][number] {
 }
 
 describe('the default graph filter', () => {
-  it('shows file and package nodes, hides repo and folder nodes', () => {
+  it('shows entry and source file nodes and folder nodes, hides packages, repo, and other classes', () => {
     expect(isNodeVisible(mustNode('file-a'), filter)).toBe(true);
-    expect(isNodeVisible(mustNode('pkg-app'), filter)).toBe(true);
-    expect(isNodeVisible(mustNode('folder-src'), filter)).toBe(false);
+    expect(isNodeVisible(mustNode('folder-src'), filter)).toBe(true);
+    expect(isNodeVisible(mustNode('pkg-app'), filter)).toBe(false);
     expect(isNodeVisible(mustNode('repo'), filter)).toBe(false);
+    expect(isNodeVisible(mustNode('file-test'), filter)).toBe(false);
   });
 
-  it('shows imports and depends_on edges, hides contains and cross-kind edges', () => {
+  it('shows imports and contains edges between visible nodes, hides hidden endpoints', () => {
     const edge = (key: string) => {
       const found = graph.edges.find((candidate) => candidate.key === key);
       if (found === undefined) throw new Error(`missing edge ${key}`);
       return found;
     };
     expect(isEdgeVisible(edge('e5'), filter, byKey)).toBe(true);
-    // depends_on targets the hidden repo node, so it stays hidden by default.
+    expect(isEdgeVisible(edge('e2'), filter, byKey)).toBe(true);
+    // depends_on targets the hidden repo/package nodes, so it stays hidden by default.
     expect(isEdgeVisible(edge('e8'), filter, byKey)).toBe(false);
-    expect(isEdgeVisible(edge('e2'), filter, byKey)).toBe(false);
+    expect(isEdgeVisible(edge('e7'), filter, byKey)).toBe(false);
   });
 });
 

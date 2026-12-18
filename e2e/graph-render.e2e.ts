@@ -59,7 +59,7 @@ async function nodeScreenPosition(
             nodes: () => string[];
             getNodeAttribute: (key: string, attr: string) => unknown;
           };
-          getNodeDisplayData: (key: string) => { size?: number } | undefined;
+          getNodeDisplayData: (key: string) => { size?: number; visibility?: string } | undefined;
           graphToViewport: (point: { x: number; y: number }) => { x: number; y: number };
         }
       | undefined;
@@ -70,7 +70,9 @@ async function nodeScreenPosition(
     let best: { key: string; x: number; y: number; size: number } | null = null;
     for (const key of graph.nodes()) {
       if (graph.getNodeAttribute(key, 'kind') !== 'file') continue;
-      const size = sigma.getNodeDisplayData(key)?.size ?? 0;
+      const displayData = sigma.getNodeDisplayData(key);
+      if (displayData === undefined || displayData.visibility === 'hidden') continue;
+      const size = displayData.size ?? 0;
       const point = sigma.graphToViewport({
         x: Number(graph.getNodeAttribute(key, 'x')),
         y: Number(graph.getNodeAttribute(key, 'y')),

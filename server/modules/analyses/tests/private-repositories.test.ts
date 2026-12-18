@@ -360,6 +360,13 @@ describe('private repositories', () => {
     const detailBody = (await detail.json()) as { data: { latestAnalysis: { id: string } | null } };
     expect(detailBody.data.latestAnalysis?.id).toBe(analysisId);
 
+    const link = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg?saved=latest', OWNER_TOKEN),
+    );
+    expect(link.status).toBe(200);
+    expectIsolationHeaders(link);
+    expect(await link.json()).toMatchObject({ data: { latestAnalysis: { id: analysisId } } });
+
     // Private analyses never appear in the public repository list.
     const list = await harness.app.handle(request('/api/v1/repositories'));
     expect(list.status).toBe(200);
@@ -388,6 +395,7 @@ describe('private repositories', () => {
         ),
         harness.app.handle(withToken('/api/v1/repositories/mock/gitg/graph', token)),
         harness.app.handle(withToken('/api/v1/repositories/mock/gitg', token)),
+        harness.app.handle(withToken('/api/v1/repositories/mock/gitg?saved=latest', token)),
       ]);
 
       for (const response of responses) {
@@ -452,12 +460,20 @@ describe('private repositories', () => {
     expect(detail.status).toBe(200);
     const body = (await detail.json()) as { data: { latestAnalysis: unknown } };
     expect(body.data.latestAnalysis).toBeNull();
+
+    const savedDetail = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg?saved=latest', OWNER_TOKEN),
+    );
+    expect(savedDetail.status).toBe(200);
+    expectIsolationHeaders(savedDetail);
+    const savedBody = (await savedDetail.json()) as { data: { latestAnalysis: unknown } };
+    expect(savedBody.data.latestAnalysis).toBeNull();
   }, 60_000);
 
   it('stops serving a public analysis once live metadata turns private', async () => {
     const harness = await createHarness();
     harness.visibility.private = false;
-    await completeAnalysis(harness.app, 'gitg');
+    const analysisId = await completeAnalysis(harness.app, 'gitg');
 
     // Served from the public scope while the repository is public.
     const before = await harness.app.handle(request('/api/v1/repositories/mock/gitg/graph'));
@@ -465,6 +481,12 @@ describe('private repositories', () => {
 
     harness.visibility.private = true;
     harness.visibility.acceptedTokens.add(OWNER_TOKEN);
+
+    // Anonymous saved lookups are blocked once GitHub visibility turns private.
+    const anonSaved = await harness.app.handle(
+      request('/api/v1/repositories/mock/gitg?saved=latest'),
+    );
+    expect(anonSaved.status).toBe(404);
 
     // The old public-scope analysis is not reachable even with a valid token.
     const graph = await harness.app.handle(
@@ -478,6 +500,17 @@ describe('private repositories', () => {
     expect(detail.status).toBe(200);
     const body = (await detail.json()) as { data: { latestAnalysis: unknown } };
     expect(body.data.latestAnalysis).toBeNull();
+
+    const ownerSaved = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg?saved=latest', OWNER_TOKEN),
+    );
+    expect(ownerSaved.status).toBe(200);
+    expectIsolationHeaders(ownerSaved);
+    const savedBody = (await ownerSaved.json()) as { data: { latestAnalysis: unknown } };
+    expect(savedBody.data.latestAnalysis).toBeNull();
+
+    const anonById = await harness.app.handle(request(`/api/v1/analyses/${analysisId}`));
+    expect(anonById.status).toBe(404);
   }, 60_000);
 
   it('leaves no job row after a permanent failure', async () => {
@@ -592,6 +625,25 @@ describe('private repositories', () => {
       'SELECT count(*)::int AS count FROM analyses',
     );
     expect(counts.rows[0]?.count).toBe(1);
+  }, 60_000);
+
+  it('excludes private completed analyses from public SEO and sitemap queries while exposing public ones', async () => {
+    const harness = await createHarness();
+    await completeAnalysis(harness.app, 'gitg', OWNER_TOKEN);
+
+    expect(await harness.service.getPublicRepositorySeo('mock', 'gitg')).toBeNull();
+    expect(await harness.service.listPublicRepositoriesForSitemap()).toEqual([]);
+
+    harness.visibility.private = false;
+    await completeAnalysis(harness.app, 'gitg');
+
+    const seo = await harness.service.getPublicRepositorySeo('mock', 'gitg');
+    expect(seo).not.toBeNull();
+    expect(seo?.owner).toBe('mock');
+    expect(seo?.repo).toBe('gitg');
+
+    const sitemap = await harness.service.listPublicRepositoriesForSitemap();
+    expect(sitemap.map((entry) => `${entry.owner}/${entry.repo}`)).toContain('mock/gitg');
   }, 60_000);
 });
 

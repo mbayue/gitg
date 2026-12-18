@@ -1,6 +1,7 @@
 import type { StoredGraphNode } from '@/api/contracts';
 import {
   DEFAULT_EDGE_TYPES,
+  DEFAULT_FILE_CLASSES,
   DEFAULT_NODE_KINDS,
   type GraphEdgeType,
   type GraphFilter,
@@ -186,10 +187,9 @@ export function overlayNodeSize(
 }
 
 /**
- * Builds a `GraphFilter` from toolbar state. Kinds default to files and
- * packages; enabling `folder` (or `repo`) also turns on `contains` edges so
- * the folder tree actually connects. An empty file-class set shows every
- * class (the filter's own convention).
+ * Builds a `GraphFilter` from toolbar state. Defaults to files and folders
+ * (enabling `contains` edges so the folder tree actually connects) and entry +
+ * source file classes. An empty `fileClasses` iterable shows every class.
  */
 export function buildGraphFilter(options?: {
   readonly kinds?: Iterable<GraphNodeKind>;
@@ -201,7 +201,9 @@ export function buildGraphFilter(options?: {
   return {
     nodeKinds: new Set(kinds),
     edgeTypes,
-    fileClasses: new Set(options?.fileClasses ?? []),
+    fileClasses: new Set(
+      options?.fileClasses === undefined ? DEFAULT_FILE_CLASSES : options.fileClasses,
+    ),
   };
 }
 
@@ -324,23 +326,48 @@ export function parseNodeKindsParam(
   return parseListParam(value, WORKSPACE_NODE_KINDS) as readonly GraphNodeKind[] | undefined;
 }
 
-/** Parses the persisted `classes` param; invalid entries drop, empty means every class. */
+export function isDefaultNodeKinds(kinds: Iterable<GraphNodeKind>): boolean {
+  const wanted = new Set(kinds);
+  return (
+    wanted.size === DEFAULT_NODE_KINDS.length &&
+    DEFAULT_NODE_KINDS.every((kind) => wanted.has(kind))
+  );
+}
+
+export function isDefaultFileClasses(classes: Iterable<string>): boolean {
+  const wanted = new Set(classes);
+  return (
+    wanted.size === DEFAULT_FILE_CLASSES.length &&
+    DEFAULT_FILE_CLASSES.every((entry) => wanted.has(entry))
+  );
+}
+
+/** Parses the persisted `classes` param; `'all'` means every class, invalid/empty falls back to default. */
 export function parseFileClassesParam(
   value: string | readonly string[] | undefined,
 ): readonly GraphFileClass[] | undefined {
+  if (typeof value === 'string' && value.trim() === 'all') return [];
+  if (Array.isArray(value) && value.length === 1 && value[0]?.trim() === 'all') return [];
   return parseListParam(value, GRAPH_FILE_CLASSES) as readonly GraphFileClass[] | undefined;
 }
 
 export function serializeNodeKindsParam(kinds: Iterable<GraphNodeKind>): string | undefined {
   const wanted = new Set(kinds);
   const ordered = WORKSPACE_NODE_KINDS.filter((kind) => wanted.has(kind));
-  return ordered.length === 0 ? undefined : ordered.join(',');
+  if (ordered.length === 0 || isDefaultNodeKinds(ordered)) {
+    return undefined;
+  }
+  return ordered.join(',');
 }
 
 export function serializeFileClassesParam(classes: Iterable<string>): string | undefined {
   const wanted = new Set(classes);
+  if (wanted.size === 0) return 'all';
   const ordered = GRAPH_FILE_CLASSES.filter((entry) => wanted.has(entry));
-  return ordered.length === 0 ? undefined : ordered.join(',');
+  if (ordered.length === 0 || isDefaultFileClasses(ordered)) {
+    return undefined;
+  }
+  return ordered.join(',');
 }
 
 /** Resolves persisted URL params into the active filter (defaults applied). */
@@ -350,7 +377,7 @@ export function filterFromSearchParams(params: {
 }): GraphFilter {
   return buildGraphFilter({
     kinds: parseNodeKindsParam(params.kinds) ?? DEFAULT_NODE_KINDS,
-    fileClasses: parseFileClassesParam(params.classes) ?? [],
+    fileClasses: parseFileClassesParam(params.classes) ?? DEFAULT_FILE_CLASSES,
   });
 }
 

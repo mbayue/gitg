@@ -71,6 +71,10 @@ the happy-path tests never reach. Review every new background path for these:
 - A stubbed request that must stay in flight while the test asserts on it is
   released by the test (a promise the test resolves), never by a timer; a
   timer that is long enough locally expires early on a slower CI runner.
+- Sigma canvas click helpers must skip hidden display nodes
+  (`visibility === 'hidden'`), and toolbar `getByRole('button', { name: ... })`
+  locators should scope to their landmark or anchor with `{ exact: true }` /
+  regex whenever open popovers can introduce sibling buttons.
 
 ## Frontend data
 
@@ -89,6 +93,14 @@ the happy-path tests never reach. Review every new background path for these:
   (`activeView`) while keeping TanStack Query data cached across views, effects
   that write URL search params or bind view-specific keyboard shortcuts must
   guard on `activeView`, not only on cached data.
+- Derive renderer and camera-framing node visibility from the active filter
+  (`isNodeVisible` / `isNodeShown`), never from hardcoded kind checks
+  (`kind === 'file' || kind === 'package'`), so filter-default changes and URL
+  params stay in sync.
+- Test URL-backed filter parsers and serializers for default, `'all'`, array,
+  and invalid inputs so every reachable UI state round-trips cleanly; key
+  pagination and scroll-reset effects on collection identity or entity ID, never
+  on `.length`.
 
 ## Module boundaries
 

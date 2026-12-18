@@ -62,7 +62,7 @@ async function nodeScreenPosition(
             nodes: () => string[];
             getNodeAttribute: (key: string, attr: string) => unknown;
           };
-          getNodeDisplayData: (key: string) => { size?: number } | undefined;
+          getNodeDisplayData: (key: string) => { size?: number; visibility?: string } | undefined;
           graphToViewport: (point: { x: number; y: number }) => { x: number; y: number };
         }
       | undefined;
@@ -82,7 +82,9 @@ async function nodeScreenPosition(
     } | null = null;
     for (const key of graph.nodes()) {
       if (graph.getNodeAttribute(key, 'kind') !== 'file') continue;
-      const size = sigma.getNodeDisplayData(key)?.size ?? 0;
+      const displayData = sigma.getNodeDisplayData(key);
+      if (displayData === undefined || displayData.visibility === 'hidden') continue;
+      const size = displayData.size ?? 0;
       const gx = Number(graph.getNodeAttribute(key, 'x'));
       const gy = Number(graph.getNodeAttribute(key, 'y'));
       // Display data carries normalized coords; viewport pixels need the conversion.
@@ -228,6 +230,7 @@ test.describe('graph workspace', () => {
       }
     }
     await expect(page.getByRole('link', { name: 'Graph' })).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('tab', { name: 'Ask' }).click();
     await expect(page.getByLabel('Ask a question about this analysis')).toBeVisible();
 
     // The retired overview endpoint stays retired.
@@ -264,7 +267,7 @@ test.describe('graph workspace', () => {
     await page.goto(`/analyses/${analysis.id}?view=summary`);
 
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    await expect(page.getByTestId('sky')).toHaveCount(1);
+    await expect(page.getByTestId('sky')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -289,14 +292,14 @@ test.describe('graph workspace', () => {
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
 
     await page.getByLabel('Search files, packages and folders').fill('App.tsx');
-    await page.getByRole('button', { name: /Fly to App\.tsx/ }).click();
+    await page.getByRole('option', { name: /Fly to App\.tsx/ }).click();
     await expect(page).toHaveURL(/node=/);
 
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/analyses/${analysis.id}$`));
     await expect(page.getByRole('main', { name: 'Analysis summary' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    await expect(page.getByTestId('sky')).toHaveCount(1);
+    await expect(page.getByTestId('sky')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Summary' })).toHaveAttribute(
       'aria-current',
       'page',

@@ -135,7 +135,7 @@ test.describe('recently analyzed list', () => {
       expect(newerIndex).toBeLessThan(olderIndex);
 
       await newerRow.click();
-      await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(`/${SEED_OWNER}/${newer}`);
       await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
       await expect(page.getByRole('heading', { name: `${SEED_OWNER}/${newer}` })).toBeVisible();
 
@@ -154,17 +154,33 @@ test.describe('recently analyzed list', () => {
     // API which one is the latest instead of assuming it is this test's own.
     const listed = await request.get('/api/v1/repositories?limit=100');
     const body = (await listed.json()) as {
-      data: { owner: string; name: string; latestAnalysis: { id: string } }[];
+      data: {
+        owner: string;
+        name: string;
+        latestAnalysis: { id: string; ref: string; commitSha: string };
+      }[];
     };
     const latest = body.data.find((item) => item.owner === 'mock' && item.name === 'gitg');
-    expect(latest?.latestAnalysis.id).toBeTruthy();
+    expect(latest).toBeDefined();
+    if (latest === undefined) return;
+    const latestId = latest.latestAnalysis.id;
+    const shortSha = latest.latestAnalysis.commitSha.slice(0, 7);
 
     await page.goto('/');
     const list = page.getByRole('region', { name: 'Recently analyzed' });
+    const analysisResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/api/v1/analyses/${latestId}` &&
+        response.status() === 200,
+    );
     await row(list, 'mock/gitg').click();
 
-    await expect(page).toHaveURL(new RegExp(`/analyses/${latest?.latestAnalysis.id}$`));
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === '/mock/gitg');
+    await analysisResponse;
+    const summary = page.getByRole('region', { name: 'Analysis summary' });
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText(shortSha);
   });
 
   test('shows a loading placeholder while the first page is in flight', async ({ page }) => {
@@ -369,7 +385,8 @@ test.describe('recently analyzed list', () => {
       expect(focused).toBe(true);
 
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]{36}$/);
+      await expect(page).toHaveURL(`/${SEED_OWNER}/${name}`);
+      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     } finally {
       await cleanup(client);
       await client.end();

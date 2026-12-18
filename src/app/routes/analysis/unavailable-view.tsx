@@ -2,8 +2,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { useDocumentSeo } from '@/app/use-document-seo';
 import { Button } from '@/components/ui/button';
-import { ApiError } from '@/modules/api';
+import { ApiError, problemKind } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
@@ -16,12 +17,36 @@ import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
  * A refresh clears the in-memory token, so a private result asks for it again
  * here: entering it moves the credential epoch, which re-reads this address.
  */
-export function UnavailableView({ error }: { readonly error: unknown }): ReactNode {
+export function UnavailableView({
+  error,
+  repository = false,
+}: {
+  readonly error: unknown;
+  readonly repository?: boolean;
+}): ReactNode {
   const queryClient = useQueryClient();
   const setToken = useCredentialStore((state) => state.setToken);
+  useDocumentSeo({
+    title: 'Unavailable — gitg',
+    robots: 'noindex, nofollow',
+    canonicalPath: '/',
+  });
   useSkyLift(DEFAULT_SKY_LIFT);
   const [value, setValue] = useState('');
-  const unavailable = error instanceof ApiError && error.status === 404;
+  const ambiguous =
+    repository &&
+    error instanceof ApiError &&
+    problemKind(error.code, error.status) === 'commit-prefix-ambiguous';
+  const unavailable =
+    error instanceof ApiError &&
+    (error.status === 404 || (repository && [401, 403].includes(error.status)));
+  const heading = unavailable
+    ? repository
+      ? 'Repository unavailable'
+      : 'Analysis unavailable'
+    : repository
+      ? 'Could not load this repository'
+      : 'Could not load this analysis';
 
   async function applyToken(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -29,7 +54,7 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
     if (token.length === 0) return;
     setValue('');
     setToken(token);
-    await queryClient.invalidateQueries({ queryKey: ['analysis'] });
+    await queryClient.invalidateQueries({ queryKey: [repository ? 'repository' : 'analysis'] });
   }
 
   const [retrying, setRetrying] = useState(false);
@@ -37,34 +62,37 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
   async function tryAgain(): Promise<void> {
     setRetrying(true);
     try {
-      await queryClient.invalidateQueries({ queryKey: ['analysis'] });
+      await queryClient.invalidateQueries({ queryKey: [repository ? 'repository' : 'analysis'] });
     } finally {
       setRetrying(false);
     }
   }
 
   return (
-    <Screen width="mid" heading={unavailable ? 'Analysis unavailable' : 'Analysis load failed'}>
+    <Screen width="mid" heading={heading}>
       <MotionEntrance stagger={0.06}>
         <MotionReveal>
           <Card>
-            <h1 className="mb-2 text-display font-semibold">
-              {unavailable ? 'Analysis unavailable' : 'Could not load this analysis'}
-            </h1>
+            <h1 className="mb-2 text-display font-semibold">{heading}</h1>
             <p className="mb-5 text-[var(--card-muted)]">
-              {unavailable
-                ? 'It may have expired, or it belongs to a private repository. Private results disappear one hour after they finish, and a refresh clears your token. Enter the repository again to start a new analysis.'
-                : error instanceof ApiError
+              {repository && unavailable
+                ? 'Check the owner and repository name, or enter a GitHub token with access to this repository.'
+                : ambiguous
                   ? error.message
-                  : 'Try again in a moment.'}
+                  : unavailable
+                    ? 'It may have expired, or it belongs to a private repository. Private results disappear one hour after they finish, and a refresh clears your token. Enter the repository again to start a new analysis.'
+                    : error instanceof ApiError
+                      ? error.message
+                      : 'Try again in a moment.'}
             </p>
 
             {unavailable ? (
               <div className="mb-5 rounded-[var(--radius-sm)] bg-[var(--field)] p-3.5 text-left">
                 <h2 className="mb-1 font-semibold text-body">Have private access?</h2>
                 <p className="mb-3 text-[var(--card-muted)] text-sm">
-                  Enter the GitHub token this result was analyzed with. It stays in this tab's
-                  memory and a refresh clears it, so you will be asked again.
+                  {repository
+                    ? 'Use the same token to reopen a private result. Refreshing clears the token from this tab.'
+                    : "Enter the GitHub token this result was analyzed with. It stays in this tab's memory and a refresh clears it, so you will be asked again."}
                 </p>
                 <form onSubmit={(event) => void applyToken(event)} className="flex flex-wrap gap-2">
                   <label className="sr-only" htmlFor="unavailable-token">
@@ -89,7 +117,7 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
                   </Button>
                 </form>
               </div>
-            ) : (
+            ) : !ambiguous ? (
               <Button
                 type="button"
                 onClick={() => void tryAgain()}
@@ -98,7 +126,7 @@ export function UnavailableView({ error }: { readonly error: unknown }): ReactNo
               >
                 {retrying ? 'Retrying…' : 'Try again'}
               </Button>
-            )}
+            ) : null}
 
             <Link
               to="/"

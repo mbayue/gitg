@@ -1,6 +1,7 @@
 import type {
   AnalysisView,
   ProblemDetails,
+  RepositoryDetail,
   RepositoryListResponse,
   StoredGraphBody,
   SuccessEnvelope,
@@ -51,6 +52,7 @@ export const ANALYSIS_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/analysis-no
 export const EVENT_STREAM_LIMIT_PROBLEM = 'https://gitg.xyz/problems/event-stream-limit-exceeded';
 export const PRIVATE_ANALYSIS_UNAVAILABLE_PROBLEM =
   'https://gitg.xyz/problems/private-analysis-unavailable';
+export const COMMIT_PREFIX_AMBIGUOUS_PROBLEM = 'https://gitg.xyz/problems/commit-prefix-ambiguous';
 export const ASK_RATE_LIMITED_PROBLEM = 'https://gitg.xyz/problems/ask-rate-limited';
 export const ASK_UNAVAILABLE_PROBLEM = 'https://gitg.xyz/problems/ask-unavailable';
 export const ASK_UPSTREAM_FAILURE_PROBLEM = 'https://gitg.xyz/problems/ask-upstream-failure';
@@ -63,6 +65,7 @@ export type ProblemKind =
   | 'queue-full'
   | 'stream-limit'
   | 'private-disabled'
+  | 'commit-prefix-ambiguous'
   | 'ask-unavailable'
   | 'ask-upstream'
   | 'network'
@@ -86,6 +89,8 @@ export function problemKind(type: string | undefined, status: number): ProblemKi
       return 'analysis-unavailable';
     case PRIVATE_ANALYSIS_UNAVAILABLE_PROBLEM:
       return 'private-disabled';
+    case COMMIT_PREFIX_AMBIGUOUS_PROBLEM:
+      return 'commit-prefix-ambiguous';
     case ASK_UNAVAILABLE_PROBLEM:
       return 'ask-unavailable';
     case ASK_UPSTREAM_FAILURE_PROBLEM:
@@ -116,6 +121,8 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
     'Too many live analyses are open in this browser. Close another one and try again.',
   'https://gitg.xyz/problems/private-analysis-unavailable':
     'Private-repository analysis is not enabled on this server.',
+  [COMMIT_PREFIX_AMBIGUOUS_PROBLEM]:
+    'Multiple saved commits match that prefix. Use the full commit SHA.',
   [NETWORK_PROBLEM]: 'Could not reach the server. Check your connection and try again.',
   [UNEXPECTED_PROBLEM]: 'The server sent something unexpected. Try again in a moment.',
   [ASK_RATE_LIMITED_PROBLEM]:
@@ -206,6 +213,20 @@ async function send(path: string, init: RequestInit, signal?: AbortSignal): Prom
 
   if (!response.ok) throw await toApiError(response);
   return response;
+}
+
+export async function getSavedRepository(
+  owner: string,
+  repo: string,
+  commit: string | undefined,
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<RepositoryDetail>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}?saved=${encodeURIComponent(commit ?? 'latest')}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<RepositoryDetail>;
 }
 
 /** `GET /api/v1/repositories` — public repositories with a completed analysis. */

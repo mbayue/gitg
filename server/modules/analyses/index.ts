@@ -22,6 +22,8 @@ export type {
   AnalyzeAcceptedBody,
   AnalyzeAcceptedPayload,
   GraphBody,
+  RepositoryDetailBody,
+  RepositoryDetailPayload,
   RepositoryListBody,
   RepositoryListPayload,
 } from './lib/routes/contracts';
@@ -31,6 +33,8 @@ export {
   type AnalysisService,
   type AnalysisServiceOptions,
   createAnalysisService,
+  type PublicRepositorySeo,
+  type SitemapRepositoryEntry,
 } from './lib/service';
 export { decryptToken, encryptToken } from './lib/token-crypto';
 export { loadProductionParserInput } from './lib/wasm-loader';

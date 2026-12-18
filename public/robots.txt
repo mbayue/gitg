@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /openapi
+
+Sitemap: https://gitg.xyz/sitemap.xml

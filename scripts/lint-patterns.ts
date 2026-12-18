@@ -63,6 +63,20 @@ const RULES: readonly PatternRule[] = [
     allow: new Set<string>(),
     fix: 'use text-sm (13px) or larger; never render < 13px text in the UI',
   },
+  {
+    name: 'no-sub-13px-css',
+    glob: 'src/styles/**/*.css',
+    pattern: /\bfont(?:-size)?\s*:\s*(?:[^;{}]*\s)?(?:[0-9]|1[0-2])(?:\.\d+)?px\b/,
+    allow: new Set<string>(),
+    fix: 'use var(--text-sm) (13px) or larger; never render < 13px text in CSS',
+  },
+  {
+    name: 'styled-scroll-container',
+    glob: 'src/**/*.tsx',
+    pattern: /^(?!.*\bwb-scroll\b).*\boverflow(?:-y)?-auto\b/,
+    allow: new Set<string>(),
+    fix: 'add the shared wb-scroll class so scrollbars match the thin translucent workbench style',
+  },
 ];
 
 /** Third-party and build output trees that no rule scans. */

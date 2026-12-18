@@ -3,8 +3,8 @@ import type { StoredGraphBody, StoredGraphEdge, StoredGraphNode } from '@/api/co
 
 /**
  * Pure graph-data layer for the Sigma workspace: the stored snapshot becomes
- * typed nodes/edges, the default filter (file + package, imports +
- * depends_on), community colors and deterministic ring coordinates. No DOM,
+ * typed nodes/edges, the default filter (file + folder, entry + source files,
+ * imports + depends_on + contains), community colors and deterministic ring coordinates. No DOM,
  * no Sigma, no React: downstream slices (toolbar filters, inspector, layout
  * worker) build on these functions and their tests stay zero-I/O.
  */
@@ -20,9 +20,10 @@ export interface ParsedGraph {
   readonly edges: readonly StoredGraphEdge[];
 }
 
-/** The frame-1 read: real files and packages, no folder starburst. */
-export const DEFAULT_NODE_KINDS: readonly GraphNodeKind[] = ['file', 'package'];
+/** The frame-1 read: entry and source files grouped by folder structure. */
+export const DEFAULT_NODE_KINDS: readonly GraphNodeKind[] = ['file', 'folder'];
 export const DEFAULT_EDGE_TYPES: readonly GraphEdgeType[] = ['imports', 'depends_on'];
+export const DEFAULT_FILE_CLASSES: readonly string[] = ['entry', 'source'];
 
 /** Every node kind and edge type the toolbar toggles can offer. */
 export const ALL_NODE_KINDS: readonly GraphNodeKind[] = ['repo', 'folder', 'file', 'package'];
@@ -36,10 +37,14 @@ export interface GraphFilter {
 }
 
 export function defaultGraphFilter(): GraphFilter {
+  const edgeTypes = new Set<GraphEdgeType>(DEFAULT_EDGE_TYPES);
+  if (DEFAULT_NODE_KINDS.includes('folder') || DEFAULT_NODE_KINDS.includes('repo')) {
+    edgeTypes.add('contains');
+  }
   return {
     nodeKinds: new Set(DEFAULT_NODE_KINDS),
-    edgeTypes: new Set(DEFAULT_EDGE_TYPES),
-    fileClasses: new Set(),
+    edgeTypes,
+    fileClasses: new Set(DEFAULT_FILE_CLASSES),
   };
 }
 

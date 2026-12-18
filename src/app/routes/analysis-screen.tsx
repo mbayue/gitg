@@ -1,8 +1,14 @@
+import { buildRepositorySeo, DEFAULT_SEO_TITLE } from '@shared/seo';
 import { useQuery } from '@tanstack/react-query';
-import { CatchBoundary, useParams, useSearch } from '@tanstack/react-router';
+import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
-import type { WorkspaceSearch } from '@/app/workspace-search';
+import { type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
+import {
+  type RepositoryAddress,
+  repositoryLocation,
+  type WorkspaceSearch,
+} from '@/app/workspace-search';
 import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
@@ -53,7 +59,10 @@ function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
     search.kinds !== undefined ||
     search.classes !== undefined ||
     search.colorBy !== undefined ||
-    search.sizeBy !== undefined
+    search.sizeBy !== undefined ||
+    search.scope !== undefined ||
+    search.trace !== undefined ||
+    search.layout !== undefined
   ) {
     return 'graph';
   }
@@ -72,6 +81,32 @@ function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
 export function AnalysisScreen(): ReactNode {
   const { analysisId } = useParams({ from: '/analyses/$analysisId' });
   const search = useSearch({ from: '/analyses/$analysisId' });
+  const afterAnalysis = useLocation({ select: (location) => location.state.afterAnalysis });
+  return (
+    <AnalysisResult
+      analysisId={analysisId}
+      activeView={defaultWorkspaceView(search)}
+      afterAnalysis={afterAnalysis}
+    />
+  );
+}
+
+export function AnalysisResult({
+  analysisId,
+  activeView,
+  address,
+  afterAnalysis,
+  repositoryPrivate,
+  repositoryDescription,
+}: {
+  analysisId: string;
+  activeView: WorkspaceView;
+  address?: RepositoryAddress;
+  afterAnalysis?: 'latest' | 'commit' | undefined;
+  repositoryPrivate?: boolean;
+  repositoryDescription?: string | null;
+}): ReactNode {
+  const search = useSearch({ strict: false });
   const epoch = useCredentialStore((state) => state.epoch);
   const analysis = useQuery({
     queryKey: analysisQueryKey(analysisId, epoch),
@@ -80,6 +115,70 @@ export function AnalysisScreen(): ReactNode {
     // common failure: unknown, expired or private) would only be repeated.
     retry: false,
   });
+
+  // A failed background refetch keeps the cached view; only a first failure or
+  // an authoritative 404 replaces it with the neutral unavailable view.
+  const isFatalError =
+    analysis.isError &&
+    (analysis.data === undefined ||
+      (analysis.error instanceof ApiError && analysis.error.status === 404));
+
+  const seo: DocumentSeoInput | null = (() => {
+    if (analysis.isPending) {
+      if (address !== undefined && repositoryPrivate !== true) {
+        return buildRepositorySeo({
+          owner: address.owner,
+          repo: address.repo,
+          graph: activeView === 'graph',
+          hasSha: address.sha !== undefined,
+          description: repositoryDescription,
+        });
+      }
+      return {
+        title: DEFAULT_SEO_TITLE,
+        robots: 'noindex, nofollow',
+        canonicalPath: '/',
+      };
+    }
+    if (isFatalError) {
+      return null;
+    }
+    const view = analysis.data.data;
+    const kind = analysisViewKind(view.status);
+    if (kind === 'summary') {
+      const isPrivate = repositoryPrivate === true;
+      const hasAddress = !isPrivate && address !== undefined;
+      if (!hasAddress) {
+        return {
+          title: `${view.repository.fullName}${activeView === 'graph' ? ' graph' : ''} — gitg`,
+          description: null,
+          robots: 'noindex, nofollow',
+          canonicalPath: '/',
+        };
+      }
+      return buildRepositorySeo({
+        owner: view.repository.owner,
+        repo: view.repository.repo,
+        fullName: view.repository.fullName,
+        graph: activeView === 'graph',
+        hasSha: address.sha !== undefined,
+        description: repositoryDescription,
+      });
+    }
+    if (kind === 'failed' || kind === 'cancelled') {
+      return {
+        title: 'Analysis stopped — gitg',
+        robots: 'noindex, nofollow',
+        canonicalPath: '/',
+      };
+    }
+    return {
+      title: `Analyzing ${view.repository.fullName} — gitg`,
+      robots: 'noindex, nofollow',
+      canonicalPath: '/',
+    };
+  })();
+  useDocumentSeo(seo);
 
   if (analysis.isPending) {
     return (
@@ -91,19 +190,25 @@ export function AnalysisScreen(): ReactNode {
     );
   }
 
-  // A failed background refetch keeps the cached view; only a first failure or
-  // an authoritative 404 replaces it with the neutral unavailable view.
-  if (
-    analysis.isError &&
-    (analysis.data === undefined ||
-      (analysis.error instanceof ApiError && analysis.error.status === 404))
-  ) {
+  if (isFatalError) {
     return <UnavailableView error={analysis.error} />;
   }
 
   const view = analysis.data.data;
   const kind = analysisViewKind(view.status);
 
+  if (kind === 'summary' && afterAnalysis) {
+    const { owner, repo } = view.repository;
+    const target =
+      afterAnalysis === 'commit' ? { owner, repo, sha: view.commitSha } : { owner, repo };
+    return (
+      <Navigate
+        {...repositoryLocation(target, activeView)}
+        search={{ ...search, view: undefined }}
+        replace
+      />
+    );
+  }
   if (kind === 'summary') {
     return (
       <CatchBoundary getResetKey={() => view.id} errorComponent={WorkspaceLoadError}>
@@ -116,7 +221,7 @@ export function AnalysisScreen(): ReactNode {
             </Screen>
           }
         >
-          <GraphWorkspace view={view} activeView={defaultWorkspaceView(search)} />
+          <GraphWorkspace key={view.id} view={view} activeView={activeView} address={address} />
         </Suspense>
       </CatchBoundary>
     );

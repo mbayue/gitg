@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { prefersReducedMotion } from '@/modules/motion';
 import { useThemeStore } from '@/modules/theme';
 import { createSkyEngine, documentVisibility, type SkyEngine } from './engine';
 import { currentSkyLift, onSkyLift } from './lift';
@@ -13,7 +14,7 @@ export function SkyCanvas(): ReactNode {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<SkyEngine | null>(null);
   const theme = useThemeStore((state) => state.theme);
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
 
   useEffect(() => {
     const query = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');

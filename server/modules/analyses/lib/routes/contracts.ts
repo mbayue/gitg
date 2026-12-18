@@ -1,5 +1,8 @@
 import type { z } from 'zod';
-import type { repositoryListResponseSchema } from './repository-schemas';
+import type {
+  repositoryDetailResponseSchema,
+  repositoryListResponseSchema,
+} from './repository-schemas';
 import type { analysisResponseSchema, analyzeAcceptedSchema, graphResponseSchema } from './schemas';
 
 /**
@@ -11,6 +14,8 @@ export type AnalysisPayload = z.infer<typeof analysisResponseSchema>['data'];
 export type AnalyzeAcceptedPayload = z.infer<typeof analyzeAcceptedSchema>['data'];
 export type AnalysisResponseBody = z.infer<typeof analysisResponseSchema>;
 export type AnalyzeAcceptedBody = z.infer<typeof analyzeAcceptedSchema>;
+export type RepositoryDetailBody = z.infer<typeof repositoryDetailResponseSchema>;
+export type RepositoryDetailPayload = RepositoryDetailBody['data'];
 export type RepositoryListBody = z.infer<typeof repositoryListResponseSchema>;
 export type RepositoryListPayload = RepositoryListBody['data'];
 export type GraphBody = z.infer<typeof graphResponseSchema>;

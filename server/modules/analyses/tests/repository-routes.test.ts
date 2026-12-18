@@ -4,7 +4,11 @@ import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createDatabase, type Database, runMigrations } from '@server/db';
 import { createLogger } from '@server/lib/logger';
-import { type AnalysisService, createAnalysisService } from '@server/modules/analyses';
+import {
+  ANALYZER_VERSION,
+  type AnalysisService,
+  createAnalysisService,
+} from '@server/modules/analyses';
 import { createRepositoryService } from '@server/modules/repositories';
 import {
   captureLogs,
@@ -275,6 +279,28 @@ describe('GET /repositories', () => {
     expect(body.data[0]?.latestAnalysis.completedAt).toBe(latest.toISOString());
   }, 30_000);
 
+  it('prefers the default-branch analysis over newer branch runs to match saved=latest', async () => {
+    const olderMain = new Date('2026-04-04T00:00:00.000Z');
+    const newerBranch = new Date('2026-05-05T00:00:00.000Z');
+    const seeded = await seedRepository('mock', 'gitg', [
+      { status: 'completed', ref: 'main', completedAt: olderMain, commitSha: '1'.repeat(40) },
+      { status: 'completed', ref: 'develop', completedAt: newerBranch, commitSha: '2'.repeat(40) },
+    ]);
+
+    const response = await listRepositories();
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as ListBody;
+    expect(body.data[0]?.latestAnalysis.id).toBe(seeded.analysisIds[0] ?? '');
+    expect(body.data[0]?.latestAnalysis.ref).toBe('main');
+
+    const detailResponse = await app.handle(request('/api/v1/repositories/mock/gitg?saved=latest'));
+    expect(detailResponse.status).toBe(200);
+    const detail = (await detailResponse.json()) as {
+      data: { latestAnalysis: { id: string } | null };
+    };
+    expect(detail.data.latestAnalysis?.id).toBe(seeded.analysisIds[0] ?? '');
+  }, 30_000);
+
   it('never lists an analysis from a private scope, even after the repository turns public', async () => {
     const hmacScope = 'deadbeef-private-scope';
     await seedRepository('leaked', 'only-private', [
@@ -453,7 +479,78 @@ describe('GET /repositories/:owner/:repo', () => {
     expect(body.data.latestAnalysis?.commitSha).toBe(String(main.commitSha));
     expect(body.data.latestAnalysis?.ref).toBe('main');
     expect(typeof body.data.latestAnalysis?.completedAt).toBe('string');
+
+    for (const [saved, id] of [
+      ['latest', mainId],
+      [String(main.commitSha).slice(0, 7), mainId],
+      [String(develop.commitSha), developId],
+      ['f00bad1234567', null],
+    ] as const) {
+      const response = await app.handle(request(`/api/v1/repositories/mock/gitg?saved=${saved}`));
+      expect(response.status).toBe(200);
+      const detail = (await response.json()) as { data: { latestAnalysis: { id: string } | null } };
+      expect(detail.data.latestAnalysis?.id ?? null).toBe(id);
+    }
+    const invalid = await app.handle(request('/api/v1/repositories/mock/gitg?saved=not-a-sha'));
+    expect(invalid.status).toBe(400);
   }, 60_000);
+
+  it('falls back to the newest saved revision with saved=latest when default branch has none', async () => {
+    const developId = await analyze('mock/gitg', 'develop');
+    await waitForAnalysisCompletion(app, developId);
+
+    const defaultDetail = await app.handle(request('/api/v1/repositories/mock/gitg'));
+    expect(defaultDetail.status).toBe(200);
+    expect(
+      ((await defaultDetail.json()) as { data: { latestAnalysis: unknown } }).data.latestAnalysis,
+    ).toBeNull();
+
+    const savedDetail = await app.handle(request('/api/v1/repositories/mock/gitg?saved=latest'));
+    expect(savedDetail.status).toBe(200);
+    expect(
+      ((await savedDetail.json()) as { data: { latestAnalysis: { id: string } | null } }).data
+        .latestAnalysis?.id,
+    ).toBe(developId);
+  }, 60_000);
+
+  it('returns 409 on ambiguous saved SHA prefixes and ignores older analyzer versions', async () => {
+    const seeded = await seedRepository('mock', 'gitg', [
+      {
+        status: 'completed',
+        completedAt: new Date(Date.UTC(2026, 0, 1)),
+        commitSha: 'deadbee1'.padEnd(40, '0'),
+      },
+      {
+        status: 'completed',
+        completedAt: new Date(Date.UTC(2026, 0, 2)),
+        commitSha: 'deadbee2'.padEnd(40, '0'),
+      },
+    ]);
+    await database.pool.query(
+      `INSERT INTO analyses
+         (repository_id, commit_sha, ref, scope, analyzer_version, status, stage, progress, completed_at)
+       VALUES ($1, $2, 'main', 'public', $3, 'completed', 'analysis.completed', 100, $4)`,
+      [
+        seeded.repositoryId,
+        'cafe0001'.padEnd(40, '0'),
+        ANALYZER_VERSION - 1,
+        new Date(Date.UTC(2026, 0, 3)),
+      ],
+    );
+
+    const conflict = await app.handle(request('/api/v1/repositories/mock/gitg?saved=deadbee'));
+    expect(conflict.status).toBe(409);
+    expect(conflict.headers.get('content-type')).toBe('application/problem+json');
+    const conflictBody = (await conflict.json()) as { type: string; status: number };
+    expect(conflictBody.status).toBe(409);
+    expect(conflictBody.type).toContain('commit-prefix-ambiguous');
+
+    const staleVersion = await app.handle(request('/api/v1/repositories/mock/gitg?saved=cafe000'));
+    expect(staleVersion.status).toBe(200);
+    expect(
+      ((await staleVersion.json()) as { data: { latestAnalysis: unknown } }).data.latestAnalysis,
+    ).toBeNull();
+  }, 30_000);
 
   it('returns 404 REPO_NOT_FOUND for an unknown repository', async () => {
     const response = await app.handle(request('/api/v1/repositories/acme/missing'));
@@ -464,6 +561,24 @@ describe('GET /repositories/:owner/:repo', () => {
     expect(body.status).toBe(404);
     expect(body.type).toContain('repository-not-found');
     expect(body.title).toBe('Repository Not Found');
+  }, 30_000);
+
+  it('clears a stale private flag when GitHub now reports the repository as public', async () => {
+    await seedRepository(
+      'mock',
+      'gitg',
+      [{ status: 'completed', completedAt: new Date('2026-04-04T00:00:00.000Z') }],
+      { private: true },
+    );
+
+    const beforeList = (await (await listRepositories()).json()) as ListBody;
+    expect(beforeList.data).toHaveLength(0);
+
+    const detail = await app.handle(request('/api/v1/repositories/mock/gitg'));
+    expect(detail.status).toBe(200);
+
+    const afterList = (await (await listRepositories()).json()) as ListBody;
+    expect(afterList.data.map((item) => `${item.owner}/${item.name}`)).toEqual(['mock/gitg']);
   }, 30_000);
 });
 
@@ -485,6 +600,7 @@ describe('OpenAPI', () => {
     expect(detailOperation).toBeDefined();
     expect(detailOperation?.responses).toHaveProperty('200');
     expect(detailOperation?.responses).toHaveProperty('404');
+    expect(detailOperation?.responses).toHaveProperty('409');
 
     const notFound = detailOperation?.responses['404'] as
       | { content?: Record<string, unknown> }

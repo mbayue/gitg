@@ -357,7 +357,7 @@ test.describe('ask rail', () => {
     await page.getByLabel('Ask a question about this analysis').fill('Is Ask unavailable?');
     await page.getByRole('button', { name: 'Ask' }).click();
     await expect(rail(page).getByRole('alert')).toContainText(
-      'Ask is not available on this server right now. The rest of the summary still works.',
+      'Ask is not available on this server right now. You can keep exploring the graph.',
     );
 
     await starters(page)

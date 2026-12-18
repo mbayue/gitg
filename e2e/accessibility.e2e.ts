@@ -118,7 +118,7 @@ test.describe('keyboard and focus', () => {
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
 
     const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('← New analysis');
+    expect(names(focused)).toContain('gitg — New analysis');
     expect(names(focused)).toContain('Copy link');
     expectAllIndicated(focused);
   });
@@ -162,7 +162,7 @@ test.describe('keyboard and focus', () => {
     await expect(page.locator('[data-graph-nodes]')).toBeVisible();
 
     const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('← New analysis');
+    expect(names(focused)).toContain('gitg — New analysis');
     expect(names(focused).join(' | ')).toContain('Search files, packages and folders');
     expectAllIndicated(focused);
   });

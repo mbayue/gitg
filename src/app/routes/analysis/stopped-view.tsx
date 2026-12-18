@@ -39,6 +39,7 @@ export function StoppedView({
       await navigate({
         to: '/analyses/$analysisId',
         params: { analysisId: outcome.analysisId },
+        state: { afterAnalysis: 'commit' },
       });
     } catch (error) {
       setMessage(startFailure(error).message);

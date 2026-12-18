@@ -82,6 +82,8 @@ function fakeAnalysisService(start: () => Promise<void>): AnalysisService {
     getGraphDigestFacts: unreachable,
     listRepositories: unreachable,
     getRepositoryDetail: unreachable,
+    getPublicRepositorySeo: unreachable,
+    listPublicRepositoriesForSitemap: unreachable,
     runCleanup: unreachable,
     activeEventSubscribers: () => 0,
     subscribeEvents: async function* () {

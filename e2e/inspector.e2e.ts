@@ -106,6 +106,25 @@ function expectedCommunity(graph: FixtureGraph, key: string): string[] | null {
     .sort();
 }
 
+function expectedConnectionCounts(
+  graph: FixtureGraph,
+  key: string,
+): { readonly incoming: number; readonly outgoing: number } {
+  const known = new Set(graph.nodes.map((node) => node.key));
+  const incoming = new Set<string>();
+  const outgoing = new Set<string>();
+  for (const edge of graph.edges) {
+    if (edge.attributes.type === 'contains') continue;
+    if (edge.target === key && known.has(edge.source)) {
+      incoming.add(`${edge.source}:${edge.attributes.type}`);
+    }
+    if (edge.source === key && known.has(edge.target)) {
+      outgoing.add(`${edge.target}:${edge.attributes.type}`);
+    }
+  }
+  return { incoming: incoming.size, outgoing: outgoing.size };
+}
+
 /** Viewport position of the largest file node, via the mounted Sigma instance. */
 async function largestFileNodePosition(
   page: Page,
@@ -120,7 +139,7 @@ async function largestFileNodePosition(
             nodes: () => string[];
             getNodeAttribute: (key: string, attr: string) => unknown;
           };
-          getNodeDisplayData: (key: string) => { size?: number } | undefined;
+          getNodeDisplayData: (key: string) => { size?: number; visibility?: string } | undefined;
           graphToViewport: (point: { x: number; y: number }) => { x: number; y: number };
         }
       | undefined;
@@ -132,7 +151,9 @@ async function largestFileNodePosition(
     let fallback: { key: string; x: number; y: number; size: number } | null = null;
     for (const key of display.nodes()) {
       if (display.getNodeAttribute(key, 'kind') !== 'file') continue;
-      const size = sigma.getNodeDisplayData(key)?.size ?? 0;
+      const displayData = sigma.getNodeDisplayData(key);
+      if (displayData === undefined || displayData.visibility === 'hidden') continue;
+      const size = displayData.size ?? 0;
       const point = sigma.graphToViewport({
         x: Number(display.getNodeAttribute(key, 'x')),
         y: Number(display.getNodeAttribute(key, 'y')),
@@ -227,8 +248,13 @@ test.describe('node inspector', () => {
     }
     await expect(inspector.getByRole('button', { name: 'Trace blast radius' })).toBeVisible();
     await expect(inspector.getByRole('button', { name: 'Who depends on this?' })).toBeVisible();
-    await expect(inspector.getByText(/Incoming \(\d+\)/)).toBeVisible();
-    await expect(inspector.getByText(/Outgoing \(\d+\)/)).toBeVisible();
+    const counts = expectedConnectionCounts(graph, selectedKey);
+    await expect(
+      inspector.getByRole('heading', { name: new RegExp(`^Imported by\\s*${counts.incoming}$`) }),
+    ).toBeVisible();
+    await expect(
+      inspector.getByRole('heading', { name: new RegExp(`^Imports\\s*${counts.outgoing}$`) }),
+    ).toBeVisible();
     expect(askPosts).toBe(0);
 
     // Click a neighbor in a connection list: selection switches, still zero Ask.
@@ -248,8 +274,12 @@ test.describe('node inspector', () => {
       const neighborKey = outgoingEdge !== undefined ? neighborEdge.target : neighborEdge.source;
       const neighbor = mustNode(graph, neighborKey);
       await inspector
-        .locator('button')
-        .filter({ hasText: neighbor.attributes.path })
+        .getByRole('button')
+        .and(
+          inspector.getByTitle(neighbor.attributes.path || neighbor.attributes.label, {
+            exact: true,
+          }),
+        )
         .first()
         .click();
       await expect(page.locator('[data-graph-nodes]')).toHaveAttribute(

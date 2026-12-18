@@ -172,13 +172,14 @@ test('captures graph workspace screens and measurements', async ({ page, request
     // Inspector via search-and-jump to App.tsx.
     await capture(theme, 'inspector', async () => {
       await page.getByLabel('Search files, packages and folders').fill('App.tsx');
-      await page.getByRole('button', { name: /Fly to App\.tsx/ }).click();
+      await page.getByRole('option', { name: /Fly to App\.tsx/ }).click();
       await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-selected-node', /.+/);
       await expect(page.getByRole('region', { name: 'Node inspector' })).toBeVisible();
     });
 
     await capture(theme, 'complexity-legend', async () => {
       await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Filters' }).click();
       await page.getByRole('button', { name: 'Color by complexity' }).click();
       await page.getByRole('button', { name: 'Size by complexity' }).click();
       await page.getByRole('button', { name: 'Legend' }).click();
@@ -187,8 +188,12 @@ test('captures graph workspace screens and measurements', async ({ page, request
 
     // Ask table answer (fixed starter, zero model calls).
     await capture(theme, 'ask-table', async () => {
-      if (project === 'mobile') {
-        await page.getByRole('button', { name: 'Expand panel' }).click();
+      await page.getByRole('tab', { name: 'Ask' }).click();
+      if (testInfo.project.use.isMobile) {
+        await expect(page.getByRole('region', { name: 'Workspace sheet' })).toHaveAttribute(
+          'data-sheet-detent',
+          'expanded',
+        );
       }
       await page.getByRole('button', { name: 'Which files are the most connected?' }).click();
       await expect(
