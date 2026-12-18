@@ -25,6 +25,14 @@ function ShellFrame(): ReactNode {
   return (
     <>
       {mode !== 'workbench' && <SkyCanvas />}
+      {mode === 'sky' && (
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[var(--radius-sm)] focus:border focus:border-[var(--card-line)] focus:bg-[var(--card-solid)] focus:px-3.5 focus:py-2.5 focus:text-sm focus:font-medium focus:text-[var(--card-ink)] focus:shadow-[var(--shadow)]"
+        >
+          Skip to content
+        </a>
+      )}
       {mode === 'sky' && <SiteHeader />}
       <Outlet />
     </>

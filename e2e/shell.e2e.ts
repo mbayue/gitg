@@ -15,6 +15,33 @@ test.describe('app shell', () => {
     await expect(page.getByRole('link', { name: 'gitg home' })).toBeVisible();
   });
 
+  test('provides a first-focusable skip link to main content', async ({ page }) => {
+    await page.goto('/');
+
+    await page.keyboard.press('Tab');
+    const skip = page.getByRole('link', { name: 'Skip to content' });
+    await expect(skip).toBeFocused();
+    const box = await skip.boundingBox();
+    expect(box).not.toBeNull();
+    expect((box?.width ?? 0) > 10 && (box?.height ?? 0) > 10).toBe(true);
+
+    await page.keyboard.press('Enter');
+    await expect(page.locator('main#main')).toBeFocused();
+  });
+
+  test('syncs the theme-color meta tag across theme toggles and reloads', async ({ page }) => {
+    await page.goto('/');
+
+    const themeColor = page.locator('head meta[name="theme-color"]');
+    await expect(themeColor).toHaveAttribute('content', '#e9f4ee');
+
+    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    await expect(themeColor).toHaveAttribute('content', '#040d14');
+
+    await page.reload();
+    await expect(themeColor).toHaveAttribute('content', '#040d14');
+  });
+
   test('toggles the theme and remembers the choice across a reload', async ({ page }) => {
     await page.goto('/');
 
