@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
 import {
   type RepositoryAddress,
   repositoryLocation,
@@ -94,11 +95,15 @@ export function AnalysisResult({
   activeView,
   address,
   afterAnalysis,
+  repositoryPrivate,
+  repositoryDescription,
 }: {
   analysisId: string;
   activeView: WorkspaceView;
   address?: RepositoryAddress;
   afterAnalysis?: 'latest' | 'commit' | undefined;
+  repositoryPrivate?: boolean;
+  repositoryDescription?: string | null;
 }): ReactNode {
   const search = useSearch({ strict: false });
   const epoch = useCredentialStore((state) => state.epoch);
@@ -109,6 +114,60 @@ export function AnalysisResult({
     // common failure: unknown, expired or private) would only be repeated.
     retry: false,
   });
+
+  const seo: DocumentSeoInput | null = (() => {
+    if (analysis.isPending) {
+      return {
+        title: 'gitg: repository intelligence',
+        robots: 'noindex, nofollow',
+        canonicalPath: '/',
+      };
+    }
+    if (
+      analysis.isError &&
+      (analysis.data === undefined ||
+        (analysis.error instanceof ApiError && analysis.error.status === 404))
+    ) {
+      return null;
+    }
+    const view = analysis.data.data;
+    const kind = analysisViewKind(view.status);
+    if (kind === 'summary') {
+      const isPrivate = repositoryPrivate === true;
+      const hasAddress = !isPrivate && address !== undefined;
+      const publicDescription =
+        repositoryDescription !== undefined &&
+        repositoryDescription !== null &&
+        repositoryDescription.trim().length > 0
+          ? repositoryDescription
+          : `Explore ${view.repository.fullName}'s dependency graph, packages, and blast-radius traces on gitg.`;
+      return {
+        title: `${view.repository.fullName}${activeView === 'graph' ? ' graph' : ''} — gitg`,
+        description: hasAddress ? publicDescription : null,
+        robots: !hasAddress
+          ? 'noindex, nofollow'
+          : address.sha === undefined
+            ? 'index, follow'
+            : 'noindex, follow',
+        canonicalPath: hasAddress
+          ? `/${view.repository.owner.toLowerCase()}/${view.repository.repo.toLowerCase()}`
+          : '/',
+      };
+    }
+    if (kind === 'failed' || kind === 'cancelled') {
+      return {
+        title: 'Analysis stopped — gitg',
+        robots: 'noindex, nofollow',
+        canonicalPath: '/',
+      };
+    }
+    return {
+      title: `Analyzing ${view.repository.fullName} — gitg`,
+      robots: 'noindex, nofollow',
+      canonicalPath: '/',
+    };
+  })();
+  useDocumentSeo(seo);
 
   if (analysis.isPending) {
     return (

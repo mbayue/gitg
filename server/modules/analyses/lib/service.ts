@@ -96,6 +96,22 @@ export interface RepositoryDetailQuery {
   readonly token?: string;
 }
 
+/** Public cached metadata used by SEO head injection; never touches private repos or GitHub APIs. */
+export interface PublicRepositorySeo {
+  readonly owner: string;
+  readonly repo: string;
+  readonly description: string | null;
+  readonly language: string | null;
+  readonly completedAt: string;
+}
+
+/** Public repository entry included in `/sitemap.xml`. */
+export interface SitemapRepositoryEntry {
+  readonly owner: string;
+  readonly repo: string;
+  readonly completedAt: string;
+}
+
 /** Counts reported by one cleanup pass. */
 export interface CleanupResult {
   readonly expiredPrivateAnalyses: number;
@@ -168,6 +184,10 @@ export interface AnalysisService {
   getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphFacts>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
   getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView>;
+  /** Reads DB-cached public metadata for one repository without calling GitHub. */
+  getPublicRepositorySeo(owner: string, repo: string): Promise<PublicRepositorySeo | null>;
+  /** Lists newest completed public repositories for `/sitemap.xml`. */
+  listPublicRepositoriesForSitemap(limit?: number): Promise<readonly SitemapRepositoryEntry[]>;
   /** Deletes expired private analyses, prunes old public ones, and sweeps stored jobs. */
   runCleanup(): Promise<CleanupResult>;
   /** Validates scope, then streams one analysis's stage events (SSE route). */
@@ -371,6 +391,14 @@ interface RepositoryListRow extends Record<string, unknown> {
   readonly ref: string;
   readonly commit_sha: string;
   /** ISO-8601 UTC, formatted by Postgres because raw `execute` yields text timestamps. */
+  readonly completed_at: string;
+}
+
+interface PublicRepositorySeoRow extends Record<string, unknown> {
+  readonly owner: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly language: string | null;
   readonly completed_at: string;
 }
 
@@ -1046,6 +1074,76 @@ class AnalysisServiceImpl implements AnalysisService {
       repository: resolution.repository,
       latestAnalysis: match === undefined ? null : toAnalysisSummary(match),
     };
+  }
+
+  async getPublicRepositorySeo(owner: string, repo: string): Promise<PublicRepositorySeo | null> {
+    const normalizedOwner = owner.toLowerCase();
+    const normalizedRepo = repo.toLowerCase();
+    const now = new Date(this.#now());
+
+    const result = await this.#database.db.execute<PublicRepositorySeoRow>(sql`
+      SELECT
+        r.owner,
+        r.name,
+        r.metadata->>'description' AS description,
+        r.metadata->>'language' AS language,
+        ${COMPLETED_AT_ISO_SQL} AS completed_at
+      FROM analyses a
+      INNER JOIN repositories r ON r.id = a.repository_id
+      WHERE r.owner = ${normalizedOwner}
+        AND r.name = ${normalizedRepo}
+        AND r.private = FALSE
+        AND a.scope = ${PUBLIC_SCOPE}
+        AND a.status = 'completed'
+        AND a.completed_at IS NOT NULL
+        AND (a.expires_at IS NULL OR a.expires_at > ${now})
+      ORDER BY a.completed_at DESC, a.id DESC
+      LIMIT 1
+    `);
+
+    const row = result.rows[0];
+    if (row === undefined) return null;
+    return {
+      owner: row.owner,
+      repo: row.name,
+      description: row.description,
+      language: row.language,
+      completedAt: row.completed_at,
+    };
+  }
+
+  async listPublicRepositoriesForSitemap(limit = 500): Promise<readonly SitemapRepositoryEntry[]> {
+    const cappedLimit = Math.max(1, Math.min(Math.trunc(limit), 5_000));
+    const now = new Date(this.#now());
+
+    const result = await this.#database.db.execute<PublicRepositorySeoRow>(sql`
+      SELECT
+        r.owner,
+        r.name,
+        ${COMPLETED_AT_ISO_SQL} AS completed_at
+      FROM (
+        SELECT DISTINCT ON (repository_id)
+          id,
+          repository_id,
+          completed_at
+        FROM analyses
+        WHERE status = 'completed'
+          AND completed_at IS NOT NULL
+          AND scope = ${PUBLIC_SCOPE}
+          AND (expires_at IS NULL OR expires_at > ${now})
+        ORDER BY repository_id, completed_at DESC, id DESC
+      ) a
+      INNER JOIN repositories r ON r.id = a.repository_id
+      WHERE r.private = FALSE
+      ORDER BY date_trunc('milliseconds', a.completed_at) DESC, a.id DESC
+      LIMIT ${cappedLimit}
+    `);
+
+    return result.rows.map((row) => ({
+      owner: row.owner,
+      repo: row.name,
+      completedAt: row.completed_at,
+    }));
   }
 
   async runCleanup(): Promise<CleanupResult> {

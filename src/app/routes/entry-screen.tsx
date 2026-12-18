@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { useDocumentSeo } from '@/app/use-document-seo';
 import { Button } from '@/components/ui/button';
 import {
   type StartFailure,
@@ -63,6 +64,11 @@ function failureMessageFor(failure: StartFailure, retryRemaining: number): strin
 }
 
 export function EntryScreen(): ReactNode {
+  useDocumentSeo({
+    title: 'gitg: repository intelligence',
+    robots: 'index, follow',
+    canonicalPath: '/',
+  });
   const search = useSearch({ from: '/' });
   const navigate = useNavigate();
   // Search parameters only seed the fields; they never start anything.

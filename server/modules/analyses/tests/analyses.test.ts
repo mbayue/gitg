@@ -579,6 +579,8 @@ describe('GET /analyses/:id and OpenAPI', () => {
       getGraphDigestFacts: unreachable,
       listRepositories: unreachable,
       getRepositoryDetail: unreachable,
+      getPublicRepositorySeo: unreachable,
+      listPublicRepositoriesForSitemap: unreachable,
       runCleanup: unreachable,
       activeEventSubscribers: () => 0,
       subscribeEvents: async function* () {

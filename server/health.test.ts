@@ -182,9 +182,27 @@ describe('OpenAPI documentation', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/html');
+    expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
 
     const html = await response.text();
     expect(html.toLowerCase()).toContain('scalar');
+  });
+
+  it('marks /api routes with X-Robots-Tag: noindex, nofollow and keeps /sitemap.xml out of OpenAPI', async () => {
+    const env = parseEnv(BASE_ENV);
+    const app = createApp({ env, logger, checkHealth: healthy });
+
+    const api = await app.handle(new Request('http://localhost/api/v1/health'));
+    expect(api.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+
+    const spec = await app.handle(new Request('http://localhost/openapi/json'));
+    const document = (await spec.json()) as { paths: Record<string, unknown> };
+    expect(Object.keys(document.paths)).not.toContain('/sitemap.xml');
+
+    const sitemap = await app.handle(new Request('http://localhost/sitemap.xml'));
+    expect(sitemap.status).toBe(200);
+    expect(sitemap.headers.get('content-type')).toBe('application/xml; charset=utf-8');
+    expect(sitemap.headers.get('x-robots-tag')).toBeNull();
   });
 });
 

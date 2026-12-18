@@ -7,6 +7,7 @@ import type { Env } from '@server/config/env';
 import type { DatabaseHealth } from '@server/db';
 import { success } from '@server/lib/http/envelope';
 import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
+import { sitemapPlugin } from '@server/lib/http/sitemap';
 import { spaFallback } from '@server/lib/http/spa-fallback';
 import {
   createRateLimiter,
@@ -271,12 +272,30 @@ export function createApp(deps: AppDependencies) {
         mapJsonSchema: { zod: z.toJSONSchema },
         exclude: {
           staticFile: true,
-          paths: ['/openapi', '/openapi/json'],
+          paths: ['/openapi', '/openapi/json', '/sitemap.xml'],
         },
       }),
     )
+    .use(
+      sitemapPlugin({
+        listPublicRepositories:
+          analysisService === undefined
+            ? undefined
+            : () => analysisService.listPublicRepositoriesForSitemap(),
+      }),
+    )
     .use(staticRoutes)
-    .use(spaFallback({ indexPath: join(staticDir, 'index.html') }));
+    .use(
+      spaFallback({
+        indexPath: join(staticDir, 'index.html'),
+        seo: {
+          resolvePublicRepository:
+            analysisService === undefined
+              ? undefined
+              : (owner, repo) => analysisService.getPublicRepositorySeo(owner, repo),
+        },
+      }),
+    );
 
   return app;
 }

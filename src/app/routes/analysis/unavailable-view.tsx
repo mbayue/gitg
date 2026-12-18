@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { useDocumentSeo } from '@/app/use-document-seo';
 import { Button } from '@/components/ui/button';
 import { ApiError, problemKind } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
@@ -25,6 +26,11 @@ export function UnavailableView({
 }): ReactNode {
   const queryClient = useQueryClient();
   const setToken = useCredentialStore((state) => state.setToken);
+  useDocumentSeo({
+    title: 'Unavailable — gitg',
+    robots: 'noindex, nofollow',
+    canonicalPath: '/',
+  });
   useSkyLift(DEFAULT_SKY_LIFT);
   const [value, setValue] = useState('');
   const ambiguous =

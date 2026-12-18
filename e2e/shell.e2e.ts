@@ -86,6 +86,127 @@ test.describe('app shell', () => {
     );
     expect(overflow).toBeLessThanOrEqual(0);
   });
+
+  test('serves the SVG, ICO, and Apple touch favicons', async ({ page, request }) => {
+    await page.goto('/');
+
+    await expect(
+      page.locator('head link[rel="icon"][href="/favicon.ico"][sizes="48x48"]'),
+    ).toBeAttached();
+    await expect(
+      page.locator('head link[rel="icon"][href="/favicon.svg"][type="image/svg+xml"]'),
+    ).toBeAttached();
+    await expect(
+      page.locator('head link[rel="apple-touch-icon"][href="/apple-touch-icon.png"]'),
+    ).toBeAttached();
+    await expect(
+      page.locator('head link[rel="manifest"][href="/site.webmanifest"]'),
+    ).toBeAttached();
+
+    const svgResponse = await request.get('/favicon.svg');
+    expect(svgResponse.status()).toBe(200);
+    expect(svgResponse.headers()['content-type']).toContain('image/svg+xml');
+    expect(await svgResponse.text()).toContain('<svg');
+
+    const icoResponse = await request.get('/favicon.ico');
+    expect(icoResponse.status()).toBe(200);
+    const icoBytes = await icoResponse.body();
+    expect(Array.from(icoBytes.subarray(0, 4))).toEqual([0x00, 0x00, 0x01, 0x00]);
+
+    const pngResponse = await request.get('/apple-touch-icon.png');
+    expect(pngResponse.status()).toBe(200);
+    expect(pngResponse.headers()['content-type']).toContain('image/png');
+    const pngBytes = await pngResponse.body();
+    expect(Array.from(pngBytes.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const icon192Response = await request.get('/icon-192.png');
+    expect(icon192Response.status()).toBe(200);
+    expect(icon192Response.headers()['content-type']).toContain('image/png');
+    const icon192Bytes = await icon192Response.body();
+    expect(Array.from(icon192Bytes.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const manifestResponse = await request.get('/site.webmanifest');
+    expect(manifestResponse.status()).toBe(200);
+    const manifest = (await manifestResponse.json()) as {
+      name?: string;
+      icons?: unknown[];
+    };
+    expect(manifest.name).toBe('gitg');
+    expect((manifest.icons ?? []).length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('publishes SEO meta, robots.txt, og-image, sitemap, and per-route head metadata', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/');
+
+    await expect(page.locator('head meta[name="description"]')).toHaveAttribute(
+      'content',
+      /dependency graph/i,
+    );
+    await expect(page.locator('head meta[property="og:title"]')).toHaveAttribute('content', /gitg/);
+    await expect(page.locator('head meta[property="og:image"]')).toHaveAttribute(
+      'content',
+      'https://gitg.xyz/og-image.png',
+    );
+    await expect(page.locator('head meta[name="twitter:card"]')).toHaveAttribute(
+      'content',
+      'summary_large_image',
+    );
+    await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://gitg.xyz/',
+    );
+    const ldJson = await page.locator('head script[type="application/ld+json"]').textContent();
+    expect(ldJson).toContain('"WebApplication"');
+
+    const robotsResponse = await request.get('/robots.txt');
+    expect(robotsResponse.status()).toBe(200);
+    const robotsText = await robotsResponse.text();
+    expect(robotsText).toContain('Disallow: /api/');
+    expect(robotsText).toContain('Disallow: /analyses/');
+    expect(robotsText).toContain('Sitemap: https://gitg.xyz/sitemap.xml');
+
+    const ogResponse = await request.get('/og-image.png');
+    expect(ogResponse.status()).toBe(200);
+    expect(ogResponse.headers()['content-type']).toContain('image/png');
+    const ogBytes = await ogResponse.body();
+    expect(Array.from(ogBytes.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    await analyzeMockRepository(request);
+
+    const sitemapResponse = await request.get('/sitemap.xml');
+    expect(sitemapResponse.status()).toBe(200);
+    expect(sitemapResponse.headers()['content-type']).toContain('application/xml');
+    const sitemapXml = await sitemapResponse.text();
+    expect(sitemapXml).toContain('<loc>https://gitg.xyz/</loc>');
+    expect(sitemapXml).toContain('<loc>https://gitg.xyz/mock/gitg</loc>');
+
+    // Raw HTML for crawlers has server-injected repo metadata without executing JS.
+    const rawHtmlResponse = await request.get('/mock/gitg', {
+      headers: { accept: 'text/html' },
+    });
+    expect(rawHtmlResponse.status()).toBe(200);
+    const rawHtml = await rawHtmlResponse.text();
+    expect(rawHtml).toContain('<title>mock/gitg — gitg</title>');
+    expect(rawHtml).toContain('<meta property="og:title" content="mock/gitg — gitg" />');
+    expect(rawHtml).toContain('<link rel="canonical" href="https://gitg.xyz/mock/gitg" />');
+
+    await page.goto('/mock/gitg/graph');
+    await expect(page).toHaveTitle('mock/gitg graph — gitg');
+    await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://gitg.xyz/mock/gitg',
+    );
+
+    await page.goto('/definitely-not-a-page');
+    await expect(page).toHaveTitle('Page not found — gitg');
+    await expect(page.locator('head meta[name="robots"]')).toHaveAttribute(
+      'content',
+      'noindex, nofollow',
+    );
+  });
 });
 
 test.describe('theme source of truth', () => {

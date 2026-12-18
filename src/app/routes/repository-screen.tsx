@@ -3,6 +3,7 @@ import { Link, useMatch, useNavigate, useParams, useSearch } from '@tanstack/rea
 import { type ReactNode, useMemo, useState } from 'react';
 import type { RepositoryDetail } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
+import { useDocumentSeo } from '@/app/use-document-seo';
 import type { RepositoryAddress } from '@/app/workspace-search';
 import { Button } from '@/components/ui/button';
 import { startFailure, useStartAnalysis } from '@/modules/analysis';
@@ -70,6 +71,8 @@ function RepositoryLookup({
         analysisId={latestAnalysis.id}
         activeView={graph ? 'graph' : 'summary'}
         address={address}
+        repositoryPrivate={repository.private}
+        repositoryDescription={repository.description}
       />
     );
   return (
@@ -96,6 +99,19 @@ function NewRepository({
   const search = useSearch({ from: '/$owner/$repo' });
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const isAuthUnavailable = error instanceof ApiError && [401, 403].includes(error.status);
+  useDocumentSeo(
+    isAuthUnavailable
+      ? null
+      : {
+          title: `${repository.fullName} — gitg`,
+          description: repository.private ? null : repository.description,
+          robots: repository.private ? 'noindex, nofollow' : 'noindex, follow',
+          canonicalPath: repository.private
+            ? '/'
+            : `/${address.owner.toLowerCase()}/${address.repo.toLowerCase()}`,
+        },
+  );
   async function analyze(): Promise<void> {
     if (pending) return;
     setPending(true);

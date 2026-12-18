@@ -3,13 +3,30 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Elysia } from 'elysia';
-import { spaFallback } from './spa-fallback';
+import { applyDocumentSeo, resolveDocumentSeo, spaFallback } from './spa-fallback';
 
-function appWithIndex(): Elysia {
+const FULL_TEMPLATE = [
+  '<!doctype html><html><head>',
+  '<meta name="description" content="old" />',
+  '<meta name="robots" content="index, follow" />',
+  '<link rel="canonical" href="https://gitg.xyz/" />',
+  '<meta property="og:title" content="old" />',
+  '<meta property="og:description" content="old" />',
+  '<meta property="og:url" content="https://gitg.xyz/" />',
+  '<meta name="twitter:title" content="old" />',
+  '<meta name="twitter:description" content="old" />',
+  '<title>gitg</title>',
+  '</head><body></body></html>',
+].join('');
+
+function appWithIndex(
+  template = '<!doctype html><title>gitg</title>',
+  seo?: Parameters<typeof spaFallback>[0]['seo'],
+): Elysia {
   const dir = mkdtempSync(join(tmpdir(), 'gitg-spa-'));
   const indexPath = join(dir, 'index.html');
-  writeFileSync(indexPath, '<!doctype html><title>gitg</title>');
-  return new Elysia().use(spaFallback({ indexPath }));
+  writeFileSync(indexPath, template);
+  return new Elysia().use(spaFallback({ indexPath, seo }));
 }
 
 describe('spa fallback', () => {
@@ -17,7 +34,7 @@ describe('spa fallback', () => {
     const response = await appWithIndex().handle(new Request('http://localhost/analyses/abc'));
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/html');
-    expect(await response.text()).toContain('<title>gitg</title>');
+    expect(await response.text()).toContain('<title>gitg');
   });
 
   it('answers a missing file with a 404 for a plain request', async () => {
@@ -30,7 +47,7 @@ describe('spa fallback', () => {
       new Request('http://localhost/anything.with.dot', { headers: { accept: 'text/html' } }),
     );
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain('<title>gitg</title>');
+    expect(await response.text()).toContain('<title>');
   });
 
   it('never answers an API path', async () => {
@@ -38,5 +55,81 @@ describe('spa fallback', () => {
       new Request('http://localhost/api/v1/nope', { headers: { accept: 'text/html' } }),
     );
     expect(response.status).toBe(404);
+  });
+
+  it('escapes HTML entities safely in applyDocumentSeo', () => {
+    const rendered = applyDocumentSeo(FULL_TEMPLATE, {
+      title: 'acme/app <script>"$&" & more — gitg',
+      description: 'Fast "graph" & <AST> tool ($1) for repos',
+      robots: 'index, follow',
+      canonicalUrl: 'https://gitg.xyz/acme/app?a=1&b="2"',
+    });
+
+    expect(rendered).toContain(
+      '<title>acme/app &lt;script&gt;&quot;$&amp;&quot; &amp; more — gitg</title>',
+    );
+    expect(rendered).toContain(
+      '<meta name="description" content="Fast &quot;graph&quot; &amp; &lt;AST&gt; tool ($1) for repos" />',
+    );
+    expect(rendered).toContain(
+      '<link rel="canonical" href="https://gitg.xyz/acme/app?a=1&amp;b=&quot;2&quot;" />',
+    );
+    expect(rendered).not.toContain('<script>');
+  });
+
+  it('resolves public cached repository summary, graph, and commit routes without leaking private misses', async () => {
+    const resolvePublicRepository = async (owner: string, repo: string) => {
+      if (owner === 'Acme' && repo === 'Web') {
+        return { owner: 'acme', repo: 'web', description: 'Dependency explorer & graph tool' };
+      }
+      return null;
+    };
+
+    const summary = await resolveDocumentSeo('/Acme/Web', { resolvePublicRepository });
+    expect(summary).toEqual({
+      title: 'acme/web — gitg',
+      description: 'Dependency explorer & graph tool',
+      robots: 'index, follow',
+      canonicalUrl: 'https://gitg.xyz/acme/web',
+    });
+
+    const graph = await resolveDocumentSeo('/Acme/Web/graph', { resolvePublicRepository });
+    expect(graph.title).toBe('acme/web graph — gitg');
+    expect(graph.robots).toBe('index, follow');
+    expect(graph.canonicalUrl).toBe('https://gitg.xyz/acme/web');
+
+    const commit = await resolveDocumentSeo('/Acme/Web/commit/abcdef1/graph', {
+      resolvePublicRepository,
+    });
+    expect(commit.title).toBe('acme/web graph — gitg');
+    expect(commit.robots).toBe('noindex, follow');
+    expect(commit.canonicalUrl).toBe('https://gitg.xyz/acme/web');
+
+    const privateOrMissing = await resolveDocumentSeo('/secret-org/secret-repo', {
+      resolvePublicRepository,
+    });
+    expect(privateOrMissing.robots).toBe('noindex, follow');
+    expect(privateOrMissing.canonicalUrl).toBe('https://gitg.xyz/');
+    expect(JSON.stringify(privateOrMissing)).not.toContain('secret-org');
+    expect(JSON.stringify(privateOrMissing)).not.toContain('secret-repo');
+
+    const errorLookup = await resolveDocumentSeo('/secret-org/exploded', {
+      resolvePublicRepository: async () => {
+        throw new Error('db offline');
+      },
+    });
+    expect(errorLookup.robots).toBe('noindex, follow');
+    expect(errorLookup.canonicalUrl).toBe('https://gitg.xyz/');
+
+    const analysis = await resolveDocumentSeo('/analyses/1234', { resolvePublicRepository });
+    expect(analysis.robots).toBe('noindex, nofollow');
+    expect(analysis.canonicalUrl).toBe('https://gitg.xyz/');
+
+    const unknown = await resolveDocumentSeo('/unknown/nested/extra/route', {
+      resolvePublicRepository,
+    });
+    expect(unknown.title).toBe('Page not found — gitg');
+    expect(unknown.robots).toBe('noindex, nofollow');
+    expect(unknown.canonicalUrl).toBe('https://gitg.xyz/');
   });
 });

@@ -11,7 +11,16 @@ export const SECURITY_HEADERS = {
 } as const;
 
 export function securityHeaders() {
-  return new Elysia({ name: 'security-headers' }).onRequest(({ set }) => {
+  return new Elysia({ name: 'security-headers' }).onRequest(({ request, set }) => {
     Object.assign(set.headers, SECURITY_HEADERS);
+    const { pathname } = new URL(request.url);
+    if (
+      pathname === '/api' ||
+      pathname.startsWith('/api/') ||
+      pathname === '/openapi' ||
+      pathname.startsWith('/openapi/')
+    ) {
+      set.headers['x-robots-tag'] = 'noindex, nofollow';
+    }
   });
 }

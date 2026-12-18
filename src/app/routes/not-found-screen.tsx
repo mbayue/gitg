@@ -1,11 +1,17 @@
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { Card, Screen } from '@/app/screen';
+import { useDocumentSeo } from '@/app/use-document-seo';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 
 /** Any address the app does not own renders the entry screen's shape, not a 404 page. */
 export function NotFoundScreen(): ReactNode {
+  useDocumentSeo({
+    title: 'Page not found — gitg',
+    robots: 'noindex, nofollow',
+    canonicalPath: '/',
+  });
   useSkyLift(DEFAULT_SKY_LIFT);
   return (
     <Screen width="mid" heading="Page not found">
