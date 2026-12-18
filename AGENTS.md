@@ -16,7 +16,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 ## Coding standards & local setup
 
 - **Judgement-call review rules:** [CODING_STANDARDS.md](./CODING_STANDARDS.md)
-- **Local Docker / test DB setup:** [README.md](./README.md) and [.env.example](./.env.example)
+- **Local Docker, Rancher Desktop startup, dev preview & test DB setup:** [README.md](./README.md), [.env.example](./.env.example), and [docs/agents/workflow.md#local-environment-gotchas](./docs/agents/workflow.md#local-environment-gotchas)
 
 ## Stack at a glance
 
