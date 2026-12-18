@@ -82,7 +82,7 @@ test.describe('graph controls', () => {
     await expect(surface).toBeVisible();
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
-      String(expectedVisible(nodes, ['file', 'package'])),
+      String(expectedVisible(nodes, ['file', 'folder'], ['entry', 'source'])),
     );
     await expect(page.getByRole('button', { name: 'Focus selection' })).toBeDisabled();
 
@@ -130,22 +130,22 @@ test.describe('graph controls', () => {
     await page.getByRole('button', { name: 'Focus selection' }).click();
 
     await page.getByRole('button', { name: 'Filters' }).click();
-    // Folders toggle on adds folder nodes; Source then narrows files only.
-    await page.getByRole('button', { name: 'Folders', exact: true }).click();
+    // Packages toggle on adds package nodes; removing Entry narrows files to Source only.
+    await page.getByRole('button', { name: 'Packages', exact: true }).click();
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
-      String(expectedVisible(nodes, ['file', 'package', 'folder'])),
+      String(expectedVisible(nodes, ['file', 'package', 'folder'], ['entry', 'source'])),
     );
-    expect(expectedVisible(nodes, ['file', 'package', 'folder'])).toBeGreaterThan(
-      expectedVisible(nodes, ['file', 'package']),
-    );
-    await page.getByRole('button', { name: 'Source', exact: true }).click();
+    expect(
+      expectedVisible(nodes, ['file', 'package', 'folder'], ['entry', 'source']),
+    ).toBeGreaterThan(expectedVisible(nodes, ['file', 'folder'], ['entry', 'source']));
+    await page.getByRole('button', { name: 'Entry', exact: true }).click();
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
       String(expectedVisible(nodes, ['file', 'package', 'folder'], ['source'])),
     );
 
-    // The Entry file is still in the inspector after narrowing to Source.
+    // Restore Entry via Show in graph, then enable Test + Packages so both kinds= and classes= are dirty before Reset view.
     await page.getByRole('button', { name: 'Filters' }).click();
     await expect(page.getByText('This node is hidden by the current filters.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Focus selection' })).toBeDisabled();
@@ -156,13 +156,18 @@ test.describe('graph controls', () => {
       'data-graph-nodes',
       String(expectedVisible(nodes, ['file', 'package', 'folder'], ['entry', 'source'])),
     );
+    await page.getByRole('button', { name: 'Filters' }).click();
+    await page.getByRole('button', { name: 'Test', exact: true }).click();
+    await expect(page).toHaveURL(/classes=/);
+    await expect(page).toHaveURL(/kinds=/);
+    await page.getByRole('button', { name: 'Filters' }).click();
 
     // Reset clears selection, filters and overlays, then refits.
     await page.getByRole('button', { name: 'Reset view' }).click();
     await expect(surface).toHaveAttribute('data-selected-node', '');
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
-      String(expectedVisible(nodes, ['file', 'package'])),
+      String(expectedVisible(nodes, ['file', 'folder'], ['entry', 'source'])),
     );
     await expect(page).not.toHaveURL(/node=/);
     await expect(page).not.toHaveURL(/kinds=/);
@@ -214,16 +219,20 @@ test.describe('graph controls', () => {
 
     // A shared link restores selection, overlay and kinds on a cold load,
     // and restoring it never fires an Ask request.
-    const shared = `/analyses/${analysis.id}?node=${encodeURIComponent(apiKey)}&colorBy=complexity&kinds=file,package,folder`;
+    const shared = `/analyses/${analysis.id}?node=${encodeURIComponent(apiKey)}&colorBy=complexity&kinds=file,package,folder&classes=source`;
     await page.goto(shared);
     await expect(surface).toBeVisible();
     await expect(surface).toHaveAttribute('data-selected-node', apiKey);
     await page.getByRole('button', { name: 'Filters' }).click();
     await expect(surface).toHaveAttribute(
       'data-graph-nodes',
-      String(expectedVisible(nodes, ['file', 'package', 'folder'])),
+      String(expectedVisible(nodes, ['file', 'package', 'folder'], ['source'])),
     );
     await expect(page.getByRole('button', { name: 'Color by complexity' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByRole('button', { name: 'Packages', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -231,6 +240,38 @@ test.describe('graph controls', () => {
       'aria-pressed',
       'true',
     );
+    await expect(page.getByRole('button', { name: 'Entry', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+
+    await page
+      .getByRole('region', { name: 'Graph filters' })
+      .getByRole('button', { name: 'Reset all' })
+      .click();
+    await expect(page.getByRole('button', { name: 'Packages', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(page.getByRole('button', { name: 'Folders', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByRole('button', { name: 'Entry', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByRole('button', { name: 'Color by complexity' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(surface).toHaveAttribute(
+      'data-graph-nodes',
+      String(expectedVisible(nodes, ['file', 'folder'], ['entry', 'source'])),
+    );
+    await expect(page).not.toHaveURL(/classes=/);
+    await expect(page).not.toHaveURL(/kinds=/);
+    await expect(surface).toHaveAttribute('data-selected-node', apiKey);
     await page.waitForTimeout(500);
     expect(askHits).toEqual([]);
   });

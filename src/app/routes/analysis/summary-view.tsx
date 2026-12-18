@@ -571,7 +571,7 @@ function PackagesTable({
           aria-label={`${rows.length.toLocaleString()} packages`}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
           tabIndex={0}
-          className="max-h-[26rem] overflow-auto overscroll-contain [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]"
+          className="wb-scroll max-h-[26rem] overflow-auto overscroll-contain"
         >
           <table className="w-full border-collapse text-left">
             <thead className="sticky top-0 z-10 bg-[var(--wb-panel)]">
@@ -662,7 +662,7 @@ function DiagnosticsList({
           aria-label={`${rows.length.toLocaleString()} diagnostics`}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
           tabIndex={0}
-          className="max-h-[26rem] overflow-y-auto overscroll-contain border-y border-[var(--wb-line)] [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]"
+          className="wb-scroll max-h-[26rem] overflow-y-auto overscroll-contain border-y border-[var(--wb-line)]"
         >
           {rows.map((row) => {
             const matchedNodeId = row.path !== null ? nodeIdByPath.get(row.path) : undefined;

@@ -23,6 +23,7 @@ import {
   type BlastRadiusAnalysis,
   communityColor,
   countAffectedByFolder,
+  type FileTreeFolder,
   type FileTreeModel,
   filterFileTree,
   flattenFileTree,
@@ -88,10 +89,12 @@ export function FileTree({
       typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches === true,
   );
   const [scrollAttempt, setScrollAttempt] = useState(0);
+  const [activeRowKey, setActiveRowKey] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const prevTreeRef = useRef(tree);
   const lastRevealTickRef = useRef(0);
   const pendingScrollRef = useRef(false);
+  const pendingFocusKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
@@ -119,6 +122,20 @@ export function FileTree({
       ),
     [selectedNodeId, selectedPath],
   );
+
+  const fileKeys = useMemo(() => {
+    const keys = new Set<string>();
+    const stack: FileTreeFolder[] = [tree.root];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined) continue;
+      for (const file of current.files) keys.add(file.key);
+      for (const child of current.folders) stack.push(child);
+    }
+    return keys;
+  }, [tree.root]);
+
+  const canLocateSelected = selectedNodeId !== null && fileKeys.has(selectedNodeId);
 
   const affectedByFolder = useMemo(
     () => (scope === 'impact' && depths !== null ? countAffectedByFolder(tree.root, depths) : null),
@@ -199,7 +216,7 @@ export function FileTree({
 
   const scrollToSelected = useCallback((): boolean => {
     const el = scrollRef.current;
-    if (el === null || selectedNodeId === null) return true;
+    if (el === null || !canLocateSelected || selectedNodeId === null) return true;
     const idx = rows.findIndex((row) => row.kind === 'file' && row.file.key === selectedNodeId);
     if (idx < 0) return forceExpandAll;
     const targetTop = idx * rowHeight;
@@ -209,15 +226,23 @@ export function FileTree({
       setScrollTop(el.scrollTop);
     }
     return true;
-  }, [rows, selectedNodeId, rowHeight, forceExpandAll]);
+  }, [canLocateSelected, rows, selectedNodeId, rowHeight, forceExpandAll]);
+
+  useEffect(() => {
+    if (!canLocateSelected) pendingScrollRef.current = false;
+  }, [canLocateSelected]);
 
   useEffect(() => {
     if (revealTick <= lastRevealTickRef.current) return;
     lastRevealTickRef.current = revealTick;
+    if (!canLocateSelected) {
+      pendingScrollRef.current = false;
+      return;
+    }
     expandSelectedAncestors();
     pendingScrollRef.current = true;
     setScrollAttempt((attempt) => attempt + 1);
-  }, [revealTick, expandSelectedAncestors]);
+  }, [revealTick, canLocateSelected, expandSelectedAncestors]);
 
   useEffect(() => {
     if (scrollAttempt === 0 || !pendingScrollRef.current) return undefined;
@@ -252,34 +277,10 @@ export function FileTree({
   };
 
   const revealSelected = (): void => {
+    if (!canLocateSelected) return;
     expandSelectedAncestors();
     pendingScrollRef.current = true;
     setScrollAttempt((attempt) => attempt + 1);
-  };
-
-  const onTreeItemKeyDown = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    folder?: { readonly path: string; readonly isOpen: boolean },
-  ): void => {
-    const container = scrollRef.current;
-    if (container === null) return;
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const items = [...container.querySelectorAll<HTMLElement>('[role="treeitem"]')];
-      const idx = items.indexOf(event.currentTarget);
-      const next = items[event.key === 'ArrowDown' ? idx + 1 : idx - 1];
-      if (next !== undefined) {
-        event.preventDefault();
-        next.focus();
-      }
-      return;
-    }
-    if (folder !== undefined && event.key === 'ArrowRight' && !folder.isOpen) {
-      event.preventDefault();
-      toggleFolder(folder.path);
-    } else if (folder !== undefined && event.key === 'ArrowLeft' && folder.isOpen) {
-      event.preventDefault();
-      toggleFolder(folder.path);
-    }
   };
 
   const totalHeight = rows.length * rowHeight;
@@ -291,6 +292,87 @@ export function FileTree({
     Math.ceil((effectiveScrollTop + viewportHeight) / rowHeight) + OVERSCAN_ROWS,
   );
   const visibleRows = rows.slice(startIndex, endIndex);
+
+  const effectiveActiveKey = useMemo(() => {
+    if (activeRowKey !== null && rows.some((row) => row.key === activeRowKey)) return activeRowKey;
+    if (selectedNodeId !== null) {
+      const selectedRow = rows.find(
+        (row) => row.kind === 'file' && row.file.key === selectedNodeId,
+      );
+      if (selectedRow !== undefined) return selectedRow.key;
+    }
+    return rows[0]?.key ?? null;
+  }, [activeRowKey, rows, selectedNodeId]);
+
+  useEffect(() => {
+    const targetKey = pendingFocusKeyRef.current;
+    if (targetKey === null || activeRowKey !== targetKey || scrollRef.current === null) return;
+    if (!visibleRows.some((row) => row.key === targetKey)) return;
+    const buttons = scrollRef.current.querySelectorAll<HTMLButtonElement>('[data-tree-row-key]');
+    for (const button of buttons) {
+      if (button.dataset.treeRowKey === targetKey) {
+        pendingFocusKeyRef.current = null;
+        button.focus();
+        return;
+      }
+    }
+  }, [activeRowKey, visibleRows]);
+
+  const focusRowAt = (targetIndex: number): void => {
+    if (rows.length === 0) return;
+    const clamped = Math.max(0, Math.min(rows.length - 1, targetIndex));
+    const targetRow = rows[clamped];
+    if (targetRow === undefined) return;
+    pendingFocusKeyRef.current = targetRow.key;
+    setActiveRowKey(targetRow.key);
+    const el = scrollRef.current;
+    if (el !== null) {
+      const rowTop = clamped * rowHeight;
+      const rowBottom = rowTop + rowHeight;
+      if (rowTop < el.scrollTop) {
+        el.scrollTop = rowTop;
+        setScrollTop(el.scrollTop);
+      } else if (rowBottom > el.scrollTop + el.clientHeight) {
+        el.scrollTop = Math.max(0, rowBottom - el.clientHeight);
+        setScrollTop(el.scrollTop);
+      }
+    }
+  };
+
+  const onTreeItemKeyDown = (
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    rowIndex: number,
+    folder?: { readonly path: string; readonly isOpen: boolean },
+  ): void => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      focusRowAt(rowIndex + 1);
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      focusRowAt(rowIndex - 1);
+      return;
+    }
+    if (event.key === 'Home') {
+      event.preventDefault();
+      focusRowAt(0);
+      return;
+    }
+    if (event.key === 'End') {
+      event.preventDefault();
+      focusRowAt(rows.length - 1);
+      return;
+    }
+    if (folder !== undefined && event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (!folder.isOpen) toggleFolder(folder.path);
+      else focusRowAt(rowIndex + 1);
+    } else if (folder !== undefined && event.key === 'ArrowLeft' && folder.isOpen) {
+      event.preventDefault();
+      toggleFolder(folder.path);
+    }
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--wb-panel)] text-[var(--wb-ink)]">
@@ -308,7 +390,7 @@ export function FileTree({
             type="button"
             aria-label="Locate selected file in tree"
             title="Locate selected file"
-            disabled={selectedNodeId === null}
+            disabled={!canLocateSelected}
             onClick={revealSelected}
             className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-8 place-items-center rounded-[7px] text-[var(--wb-muted)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -381,199 +463,222 @@ export function FileTree({
       <div
         ref={scrollRef}
         onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]"
+        className="wb-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain py-1"
       >
         {rows.length === 0 ? (
           <p className="px-3.5 py-4 text-sm text-[var(--wb-muted)]">
             {trimmed.length > 0 ? `No files match “${trimmed}”.` : 'No indexed files in this view.'}
           </p>
         ) : (
-          <div
-            role="tree"
+          <table
+            // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: HTML-ARIA permits role="treegrid" on <table> for hierarchical interactive grids.
+            role="treegrid"
             aria-label="Repository files"
-            className="relative w-full"
-            style={{ height: `${totalHeight}px` }}
+            className="block w-full border-collapse"
           >
-            {visibleRows.map((row, offset) => {
-              const index = startIndex + offset;
-              const top = index * rowHeight;
-              const indentDepth = Math.min(row.depth, MAX_INDENT_DEPTH);
+            <tbody className="relative block w-full" style={{ height: `${totalHeight}px` }}>
+              {visibleRows.map((row, offset) => {
+                const index = startIndex + offset;
+                const top = index * rowHeight;
+                const indentDepth = Math.min(row.depth, MAX_INDENT_DEPTH);
+                const isRowTabStop = row.key === effectiveActiveKey;
 
-              if (row.kind === 'folder') {
-                const { folder, isOpen, visibleCount } = row;
-                const containsSelected = selectedAncestors.has(folder.path);
-                const affectedCount = affectedByFolder?.get(folder.path) ?? 0;
+                if (row.kind === 'folder') {
+                  const { folder, isOpen, visibleCount } = row;
+                  const containsSelected = selectedAncestors.has(folder.path);
+                  const affectedCount = affectedByFolder?.get(folder.path) ?? 0;
 
-                return (
-                  <div
-                    key={row.key}
-                    style={{ top: `${top}px`, height: `${rowHeight}px` }}
-                    className="absolute inset-x-0 flex items-center"
-                  >
-                    <button
-                      type="button"
-                      role="treeitem"
+                  return (
+                    <tr
+                      key={row.key}
                       aria-level={row.depth + 1}
                       aria-expanded={isOpen}
-                      style={{ paddingLeft: `${10 + indentDepth * 14}px` }}
-                      onClick={() => toggleFolder(folder.path)}
-                      onKeyDown={(event) => onTreeItemKeyDown(event, { path: folder.path, isOpen })}
-                      title={folder.path}
-                      className="flex h-full w-full items-center gap-1.5 pr-3 text-left text-sm text-[var(--wb-ink)] transition-[background-color] duration-[120ms] hover:bg-[var(--wb-surface)]"
+                      style={{ top: `${top}px`, height: `${rowHeight}px` }}
+                      className="absolute inset-x-0 flex items-center"
                     >
-                      <ChevronRight
-                        aria-hidden="true"
-                        className={`size-3.5 shrink-0 text-[var(--wb-muted)] transition-[transform] duration-[140ms] ease-[var(--ease)] ${
-                          isOpen ? 'rotate-90' : ''
-                        }`}
-                      />
-                      {isOpen ? (
-                        <FolderOpen
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-[var(--wb-muted)]"
-                        />
-                      ) : (
-                        <Folder
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-[var(--wb-muted)]"
-                        />
-                      )}
-                      <span
-                        translate="no"
-                        className={`min-w-0 flex-1 truncate ${
-                          containsSelected && !isOpen ? 'font-semibold text-[var(--wb-accent)]' : ''
-                        }`}
-                      >
-                        {folder.name}
-                      </span>
-                      {affectedCount > 0 ? (
-                        <span
-                          title={`${affectedCount} affected in blast radius`}
-                          className="shrink-0 rounded-[5px] bg-[var(--wb-edge-in-soft)] px-1.5 py-0.5 text-sm font-semibold text-[var(--wb-edge-in)] tabular-nums"
+                      <td colSpan={2} className="block h-full flex-1 p-0">
+                        <button
+                          type="button"
+                          data-tree-row-key={row.key}
+                          tabIndex={isRowTabStop ? 0 : -1}
+                          onFocus={() => setActiveRowKey(row.key)}
+                          style={{ paddingLeft: `${10 + indentDepth * 14}px` }}
+                          onClick={() => toggleFolder(folder.path)}
+                          onKeyDown={(event) =>
+                            onTreeItemKeyDown(event, index, { path: folder.path, isOpen })
+                          }
+                          title={folder.path}
+                          className="flex h-full w-full items-center gap-1.5 pr-3 text-left text-sm text-[var(--wb-ink)] transition-[background-color] duration-[120ms] hover:bg-[var(--wb-surface)] focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:-outline-offset-2"
                         >
-                          {affectedCount}
-                        </span>
-                      ) : (
-                        <span className="shrink-0 text-sm text-[var(--wb-muted)] tabular-nums">
-                          {visibleCount}
-                        </span>
-                      )}
-                    </button>
-                  </div>
-                );
-              }
+                          <ChevronRight
+                            aria-hidden="true"
+                            className={`size-3.5 shrink-0 text-[var(--wb-muted)] transition-[transform] duration-[140ms] ease-[var(--ease)] ${
+                              isOpen ? 'rotate-90' : ''
+                            }`}
+                          />
+                          {isOpen ? (
+                            <FolderOpen
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-[var(--wb-muted)]"
+                            />
+                          ) : (
+                            <Folder
+                              aria-hidden="true"
+                              className="size-4 shrink-0 text-[var(--wb-muted)]"
+                            />
+                          )}
+                          <span
+                            translate="no"
+                            className={`min-w-0 flex-1 truncate ${
+                              containsSelected && !isOpen
+                                ? 'font-semibold text-[var(--wb-accent)]'
+                                : ''
+                            }`}
+                          >
+                            {folder.name}
+                          </span>
+                          {affectedCount > 0 ? (
+                            <span
+                              title={`${affectedCount} affected in blast radius`}
+                              className="shrink-0 rounded-[5px] bg-[var(--wb-edge-in-soft)] px-1.5 py-0.5 text-sm font-semibold text-[var(--wb-edge-in)] tabular-nums"
+                            >
+                              {affectedCount}
+                            </span>
+                          ) : (
+                            <span className="shrink-0 text-sm text-[var(--wb-muted)] tabular-nums">
+                              {visibleCount}
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                }
 
-              const { file } = row;
-              const isSelected = file.key === selectedNodeId;
-              const isTraced = file.key === tracedTargetId;
-              const hop = depths?.get(file.key);
-              const isDownstream = !isSelected && hop !== undefined && hop >= 1;
-              const isDirectIn = !isSelected && directIncoming.has(file.key);
-              const isDirectOut = !isSelected && directOutgoing.has(file.key);
-              const isCommunityHidden =
-                activeCommunities !== null &&
-                !isSelected &&
-                (file.community === undefined || !activeCommunities.has(file.community));
-              const dotColor = communityColor(file.community, theme);
+                const { file } = row;
+                const isSelected = file.key === selectedNodeId;
+                const isTraced = file.key === tracedTargetId;
+                const hop = depths?.get(file.key);
+                const isDownstream = !isSelected && hop !== undefined && hop >= 1;
+                const isDirectIn = !isSelected && directIncoming.has(file.key);
+                const isDirectOut = !isSelected && directOutgoing.has(file.key);
+                const isCommunityHidden =
+                  activeCommunities !== null &&
+                  !isSelected &&
+                  (file.community === undefined || !activeCommunities.has(file.community));
+                const dotColor = communityColor(file.community, theme);
 
-              return (
-                <div
-                  key={row.key}
-                  style={{ top: `${top}px`, height: `${rowHeight}px` }}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === 'mouse') onHoverFile(file.key);
-                  }}
-                  onPointerLeave={() => onHoverFile(null)}
-                  className={`absolute inset-x-0 flex items-center transition-[background-color,opacity] duration-[120ms] ${
-                    isSelected
-                      ? 'bg-[var(--wb-accent-soft)]'
-                      : isTraced
-                        ? 'bg-[var(--wb-edge-trace-soft)]'
-                        : 'hover:bg-[var(--wb-surface)]'
-                  } ${isCommunityHidden ? 'opacity-45' : ''}`}
-                >
-                  {isSelected && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-[var(--wb-accent)]"
-                    />
-                  )}
-                  <button
-                    type="button"
-                    role="treeitem"
+                return (
+                  <tr
+                    key={row.key}
                     aria-level={row.depth + 1}
                     aria-selected={isSelected}
-                    style={{ paddingLeft: `${24 + indentDepth * 14}px` }}
-                    aria-current={isSelected ? 'location' : undefined}
-                    onClick={() => onSelectFile(file.key)}
-                    onKeyDown={(event) => onTreeItemKeyDown(event)}
-                    title={file.path}
-                    className="flex h-full min-w-0 flex-1 items-center gap-2 pr-2 text-left text-sm"
+                    style={{ top: `${top}px`, height: `${rowHeight}px` }}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === 'mouse') onHoverFile(file.key);
+                    }}
+                    onPointerLeave={() => onHoverFile(null)}
+                    className={`absolute inset-x-0 flex items-center transition-[background-color,opacity] duration-[120ms] ${
+                      isSelected
+                        ? 'bg-[var(--wb-accent-soft)]'
+                        : isTraced
+                          ? 'bg-[var(--wb-edge-trace-soft)]'
+                          : 'hover:bg-[var(--wb-surface)]'
+                    } ${isCommunityHidden ? 'opacity-45' : ''}`}
                   >
-                    <span
-                      aria-hidden="true"
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: dotColor }}
-                    />
-                    <span
-                      translate="no"
-                      className={`min-w-0 flex-1 truncate ${
-                        isSelected ? 'font-semibold text-[var(--wb-ink)]' : 'text-[var(--wb-ink)]'
-                      }`}
+                    <td
+                      colSpan={isDownstream ? 1 : 2}
+                      className="relative flex h-full min-w-0 flex-1 items-center p-0"
                     >
-                      {file.name}
-                    </span>
-                    {isSelected ? (
-                      <span className="shrink-0 text-sm font-semibold text-[var(--wb-accent)]">
-                        selected
-                      </span>
-                    ) : scope === 'impact' && isDownstream ? (
-                      <span className="shrink-0 rounded-[4px] bg-[var(--wb-edge-in-soft)] px-1.5 text-sm font-semibold text-[var(--wb-edge-in)] tabular-nums">
-                        {hop}h
-                      </span>
-                    ) : isDirectIn ? (
-                      <span
-                        title="Directly imports selected file"
-                        className="shrink-0 rounded-[4px] bg-[var(--wb-edge-in-soft)] px-1.5 text-sm font-semibold text-[var(--wb-edge-in)]"
+                      {isSelected && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-1 left-0 w-0.5 rounded-r bg-[var(--wb-accent)]"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        data-tree-row-key={row.key}
+                        tabIndex={isRowTabStop ? 0 : -1}
+                        onFocus={() => setActiveRowKey(row.key)}
+                        style={{ paddingLeft: `${24 + indentDepth * 14}px` }}
+                        aria-current={isSelected ? 'location' : undefined}
+                        onClick={() => onSelectFile(file.key)}
+                        onKeyDown={(event) => onTreeItemKeyDown(event, index)}
+                        title={file.path}
+                        className="flex h-full min-w-0 flex-1 items-center gap-2 pr-2 text-left text-sm focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:-outline-offset-2"
                       >
-                        in
-                      </span>
-                    ) : isDirectOut ? (
-                      <span
-                        title="Imported by selected file"
-                        className="shrink-0 rounded-[4px] bg-[var(--wb-edge-out-soft)] px-1.5 text-sm font-semibold text-[var(--wb-edge-out)]"
-                      >
-                        dep
-                      </span>
-                    ) : (
-                      <span className="shrink-0 text-sm text-[var(--wb-muted)] tabular-nums">
-                        {file.degree}
-                      </span>
+                        <span
+                          aria-hidden="true"
+                          className="size-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: dotColor }}
+                        />
+                        <span
+                          translate="no"
+                          className={`min-w-0 flex-1 truncate ${
+                            isSelected
+                              ? 'font-semibold text-[var(--wb-ink)]'
+                              : 'text-[var(--wb-ink)]'
+                          }`}
+                        >
+                          {file.name}
+                        </span>
+                        {isSelected ? (
+                          <span className="shrink-0 text-sm font-semibold text-[var(--wb-accent)]">
+                            selected
+                          </span>
+                        ) : scope === 'impact' && isDownstream ? (
+                          <span className="shrink-0 rounded-[4px] bg-[var(--wb-edge-in-soft)] px-1.5 text-sm font-semibold text-[var(--wb-edge-in)] tabular-nums">
+                            {hop}h
+                          </span>
+                        ) : isDirectIn ? (
+                          <span
+                            title="Directly imports selected file"
+                            className="shrink-0 rounded-[4px] bg-[var(--wb-edge-in-soft)] px-1.5 text-sm font-semibold text-[var(--wb-edge-in)]"
+                          >
+                            in
+                          </span>
+                        ) : isDirectOut ? (
+                          <span
+                            title="Imported by selected file"
+                            className="shrink-0 rounded-[4px] bg-[var(--wb-edge-out-soft)] px-1.5 text-sm font-semibold text-[var(--wb-edge-out)]"
+                          >
+                            dep
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-sm text-[var(--wb-muted)] tabular-nums">
+                            {file.degree}
+                          </span>
+                        )}
+                      </button>
+                    </td>
+                    {isDownstream && (
+                      <td className="shrink-0 p-0">
+                        <button
+                          type="button"
+                          tabIndex={isRowTabStop ? 0 : -1}
+                          aria-label={`Trace path from ${file.name}`}
+                          title={
+                            hop === 1
+                              ? 'Trace direct link to selected file'
+                              : `Trace ${hop}-hop path to selected file`
+                          }
+                          onClick={() => onTraceFile(file.key)}
+                          className={`mr-1.5 grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-7 place-items-center rounded-[6px] transition-[background-color,color] duration-[120ms] ${
+                            isTraced
+                              ? 'bg-[var(--wb-edge-trace-soft)] text-[var(--wb-edge-trace)]'
+                              : 'text-[var(--wb-muted)] hover:bg-[var(--wb-edge-trace-soft)] hover:text-[var(--wb-edge-trace)]'
+                          }`}
+                        >
+                          <Route aria-hidden="true" className="size-3.5" />
+                        </button>
+                      </td>
                     )}
-                  </button>
-                  {isDownstream && (
-                    <button
-                      type="button"
-                      aria-label={`Trace path from ${file.name}`}
-                      title={
-                        hop === 1
-                          ? 'Trace direct link to selected file'
-                          : `Trace ${hop}-hop path to selected file`
-                      }
-                      onClick={() => onTraceFile(file.key)}
-                      className={`mr-1.5 grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-7 shrink-0 place-items-center rounded-[6px] transition-[background-color,color] duration-[120ms] ${
-                        isTraced
-                          ? 'bg-[var(--wb-edge-trace-soft)] text-[var(--wb-edge-trace)]'
-                          : 'text-[var(--wb-muted)] hover:bg-[var(--wb-edge-trace-soft)] hover:text-[var(--wb-edge-trace)]'
-                      }`}
-                    >
-                      <Route aria-hidden="true" className="size-3.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
     </div>

@@ -448,7 +448,7 @@ export function AskRail({
 
       <div
         ref={scrollRef}
-        className="mt-3 min-h-0 flex-1 divide-y divide-[var(--wb-line)] overflow-y-auto overscroll-contain pr-1"
+        className="wb-scroll mt-3 min-h-0 flex-1 divide-y divide-[var(--wb-line)] overflow-y-auto overscroll-contain pr-1"
       >
         {entries.map((entry) => (
           <article

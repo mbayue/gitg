@@ -1,11 +1,18 @@
-import { BookOpen, ChevronRight, PanelLeft, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronRight,
+  PanelLeft,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COMMUNITY_COLORS_BY_THEME,
   COMPLEXITY_COLOR_STOPS,
   type CommunityAreaStat,
   communityColor,
-  DEFAULT_NODE_KINDS,
   DIRECTIONAL_COLORS,
   type FileClassChipAction,
   fileClassChipState,
@@ -19,6 +26,8 @@ import {
   type GraphScope,
   type GraphSizeBy,
   type ImpactLayoutMode,
+  isDefaultFileClasses,
+  isDefaultNodeKinds,
   type ParsedGraph,
   searchGraphNodes,
   toggleFileClass,
@@ -79,6 +88,7 @@ export interface GraphToolbarProps {
   readonly onResetCommunities: () => void;
   readonly onFilterChange: (filter: GraphFilter) => void;
   readonly onOverlayChange: (overlay: GraphOverlay) => void;
+  readonly onResetFilters: () => void;
   readonly onSearchJump: (nodeId: string) => void;
 }
 
@@ -101,6 +111,7 @@ export function GraphToolbar({
   onResetCommunities,
   onFilterChange,
   onOverlayChange,
+  onResetFilters,
   onSearchJump,
 }: GraphToolbarProps): ReactNode {
   const theme = useThemeStore((state) => state.theme);
@@ -114,17 +125,16 @@ export function GraphToolbar({
   const legendButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    void areas.length;
+    void areas;
     setCommunityLimit(MAX_COMMUNITY_CHIPS);
-  }, [areas.length]);
+  }, [areas]);
 
   const filterCount =
-    Number(
-      filter.nodeKinds.size !== DEFAULT_NODE_KINDS.length ||
-        DEFAULT_NODE_KINDS.some((kind) => !filter.nodeKinds.has(kind)),
-    ) +
-    Number(filter.fileClasses.size > 0) +
+    Number(!isDefaultNodeKinds(filter.nodeKinds)) +
+    Number(!isDefaultFileClasses(filter.fileClasses)) +
     Number(activeCommunities !== null);
+  const hasAnyFilterChange =
+    filterCount > 0 || overlay.colorBy !== 'community' || overlay.sizeBy !== 'imports';
   const legendOpen = panel === 'legend';
 
   const results = useMemo(() => searchGraphNodes(graph, query, filter, 12), [graph, query, filter]);
@@ -283,7 +293,7 @@ export function GraphToolbar({
             id={SEARCH_LISTBOX_ID}
             role="listbox"
             aria-label="Search results"
-            className="absolute inset-x-0 top-full z-30 mt-1 max-h-72 min-w-[min(18rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-1 shadow-[var(--shadow)]"
+            className="wb-scroll absolute inset-x-0 top-full z-30 mt-1 max-h-72 min-w-[min(18rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-1 shadow-[var(--shadow)]"
           >
             {results.map((node, index) => {
               const dotColor = communityColor(node.attributes.community, theme);
@@ -403,8 +413,24 @@ export function GraphToolbar({
           ref={panelRef}
           id="graph-filters"
           aria-label="Graph filters"
-          className="absolute inset-x-3 top-full z-30 mt-2 grid max-h-[min(28rem,calc(100dvh-10rem))] gap-4 overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-4 shadow-[var(--shadow)] sm:right-auto sm:left-4 sm:w-[29rem]"
+          className="wb-scroll absolute inset-x-3 top-full z-30 mt-2 grid max-h-[min(28rem,calc(100dvh-10rem))] gap-4 overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-4 shadow-[var(--shadow)] sm:right-auto sm:left-4 sm:w-[29rem]"
         >
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--wb-line)] pb-2.5">
+            <span className="text-sm font-semibold text-[var(--wb-ink)]">Filters</span>
+            <button
+              type="button"
+              disabled={!hasAnyFilterChange}
+              onClick={() => {
+                setCommunityLimit(MAX_COMMUNITY_CHIPS);
+                onResetFilters();
+              }}
+              className="inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-[6px] px-2 py-1 text-sm font-medium text-[var(--wb-accent)] transition-[background-color,opacity] duration-[140ms] hover:bg-[var(--wb-accent-soft)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              <RotateCcw aria-hidden="true" className="size-3.5" />
+              <span>Reset all</span>
+            </button>
+          </div>
+
           <fieldset aria-label="Node types" className="flex flex-wrap gap-1.5">
             <legend className="mb-1.5 text-sm font-semibold">Node types</legend>
             {(['file', 'package', 'folder'] as const).map((kind: GraphNodeKind) => {
@@ -460,7 +486,7 @@ export function GraphToolbar({
                   </button>
                 )}
               </div>
-              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5">
                 {areas.slice(0, communityLimit).map((area) => {
                   const active =
                     activeCommunities === null || activeCommunities.has(area.community);
@@ -471,9 +497,9 @@ export function GraphToolbar({
                       key={area.community}
                       type="button"
                       aria-pressed={active}
-                      disabled={locked}
+                      disabled={locked && active}
                       title={
-                        locked
+                        locked && active
                           ? `${area.label} contains the selected node`
                           : active
                             ? `Hide ${area.label}`
@@ -586,7 +612,7 @@ export function GraphToolbar({
           ref={panelRef}
           id="graph-legend"
           aria-label="Graph legend"
-          className="origin-top-right absolute top-full right-3 z-30 mt-1.5 w-[320px] max-h-[min(26rem,calc(100dvh-10rem))] max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-3.5 text-sm text-[var(--wb-ink)] shadow-[var(--shadow)]"
+          className="wb-scroll origin-top-right absolute top-full right-3 z-30 mt-1.5 w-[320px] max-h-[min(26rem,calc(100dvh-10rem))] max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-[var(--radius-md)] border border-[var(--wb-line-strong)] bg-[var(--wb-panel)] p-3.5 text-sm text-[var(--wb-ink)] shadow-[var(--shadow)]"
         >
           <p className="font-semibold">Directional dependencies</p>
           <ul className="mt-1.5 space-y-1 text-[var(--wb-muted)]">

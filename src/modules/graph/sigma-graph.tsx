@@ -937,9 +937,7 @@ export const SigmaGraph = forwardRef<
     };
     if (dense) {
       frameNodes(
-        graph.nodes
-          .filter((n) => n.attributes.kind === 'file' || n.attributes.kind === 'package')
-          .map((n) => n.key),
+        graph.nodes.filter((n) => isNodeShownRef.current(n.key)).map((n) => n.key),
         0,
       );
     } else if (!reducedMotion() && display.order > 1) {

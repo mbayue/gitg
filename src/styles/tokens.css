@@ -257,6 +257,11 @@
   }
 }
 
+.wb-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+
 .wb-scroll-strip {
   scrollbar-width: none;
 }

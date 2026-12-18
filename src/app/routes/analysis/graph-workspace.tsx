@@ -297,6 +297,16 @@ export function GraphWorkspace({
     [updateSearch],
   );
 
+  const onResetFilters = useCallback((): void => {
+    setActiveCommunities(null);
+    updateSearch({
+      kinds: undefined,
+      classes: undefined,
+      colorBy: undefined,
+      sizeBy: undefined,
+    });
+  }, [setActiveCommunities, updateSearch]);
+
   const onReset = useCallback((): void => {
     resetGraph();
     setRailTab('ask');
@@ -1410,7 +1420,7 @@ export function GraphWorkspace({
           ref={desktopDetailsRef}
           className={
             desktop
-              ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-4 px-4 pb-6 [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]'
+              ? 'wb-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-4 px-4 pb-6'
               : 'px-3 pb-4'
           }
         >
@@ -1484,7 +1494,7 @@ export function GraphWorkspace({
         <div
           className={
             desktop
-              ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 [scrollbar-width:thin] [scrollbar-color:var(--scroll-thumb)_transparent]'
+              ? 'wb-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4'
               : 'px-3 py-3'
           }
         >
@@ -1550,7 +1560,7 @@ export function GraphWorkspace({
           effectiveRailTab !== 'ask'
             ? 'hidden'
             : desktop
-              ? 'min-h-0 flex-1 p-4 [@media(max-height:520px)]:overflow-y-auto [@media(max-height:520px)]:overscroll-contain'
+              ? 'wb-scroll min-h-0 flex-1 p-4 [@media(max-height:520px)]:overflow-y-auto [@media(max-height:520px)]:overscroll-contain'
               : 'px-3 pt-3 pb-4'
         }
       >
@@ -1625,6 +1635,7 @@ export function GraphWorkspace({
               onResetCommunities={() => setActiveCommunities(null)}
               onFilterChange={onFilterChange}
               onOverlayChange={onOverlayChange}
+              onResetFilters={onResetFilters}
               onSearchJump={onSearchJump}
             />
           )}
@@ -1681,7 +1692,7 @@ export function GraphWorkspace({
       {activeView === 'summary' ? (
         <div
           id="workbench-stage"
-          className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
+          className="wb-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
         >
           <section aria-label="Analysis summary" className="mx-auto w-full max-w-[1232px]">
             <SummaryPanel
@@ -1774,7 +1785,7 @@ export function GraphWorkspace({
               ref={mobileRailRef}
               aria-label="Ask and node details"
               data-rail-scroller=""
-              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-py-3"
+              className="wb-scroll relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain scroll-py-3"
             >
               {railContent}
             </section>

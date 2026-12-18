@@ -44,12 +44,42 @@ function makeGraph(
 //   core.ts -> util.ts
 const diamond = makeGraph(
   [
-    node('util', 'file', 'src/util.ts', { community: 0, importsIn: 1, importsOut: 0 }),
-    node('core', 'file', 'src/core.ts', { community: 0, importsIn: 2, importsOut: 1 }),
-    node('midA', 'file', 'src/midA.ts', { community: 1, importsIn: 1, importsOut: 1 }),
-    node('midB', 'file', 'src/midB.ts', { community: 1, importsIn: 1, importsOut: 1 }),
-    node('app', 'file', 'src/app.ts', { community: 2, importsIn: 1, importsOut: 2 }),
-    node('leaf', 'file', 'src/leaf.ts', { community: 2, importsIn: 0, importsOut: 1 }),
+    node('util', 'file', 'src/util.ts', {
+      fileClass: 'source',
+      community: 0,
+      importsIn: 1,
+      importsOut: 0,
+    }),
+    node('core', 'file', 'src/core.ts', {
+      fileClass: 'source',
+      community: 0,
+      importsIn: 2,
+      importsOut: 1,
+    }),
+    node('midA', 'file', 'src/midA.ts', {
+      fileClass: 'source',
+      community: 1,
+      importsIn: 1,
+      importsOut: 1,
+    }),
+    node('midB', 'file', 'src/midB.ts', {
+      fileClass: 'source',
+      community: 1,
+      importsIn: 1,
+      importsOut: 1,
+    }),
+    node('app', 'file', 'src/app.ts', {
+      fileClass: 'source',
+      community: 2,
+      importsIn: 1,
+      importsOut: 2,
+    }),
+    node('leaf', 'file', 'src/leaf.ts', {
+      fileClass: 'source',
+      community: 2,
+      importsIn: 0,
+      importsOut: 1,
+    }),
   ],
   [
     imports('core', 'util', 'e-core-util'),
@@ -168,10 +198,14 @@ describe('computeBlastRadius and traceShortestPaths', () => {
   it('computes high-fan-in and deep-ancestor blast radius in bounded time', () => {
     const nodes: StoredGraphBody['graph']['nodes'] = [
       node('hub', 'file', 'src/hub.ts'),
+      node('pkg-consumer', 'file', 'src/consumer.ts'),
       ...Array.from({ length: 400 }, (_, i) => node(`dir${i}`, 'folder', `d/${i}`)),
       ...Array.from({ length: 2000 }, (_, i) => node(`leaf${i}`, 'file', `d/leaf${i}.ts`)),
     ];
-    const edges: StoredEdge[] = [];
+    const edges: StoredEdge[] = [
+      contains('dir399', 'hub'),
+      imports('pkg-consumer', 'dir0', 'imp-dir0'),
+    ];
     for (let i = 0; i < 399; i += 1) {
       edges.push(contains(`dir${i}`, `dir${i + 1}`));
     }
@@ -188,8 +222,9 @@ describe('computeBlastRadius and traceShortestPaths', () => {
     const analysis = computeBlastRadius(large, 'hub', Number.POSITIVE_INFINITY, index);
     const elapsed = performance.now() - start;
 
-    expect(analysis.directCount).toBe(2000);
-    expect(elapsed).toBeLessThan(1_000);
+    expect(index.hasNonFileImportTargets).toBe(true);
+    expect(analysis.directCount).toBe(2001);
+    expect(elapsed).toBeLessThan(250);
   });
 });
 
