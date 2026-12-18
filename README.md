@@ -93,6 +93,7 @@ bun run worker
 | `TEST_DATABASE_URL` | Required for tests | Isolated integration & Playwright test database (`gitg_test`) |
 | `PORT` | `3000` | HTTP port for `bun run dev` / `bun start` |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origin allowlist |
+| `TRUST_PROXY` | `false` | Trust `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip` behind a reverse proxy |
 | `WORKER_MODE` | `inline` | `inline` (single process) or `off` (external `bun run worker`) |
 | `GITHUB_TOKEN` | Optional | Server fallback GitHub PAT for higher public API rate limits |
 | `THESYS_API_KEY` | Optional | Server-only OpenUI Gateway key for `Ask gitg` (`503` if unset) |
@@ -164,6 +165,10 @@ Visual acceptance captures from `e2e/visual-acceptance.e2e.ts` write to `m5-fina
 
 > [!NOTE]
 > Running the full ~250-test WebGL Playwright suite locally can saturate laptop CPUs; target individual specs locally (`bun run build && bunx playwright test e2e/shell.e2e.ts`) or use Sandcovery via [docs/agents/workflow.md](./docs/agents/workflow.md#local-environment-gotchas) for full multi-project runs.
+
+## Deployment
+
+A multi-stage non-root [Dockerfile](./Dockerfile) and production Docker Compose stack (`pgvector` + one-shot `migrate` + `api` + optional `split-worker`) live in [deploy/docker-compose.yml](./deploy/docker-compose.yml). See [deploy/README.md](./deploy/README.md) for deployment setup (works on any Docker host, Dokploy/Coolify, or a VM behind Caddy/Nginx/Traefik), required environment variables, and reverse-proxy settings.
 
 ## Documentation & Standards
 

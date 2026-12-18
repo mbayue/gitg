@@ -361,4 +361,53 @@ describe('signal handling', () => {
       signals.removeAllListeners();
     }
   });
+
+  it('threads TRUST_PROXY into HTTP rate limiting on startServer', async () => {
+    const staticDir = join(tmpdir(), `gitg-trust-proxy-${Date.now()}`);
+    const trustOn = await startServer({
+      env: parseEnv({ ...BASE_ENV, RATE_LIMIT_MAX: '1', TRUST_PROXY: 'true' }),
+      logger,
+      staticDir,
+      port: 0,
+      registerSignalHandlers: false,
+    });
+    const trustOff = await startServer({
+      env: parseEnv({ ...BASE_ENV, RATE_LIMIT_MAX: '1', TRUST_PROXY: 'false' }),
+      logger,
+      staticDir,
+      port: 0,
+      registerSignalHandlers: false,
+    });
+
+    try {
+      const firstOn = await trustOn.app.handle(
+        new Request('http://gitg.test/api/v1', {
+          headers: { 'x-forwarded-for': '203.0.113.10' },
+        }),
+      );
+      const secondOn = await trustOn.app.handle(
+        new Request('http://gitg.test/api/v1', {
+          headers: { 'x-forwarded-for': '203.0.113.11' },
+        }),
+      );
+      expect(firstOn.status).toBe(200);
+      expect(secondOn.status).toBe(200);
+
+      const firstOff = await trustOff.app.handle(
+        new Request('http://gitg.test/api/v1', {
+          headers: { 'x-forwarded-for': '203.0.113.10' },
+        }),
+      );
+      const secondOff = await trustOff.app.handle(
+        new Request('http://gitg.test/api/v1', {
+          headers: { 'x-forwarded-for': '203.0.113.11' },
+        }),
+      );
+      expect(firstOff.status).toBe(200);
+      expect(secondOff.status).toBe(429);
+    } finally {
+      await trustOn.shutdown();
+      await trustOff.shutdown();
+    }
+  });
 });

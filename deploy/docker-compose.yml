@@ -1,0 +1,116 @@
+# Production Docker Compose stack.
+# Run from the repository root (`docker compose -f deploy/docker-compose.yml up -d --build`)
+# or point any Compose-capable platform (Dokploy, Coolify, Caddy/Nginx/Traefik VM) at:
+#   Compose Path: deploy/docker-compose.yml
+# See deploy/README.md for required environment variables and reverse-proxy settings.
+
+x-gitg-env: &gitg-env
+  NODE_ENV: production
+  PORT: "3000"
+  DATABASE_URL: postgresql://${POSTGRES_USER:-gitg}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-gitg}
+  CORS_ORIGINS: ${CORS_ORIGINS:-https://gitg.xyz}
+  TRUST_PROXY: ${TRUST_PROXY:-true}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
+  RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+  ANALYZE_RATE_LIMIT_MAX: ${ANALYZE_RATE_LIMIT_MAX:-10}
+  ANALYZE_RATE_LIMIT_WINDOW_MS: ${ANALYZE_RATE_LIMIT_WINDOW_MS:-3600000}
+  ANALYSIS_QUEUE_MAX: ${ANALYSIS_QUEUE_MAX:-50}
+  ANALYSIS_QUEUE_NAME: ${ANALYSIS_QUEUE_NAME:-analysis}
+  MAX_EVENT_STREAMS_PER_IP: ${MAX_EVENT_STREAMS_PER_IP:-6}
+  MAX_EVENT_STREAMS_PER_PROCESS: ${MAX_EVENT_STREAMS_PER_PROCESS:-500}
+  WORKER_MODE: ${WORKER_MODE:-inline}
+  TOKEN_HMAC_SECRET: ${TOKEN_HMAC_SECRET:?TOKEN_HMAC_SECRET must be at least 32 characters}
+  TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?TOKEN_ENCRYPTION_KEY must be at least 32 characters}
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  THESYS_API_KEY: ${THESYS_API_KEY:-}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gitg}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-gitg}
+    volumes:
+      - gitg-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+
+  # Runs Drizzle migrations (including `CREATE EXTENSION IF NOT EXISTS vector`)
+  # before the API or worker accept traffic.
+  migrate:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: gitg-app:latest
+    command: ["bun", "run", "db:migrate"]
+    restart: "no"
+    environment:
+      <<: *gitg-env
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: gitg-app:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: *gitg-env
+    expose:
+      - "3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Optional standalone pg-boss + tree-sitter worker. Activate with:
+  #   COMPOSE_PROFILES=split-worker WORKER_MODE=off
+  worker:
+    profiles: ["split-worker"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: gitg-app:latest
+    command: ["bun", "server/worker.ts"]
+    restart: unless-stopped
+    init: true
+    environment:
+      <<: *gitg-env
+      WORKER_MODE: "off"
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  gitg-postgres-data:
