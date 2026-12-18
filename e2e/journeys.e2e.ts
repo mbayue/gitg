@@ -85,12 +85,12 @@ test.describe('end-to-end journeys', () => {
       timeout: 45_000,
     });
     await expect(page).toHaveURL('/mock/gitg-slow');
-    const address = page.url();
+    const repoUrl = page.url();
     expect(starts()).toBe(1);
 
-    // A refresh at the analysis address is the same saved result: nothing starts again.
+    // A refresh at the repository address is the same saved result: nothing starts again.
     await page.reload();
-    expect(page.url()).toBe(address);
+    expect(page.url()).toBe(repoUrl);
     await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
     expect(starts()).toBe(1);
   });

@@ -14,7 +14,7 @@ import {
   Waypoints,
   X,
 } from 'lucide-react';
-import { type MouseEventHandler, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type MouseEventHandler, type ReactNode, useMemo, useState } from 'react';
 import type { AnalysisDependency, AnalysisView, StoredGraphNode } from '@/api/contracts';
 import {
   type BlastRadiusAnalysis,
@@ -231,12 +231,7 @@ export function NodeInspector({
   const setHovered = useGraphUiStore((state) => state.setHovered);
   const setFocus = useGraphUiStore((state) => state.setFocus);
 
-  const [hopLimits, setHopLimits] = useState<ReadonlyMap<number, number>>(() => new Map());
-
-  useEffect(() => {
-    void nodeId;
-    setHopLimits(new Map());
-  }, [nodeId]);
+  const [hopLimits, setHopLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
 
   const byKey = useMemo(() => nodesByKey(graph.nodes), [graph]);
 
@@ -652,7 +647,8 @@ export function NodeInspector({
 
           {/* Hop-grouped downstream lists */}
           {blastAnalysis.hopGroups.map(({ hop, nodes }) => {
-            const hopLimit = hopLimits.get(hop) ?? INITIAL_HOP_ROWS;
+            const hopKey = `${nodeId}:${hop}`;
+            const hopLimit = hopLimits.get(hopKey) ?? INITIAL_HOP_ROWS;
             const displayed = nodes.slice(0, hopLimit);
             const hiddenCount = nodes.length - displayed.length;
             return (
@@ -735,10 +731,10 @@ export function NodeInspector({
                           setHopLimits((prev) => {
                             const next = new Map(prev);
                             next.set(
-                              hop,
+                              hopKey,
                               Math.min(
                                 nodes.length,
-                                (prev.get(hop) ?? INITIAL_HOP_ROWS) + HOP_STEP_ROWS,
+                                (prev.get(hopKey) ?? INITIAL_HOP_ROWS) + HOP_STEP_ROWS,
                               ),
                             );
                             return next;
@@ -755,7 +751,7 @@ export function NodeInspector({
                         onClick={() =>
                           setHopLimits((prev) => {
                             const next = new Map(prev);
-                            next.delete(hop);
+                            next.delete(hopKey);
                             return next;
                           })
                         }

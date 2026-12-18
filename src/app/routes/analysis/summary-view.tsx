@@ -377,7 +377,9 @@ export function SummaryPanel({
                 <code translate="no" className="font-mono text-[var(--wb-ink)]">
                   {insights.longestChain.target.attributes.label}
                 </code>
-                .
+                {insights.candidatesChecked < insights.totalFiles
+                  ? ` (among ${insights.candidatesChecked} sampled hubs).`
+                  : '.'}
               </p>
             </div>
             <button

@@ -398,7 +398,11 @@ export function GraphToolbar({
         <button
           type="button"
           onClick={onExitScope}
-          aria-label={scope === 'impact' ? 'Exit blast radius' : 'Exit neighbors'}
+          aria-label={
+            scope === 'impact'
+              ? `Exit blast radius, ${affectedCount.toLocaleString()} affected`
+              : 'Exit neighbors'
+          }
           className="wb-exit inline-flex min-h-11 sm:min-h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--wb-accent)]/50 bg-[var(--wb-accent-soft)] px-2.5 text-sm font-medium text-[var(--wb-accent)] transition-[opacity] hover:opacity-85"
         >
           <span>

@@ -913,7 +913,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
-    await this.#markPrivateRepository(owner, repo, resolution.repository.private);
+    await this.#syncRepositoryPrivacy(owner, repo, resolution.repository.private);
 
     const [row] = await this.#database.db
       .select({ analysis: analyses, snapshot: graphSnapshots, repository: repositories })
@@ -960,6 +960,7 @@ class AnalysisServiceImpl implements AnalysisService {
             )
           )`;
 
+    const now = new Date(this.#now());
     const result = await this.#database.db.execute<RepositoryListRow>(sql`
       SELECT
         r.owner,
@@ -972,17 +973,25 @@ class AnalysisServiceImpl implements AnalysisService {
         a.commit_sha,
         ${COMPLETED_AT_ISO_SQL} AS completed_at
       FROM (
-        SELECT DISTINCT ON (repository_id)
-          id,
-          repository_id,
-          ref,
-          commit_sha,
-          completed_at
-        FROM analyses
-        WHERE status = 'completed'
-          AND completed_at IS NOT NULL
-          AND scope = ${PUBLIC_SCOPE}
-        ORDER BY repository_id, completed_at DESC, id DESC
+        SELECT DISTINCT ON (a.repository_id)
+          a.id,
+          a.repository_id,
+          a.ref,
+          a.commit_sha,
+          a.completed_at
+        FROM analyses a
+        INNER JOIN repositories r2 ON r2.id = a.repository_id
+        WHERE a.status = 'completed'
+          AND a.analyzer_version = ${ANALYZER_VERSION}
+          AND a.completed_at IS NOT NULL
+          AND (a.expires_at IS NULL OR a.expires_at > ${now})
+          AND a.scope = ${PUBLIC_SCOPE}
+          AND r2.private = FALSE
+        ORDER BY
+          a.repository_id,
+          (a.ref = COALESCE(r2.metadata->>'defaultBranch', '')) DESC,
+          a.completed_at DESC,
+          a.id DESC
       ) a
       INNER JOIN repositories r ON r.id = a.repository_id
       WHERE r.private = FALSE
@@ -1006,12 +1015,11 @@ class AnalysisServiceImpl implements AnalysisService {
     return { items: page.map(toRepositoryListItem), nextCursor };
   }
 
-  async #markPrivateRepository(owner: string, repo: string, isPrivate: boolean): Promise<void> {
-    if (!isPrivate) return;
+  async #syncRepositoryPrivacy(owner: string, repo: string, isPrivate: boolean): Promise<void> {
     await this.#database.db.execute(sql`
       UPDATE repositories
-      SET private = TRUE
-      WHERE owner = ${owner} AND name = ${repo} AND private = FALSE
+      SET private = ${isPrivate}
+      WHERE owner = ${owner} AND name = ${repo} AND private IS DISTINCT FROM ${isPrivate}
     `);
   }
 
@@ -1033,7 +1041,7 @@ class AnalysisServiceImpl implements AnalysisService {
     const owner = resolution.repository.owner.toLowerCase();
     const repo = resolution.repository.repo.toLowerCase();
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
-    await this.#markPrivateRepository(owner, repo, resolution.repository.private);
+    await this.#syncRepositoryPrivacy(owner, repo, resolution.repository.private);
 
     const saved = query.saved;
     const prefix = saved === undefined || saved === 'latest' ? null : saved.toLowerCase();

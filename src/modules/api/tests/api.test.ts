@@ -4,6 +4,7 @@ import {
   ASK_UNAVAILABLE_PROBLEM,
   ASK_UPSTREAM_FAILURE_PROBLEM,
   getAnalysis,
+  getSavedRepository,
   listRepositories,
   NETWORK_PROBLEM,
   parseRetryAfterHeader,
@@ -98,6 +99,45 @@ describe('problem mapping', () => {
     expect(request?.url).not.toContain('ghp_header_only');
     expect(request?.headers.get('x-github-token')).toBe('ghp_header_only');
   });
+
+  it('requests saved=latest or the commit prefix in getSavedRepository and keeps tokens in headers', async () => {
+    const requests: Array<{ url: string; headers: Headers }> = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({ url: String(input), headers: new Headers(init?.headers) });
+      return new Response(
+        JSON.stringify({
+          data: {
+            repository: {
+              owner: 'acme',
+              repo: 'app',
+              fullName: 'acme/app',
+              url: 'https://github.com/acme/app',
+              description: null,
+              defaultBranch: 'main',
+              private: false,
+              stars: 0,
+              forks: 0,
+              language: null,
+              topics: [],
+              license: null,
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+            latestAnalysis: null,
+          },
+          meta: { requestId: 'r' },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    await getSavedRepository('acme', 'app', undefined);
+    await getSavedRepository('acme', 'app', 'deadbee', { token: 'ghp_saved_only' });
+
+    expect(requests[0]?.url).toBe('/api/v1/repositories/acme/app?saved=latest');
+    expect(requests[1]?.url).toBe('/api/v1/repositories/acme/app?saved=deadbee');
+    expect(requests[1]?.headers.get('x-github-token')).toBe('ghp_saved_only');
+  });
 });
 
 describe('problem kinds', () => {
@@ -112,6 +152,9 @@ describe('problem kinds', () => {
     );
     expect(problemKind('https://gitg.xyz/problems/private-analysis-unavailable', 503)).toBe(
       'private-disabled',
+    );
+    expect(problemKind('https://gitg.xyz/problems/commit-prefix-ambiguous', 409)).toBe(
+      'commit-prefix-ambiguous',
     );
     expect(problemKind(NETWORK_PROBLEM, 0)).toBe('network');
   });

@@ -66,7 +66,7 @@ const RULES: readonly PatternRule[] = [
   {
     name: 'no-sub-13px-css',
     glob: 'src/styles/**/*.css',
-    pattern: /\bfont(?:-size)?\s*:\s*(?:[0-9]|1[0-2])(?:\.\d+)?px\b/,
+    pattern: /\bfont(?:-size)?\s*:\s*(?:[^;{}]*\s)?(?:[0-9]|1[0-2])(?:\.\d+)?px\b/,
     allow: new Set<string>(),
     fix: 'use var(--text-sm) (13px) or larger; never render < 13px text in CSS',
   },

@@ -279,6 +279,28 @@ describe('GET /repositories', () => {
     expect(body.data[0]?.latestAnalysis.completedAt).toBe(latest.toISOString());
   }, 30_000);
 
+  it('prefers the default-branch analysis over newer branch runs to match saved=latest', async () => {
+    const olderMain = new Date('2026-04-04T00:00:00.000Z');
+    const newerBranch = new Date('2026-05-05T00:00:00.000Z');
+    const seeded = await seedRepository('mock', 'gitg', [
+      { status: 'completed', ref: 'main', completedAt: olderMain, commitSha: '1'.repeat(40) },
+      { status: 'completed', ref: 'develop', completedAt: newerBranch, commitSha: '2'.repeat(40) },
+    ]);
+
+    const response = await listRepositories();
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as ListBody;
+    expect(body.data[0]?.latestAnalysis.id).toBe(seeded.analysisIds[0] ?? '');
+    expect(body.data[0]?.latestAnalysis.ref).toBe('main');
+
+    const detailResponse = await app.handle(request('/api/v1/repositories/mock/gitg?saved=latest'));
+    expect(detailResponse.status).toBe(200);
+    const detail = (await detailResponse.json()) as {
+      data: { latestAnalysis: { id: string } | null };
+    };
+    expect(detail.data.latestAnalysis?.id).toBe(seeded.analysisIds[0] ?? '');
+  }, 30_000);
+
   it('never lists an analysis from a private scope, even after the repository turns public', async () => {
     const hmacScope = 'deadbeef-private-scope';
     await seedRepository('leaked', 'only-private', [
@@ -539,6 +561,24 @@ describe('GET /repositories/:owner/:repo', () => {
     expect(body.status).toBe(404);
     expect(body.type).toContain('repository-not-found');
     expect(body.title).toBe('Repository Not Found');
+  }, 30_000);
+
+  it('clears a stale private flag when GitHub now reports the repository as public', async () => {
+    await seedRepository(
+      'mock',
+      'gitg',
+      [{ status: 'completed', completedAt: new Date('2026-04-04T00:00:00.000Z') }],
+      { private: true },
+    );
+
+    const beforeList = (await (await listRepositories()).json()) as ListBody;
+    expect(beforeList.data).toHaveLength(0);
+
+    const detail = await app.handle(request('/api/v1/repositories/mock/gitg'));
+    expect(detail.status).toBe(200);
+
+    const afterList = (await (await listRepositories()).json()) as ListBody;
+    expect(afterList.data.map((item) => `${item.owner}/${item.name}`)).toEqual(['mock/gitg']);
   }, 30_000);
 });
 

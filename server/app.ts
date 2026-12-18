@@ -278,10 +278,13 @@ export function createApp(deps: AppDependencies) {
     )
     .use(
       sitemapPlugin({
+        logger: deps.logger,
         listPublicRepositories:
           analysisService === undefined
             ? undefined
-            : () => analysisService.listPublicRepositoriesForSitemap(),
+            : () =>
+                // Single-sitemap cap (well below the 50,000 URL protocol limit).
+                analysisService.listPublicRepositoriesForSitemap(5_000),
       }),
     )
     .use(staticRoutes)

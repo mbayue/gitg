@@ -19,4 +19,4 @@ scripts/orca-vm/luxor-state.json
 scripts/orca-vm/sandcovery-state.json
 
 # Local OpenDesign mockups (keep local; Biome respects .gitignore)
-opendesign/
+/opendesign/

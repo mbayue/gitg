@@ -27,4 +27,17 @@ describe('useGraphUiStore toggleCommunity', () => {
     useGraphUiStore.getState().toggleCommunity(2, [0, 1, 2]);
     expect(useGraphUiStore.getState().activeCommunities).toBeNull();
   });
+
+  it('retains closed nodes in recently inspected history across deselection', () => {
+    const store = useGraphUiStore.getState();
+    store.selectNode('a');
+    store.selectNode(null);
+    expect(useGraphUiStore.getState().historyIds).toEqual(['a']);
+
+    useGraphUiStore.getState().selectNode('b');
+    expect(useGraphUiStore.getState().historyIds).toEqual(['a']);
+
+    useGraphUiStore.getState().selectNode(null);
+    expect(useGraphUiStore.getState().historyIds).toEqual(['b', 'a']);
+  });
 });

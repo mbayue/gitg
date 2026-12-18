@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DEFAULT_SEO_DESCRIPTION, DEFAULT_SEO_TITLE, DEFAULT_SITE_ORIGIN } from '@shared/seo';
 import { Elysia } from 'elysia';
 import { applyDocumentSeo, resolveDocumentSeo, spaFallback } from './spa-fallback';
 
@@ -69,7 +70,7 @@ describe('spa fallback', () => {
       new Request('http://localhost/anything.with.dot', { headers: { accept: 'text/html' } }),
     );
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain('<title>');
+    expect(await response.text()).toContain('<title>Page not found — gitg</title>');
   });
 
   it('never answers an API path', async () => {
@@ -153,5 +154,12 @@ describe('spa fallback', () => {
     expect(unknown.title).toBe('Page not found — gitg');
     expect(unknown.robots).toBe('noindex, nofollow');
     expect(unknown.canonicalUrl).toBe('https://gitg.xyz/');
+  });
+
+  it('keeps static index.html defaults aligned with shared/seo.ts', () => {
+    const html = readFileSync(join(import.meta.dir, '..', '..', '..', 'index.html'), 'utf8');
+    expect(html).toContain(`<title>${DEFAULT_SEO_TITLE}</title>`);
+    expect(html).toContain(`<meta name="description" content="${DEFAULT_SEO_DESCRIPTION}" />`);
+    expect(html).toContain(`<link rel="canonical" href="${DEFAULT_SITE_ORIGIN}/" />`);
   });
 });

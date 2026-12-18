@@ -83,22 +83,29 @@ const repositoryService = createRepositoryService({
         });
       }
       if (commitRef !== null) {
-        const latestCommit = await database.pool.query<{ commit_sha: string }>(
+        const matchedCommit = await database.pool.query<{ commit_sha: string }>(
           `SELECT a.commit_sha
            FROM analyses a
            INNER JOIN repositories r ON r.id = a.repository_id
-           WHERE r.owner = $1 AND r.name = $2 AND a.status = 'completed'
+           WHERE r.owner = $1
+             AND r.name = $2
+             AND a.status = 'completed'
+             AND (a.ref = $3 OR starts_with(a.commit_sha, $3))
            ORDER BY a.completed_at DESC, a.id DESC
            LIMIT 1`,
-          [seededOwner, seededRepo],
+          [seededOwner, seededRepo, commitRef],
         );
-        return new Response(
-          JSON.stringify({ sha: latestCommit.rows[0]?.commit_sha ?? '0'.repeat(40) }),
-          {
-            status: 200,
+        const sha = matchedCommit.rows[0]?.commit_sha;
+        if (sha === undefined) {
+          return new Response(JSON.stringify({ message: 'Not Found' }), {
+            status: 404,
             headers: { 'content-type': 'application/json' },
-          },
-        );
+          });
+        }
+        return new Response(JSON.stringify({ sha }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
       }
       const meta = row.metadata;
       const license = typeof meta.license === 'string' ? { spdx_id: meta.license } : null;

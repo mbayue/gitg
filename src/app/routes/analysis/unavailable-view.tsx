@@ -40,10 +40,12 @@ export function UnavailableView({
   const unavailable =
     error instanceof ApiError &&
     (error.status === 404 || (repository && [401, 403].includes(error.status)));
-  const heading = repository
-    ? 'Repository unavailable'
-    : unavailable
-      ? 'Analysis unavailable'
+  const heading = unavailable
+    ? repository
+      ? 'Repository unavailable'
+      : 'Analysis unavailable'
+    : repository
+      ? 'Could not load this repository'
       : 'Could not load this analysis';
 
   async function applyToken(event: FormEvent<HTMLFormElement>): Promise<void> {

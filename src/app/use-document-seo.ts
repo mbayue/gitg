@@ -1,4 +1,8 @@
-import { DEFAULT_SITE_ORIGIN, normalizeSeoDescription } from '@shared/seo';
+import {
+  DEFAULT_SITE_ORIGIN,
+  defaultRepositorySeoDescription,
+  normalizeSeoDescription,
+} from '@shared/seo';
 import { useEffect } from 'react';
 
 export interface DocumentSeoInput {
@@ -6,6 +10,33 @@ export interface DocumentSeoInput {
   readonly description?: string | null;
   readonly robots?: string;
   readonly canonicalPath?: string;
+}
+
+export interface RepositorySeoInput {
+  readonly owner: string;
+  readonly repo: string;
+  readonly fullName?: string;
+  readonly graph?: boolean;
+  readonly hasSha?: boolean;
+  readonly description?: string | null;
+}
+
+/** Builds consistent `<head>` SEO metadata for a public repository route. */
+export function buildRepositorySeo(input: RepositorySeoInput): DocumentSeoInput {
+  const fullName = input.fullName ?? `${input.owner}/${input.repo}`;
+  const description =
+    input.description !== undefined &&
+    input.description !== null &&
+    input.description.trim().length > 0
+      ? input.description
+      : defaultRepositorySeoDescription(fullName);
+
+  return {
+    title: `${fullName}${input.graph ? ' graph' : ''} — gitg`,
+    description,
+    robots: input.hasSha ? 'noindex, follow' : 'index, follow',
+    canonicalPath: `/${input.owner.toLowerCase()}/${input.repo.toLowerCase()}`,
+  };
 }
 
 function upsertHeadElement(

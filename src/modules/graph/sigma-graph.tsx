@@ -830,7 +830,7 @@ export const SigmaGraph = forwardRef<
       if (
         current.scope === 'impact' &&
         node !== current.selectedNodeId &&
-        current.blastAnalysis?.depths.has(node) &&
+        (current.blastAnalysis?.depths.get(node) ?? 0) > 0 &&
         current.tracedTargetId !== node
       ) {
         onTraceNodeRef.current?.(node);
@@ -1071,10 +1071,13 @@ export const SigmaGraph = forwardRef<
       data-selected-node={selectedNodeId ?? ''}
       data-graph-scope={scope}
       data-graph-layout={scope === 'impact' ? impactLayout : 'map'}
-      role="img"
-      aria-label={`Repository graph showing ${visibleCount} nodes`}
     >
-      <div ref={containerRef} className="absolute inset-0" />
+      <div
+        ref={containerRef}
+        role="img"
+        aria-label={`Repository graph showing ${visibleCount} nodes`}
+        className="absolute inset-0"
+      />
       {layeredLayout !== null && layeredLayout.columns.length > 0 && (
         <section
           aria-label="Blast radius hop layers"

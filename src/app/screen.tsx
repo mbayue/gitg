@@ -49,7 +49,7 @@ export function Screen({
     <main
       id="main"
       tabIndex={-1}
-      className={`relative z-10 grid min-h-screen place-items-center px-4 pt-20 pb-28 focus:outline-none sm:px-6 ${
+      className={`relative z-10 grid min-h-screen place-items-center px-4 pt-20 pb-28 sm:px-6 ${
         fit ? 'fit:h-dvh fit:min-h-0 fit:place-items-stretch fit:justify-items-center fit:pb-6' : ''
       }`}
     >

@@ -159,7 +159,7 @@
   --wb-edge-trace-soft: rgba(255, 209, 115, 0.13);
   --wb-edge-trace-line: rgba(255, 209, 115, 0.38);
   --wb-dot: color-mix(in srgb, var(--accent) 15%, var(--wb-canvas));
-  --wb-shadow: 0 8px 24px -14px rgb(4 13 20 / 28%);
+  --wb-shadow: 0 8px 24px -14px rgb(0 0 0 / 60%);
 }
 
 @theme inline {

@@ -1,3 +1,4 @@
+import { DEFAULT_SEO_TITLE } from '@shared/seo';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   type FormEvent,
@@ -65,7 +66,7 @@ function failureMessageFor(failure: StartFailure, retryRemaining: number): strin
 
 export function EntryScreen(): ReactNode {
   useDocumentSeo({
-    title: 'gitg: repository intelligence',
+    title: DEFAULT_SEO_TITLE,
     robots: 'index, follow',
     canonicalPath: '/',
   });

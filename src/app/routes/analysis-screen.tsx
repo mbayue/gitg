@@ -1,9 +1,9 @@
-import { DEFAULT_SEO_TITLE, defaultRepositorySeoDescription } from '@shared/seo';
+import { DEFAULT_SEO_TITLE } from '@shared/seo';
 import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
 import { Card, Screen } from '@/app/screen';
-import { type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
+import { buildRepositorySeo, type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
 import {
   type RepositoryAddress,
   repositoryLocation,
@@ -125,9 +125,15 @@ export function AnalysisResult({
 
   const seo: DocumentSeoInput | null = (() => {
     if (analysis.isPending) {
-      // Public repo routes already carry SSR metadata before client hydration; avoid
-      // overwriting it with noindex while the analysis payload is still loading.
-      if (address !== undefined && repositoryPrivate !== true) return null;
+      if (address !== undefined && repositoryPrivate !== true) {
+        return buildRepositorySeo({
+          owner: address.owner,
+          repo: address.repo,
+          graph: activeView === 'graph',
+          hasSha: address.sha !== undefined,
+          description: repositoryDescription,
+        });
+      }
       return {
         title: DEFAULT_SEO_TITLE,
         robots: 'noindex, nofollow',
@@ -142,24 +148,22 @@ export function AnalysisResult({
     if (kind === 'summary') {
       const isPrivate = repositoryPrivate === true;
       const hasAddress = !isPrivate && address !== undefined;
-      const publicDescription =
-        repositoryDescription !== undefined &&
-        repositoryDescription !== null &&
-        repositoryDescription.trim().length > 0
-          ? repositoryDescription
-          : defaultRepositorySeoDescription(view.repository.fullName);
-      return {
-        title: `${view.repository.fullName}${activeView === 'graph' ? ' graph' : ''} — gitg`,
-        description: hasAddress ? publicDescription : null,
-        robots: !hasAddress
-          ? 'noindex, nofollow'
-          : address.sha === undefined
-            ? 'index, follow'
-            : 'noindex, follow',
-        canonicalPath: hasAddress
-          ? `/${view.repository.owner.toLowerCase()}/${view.repository.repo.toLowerCase()}`
-          : '/',
-      };
+      if (!hasAddress) {
+        return {
+          title: `${view.repository.fullName}${activeView === 'graph' ? ' graph' : ''} — gitg`,
+          description: null,
+          robots: 'noindex, nofollow',
+          canonicalPath: '/',
+        };
+      }
+      return buildRepositorySeo({
+        owner: view.repository.owner,
+        repo: view.repository.repo,
+        fullName: view.repository.fullName,
+        graph: activeView === 'graph',
+        hasSha: address.sha !== undefined,
+        description: repositoryDescription,
+      });
     }
     if (kind === 'failed' || kind === 'cancelled') {
       return {

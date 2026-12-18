@@ -7,7 +7,10 @@ import { analyzeMockRepository } from './helpers';
  * validation colour so a regression shows up as a failing test, not a screenshot.
  */
 test.describe('type scale', () => {
-  test('renders the summary title and counts at the display size', async ({ page, request }) => {
+  test('renders the summary title from fluid clamp and counts at the display size', async ({
+    page,
+    request,
+  }) => {
     const analysis = await analyzeMockRepository(request);
     await page.goto(`/analyses/${analysis.id}`);
     await expect(page.getByText('Files indexed')).toBeVisible();
@@ -22,8 +25,8 @@ test.describe('type scale', () => {
       };
     });
 
-    expect(sizes.title).toBeGreaterThanOrEqual(36);
-    expect(sizes.title).toBeLessThanOrEqual(48);
+    const viewportWidth = page.viewportSize()?.width ?? 0;
+    expect(sizes.title).toBeCloseTo(Math.min(48, Math.max(36, viewportWidth * 0.04)), 0);
     expect(sizes.count).toBe(28);
     expect(sizes.label).toBe(13);
   });

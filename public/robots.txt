@@ -2,6 +2,5 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /openapi
-Disallow: /analyses/
 
 Sitemap: https://gitg.xyz/sitemap.xml

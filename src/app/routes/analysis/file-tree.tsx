@@ -259,6 +259,7 @@ export function FileTree({
   );
 
   const toggleFolder = (folderPath: string): void => {
+    if (forceExpandAll) return;
     setOpenFolders((prev) => {
       const next = new Set(prev);
       if (next.has(folderPath)) next.delete(folderPath);
@@ -268,6 +269,7 @@ export function FileTree({
   };
 
   const toggleAll = (): void => {
+    if (forceExpandAll) return;
     if (allExpanded) {
       setOpenFolders(new Set());
     } else {
@@ -303,6 +305,11 @@ export function FileTree({
     }
     return rows[0]?.key ?? null;
   }, [activeRowKey, rows, selectedNodeId]);
+
+  const visibleTabStopKey =
+    effectiveActiveKey !== null && visibleRows.some((row) => row.key === effectiveActiveKey)
+      ? effectiveActiveKey
+      : (visibleRows[0]?.key ?? null);
 
   useEffect(() => {
     const targetKey = pendingFocusKeyRef.current;
@@ -366,11 +373,14 @@ export function FileTree({
     }
     if (folder !== undefined && event.key === 'ArrowRight') {
       event.preventDefault();
-      if (!folder.isOpen) toggleFolder(folder.path);
-      else focusRowAt(rowIndex + 1);
+      if (!folder.isOpen) {
+        if (!forceExpandAll) toggleFolder(folder.path);
+      } else {
+        focusRowAt(rowIndex + 1);
+      }
     } else if (folder !== undefined && event.key === 'ArrowLeft' && folder.isOpen) {
       event.preventDefault();
-      toggleFolder(folder.path);
+      if (!forceExpandAll) toggleFolder(folder.path);
     }
   };
 
@@ -399,8 +409,14 @@ export function FileTree({
           <button
             type="button"
             aria-label={allExpanded ? 'Collapse all folders' : 'Expand all folders'}
-            title={allExpanded ? 'Collapse all folders' : 'Expand all folders'}
-            disabled={tree.allFolderPaths.length === 0}
+            title={
+              forceExpandAll
+                ? 'Matching folders stay expanded while filtered'
+                : allExpanded
+                  ? 'Collapse all folders'
+                  : 'Expand all folders'
+            }
+            disabled={tree.allFolderPaths.length === 0 || forceExpandAll}
             onClick={toggleAll}
             className="grid min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 sm:size-8 place-items-center rounded-[7px] text-[var(--wb-muted)] transition-[background-color,color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-surface)] hover:text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -481,7 +497,7 @@ export function FileTree({
                 const index = startIndex + offset;
                 const top = index * rowHeight;
                 const indentDepth = Math.min(row.depth, MAX_INDENT_DEPTH);
-                const isRowTabStop = row.key === effectiveActiveKey;
+                const isRowTabStop = row.key === visibleTabStopKey;
 
                 if (row.kind === 'folder') {
                   const { folder, isOpen, visibleCount } = row;
@@ -501,6 +517,7 @@ export function FileTree({
                           type="button"
                           data-tree-row-key={row.key}
                           tabIndex={isRowTabStop ? 0 : -1}
+                          aria-disabled={forceExpandAll || undefined}
                           onFocus={() => setActiveRowKey(row.key)}
                           style={{ paddingLeft: `${10 + indentDepth * 14}px` }}
                           onClick={() => toggleFolder(folder.path)}

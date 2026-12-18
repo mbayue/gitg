@@ -61,12 +61,14 @@ export const useGraphUiStore = create<GraphUiState>()((set) => ({
     set((state) => {
       if (nodeId === state.selectedNodeId) return state;
       const historyIds =
-        nodeId !== null && state.selectedNodeId !== null
+        state.selectedNodeId !== null
           ? [
               state.selectedNodeId,
               ...state.historyIds.filter((id) => id !== state.selectedNodeId && id !== nodeId),
             ].slice(0, MAX_HISTORY_ITEMS)
-          : state.historyIds;
+          : nodeId === null
+            ? state.historyIds
+            : state.historyIds.filter((id) => id !== nodeId);
       return {
         selectedNodeId: nodeId,
         tracedTargetId: null,

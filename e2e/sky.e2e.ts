@@ -202,6 +202,7 @@ test.describe('animated sky', () => {
     request,
   }) => {
     await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
 
     const entryLightBg = await page.evaluate(() => {
       const card = document.querySelector('form > div');

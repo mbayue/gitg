@@ -192,7 +192,7 @@ test.describe('app shell', () => {
     expect(robotsResponse.status()).toBe(200);
     const robotsText = await robotsResponse.text();
     expect(robotsText).toContain('Disallow: /api/');
-    expect(robotsText).toContain('Disallow: /analyses/');
+    expect(robotsText).not.toContain('Disallow: /analyses/');
     expect(robotsText).toContain('Sitemap: https://gitg.xyz/sitemap.xml');
 
     const ogResponse = await request.get('/og-image.png');
