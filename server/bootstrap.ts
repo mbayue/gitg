@@ -172,6 +172,7 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
     const app = createApp({
       env: options.env,
       logger,
+      trustProxy: options.env.TRUST_PROXY,
       checkHealth: createDatabaseHealthCheck(database),
       staticDir: options.staticDir,
       repositoryService,
