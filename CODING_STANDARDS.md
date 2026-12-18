@@ -129,3 +129,21 @@ the happy-path tests never reach. Review every new background path for these:
 - **Single clock for TTLs:** When injecting a `now` clock for deterministic
   tests, enforce expiry against that clock alone — never pair it with a
   library's internal wall-clock TTL.
+- **Proxy client-IP precedence and env defaults:** When `TRUST_PROXY` is
+  enabled, prefer trusted single-value edge headers (`cf-connecting-ip`,
+  `x-real-ip`) before leftmost `x-forwarded-for`, and document edge header
+  sanitization (lock origin to Cloudflare when trusting `CF-Connecting-IP`; strip
+  `CF-Connecting-IP` on non-Cloudflare proxies). Keep local-default overrides
+  like `TRUST_PROXY=false` commented out in `.env.example` when the config
+  schema already provides the safe local default and production Compose provides
+  `${VAR:-true}`.
+
+## Copy and domain language
+
+- Match `GLOSSARY.md` across all user-facing UI, metadata, and error copy
+  (`commit SHA`, `File class`, `Import` for intra-repo file edges vs
+  `Dependency` for declared packages, `Community`, and uniform `limit` wording
+  rather than internal `cap`).
+- Type UI label dictionaries exhaustively over their backend unions
+  (`Record<Code, string>` using `import type` from engine/module public
+  entrypoints) so `tsc --noEmit` catches unmapped variants.

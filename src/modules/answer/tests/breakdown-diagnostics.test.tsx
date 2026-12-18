@@ -189,6 +189,8 @@ describe('formatDiagnosticTitle', () => {
     expect(formatDiagnosticTitle('graph_edges_capped')).toBe('Graph edge limit reached');
     expect(formatDiagnosticTitle('paths_capped')).toBe('Path alias limit reached');
     expect(formatDiagnosticTitle('dependencies_capped')).toBe('Dependency limit reached');
+    expect(formatDiagnosticTitle('name_too_long')).toBe('Name too long');
+    expect(formatDiagnosticTitle('specifier_too_long')).toBe('Import reference too long');
     expect(formatDiagnosticTitle('something_unexpected')).toBe('Something unexpected');
   });
 });
