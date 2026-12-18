@@ -52,7 +52,17 @@ Keep `postgres` unexposed (no host `5432` port is published). Choose the upstrea
 
 - **Cloudflare:** Lock origin ingress to Cloudflare IPs or Cloudflare Tunnel so clients cannot hit the origin directly and forge `CF-Connecting-IP`. `gitg` checks `CF-Connecting-IP` before `X-Forwarded-For` because Cloudflare preserves client-supplied `X-Forwarded-For` values by default.
 - **Dokploy / Traefik:** Route to `api:3000`. Exclude `text/event-stream` if compression/buffering middlewares are enabled. If **not** behind Cloudflare, strip incoming `CF-Connecting-IP` at Traefik (`headers.customRequestHeaders.CF-Connecting-IP: ""`) so clients cannot spoof rate-limit buckets.
-- **Caddy:** Skip compression for `text/event-stream`. When **not** behind Cloudflare, clear spoofable headers and set `X-Real-IP`: `reverse_proxy 127.0.0.1:3000 { flush_interval -1; header_up -CF-Connecting-IP; header_up X-Real-IP {remote_host} }` (or `api:3000` on the Docker network; omit `header_up -CF-Connecting-IP` when all traffic arrives through Cloudflare).
+- **Caddy:** Skip compression for `text/event-stream`. When **not** behind Cloudflare, clear spoofable headers and set `X-Real-IP`:
+
+  ```caddy
+  reverse_proxy 127.0.0.1:3000 {
+      flush_interval -1
+      header_up -CF-Connecting-IP
+      header_up X-Real-IP {remote_host}
+  }
+  ```
+
+  Use `api:3000` when Caddy runs in the same Docker network, and omit `header_up -CF-Connecting-IP` when all traffic arrives exclusively through Cloudflare.
 - **Nginx:** Set `proxy_buffering off;` and `proxy_cache off;` for `/api/v1/analyses/`, and target `http://127.0.0.1:3000` (or `http://api:3000` on the Docker network). When **not** behind Cloudflare, also set `proxy_set_header CF-Connecting-IP "";` and `proxy_set_header X-Real-IP $remote_addr;`.
 
 ## 4. Optional split-worker mode
