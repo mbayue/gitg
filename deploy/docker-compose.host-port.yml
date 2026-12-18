@@ -1,0 +1,9 @@
+# Optional Compose override for host-installed reverse proxies (Caddy, Nginx, Traefik).
+# Keeps port 3000 bound to loopback only so clients must traverse the reverse proxy.
+# Usage:
+#   docker compose --env-file .env.production \
+#     -f deploy/docker-compose.yml -f deploy/docker-compose.host-port.yml up -d --build
+services:
+  api:
+    ports:
+      - "${API_BIND_HOST:-127.0.0.1}:${API_HOST_PORT:-3000}:3000"

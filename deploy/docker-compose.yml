@@ -1,7 +1,9 @@
 # Production Docker Compose stack.
-# Run from the repository root (`docker compose -f deploy/docker-compose.yml up -d --build`)
-# or point any Compose-capable platform (Dokploy, Coolify, Caddy/Nginx/Traefik VM) at:
-#   Compose Path: deploy/docker-compose.yml
+# Run from the repository root with a production env file:
+#   docker compose --env-file .env.production -f deploy/docker-compose.yml up -d --build
+# For a host-installed reverse proxy (Caddy/Nginx/Traefik), layer the loopback port override:
+#   docker compose --env-file .env.production -f deploy/docker-compose.yml -f deploy/docker-compose.host-port.yml up -d --build
+# On Compose-capable platforms (Dokploy, Coolify), set Compose Path: deploy/docker-compose.yml
 # See deploy/README.md for required environment variables and reverse-proxy settings.
 
 x-gitg-env: &gitg-env
@@ -74,6 +76,8 @@ services:
     init: true
     environment:
       <<: *gitg-env
+    # Exposes 3000 to containerized proxies / Dokploy / Coolify on the internal network
+    # without host port collisions; layer deploy/docker-compose.host-port.yml for host proxies.
     expose:
       - "3000"
     depends_on:

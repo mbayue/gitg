@@ -11,10 +11,14 @@ This works on any Docker host — plain `docker compose`, Dokploy, Coolify, or a
 
 ## 1. Quick start
 
-Run from the repository root with your production environment variables exported or loaded via `--env-file`:
+Run from the repository root with a dedicated production env file (avoid reusing the local dev `.env`, which sets `CORS_ORIGINS=http://localhost:5173`):
 
 ```sh
-docker compose -f deploy/docker-compose.yml up -d --build
+# Containerized proxy / shared Docker network (routes to internal api:3000):
+docker compose --env-file .env.production -f deploy/docker-compose.yml up -d --build
+
+# Host-installed reverse proxy (Caddy/Nginx/Traefik binding 127.0.0.1:3000):
+docker compose --env-file .env.production -f deploy/docker-compose.yml -f deploy/docker-compose.host-port.yml up -d --build
 ```
 
 On Compose-managed platforms (Dokploy, Coolify), point the Compose service at `mbayue/gitg` with:
@@ -31,21 +35,25 @@ Compose Path: deploy/docker-compose.yml
 | `TOKEN_HMAC_SECRET` | Yes | Minimum 32 random characters (`openssl rand -hex 32`). Shared by `api` and `worker`. |
 | `TOKEN_ENCRYPTION_KEY` | Yes | Minimum 32 random characters (`openssl rand -hex 32`). Shared by `api` and `worker`. |
 | `CORS_ORIGINS` | Recommended | `https://gitg.xyz` (comma-separated origins if multiple; defaults to `https://gitg.xyz`). |
-| `TRUST_PROXY` | Recommended | Defaults to `true` in Compose so forwarded client IP headers isolate rate-limit buckets behind a reverse proxy. Set `false` only if clients hit `api` directly. |
+| `TRUST_PROXY` | Recommended | Defaults to `true` in Compose so sanitized forwarded client IP headers isolate rate-limit buckets (`CF-Connecting-IP` → `X-Real-IP` → leftmost `X-Forwarded-For`). Set `false` only if clients hit `api` directly. |
 | `GITHUB_TOKEN` | Optional | GitHub PAT to raise public API limits from 60 to 5,000 req/hr. |
 | `THESYS_API_KEY` | Optional | Server-only OpenUI Gateway key for `Ask gitg` (`503` if left unset). |
 
-Optional overrides (`POSTGRES_USER`, `POSTGRES_DB`, `RATE_LIMIT_MAX`, `ANALYZE_RATE_LIMIT_MAX`, `ANALYSIS_QUEUE_MAX`, `LOG_LEVEL`) have safe defaults in [docker-compose.yml](./docker-compose.yml).
+Optional overrides (`POSTGRES_USER`, `POSTGRES_DB`, `RATE_LIMIT_MAX`, `ANALYZE_RATE_LIMIT_MAX`, `ANALYSIS_QUEUE_MAX`, `LOG_LEVEL`, plus `API_HOST_PORT` and `API_BIND_HOST` when using [docker-compose.host-port.yml](./docker-compose.host-port.yml)) have safe defaults in [docker-compose.yml](./docker-compose.yml) and [docker-compose.host-port.yml](./docker-compose.host-port.yml).
 
 ## 3. Reverse proxy & SSE notes
 
-Route public HTTPS traffic (`gitg.xyz`) to service `api` on internal container port `3000`. Keep `postgres` unexposed (no host `5432` port is published).
+Keep `postgres` unexposed (no host `5432` port is published). Choose the upstream matching how your proxy runs:
 
-`/api/v1/analyses/:id/events` streams Server-Sent Events (`text/event-stream`), so disable proxy buffering on SSE responses:
+- **Containerized proxy (Dokploy / Coolify / Docker network):** Route traffic to internal container address `api:3000` on the shared Compose network.
+- **Host-installed proxy (Caddy / Nginx / Traefik on the VM host):** Layer [docker-compose.host-port.yml](./docker-compose.host-port.yml) and proxy to `127.0.0.1:3000`.
 
-- **Dokploy / Traefik:** Map the domain to service `api`, port `3000`. Avoid adding response-buffering middlewares on `/api/v1/analyses/:id/events`, and exclude `text/event-stream` if compression is enabled.
-- **Caddy / Cloudflare:** Use `reverse_proxy <api-upstream>:3000 { flush_interval -1 }`, skip compression for `text/event-stream`, and keep `TRUST_PROXY=true` so `CF-Connecting-IP` / `X-Forwarded-For` is honored.
-- **Nginx:** Set `proxy_buffering off;` and `proxy_cache off;` for `/api/v1/analyses/`.
+`/api/v1/analyses/:id/events` streams Server-Sent Events (`text/event-stream`), so disable response buffering and sanitize client IP headers to match `TRUST_PROXY=true`:
+
+- **Cloudflare:** Lock origin ingress to Cloudflare IPs or Cloudflare Tunnel so clients cannot hit the origin directly and forge `CF-Connecting-IP`. `gitg` checks `CF-Connecting-IP` before `X-Forwarded-For` because Cloudflare preserves client-supplied `X-Forwarded-For` values by default.
+- **Dokploy / Traefik:** Route to `api:3000`. Exclude `text/event-stream` if compression/buffering middlewares are enabled. If **not** behind Cloudflare, strip incoming `CF-Connecting-IP` at Traefik (`headers.customRequestHeaders.CF-Connecting-IP: ""`) so clients cannot spoof rate-limit buckets.
+- **Caddy:** Skip compression for `text/event-stream`. When **not** behind Cloudflare, clear spoofable headers and set `X-Real-IP`: `reverse_proxy 127.0.0.1:3000 { flush_interval -1; header_up -CF-Connecting-IP; header_up X-Real-IP {remote_host} }` (or `api:3000` on the Docker network; omit `header_up -CF-Connecting-IP` when all traffic arrives through Cloudflare).
+- **Nginx:** Set `proxy_buffering off;` and `proxy_cache off;` for `/api/v1/analyses/`, and target `http://127.0.0.1:3000` (or `http://api:3000` on the Docker network). When **not** behind Cloudflare, also set `proxy_set_header CF-Connecting-IP "";` and `proxy_set_header X-Real-IP $remote_addr;`.
 
 ## 4. Optional split-worker mode
 

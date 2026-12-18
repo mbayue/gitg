@@ -93,7 +93,7 @@ bun run worker
 | `TEST_DATABASE_URL` | Required for tests | Isolated integration & Playwright test database (`gitg_test`) |
 | `PORT` | `3000` | HTTP port for `bun run dev` / `bun start` |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated origin allowlist |
-| `TRUST_PROXY` | `false` | Trust `x-forwarded-for` / `x-real-ip` / `cf-connecting-ip` behind a reverse proxy |
+| `TRUST_PROXY` | `false` | Trust `cf-connecting-ip` / `x-real-ip` / `x-forwarded-for` behind a sanitized reverse proxy |
 | `WORKER_MODE` | `inline` | `inline` (single process) or `off` (external `bun run worker`) |
 | `GITHUB_TOKEN` | Optional | Server fallback GitHub PAT for higher public API rate limits |
 | `THESYS_API_KEY` | Optional | Server-only OpenUI Gateway key for `Ask gitg` (`503` if unset) |

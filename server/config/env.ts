@@ -156,9 +156,11 @@ const analysisQueueNameSchema = z
   .default('analysis');
 
 /**
- * Trust forwarded client IP headers (`x-forwarded-for`, `x-real-ip`,
- * `cf-connecting-ip`). Defaults to `false`; enable only behind a trusted reverse
- * proxy such as Traefik/Caddy/Cloudflare that overwrites those headers.
+ * Trust forwarded client IP headers in precedence order (`cf-connecting-ip`,
+ * `x-real-ip`, leftmost `x-forwarded-for`). Defaults to `false`; enable only
+ * behind a sanitized reverse proxy (lock origin to Cloudflare when using
+ * Cloudflare; strip `cf-connecting-ip` and overwrite `x-real-ip` on
+ * non-Cloudflare edge proxies).
  */
 const trustProxySchema = z.preprocess(
   (value) => {
