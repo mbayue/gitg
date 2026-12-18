@@ -53,6 +53,7 @@ import {
   computeGraphInsights,
   DIRECTIONAL_COLORS,
   filterFromSearchParams,
+  formatNodeKindLabel,
   type GraphFilter,
   type GraphOverlay,
   type GraphScope,
@@ -1144,7 +1145,7 @@ export function GraphWorkspace({
                 {hoveredNode.attributes.label}
               </strong>
               <span className="shrink-0 text-sm text-[var(--wb-muted)]">
-                {hoveredNode.attributes.kind}
+                {formatNodeKindLabel(hoveredNode.attributes.kind)}
               </span>
             </div>
             {hoveredNode.attributes.path.length > 0 && (
@@ -1538,7 +1539,7 @@ export function GraphWorkspace({
                         {node.attributes.label}
                       </span>
                       <span className="block truncate text-sm text-[var(--wb-muted)]">
-                        {node.attributes.path || node.attributes.kind}
+                        {node.attributes.path || formatNodeKindLabel(node.attributes.kind)}
                       </span>
                     </span>
                     <ChevronRight

@@ -3,7 +3,7 @@
 export const DEFAULT_SITE_ORIGIN = 'https://gitg.xyz';
 export const DEFAULT_SEO_TITLE = 'gitg: repository intelligence';
 export const DEFAULT_SEO_DESCRIPTION =
-  'Explore any GitHub repository as an interactive WebGL dependency graph with blast-radius traces and fact-grounded answers.';
+  'Explore any GitHub repository as an interactive dependency graph with blast-radius traces and fact-grounded answers.';
 
 export interface RepositorySeoInput {
   readonly owner: string;

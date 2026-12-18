@@ -77,7 +77,7 @@ export function ProgressView({ view }: { readonly view: AnalysisView }): ReactNo
               >
                 <h2 className="font-semibold text-body text-[var(--warn)]">Live updates stopped</h2>
                 <p className="mt-1 text-[var(--warn)] text-sm">
-                  The connection closed. The analysis may still be running on the server.
+                  The connection closed. The analysis may still be running in the background.
                 </p>
                 <Button
                   type="button"

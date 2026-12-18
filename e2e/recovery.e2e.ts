@@ -233,7 +233,7 @@ test.describe('stream recovery', () => {
 
     const notice = page.getByRole('status').filter({ hasText: 'Reconnecting' });
     await expect(notice).toHaveText(
-      'Reconnecting, attempt 1 of 3. The analysis keeps running on the server.',
+      'Reconnecting, attempt 1 of 3. The analysis keeps running in the background.',
       { timeout: 10_000 },
     );
 
@@ -280,7 +280,9 @@ test.describe('stream recovery', () => {
     await expect(page.getByRole('heading', { name: 'Live updates stopped' })).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(/The analysis may still be running on the server/)).toBeVisible();
+    await expect(
+      page.getByText(/The analysis may still be running in the background/),
+    ).toBeVisible();
 
     const before = storedReads;
     refusing = false;

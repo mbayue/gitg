@@ -94,7 +94,7 @@ function programForKind(kind: QuestionKind, target?: string): string {
       ]);
     case 'diagnostics':
       return program([
-        ['h', 'Heading("Parsing diagnostics")'],
+        ['h', 'Heading("Analysis diagnostics")'],
         ['f', 'FocusGraph("diagnostics")'],
         ['t', 'DiagnosticGroups()'],
       ]);
@@ -136,7 +136,7 @@ function globalNotice(error: ApiError): string | null {
   const kind = problemKind(error.code, error.status);
   if (kind === 'rate-limit') return rateLimitedMessage(error.retryAfterSeconds);
   if (kind === 'ask-unavailable') {
-    return 'Ask is not available on this server right now. You can keep exploring the graph.';
+    return 'Ask is not available right now. You can keep exploring the graph.';
   }
   return null;
 }
@@ -457,7 +457,7 @@ export function AskRail({
             className="py-3.5 first:pt-0"
           >
             <p className="text-sm text-[var(--wb-muted)]">
-              {entry.source === 'gitg' ? 'Written by gitg' : 'Written by the model'}
+              {entry.source === 'gitg' ? 'Instant answer' : 'AI answer'}
             </p>
             <h3 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
               {entry.question}
@@ -507,7 +507,7 @@ export function AskRail({
                 {entry.status === 'ready' && (
                   <details className="mt-2 text-sm text-[var(--wb-muted)]">
                     <summary className="inline-flex min-h-11 cursor-pointer items-center">
-                      Show the program
+                      View answer details
                     </summary>
                     <pre
                       translate="no"

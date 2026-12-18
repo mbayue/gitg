@@ -120,15 +120,14 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
   'https://gitg.xyz/problems/event-stream-limit-exceeded':
     'Too many live analyses are open in this browser. Close another one and try again.',
   'https://gitg.xyz/problems/private-analysis-unavailable':
-    'Private-repository analysis is not enabled on this server.',
+    'Private-repository analysis is not enabled here.',
   [COMMIT_PREFIX_AMBIGUOUS_PROBLEM]:
     'Multiple saved commits match that prefix. Use the full commit SHA.',
   [NETWORK_PROBLEM]: 'Could not reach the server. Check your connection and try again.',
   [UNEXPECTED_PROBLEM]: 'The server sent something unexpected. Try again in a moment.',
   [ASK_RATE_LIMITED_PROBLEM]:
     'Ask has answered as many questions as it can right now. Try again when the quota resets.',
-  [ASK_UNAVAILABLE_PROBLEM]:
-    'Ask is not available on this server yet. The rest of the summary still works.',
+  [ASK_UNAVAILABLE_PROBLEM]: 'Ask is not available right now. The rest of the summary still works.',
   [ASK_UPSTREAM_FAILURE_PROBLEM]:
     'Ask could not finish that answer. Try the question again in a moment.',
 };

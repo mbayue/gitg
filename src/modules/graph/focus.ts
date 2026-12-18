@@ -1,5 +1,6 @@
 import type { StoredGraphNode } from '@/api/contracts';
 import type { ParsedGraph } from './data';
+import { formatFileClassLabel } from './overlay';
 
 /**
  * `FocusGraph` stage directions (Spec #67): one composable direction names a
@@ -258,7 +259,11 @@ export function resolveFocusGraph(
             node.attributes.kind === 'file' && node.attributes.fileClass === direction.fileClass,
         )
         .map((node) => node.key);
-      return { kind: 'fileClass', ids: sorted(ids), label: direction.fileClass };
+      return {
+        kind: 'fileClass',
+        ids: sorted(ids),
+        label: formatFileClassLabel(direction.fileClass),
+      };
     }
     case 'community': {
       const ids = graph.nodes

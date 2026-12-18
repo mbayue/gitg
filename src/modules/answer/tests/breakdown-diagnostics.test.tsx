@@ -3,7 +3,7 @@ import { Renderer } from '@openuidev/react-lang';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AnalysisView } from '@/api/contracts';
-import { AnswerFactsProvider, answerLibrary } from '@/modules/answer';
+import { AnswerFactsProvider, answerLibrary, formatDiagnosticTitle } from '@/modules/answer';
 import { analysisView } from './fixtures';
 
 /**
@@ -58,8 +58,8 @@ describe('DependencyBreakdown golden programs', () => {
 
     expect(html).toContain('Dependencies by dependency kind');
     // Four prod and two dev dependencies, each tied to its own row.
-    expect(html).toContain('<th scope="row">prod</th><td>4</td><td>67%</td>');
-    expect(html).toContain('<th scope="row">dev</th><td>2</td><td>33%</td>');
+    expect(html).toContain('<th scope="row">Production</th><td>4</td><td>67%</td>');
+    expect(html).toContain('<th scope="row">Development</th><td>2</td><td>33%</td>');
   });
 
   it('is readable without colour alone and carries a text alternative', () => {
@@ -180,5 +180,17 @@ describe('DiagnosticGroups golden programs', () => {
     const html = render(DIAGNOSTIC_PROGRAM, analysisView({ truncated: true }));
 
     expect(html).toContain('some analysis limits were reached');
+  });
+});
+
+describe('formatDiagnosticTitle', () => {
+  it('formats known diagnostic codes consistently with limit wording and falls back cleanly', () => {
+    expect(formatDiagnosticTitle('graph_nodes_capped')).toBe('Graph node limit reached');
+    expect(formatDiagnosticTitle('graph_edges_capped')).toBe('Graph edge limit reached');
+    expect(formatDiagnosticTitle('paths_capped')).toBe('Path alias limit reached');
+    expect(formatDiagnosticTitle('dependencies_capped')).toBe('Dependency limit reached');
+    expect(formatDiagnosticTitle('name_too_long')).toBe('Name too long');
+    expect(formatDiagnosticTitle('specifier_too_long')).toBe('Import reference too long');
+    expect(formatDiagnosticTitle('something_unexpected')).toBe('Something unexpected');
   });
 });
