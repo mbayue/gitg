@@ -3,7 +3,7 @@ import { Renderer } from '@openuidev/react-lang';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { AnalysisView } from '@/api/contracts';
-import { AnswerFactsProvider, answerLibrary } from '@/modules/answer';
+import { AnswerFactsProvider, answerLibrary, formatDiagnosticTitle } from '@/modules/answer';
 import { analysisView } from './fixtures';
 
 /**
@@ -180,5 +180,15 @@ describe('DiagnosticGroups golden programs', () => {
     const html = render(DIAGNOSTIC_PROGRAM, analysisView({ truncated: true }));
 
     expect(html).toContain('some analysis limits were reached');
+  });
+});
+
+describe('formatDiagnosticTitle', () => {
+  it('formats known diagnostic codes consistently with limit wording and falls back cleanly', () => {
+    expect(formatDiagnosticTitle('graph_nodes_capped')).toBe('Graph node limit reached');
+    expect(formatDiagnosticTitle('graph_edges_capped')).toBe('Graph edge limit reached');
+    expect(formatDiagnosticTitle('paths_capped')).toBe('Path alias limit reached');
+    expect(formatDiagnosticTitle('dependencies_capped')).toBe('Dependency limit reached');
+    expect(formatDiagnosticTitle('something_unexpected')).toBe('Something unexpected');
   });
 });

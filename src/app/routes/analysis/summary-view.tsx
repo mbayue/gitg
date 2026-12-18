@@ -256,7 +256,7 @@ export function SummaryPanel({
             </div>
             {hubList.length === 0 ? (
               <p className="text-sm text-[var(--wb-muted)]">
-                No connected files recorded for this metric.
+                No {hubMode === 'blast' ? 'affected' : 'connected'} files recorded for this metric.
               </p>
             ) : (
               <ul className="divide-y divide-[var(--wb-line)] border-y border-[var(--wb-line)]">
@@ -362,9 +362,7 @@ export function SummaryPanel({
         <section className="rounded-[var(--radius-md)] border border-[var(--wb-line)] bg-[var(--wb-panel)] p-5 text-[var(--wb-ink)]">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="text-body font-semibold tracking-[-0.02em]">
-                Longest dependency chain
-              </h2>
+              <h2 className="text-body font-semibold tracking-[-0.02em]">Longest import chain</h2>
               <p className="mt-1 text-sm text-[var(--wb-muted)]">
                 Changes in{' '}
                 <code translate="no" className="font-mono text-[var(--wb-ink)]">

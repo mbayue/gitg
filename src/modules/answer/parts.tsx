@@ -41,16 +41,28 @@ export function formatDependencyKind(kind: string): string {
 }
 
 const DIAGNOSTIC_TITLES: Readonly<Record<string, string>> = {
-  source_parse_partial: 'Partial source parse',
-  source_parse_failed: 'Failed to parse source',
-  graph_nodes_capped: 'Graph node cap reached',
-  graph_edges_capped: 'Graph edge cap reached',
-  diagnostics_capped: 'Diagnostic limit reached',
-  imports_capped: 'Import limit reached',
-  deadline_exceeded: 'Time limit exceeded',
-  config_malformed: 'Malformed configuration',
   manifest_malformed: 'Malformed package manifest',
+  config_malformed: 'Malformed configuration',
+  source_parse_failed: 'Failed to parse source',
+  source_parse_partial: 'Partial source parse',
+  imports_capped: 'Import limit reached',
+  dependencies_capped: 'Dependency limit reached',
+  parse_budget_exhausted: 'Parse budget reached',
+  deadline_exceeded: 'Time limit exceeded',
+  name_too_long: 'Identifier too long',
+  specifier_too_long: 'Import specifier too long',
   tsconfig_extends_unsupported: 'Unsupported tsconfig extension',
+  tsconfig_extends_cycle: 'Circular tsconfig extension',
+  tsconfig_extends_too_deep: 'Deeply nested tsconfig extension',
+  tsconfig_extends_unresolved: 'Unresolved tsconfig extension',
+  paths_capped: 'Path alias limit reached',
+  exports_capped: 'Export limit reached',
+  workspace_globs_capped: 'Workspace glob limit reached',
+  source_roots_capped: 'Source root limit reached',
+  aborted: 'Analysis aborted',
+  diagnostics_capped: 'Diagnostic limit reached',
+  graph_nodes_capped: 'Graph node limit reached',
+  graph_edges_capped: 'Graph edge limit reached',
 };
 
 /** Formats an analysis diagnostic code into a readable heading. */

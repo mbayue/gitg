@@ -122,7 +122,7 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
   'https://gitg.xyz/problems/private-analysis-unavailable':
     'Private-repository analysis is not enabled here.',
   [COMMIT_PREFIX_AMBIGUOUS_PROBLEM]:
-    'Multiple saved commits match that prefix. Use the full commit hash.',
+    'Multiple saved commits match that prefix. Use the full commit SHA.',
   [NETWORK_PROBLEM]: 'Could not reach the server. Check your connection and try again.',
   [UNEXPECTED_PROBLEM]: 'The server sent something unexpected. Try again in a moment.',
   [ASK_RATE_LIMITED_PROBLEM]:
