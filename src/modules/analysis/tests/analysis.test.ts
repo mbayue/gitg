@@ -136,7 +136,11 @@ describe('status to view mapping', () => {
 
 describe('progress rules', () => {
   it('lists only the work stages the server reports, in order', () => {
-    expect([...PROGRESS_STAGES]).toEqual(['Fetching archive', 'Parsing sources', 'Building graph']);
+    expect([...PROGRESS_STAGES]).toEqual([
+      'Fetching repository',
+      'Parsing sources',
+      'Building graph',
+    ]);
   });
 
   it('maps every server stage onto the list without inventing progress', () => {
@@ -274,7 +278,7 @@ describe('failure and recovery copy', () => {
 
   it('names the upcoming reconnect attempt and says the analysis keeps running', () => {
     expect(reconnectMessage(2, 3)).toBe(
-      'Reconnecting, attempt 2 of 3. The analysis keeps running on the server.',
+      'Reconnecting, attempt 2 of 3. The analysis keeps running in the background.',
     );
   });
 });

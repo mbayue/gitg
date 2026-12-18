@@ -368,7 +368,7 @@ export function GraphToolbar({
           <button
             type="button"
             aria-pressed={impactLayout === 'map'}
-            title="Keep architectural map positions"
+            title="Keep overview graph positions"
             onClick={() => onImpactLayoutChange('map')}
             className={`min-h-11 sm:min-h-0 sm:h-7 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
               impactLayout === 'map'
@@ -376,12 +376,12 @@ export function GraphToolbar({
                 : 'text-[var(--wb-muted)] hover:text-[var(--wb-ink)]'
             }`}
           >
-            Map
+            Overview
           </button>
           <button
             type="button"
             aria-pressed={impactLayout === 'layers'}
-            title="Arrange left-to-right by hop depth"
+            title="Arrange left-to-right by dependency depth"
             onClick={() => onImpactLayoutChange('layers')}
             className={`min-h-11 sm:min-h-0 sm:h-7 rounded-[6px] px-2.5 text-sm font-medium transition-[background-color,color] duration-[140ms] ${
               impactLayout === 'layers'
@@ -456,8 +456,8 @@ export function GraphToolbar({
             })}
           </fieldset>
 
-          <fieldset aria-label="File classes" className="flex flex-wrap gap-1.5">
-            <legend className="mb-1.5 text-sm font-semibold">File classes</legend>
+          <fieldset aria-label="File kinds" className="flex flex-wrap gap-1.5">
+            <legend className="mb-1.5 text-sm font-semibold">File kinds</legend>
             {GRAPH_FILE_CLASSES.map((fileClass: GraphFileClass) => {
               const chip = fileClassChipState(filter, fileClass);
               const label = GRAPH_FILE_CLASS_LABELS[fileClass];
@@ -678,7 +678,7 @@ export function GraphToolbar({
                   />
                 ))}
               </span>
-              Community cluster each file belongs to.
+              Community of closely connected files each file belongs to.
             </p>
           ) : (
             <p className="mt-1 flex items-center gap-2 text-[var(--wb-muted)]">
@@ -697,14 +697,14 @@ export function GraphToolbar({
           <p className="mt-3 font-semibold">Node size</p>
           <p className="mt-1 text-[var(--wb-muted)]">
             {overlay.sizeBy === 'imports'
-              ? 'Imports in plus out, bounded; structure nodes stay fixed.'
-              : 'Complexity score, bounded; unmeasured files fall back to imports.'}
+              ? 'Total imports (incoming and outgoing); folders and packages keep a fixed size.'
+              : 'Complexity score; files without a score use import count.'}
           </p>
           <p className="mt-3 font-semibold">Edges</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[var(--wb-muted)]">
-            <li>imports: a file imports another file</li>
-            <li>depends_on: a package dependency</li>
-            <li>contains: a folder contains a node (Folders on)</li>
+            <li>Imports: one file imports another file</li>
+            <li>Package dependency: one package depends on another</li>
+            <li>Contains: a folder contains a file or folder (when Folders is on)</li>
           </ul>
         </section>
       )}

@@ -83,7 +83,7 @@ export function questionFor(kind: QuestionKind, targetLabel?: string): string {
     case 'shared-deps':
       return 'Which dependencies are shared by the most packages?';
     case 'diagnostics':
-      return 'What went wrong during parsing?';
+      return 'What issues were found during analysis?';
     case 'blast-radius':
       return `What is the blast radius of ${targetLabel ?? 'the most connected file'}?`;
     case 'package-deps':

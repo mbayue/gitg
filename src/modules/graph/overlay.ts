@@ -49,6 +49,24 @@ export function isGraphFileClass(value: string): value is GraphFileClass {
   return (GRAPH_FILE_CLASSES as readonly string[]).includes(value);
 }
 
+/** Human-readable singular labels for `GraphNodeKind` badges and readouts. */
+export const NODE_KIND_LABELS: Record<GraphNodeKind, string> = {
+  file: 'File',
+  folder: 'Folder',
+  package: 'Package',
+  repo: 'Repository',
+};
+
+/** Formats a `GraphNodeKind` into a user-facing label. */
+export function formatNodeKindLabel(kind: GraphNodeKind): string {
+  return NODE_KIND_LABELS[kind];
+}
+
+/** Formats a raw file-class string into a user-facing label. */
+export function formatFileClassLabel(fileClass: string): string {
+  return isGraphFileClass(fileClass) ? GRAPH_FILE_CLASS_LABELS[fileClass] : fileClass;
+}
+
 /** Node kinds the toolbar can toggle and the URL can persist. */
 export const WORKSPACE_NODE_KINDS: readonly GraphNodeKind[] = ['file', 'package', 'folder'];
 

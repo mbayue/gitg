@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AnalysisDiagnostic } from '@/api/contracts';
 import { limitRows, useAnswerFacts } from './facts';
-import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
+import { EmptyState, formatDiagnosticTitle, MissingAnalysis, TruncationNote } from './parts';
 
 /**
  * `DiagnosticGroups`: diagnostics grouped by code, with a few example paths
@@ -106,9 +106,17 @@ export function DiagnosticGroupsView({
             className="flex flex-col gap-1 rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3"
           >
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <code translate="no" className="font-mono text-sm [overflow-wrap:anywhere]">
-                {group.code}
-              </code>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-sm font-semibold [overflow-wrap:anywhere]">
+                  {formatDiagnosticTitle(group.code)}
+                </span>
+                <code
+                  translate="no"
+                  className="font-mono text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere]"
+                >
+                  {group.code}
+                </code>
+              </div>
               <span className="text-[var(--wb-muted)] text-sm tabular-nums">
                 {group.total.toLocaleString()} {group.total === 1 ? 'diagnostic' : 'diagnostics'}
               </span>

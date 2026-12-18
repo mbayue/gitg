@@ -58,8 +58,8 @@ describe('DependencyBreakdown golden programs', () => {
 
     expect(html).toContain('Dependencies by dependency kind');
     // Four prod and two dev dependencies, each tied to its own row.
-    expect(html).toContain('<th scope="row">prod</th><td>4</td><td>67%</td>');
-    expect(html).toContain('<th scope="row">dev</th><td>2</td><td>33%</td>');
+    expect(html).toContain('<th scope="row">Production</th><td>4</td><td>67%</td>');
+    expect(html).toContain('<th scope="row">Development</th><td>2</td><td>33%</td>');
   });
 
   it('is readable without colour alone and carries a text alternative', () => {

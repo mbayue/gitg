@@ -29,10 +29,10 @@ const PROGRAMS = {
     'next = FollowUps([{kind: "diagnostics"}, {kind: "hubs"}])',
   ].join('\n'),
 
-  /** A typed question about what went wrong while parsing. */
+  /** A typed question about issues found during analysis. */
   diagnostics: [
     'root = Stack([title, groups, next])',
-    'title = Heading("Parsing diagnostics")',
+    'title = Heading("Analysis diagnostics")',
     'groups = DiagnosticGroups()',
     'next = FollowUps([{kind: "hubs"}])',
   ].join('\n'),
@@ -81,7 +81,7 @@ const PROGRAMS = {
     'focus = FocusGraph("hubs")',
     'title = Heading("Most connected files")',
     'rows = HubFilesTable()',
-    'diagnosticsTitle = Heading("Parsing diagnostics")',
+    'diagnosticsTitle = Heading("Analysis diagnostics")',
     'groups = DiagnosticGroups()',
   ].join('\n'),
 };
@@ -105,7 +105,11 @@ function questionIn(prompt: string): string {
 /** Maps the question in the user turn to the program the journeys expect. */
 function programFor(prompt: string): string {
   const question = questionIn(prompt);
-  const asksParsing = question.includes('went wrong') || question.includes('go wrong');
+  const asksParsing =
+    question.includes('went wrong') ||
+    question.includes('go wrong') ||
+    question.includes('issues') ||
+    question.includes('diagnostics');
   // The demo's first typed question asks for two things at once.
   if ((question.includes('most files') || question.includes('most connected')) && asksParsing) {
     return PROGRAMS.combined;

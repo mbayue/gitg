@@ -16,11 +16,14 @@ import {
 } from 'lucide-react';
 import { type MouseEventHandler, type ReactNode, useMemo, useState } from 'react';
 import type { AnalysisDependency, AnalysisView, StoredGraphNode } from '@/api/contracts';
+import { formatDependencyKind } from '@/modules/answer';
 import {
   type BlastRadiusAnalysis,
   communityColor,
   dependentsFocus,
   focusCommunityAction,
+  formatFileClassLabel,
+  formatNodeKindLabel,
   type GraphScope,
   type InspectorConnection,
   type InspectorFocusResult,
@@ -275,10 +278,10 @@ export function NodeInspector({
       : [{ label: 'Dependencies', value: inspection.dependencyCount }]),
     ...(inspection.prodDependencyCount === undefined
       ? []
-      : [{ label: 'Prod deps', value: inspection.prodDependencyCount }]),
+      : [{ label: 'Production', value: inspection.prodDependencyCount }]),
     ...(inspection.devDependencyCount === undefined
       ? []
-      : [{ label: 'Dev deps', value: inspection.devDependencyCount }]),
+      : [{ label: 'Development', value: inspection.devDependencyCount }]),
   ];
 
   const nonContainsOut = inspection.outgoing.filter((link) => link.edgeType !== 'contains').length;
@@ -351,18 +354,20 @@ export function NodeInspector({
             translate="no"
             className="mt-0.5 block font-mono text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere]"
           >
-            {inspection.path || inspection.kind}
+            {inspection.path || formatNodeKindLabel(inspection.kind)}
           </code>
         </div>
       </div>
 
       {/* Metadata strip */}
       <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--wb-muted)]">
-        <span className="font-medium text-[var(--wb-ink)]">{inspection.kind}</span>
+        <span className="font-medium text-[var(--wb-ink)]">
+          {formatNodeKindLabel(inspection.kind)}
+        </span>
         {inspection.fileClass !== undefined && (
           <>
             <span aria-hidden="true">·</span>
-            <span>{inspection.fileClass}</span>
+            <span>{formatFileClassLabel(inspection.fileClass)}</span>
           </>
         )}
         {inspection.packages.map((pkg) => (
@@ -393,7 +398,7 @@ export function NodeInspector({
             <div className="text-body font-semibold leading-tight text-[var(--wb-ink)] tabular-nums">
               {inspection.metrics.loc.toLocaleString()}
             </div>
-            <div className="text-sm text-[var(--wb-muted)]">LOC</div>
+            <div className="text-sm text-[var(--wb-muted)]">Lines</div>
           </div>
         )}
         <div className="px-1.5 py-1">
@@ -469,7 +474,7 @@ export function NodeInspector({
               <strong className="font-semibold text-[var(--wb-ink)] tabular-nums">
                 {blastAnalysis.transitiveCount}
               </strong>{' '}
-              transitive
+              indirect
             </span>
             <span>
               <strong className="font-semibold text-[var(--wb-ink)] tabular-nums">
@@ -660,7 +665,7 @@ export function NodeInspector({
                       hop >= 2 ? 'bg-[var(--wb-edge-trace)]' : 'bg-[var(--wb-edge-in)]'
                     }`}
                   />
-                  <span>{hop === 1 ? 'Direct · 1 hop' : `Transitive · ${hop} hops`}</span>
+                  <span>{hop === 1 ? 'Direct · 1 hop' : `Indirect · ${hop} hops`}</span>
                   <span className="rounded-[5px] bg-[var(--wb-surface)] px-1.5 py-0.5 text-sm font-medium text-[var(--wb-muted)] tabular-nums">
                     {nodes.length}
                   </span>
@@ -838,7 +843,10 @@ export function NodeInspector({
               <li key={key} translate="no" className="py-1.5 [overflow-wrap:anywhere]">
                 {dependency.name}
                 {dependency.versionSpec !== undefined ? ` ${dependency.versionSpec}` : ''}
-                <span className="text-[var(--wb-muted)]"> · {dependency.kind}</span>
+                <span className="text-[var(--wb-muted)]">
+                  {' '}
+                  · {formatDependencyKind(dependency.kind)}
+                </span>
               </li>
             ))}
           </ul>

@@ -62,6 +62,10 @@ export {
   HubFilesTable,
 } from './library';
 export {
+  formatDependencyKind,
+  formatDiagnosticTitle,
+} from './parts';
+export {
   type AskedQuestion,
   needsTarget,
   QUESTION_KINDS,

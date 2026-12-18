@@ -10,6 +10,8 @@ import {
   defaultGraphFilter,
   fileClassChipState,
   filterFromSearchParams,
+  formatFileClassLabel,
+  formatNodeKindLabel,
   isDefaultFileClasses,
   isDefaultNodeKinds,
   isEdgeVisible,
@@ -338,5 +340,16 @@ describe('workspace URL search params', () => {
       colorBy: 'community',
       sizeBy: 'imports',
     });
+  });
+
+  it('formats node kinds and file classes for display', () => {
+    expect(formatNodeKindLabel('file')).toBe('File');
+    expect(formatNodeKindLabel('folder')).toBe('Folder');
+    expect(formatNodeKindLabel('package')).toBe('Package');
+    expect(formatNodeKindLabel('repo')).toBe('Repository');
+
+    expect(formatFileClassLabel('entry')).toBe('Entry');
+    expect(formatFileClassLabel('source')).toBe('Source');
+    expect(formatFileClassLabel('custom')).toBe('custom');
   });
 });

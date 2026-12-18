@@ -206,10 +206,10 @@ test('captures graph workspace screens and measurements', async ({ page, request
       await page.keyboard.press('Escape');
       await page
         .getByLabel('Ask a question about this analysis')
-        .fill('Which files are the most connected, and what went wrong during parsing?');
+        .fill('Which files are the most connected, and what issues were found during analysis?');
       await page.getByRole('button', { name: 'Ask' }).click();
       await expect(
-        page.getByRole('heading', { name: 'Parsing diagnostics' }).first(),
+        page.getByRole('heading', { name: 'Analysis diagnostics' }).first(),
       ).toBeVisible();
       await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
     });

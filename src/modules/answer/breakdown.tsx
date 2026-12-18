@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AnalysisDependency } from '@/api/contracts';
 import { useAnswerFacts } from './facts';
-import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
+import { EmptyState, formatDependencyKind, MissingAnalysis, TruncationNote } from './parts';
 
 /**
  * `DependencyBreakdown`: the mix of declared dependencies as a bar chart.
@@ -57,11 +57,13 @@ export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'ki
 
   const total = view.dependencies.length;
   const axis = by === 'ecosystem' ? 'ecosystem' : 'dependency kind';
+  const formatGroupLabel = (label: string): string =>
+    by === 'kind' ? formatDependencyKind(label) : label;
 
   return (
     <figure
       aria-label={`Dependencies by ${axis}: ${rows
-        .map((row) => `${row.label} ${row.count}`)
+        .map((row) => `${formatGroupLabel(row.label)} ${row.count}`)
         .join(', ')}`}
       className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3"
     >
@@ -77,7 +79,7 @@ export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'ki
           <li key={row.label} className="flex flex-col gap-1">
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span translate="no" className="min-w-0 [overflow-wrap:anywhere]">
-                {row.label}
+                {formatGroupLabel(row.label)}
               </span>
               <span className="shrink-0 text-[var(--wb-muted)] tabular-nums">
                 {row.count.toLocaleString()} · {row.share}%
@@ -105,7 +107,7 @@ export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'ki
         <tbody>
           {rows.map((row) => (
             <tr key={row.label}>
-              <th scope="row">{row.label}</th>
+              <th scope="row">{formatGroupLabel(row.label)}</th>
               <td>{row.count}</td>
               <td>{row.share}%</td>
             </tr>

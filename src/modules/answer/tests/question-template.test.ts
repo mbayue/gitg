@@ -34,7 +34,7 @@ describe('the fixed question wording', () => {
     expect(questionFor('file-kinds')).toBe('What kinds of files are in this repository?');
     expect(questionFor('packages')).toBe('Which packages are in this repository?');
     expect(questionFor('shared-deps')).toBe('Which dependencies are shared by the most packages?');
-    expect(questionFor('diagnostics')).toBe('What went wrong during parsing?');
+    expect(questionFor('diagnostics')).toBe('What issues were found during analysis?');
   });
 
   it('knows the kinds that need a target', () => {

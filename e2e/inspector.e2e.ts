@@ -227,9 +227,9 @@ test.describe('node inspector', () => {
     await expect(inspector).toBeVisible();
     await expect(inspector.getByRole('heading', { name: selected.attributes.label })).toBeVisible();
     await expect(inspector.getByText(selected.attributes.path).first()).toBeVisible();
-    await expect(inspector.getByText('file', { exact: true }).first()).toBeVisible();
+    await expect(inspector.getByText('File', { exact: true }).first()).toBeVisible();
     if (selected.attributes.metrics !== undefined) {
-      await expect(inspector.getByText('LOC', { exact: true })).toBeVisible();
+      await expect(inspector.getByText('Lines', { exact: true })).toBeVisible();
       await expect(
         inspector.getByText(String(selected.attributes.metrics.loc), { exact: true }),
       ).toBeVisible();

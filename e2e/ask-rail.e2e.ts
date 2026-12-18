@@ -52,11 +52,11 @@ test.describe('ask rail', () => {
     await page.getByRole('button', { name: 'Ask' }).click();
 
     const card = rail(page).getByLabel('Answer: How many files were indexed?');
-    await expect(card.getByText('Written by the model')).toBeVisible();
+    await expect(card.getByText('AI answer')).toBeVisible();
     await expect(card.getByRole('heading', { name: 'Files indexed' })).toBeVisible();
     await expect(card.getByText(files.toLocaleString(), { exact: true })).toBeVisible();
 
-    await card.getByText('Show the program').click();
+    await card.getByText('View answer details').click();
     await expect(card.locator('pre')).toContainText('Stat("files")');
   });
 
@@ -70,7 +70,7 @@ test.describe('ask rail', () => {
     await starters(page)
       .getByRole('button', { name: 'Which files are the most connected?' })
       .click();
-    await expect(rail(page).getByText('Written by gitg').first()).toBeVisible();
+    await expect(rail(page).getByText('Instant answer').first()).toBeVisible();
     await expect(
       rail(page).getByRole('heading', { name: 'Most connected files' }).first(),
     ).toBeVisible();
@@ -102,8 +102,10 @@ test.describe('ask rail', () => {
         .first(),
     ).toBeVisible();
 
-    await starters(page).getByRole('button', { name: 'What went wrong during parsing?' }).click();
-    await expect(rail(page).getByRole('heading', { name: 'Parsing diagnostics' })).toBeVisible();
+    await starters(page)
+      .getByRole('button', { name: 'What issues were found during analysis?' })
+      .click();
+    await expect(rail(page).getByRole('heading', { name: 'Analysis diagnostics' })).toBeVisible();
 
     await expect(rail(page)).not.toContainText('not staged on a World');
     expect(calls).toEqual([]);
@@ -152,7 +154,7 @@ test.describe('ask rail', () => {
       rail(page).getByRole('heading', { name: 'Most connected files' }).first(),
     ).toBeVisible();
     await expect(
-      rail(page).getByRole('heading', { name: 'Parsing diagnostics' }).first(),
+      rail(page).getByRole('heading', { name: 'Analysis diagnostics' }).first(),
     ).toBeVisible();
     // The stage direction drove the live graph before the row tap.
     await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
@@ -226,7 +228,7 @@ test.describe('ask rail', () => {
         .getByRole('heading', { name: /^Which packages depend on .+\?$/ })
         .last(),
     ).toBeVisible();
-    await expect(rail(page).getByText('Written by gitg').last()).toBeVisible();
+    await expect(rail(page).getByText('Instant answer').last()).toBeVisible();
     expect(calls).toHaveLength(1);
   });
 
@@ -296,7 +298,7 @@ test.describe('ask rail', () => {
     await card.getByRole('button', { name: 'Try again' }).click();
 
     await expect(card.getByRole('heading', { name: 'Files indexed' })).toBeVisible();
-    await expect(card.getByText('Written by the model')).toBeVisible();
+    await expect(card.getByText('AI answer')).toBeVisible();
   });
 
   test('rate-limited shows the reset time while the fixed starters keep working', async ({
@@ -328,8 +330,10 @@ test.describe('ask rail', () => {
     await expect(notice).toContainText('resets in about 2 minutes');
     await expect(notice).toContainText(/around \d{1,2}:\d{2}/);
 
-    await starters(page).getByRole('button', { name: 'What went wrong during parsing?' }).click();
-    await expect(rail(page).getByRole('heading', { name: 'Parsing diagnostics' })).toBeVisible();
+    await starters(page)
+      .getByRole('button', { name: 'What issues were found during analysis?' })
+      .click();
+    await expect(rail(page).getByRole('heading', { name: 'Analysis diagnostics' })).toBeVisible();
     await expect(rail(page).getByRole('alert')).toHaveCount(0);
   });
 
@@ -357,7 +361,7 @@ test.describe('ask rail', () => {
     await page.getByLabel('Ask a question about this analysis').fill('Is Ask unavailable?');
     await page.getByRole('button', { name: 'Ask' }).click();
     await expect(rail(page).getByRole('alert')).toContainText(
-      'Ask is not available on this server right now. You can keep exploring the graph.',
+      'Ask is not available right now. You can keep exploring the graph.',
     );
 
     await starters(page)

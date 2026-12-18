@@ -2,7 +2,7 @@ import { type ReactNode, useMemo } from 'react';
 import type { AnalysisDependency, AnalysisPackage } from '@/api/contracts';
 import { type AnswerFacts, limitRows, truncationNotice } from './facts';
 import { packageLabel } from './package-label';
-import { EmptyState } from './parts';
+import { EmptyState, formatDependencyKind } from './parts';
 
 /**
  * The package and dependency tables of the `Answer` library.
@@ -450,7 +450,7 @@ export function DependencyTableBody({
                         translate="no"
                         className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
                       >
-                        {dependency.kind} · {dependency.ecosystem}
+                        {formatDependencyKind(dependency.kind)} · {dependency.ecosystem}
                         {filteredByName
                           ? dependency.manifestPath !== owner
                             ? ` · ${dependency.manifestPath}`
@@ -460,7 +460,7 @@ export function DependencyTableBody({
                             : null}
                       </span>
                     </Cell>
-                    <Cell hiddenInNarrow>{dependency.kind}</Cell>
+                    <Cell hiddenInNarrow>{formatDependencyKind(dependency.kind)}</Cell>
                     <Cell hiddenInNarrow>{dependency.ecosystem}</Cell>
                     {showOwner ? (
                       <Cell hiddenInNarrow>

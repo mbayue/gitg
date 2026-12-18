@@ -220,9 +220,9 @@ test.describe('graph controls', () => {
     const legend = page.getByRole('region', { name: 'Graph legend' });
     await expect(legend).toBeVisible();
     await expect(legend).toContainText('Node color');
-    await expect(legend).toContainText('imports');
-    await expect(legend).toContainText('depends_on');
-    await expect(legend).toContainText('contains');
+    await expect(legend).toContainText('Imports');
+    await expect(legend).toContainText('Package dependency');
+    await expect(legend).toContainText('Contains');
     await expect(page.getByRole('button', { name: 'Legend' })).toHaveAttribute(
       'aria-expanded',
       'true',

@@ -11,7 +11,7 @@ import { resolveTestDatabaseUrl } from '../server/test-helpers';
  * lifecycle scenarios. It gives the screen time to show a real stage.
  */
 
-const STAGES = ['Fetching archive', 'Parsing sources', 'Building graph'];
+const STAGES = ['Fetching repository', 'Parsing sources', 'Building graph'];
 
 declare global {
   interface Window {

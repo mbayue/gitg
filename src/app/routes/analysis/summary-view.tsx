@@ -1,6 +1,7 @@
 import { ArrowRight, ChevronRight, Waypoints } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
+import { formatDiagnosticTitle } from '@/modules/answer';
 import { useCredentialStore } from '@/modules/credential';
 import { communityColor, type GraphInsights, type ParsedGraph } from '@/modules/graph';
 import { CountUp, MotionTableBody, MotionTableRow } from '@/modules/motion';
@@ -195,7 +196,7 @@ export function SummaryPanel({
           aria-hidden="true"
           className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
         >
-          {['Key modules', 'Files by area'].map((label) => (
+          {['Key files', 'Communities'].map((label) => (
             <section
               key={label}
               className="rounded-[var(--radius-md)] border border-[var(--wb-line)] p-5"
@@ -222,9 +223,9 @@ export function SummaryPanel({
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <section className="rounded-[var(--radius-md)] border border-[var(--wb-line)] bg-[var(--wb-panel)] p-5 text-[var(--wb-ink)]">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-body font-semibold tracking-[-0.02em]">Key modules</h2>
+              <h2 className="text-body font-semibold tracking-[-0.02em]">Key files</h2>
               <fieldset
-                aria-label="Module ranking metric"
+                aria-label="File ranking metric"
                 className="inline-flex gap-0.5 rounded-[8px] border border-[var(--wb-line)] bg-[var(--wb-bg)] p-0.5"
               >
                 <button
@@ -255,7 +256,7 @@ export function SummaryPanel({
             </div>
             {hubList.length === 0 ? (
               <p className="text-sm text-[var(--wb-muted)]">
-                No connected modules recorded for this metric.
+                No connected files recorded for this metric.
               </p>
             ) : (
               <ul className="divide-y divide-[var(--wb-line)] border-y border-[var(--wb-line)]">
@@ -305,12 +306,12 @@ export function SummaryPanel({
 
           <section className="rounded-[var(--radius-md)] border border-[var(--wb-line)] bg-[var(--wb-panel)] p-5 text-[var(--wb-ink)]">
             <div className="mb-3 flex min-h-[38px] flex-wrap items-center justify-between gap-2">
-              <h2 className="text-body font-semibold tracking-[-0.02em]">Files by area</h2>
+              <h2 className="text-body font-semibold tracking-[-0.02em]">Communities</h2>
               <span className="text-sm text-[var(--wb-muted)]">Select to isolate</span>
             </div>
             {insights.areas.length === 0 ? (
               <p className="text-sm text-[var(--wb-muted)]">
-                No community clusters recorded for this repository.
+                No communities recorded for this repository.
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -362,7 +363,7 @@ export function SummaryPanel({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
               <h2 className="text-body font-semibold tracking-[-0.02em]">
-                Deepest transitive chain
+                Longest dependency chain
               </h2>
               <p className="mt-1 text-sm text-[var(--wb-muted)]">
                 Changes in{' '}
@@ -378,7 +379,7 @@ export function SummaryPanel({
                   {insights.longestChain.target.attributes.label}
                 </code>
                 {insights.candidatesChecked < insights.totalFiles
-                  ? ` (among ${insights.candidatesChecked} sampled hubs).`
+                  ? ` (checked across ${insights.candidatesChecked} top files).`
                   : '.'}
               </p>
             </div>
@@ -566,7 +567,7 @@ function PackagesTable({
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-[var(--wb-muted)]">
-          No workspace packages were found. The repository is a single project or has no manifests.
+          No workspace packages were found. The repository is a single package or has no manifests.
         </p>
       ) : (
         <section
@@ -673,7 +674,17 @@ function DiagnosticsList({
                 key={`${row.code}\u0000${row.path ?? ''}\u0000${row.message}`}
                 className="border-b border-[var(--wb-line)] py-3 last:border-b-0"
               >
-                <p className="text-sm font-semibold [overflow-wrap:anywhere]">{row.code}</p>
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <p className="text-sm font-semibold [overflow-wrap:anywhere]">
+                    {formatDiagnosticTitle(row.code)}
+                  </p>
+                  <code
+                    translate="no"
+                    className="font-mono text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere]"
+                  >
+                    {row.code}
+                  </code>
+                </div>
                 {matchedNodeId !== undefined && onOpenNode !== undefined ? (
                   <button
                     type="button"

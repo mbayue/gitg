@@ -115,7 +115,11 @@ export function analysisQueryKey(
  * follows a real signal. Queued and starting are shown as a status line instead
  * of a row.
  */
-export const PROGRESS_STAGES = ['Fetching archive', 'Parsing sources', 'Building graph'] as const;
+export const PROGRESS_STAGES = [
+  'Fetching repository',
+  'Parsing sources',
+  'Building graph',
+] as const;
 
 export type TerminalStatus = 'completed' | 'failed' | 'cancelled';
 
@@ -293,5 +297,5 @@ export function failureExplanation(
 
 /** The honest reconnect sentence: attempt counts, and the job is not lost. */
 export function reconnectMessage(attempt: number, maxAttempts: number): string {
-  return `Reconnecting, attempt ${attempt} of ${maxAttempts}. The analysis keeps running on the server.`;
+  return `Reconnecting, attempt ${attempt} of ${maxAttempts}. The analysis keeps running in the background.`;
 }
