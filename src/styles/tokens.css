@@ -19,11 +19,11 @@
   --sky-horizon: #ffe8a8;
   --fg: #0b1f2a;
   --fg-muted: #1f3a47;
-  --card: rgba(255, 255, 255, 0.96);
+  --card: #ffffff;
   /* Opaque card colour for sticky headers, so rows never show through. */
   --card-solid: #ffffff;
   /* Panel scrollbars: a thumb on a transparent track, so the track never
-     paints a solid strip over the translucent card. */
+     paints a solid strip over the card surface. */
   --scroll-thumb: rgba(15, 30, 40, 0.28);
   --card-line: rgba(15, 30, 40, 0.12);
   --card-ink: #17181a;
@@ -113,7 +113,7 @@
   --sky-horizon: #d8ece6;
   --fg: #f4f9f8;
   --fg-muted: #d3e6e8;
-  --card: rgba(6, 17, 25, 0.94);
+  --card: #061119;
   --card-solid: #061119;
   --scroll-thumb: rgba(216, 236, 230, 0.24);
   --card-line: rgba(255, 255, 255, 0.13);

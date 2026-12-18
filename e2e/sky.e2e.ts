@@ -137,6 +137,83 @@ test.describe('animated sky', () => {
     }
   });
 
+  test('honours reduced motion from the very first engine frame without starting RAF', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => {
+      let skyInits = 0;
+      let skyDrawsInRaf = 0;
+      let inRaf = false;
+      const origGetContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function patched(
+        this: HTMLCanvasElement,
+        type: string,
+        ...args: unknown[]
+      ) {
+        const ctx = origGetContext.apply(this, [type, ...args] as never);
+        if (type === '2d' && this.dataset?.testid === 'sky') {
+          skyInits += 1;
+        }
+        return ctx;
+      } as typeof HTMLCanvasElement.prototype.getContext;
+
+      const origPut = CanvasRenderingContext2D.prototype.putImageData;
+      CanvasRenderingContext2D.prototype.putImageData = function patchedPut(
+        this: CanvasRenderingContext2D,
+        ...args: unknown[]
+      ) {
+        if (this.canvas?.dataset?.testid === 'sky' && inRaf) skyDrawsInRaf += 1;
+        return origPut.apply(this, args as never);
+      } as typeof CanvasRenderingContext2D.prototype.putImageData;
+
+      const origRaf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) =>
+        origRaf((ts) => {
+          inRaf = true;
+          try {
+            callback(ts);
+          } finally {
+            inRaf = false;
+          }
+        });
+
+      (
+        window as unknown as { __skyProbe: () => { skyInits: number; skyDrawsInRaf: number } }
+      ).__skyProbe = () => ({ skyInits, skyDrawsInRaf });
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await page.waitForTimeout(300);
+
+    const probe = await page.evaluate(() =>
+      (
+        window as unknown as { __skyProbe: () => { skyInits: number; skyDrawsInRaf: number } }
+      ).__skyProbe(),
+    );
+    expect(probe.skyInits).toBe(1);
+    expect(probe.skyDrawsInRaf).toBe(0);
+  });
+
+  test('renders opaque cards so the sky horizon seam never bleeds through', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('gitg-theme', 'light'));
+    await page.goto('/');
+
+    const lightBg = await page.evaluate(() => {
+      const card = document.querySelector('form > div');
+      return card === null ? '' : getComputedStyle(card).backgroundColor;
+    });
+    expect(lightBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+
+    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    const darkBg = await page.evaluate(() => {
+      const card = document.querySelector('form > div');
+      return card === null ? '' : getComputedStyle(card).backgroundColor;
+    });
+    expect(darkBg).toMatch(/^rgb\(\d+,\s*\d+,\s*\d+\)$/);
+  });
+
   test('adds no progress semantics: the lift is decoration only', async ({ page }) => {
     await page.goto('/');
 
