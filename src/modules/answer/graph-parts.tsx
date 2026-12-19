@@ -1,16 +1,19 @@
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { type FocusGraphDirection, resolveFocusGraph } from '@/modules/graph';
 import { type AnswerFacts, limitRows, useAnswerFacts } from './facts';
 import {
+  type BlastRadiusResult,
   type BlastRadiusRow,
   type CommunityRow,
   findGraphNode,
   type HubFileRow,
   hubNode,
+  type ImporterRow,
   selectBlastRadiusRows,
   selectCommunityRows,
   selectFileKindBreakdown,
   selectHubFiles,
+  selectImporterRows,
 } from './graph-facts';
 import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
 import { Cell, CountNote, HeadCell } from './tables';
@@ -74,6 +77,16 @@ export function focusBlastRow(facts: AnswerFacts, row: BlastRadiusRow): void {
     return;
   }
   facts.focusGraph?.({ direction: { kind: 'blastRadius', nodeId: row.nodeId } });
+}
+
+/**
+ * The Blast radius answer's action: open the workspace's blast radius view
+ * for the resolved seed path. Zero Ask calls; a missing seam or a missing
+ * seed leaves the graph as it is (ADR 0011).
+ */
+export function openBlastView(facts: AnswerFacts, result: BlastRadiusResult): void {
+  if (result.seed === null) return;
+  facts.openBlastView?.(result.seed.path);
 }
 
 /** A community row tap: focus the whole cluster. Zero Ask calls. */
@@ -194,6 +207,8 @@ export function BlastRadiusTableView({
     return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
   }
   const window = limitRows(result.rows, limit ?? undefined);
+  const direct = result.rows.reduce((count, row) => (row.hop === 1 ? count + 1 : count), 0);
+  const transitive = result.total - direct;
 
   return (
     <section aria-label={`Blast radius of ${result.seed.label}`} className="flex flex-col gap-2">
@@ -204,12 +219,24 @@ export function BlastRadiusTableView({
           {result.seed.path}
         </span>
       </p>
+      <p className="text-sm text-[var(--wb-muted)]">
+        {direct.toLocaleString()} direct · {transitive.toLocaleString()} transitive
+      </p>
       <CountNote
         shown={window.rows.length}
         total={result.total}
         noun="impacted files"
         singular="impacted file"
       />
+      {facts.openBlastView !== undefined && (
+        <button
+          type="button"
+          onClick={() => openBlastView(facts, result)}
+          className="inline-flex min-h-11 items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
+        >
+          Open blast radius view
+        </button>
+      )}
       {result.total === 0 ? (
         <EmptyState>No other files import it, even indirectly.</EmptyState>
       ) : (
@@ -246,6 +273,101 @@ export function BlastRadiusTableView({
                     </span>
                   </Cell>
                   <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
+                </GraphRow>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** An importer row tap: select the importing file. Zero Ask calls. */
+export function focusImporterRow(facts: AnswerFacts, row: ImporterRow): void {
+  if (facts.selectGraphNode !== undefined) {
+    facts.selectGraphNode(row.nodeId);
+    return;
+  }
+  facts.focusGraph?.({ direction: { kind: 'blastRadius', nodeId: row.nodeId } });
+}
+
+/** `ImportersTable` — the files that directly import the named file. */
+export function ImportersTableView({
+  target,
+  limit,
+}: {
+  readonly target?: string | null;
+  readonly limit?: number | null;
+}): ReactNode {
+  const facts = useAnswerFacts();
+  const graph = facts?.graph ?? null;
+  const result = useMemo(
+    () =>
+      graph === null
+        ? { seed: null, rows: [], total: 0, missingTarget: false }
+        : selectImporterRows(graph, target ?? undefined),
+    [graph, target],
+  );
+  if (facts === null) return <MissingAnalysis />;
+  if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
+  if (result.missingTarget || result.seed === null) {
+    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
+  }
+  const window = limitRows(result.rows, limit ?? undefined);
+
+  return (
+    <section aria-label={`Imported by ${result.seed.label}`} className="flex flex-col gap-2">
+      <TruncationNote view={facts.view} />
+      <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
+        Imported by{' '}
+        <span translate="no" className="font-mono">
+          {result.seed.path}
+        </span>
+      </p>
+      <CountNote shown={window.rows.length} total={window.total} noun="files" singular="file" />
+      {window.total === 0 ? (
+        <EmptyState>No other files import it directly.</EmptyState>
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="text-[var(--wb-muted)]">
+                <HeadCell>File</HeadCell>
+                <HeadCell hiddenInNarrow>Path</HeadCell>
+                <HeadCell alignRight>Imported by</HeadCell>
+                <HeadCell alignRight>Imports</HeadCell>
+                <HeadCell hiddenInNarrow alignRight>
+                  Community
+                </HeadCell>
+              </tr>
+            </thead>
+            <tbody>
+              {window.rows.map((row) => (
+                <GraphRow
+                  key={row.nodeId}
+                  label={`Select ${row.path}`}
+                  onAction={() => focusImporterRow(facts, row)}
+                >
+                  <Cell strong>
+                    <span translate="no">{row.label}</span>
+                    <span
+                      translate="no"
+                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
+                    >
+                      {row.path}
+                    </span>
+                  </Cell>
+                  <Cell hiddenInNarrow>
+                    <span translate="no" className="[overflow-wrap:anywhere]">
+                      {row.path}
+                    </span>
+                  </Cell>
+                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
+                  <Cell alignRight>{row.importsOut.toLocaleString()}</Cell>
+                  <Cell hiddenInNarrow alignRight>
+                    {row.community === undefined ? '—' : row.community}
+                  </Cell>
                 </GraphRow>
               ))}
             </tbody>
@@ -426,9 +548,10 @@ export function buildFocusDirection(
 }
 
 /**
- * `FocusGraph` — the stage direction. It renders nothing on a hit: the
- * workspace highlights the Sigma graph from the same direction. On a miss
- * it leaves the camera stationary and says so in a calm note.
+ * `FocusGraph` — the stage direction. It renders one explicit action the
+ * person presses to move the `Graph` `Workspace`; rendering, streaming or
+ * reopening an Answer never moves the graph on its own (ADR 0011). On a
+ * miss it says so in a calm note.
  */
 export function FocusGraphView({ kind, target, community, limit }: FocusGraphViewProps): ReactNode {
   const facts = useAnswerFacts();
@@ -450,19 +573,19 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
     [graph, direction, diagnosticPaths],
   );
   const hit = resolved !== null && resolved.ids.length > 0;
-  const directionKey = direction === null ? '' : JSON.stringify(direction);
-  const firedRef = useRef('');
-
-  useEffect(() => {
-    if (facts === null || graph === null || direction === null || !hit) return;
-    const key = `${graph.analysisId}\u0000${graph.sha}\u0000${directionKey}`;
-    if (firedRef.current === key) return;
-    firedRef.current = key;
-    facts.focusGraph?.({ direction });
-  }, [facts, graph, direction, directionKey, hit]);
 
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return null;
-  if (direction === null || !hit) return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
-  return null;
+  if (direction === null || !hit || resolved === null) {
+    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => facts.focusGraph?.({ direction })}
+      className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
+    >
+      Show {resolved.label} on the graph
+    </button>
+  );
 }

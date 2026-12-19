@@ -129,6 +129,14 @@ test.describe('ask rail', () => {
     await expect(
       rail(page).getByRole('heading', { name: 'Blast radius', exact: true }),
     ).toBeVisible();
+    // The stage direction waits for an explicit press (ADR 0011).
+    await expect(page.locator('[data-graph-nodes]')).not.toHaveAttribute(
+      'data-focused-nodes',
+      /.+/,
+    );
+    await rail(page)
+      .getByRole('button', { name: /^Show Blast radius of .+ on the graph$/ })
+      .click();
     await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
     expect(calls).toHaveLength(1);
   });
@@ -156,7 +164,14 @@ test.describe('ask rail', () => {
     await expect(
       rail(page).getByRole('heading', { name: 'Analysis diagnostics' }).first(),
     ).toBeVisible();
-    // The stage direction drove the live graph before the row tap.
+    // The stage direction is an action now, not an auto-focus (ADR 0011).
+    await expect(page.locator('[data-graph-nodes]')).not.toHaveAttribute(
+      'data-focused-nodes',
+      /.+/,
+    );
+    await rail(page)
+      .getByRole('button', { name: 'Show Most connected files on the graph' })
+      .click();
     await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
     expect(calls).toHaveLength(1);
 
@@ -190,6 +205,16 @@ test.describe('ask rail', () => {
       .click();
     await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-selected-node', /.+/);
 
+    // A file selection switches the starters to file-specific ones (ADR 0011).
+    await expect(starters(page).getByRole('button', { name: /^What imports .+\?$/ })).toBeVisible();
+    await expect(
+      starters(page).getByRole('button', { name: /^What is the blast radius of .+\?$/ }),
+    ).toBeVisible();
+    expect(calls).toEqual([]);
+
+    // A fresh visit with nothing selected restores the repository-wide starters.
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
     await starters(page)
       .getByRole('button', { name: 'How do files group into communities?' })
       .click();
@@ -202,6 +227,57 @@ test.describe('ask rail', () => {
       .click();
     await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
 
+    expect(calls).toEqual([]);
+  });
+
+  test('a selected file offers importers and blast radius answers tied to that file', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
+    const calls = recordAskRequests(page);
+
+    await page.getByLabel('Search files, packages and folders').fill('App.tsx');
+    await page.getByRole('option', { name: /Fly to App\.tsx/ }).click();
+    await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-selected-node', /.+/);
+
+    await page.getByRole('tab', { name: 'Ask' }).click();
+    await expect(rail(page).getByText(/^About App\.tsx$/)).toBeVisible();
+    await expect(
+      starters(page).getByRole('button', { name: 'What imports App.tsx?' }),
+    ).toBeVisible();
+    await expect(
+      starters(page).getByRole('button', { name: 'What is the blast radius of App.tsx?' }),
+    ).toBeVisible();
+    await expect(
+      starters(page).getByRole('button', { name: 'Which files are the most connected?' }),
+    ).toHaveCount(0);
+
+    // Importers answers locally from the stored graph.
+    await starters(page).getByRole('button', { name: 'What imports App.tsx?' }).click();
+    await expect(rail(page).getByRole('heading', { name: 'Imported by' })).toBeVisible();
+    await expect(
+      rail(page)
+        .getByRole('row', { name: /^Select / })
+        .first(),
+    ).toBeVisible();
+
+    // The blast radius answer keeps the file as its target and opens the
+    // workspace's Impact view only when its action is pressed (ADR 0011).
+    await starters(page)
+      .getByRole('button', { name: 'What is the blast radius of App.tsx?' })
+      .click();
+    const card = rail(page).getByLabel('Answer: What is the blast radius of App.tsx?');
+    await expect(card.getByRole('heading', { name: 'Blast radius', exact: true })).toBeVisible();
+    await expect(card.getByText(/\d+ direct · \d+ transitive/)).toBeVisible();
+    await expect(page).not.toHaveURL(/scope=impact/);
+    await card.getByRole('button', { name: 'Open blast radius view' }).click();
+    await expect(page).toHaveURL(/scope=impact/);
+    await expect(page).toHaveURL(/node=/);
+    await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-selected-node', /.+/);
     expect(calls).toEqual([]);
   });
 

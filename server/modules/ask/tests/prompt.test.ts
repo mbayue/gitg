@@ -64,6 +64,7 @@ describe('the Ask system prompt', () => {
     const text = promptText();
 
     expect(text).toContain('HubFilesTable');
+    expect(text).toContain('ImportersTable');
     expect(text).toContain('BlastRadiusTable');
     expect(text).toContain('CommunityTable');
     expect(text).toContain('FileKindBreakdown');
@@ -75,7 +76,7 @@ describe('the Ask system prompt', () => {
 
     expect(text).toContain('FollowUps takes fixed question templates, never free text');
     expect(text).toContain(
-      'hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps',
+      'hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius, importers or package-deps',
     );
     expect(text).toContain('Copy a target name only from the question');
   });

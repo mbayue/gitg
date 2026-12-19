@@ -20,6 +20,7 @@ import {
   type QuestionRequest,
   questionFor,
   resolveQuestions,
+  suggestedQuestions,
   type TableRowRequest,
 } from '@/modules/answer';
 import { ApiError, askAnalysis, problemKind } from '@/modules/api';
@@ -101,8 +102,12 @@ function programForKind(kind: QuestionKind, target?: string): string {
     case 'blast-radius':
       return program([
         ['h', 'Heading("Blast radius")'],
-        ['f', `FocusGraph("blastRadius", ${quoted})`],
         ['t', `BlastRadiusTable(${quoted})`],
+      ]);
+    case 'importers':
+      return program([
+        ['h', 'Heading("Imported by")'],
+        ['t', `ImportersTable(${quoted})`],
       ]);
     case 'package-deps':
       return program([
@@ -112,9 +117,6 @@ function programForKind(kind: QuestionKind, target?: string): string {
       ]);
   }
 }
-
-/** The fixed starter menu: whole-repository templates, no model call. */
-const STARTER_KINDS: readonly QuestionKind[] = ['hubs', 'communities', 'file-kinds', 'diagnostics'];
 
 /** The reset time: a relative wait plus the clock time it points at. */
 function rateLimitedMessage(retryAfterSeconds: number | null): string {
@@ -144,14 +146,23 @@ function globalNotice(error: ApiError): string | null {
 export function AskRail({
   view,
   graph = null,
+  selectedNodeId = null,
   onFocusGraph,
   onSelectNode,
+  onOpenBlastView,
   onActivity,
 }: {
   readonly view: AnalysisView;
   readonly graph?: ParsedGraph | null;
+  /** The `Graph` `Workspace` selection the suggestions follow (ADR 0011). */
+  readonly selectedNodeId?: string | null;
   readonly onFocusGraph?: (request: GraphFocusRequest) => void;
   readonly onSelectNode: (nodeId: string) => void;
+  /**
+   * Opens the workspace's blast radius view for one file path (the Blast
+   * radius answer's action). Omitted on surfaces with no such view.
+   */
+  readonly onOpenBlastView?: (path: string) => void;
   readonly onActivity?: () => void;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
@@ -166,10 +177,21 @@ export function AskRail({
 
   const askedQuestions = useMemo(() => new Set(entries.map((entry) => entry.question)), [entries]);
   const streaming = entries.some((entry) => entry.status === 'streaming');
-  const starters = STARTER_KINDS.map((kind) => ({
-    kind,
-    question: questionFor(kind),
-  })).filter((starter) => !askedQuestions.has(starter.question));
+  // Selection-aware suggestions (ADR 0011): file-specific questions while a
+  // file is selected, repository-wide ones otherwise. The click handler
+  // captures the resolved target, so answers keep their own target when the
+  // person changes the selection while reading.
+  const suggested = useMemo(
+    () => suggestedQuestions(graph, selectedNodeId),
+    [graph, selectedNodeId],
+  );
+  const starters = suggested.questions
+    .map((asked) => ({
+      kind: asked.kind,
+      question: asked.label,
+      target: asked.target,
+    }))
+    .filter((starter) => !askedQuestions.has(starter.question));
 
   useEffect(() => {
     const controllers = controllersRef.current;
@@ -422,19 +444,31 @@ export function AskRail({
       </div>
 
       {starters.length > 0 && (
-        <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Suggested questions">
-          {starters.map((starter) => (
-            <li key={starter.kind}>
-              <button
-                type="button"
-                onClick={() => askLocal(starter.question, programForKind(starter.kind))}
-                className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
-              >
-                {starter.question}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-2.5">
+          {suggested.subject !== null && (
+            <p className="mb-1.5 text-sm text-[var(--wb-muted)]">
+              About{' '}
+              <span translate="no" className="font-mono text-[var(--wb-ink)]">
+                {suggested.subject}
+              </span>
+            </p>
+          )}
+          <ul className="flex flex-wrap gap-1.5" aria-label="Suggested questions">
+            {starters.map((starter) => (
+              <li key={starter.kind}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    askLocal(starter.question, programForKind(starter.kind, starter.target))
+                  }
+                  className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
+                >
+                  {starter.question}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {notice !== null && (
@@ -497,6 +531,7 @@ export function AskRail({
                   asked={askedQuestions}
                   {...(onFocusGraph ? { focusGraph: onFocusGraph } : {})}
                   selectGraphNode={onSelectNode}
+                  {...(onOpenBlastView ? { openBlastView: onOpenBlastView } : {})}
                 >
                   <Renderer
                     response={entry.program}

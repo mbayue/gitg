@@ -211,6 +211,7 @@ test('captures graph workspace screens and measurements', async ({ page, request
       await expect(
         page.getByRole('heading', { name: 'Analysis diagnostics' }).first(),
       ).toBeVisible();
+      await page.getByRole('button', { name: 'Show Most connected files on the graph' }).click();
       await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
     });
 

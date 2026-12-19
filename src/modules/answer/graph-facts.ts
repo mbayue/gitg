@@ -186,6 +186,84 @@ export function selectBlastRadiusRows(
   };
 }
 
+export interface ImporterRow {
+  readonly nodeId: string;
+  readonly label: string;
+  readonly path: string;
+  readonly fileClass: FileKind;
+  readonly community: number | undefined;
+  readonly importsIn: number;
+  readonly importsOut: number;
+  readonly complexityScore: number | undefined;
+}
+
+export interface ImporterResult {
+  readonly seed: BlastRadiusSeed | null;
+  readonly rows: readonly ImporterRow[];
+  /** Rows that exist before `limit` slicing, so a table never hides them silently. */
+  readonly total: number;
+  /** A named target matched no node. An omitted target reads as a miss too. */
+  readonly missingTarget: boolean;
+}
+
+/**
+ * The files that directly `import` the named file: hop one of the blast
+ * radius, seed excluded. The walk is `blastRadiusHops` at `maxDepth` 1, so
+ * importing a containing folder or package credits the contained file the
+ * same way the blast radius does, and both views agree.
+ */
+export function selectImporterRows(
+  graph: ParsedGraph | null,
+  target?: string,
+  limit?: number,
+): ImporterResult {
+  const named = target !== undefined && target.trim().length > 0;
+  if (graph === null) {
+    return { seed: null, rows: [], total: 0, missingTarget: named };
+  }
+  const seedNode = named ? findGraphNode(graph, target) : undefined;
+  if (seedNode === undefined) {
+    return { seed: null, rows: [], total: 0, missingTarget: named };
+  }
+
+  const hops = blastRadiusHops(graph, [seedNode.key], 1);
+  const byKey = new Map(graph.nodes.map((node) => [node.key, node]));
+  const rows: ImporterRow[] = [];
+  for (const [nodeId, hop] of hops) {
+    if (hop !== 1) continue;
+    const node = byKey.get(nodeId);
+    if (node === undefined) continue;
+    rows.push({
+      nodeId: node.key,
+      label: node.attributes.label,
+      path: node.attributes.path,
+      fileClass: normalizeFileClass(node.attributes.fileClass),
+      community: node.attributes.community,
+      importsIn: node.attributes.importsIn ?? 0,
+      importsOut: node.attributes.importsOut ?? 0,
+      complexityScore: complexityOf(node),
+    });
+  }
+
+  rows.sort(
+    (left, right) =>
+      (left.path < right.path ? -1 : left.path > right.path ? 1 : 0) ||
+      (left.nodeId < right.nodeId ? -1 : 1),
+  );
+  const bounded = limit === undefined ? rows : rows.slice(0, Math.max(1, Math.trunc(limit)));
+  return {
+    seed: {
+      nodeId: seedNode.key,
+      label: seedNode.attributes.label,
+      path: seedNode.attributes.path,
+      fileClass: normalizeFileClass(seedNode.attributes.fileClass),
+    },
+    rows: bounded,
+    total: rows.length,
+    missingTarget: false,
+  };
+}
+
 export interface CommunityRow {
   readonly community: number;
   readonly fileCount: number;

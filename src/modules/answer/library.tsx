@@ -18,6 +18,7 @@ import {
   FileKindBreakdownView,
   FocusGraphView,
   HubFilesTableView,
+  ImportersTableView,
 } from './graph-parts';
 import { MissingAnalysis } from './parts';
 import { questionKey, questionTemplateSchema, resolveQuestions } from './question-template';
@@ -144,7 +145,7 @@ export const Note = defineComponent({
 export const FollowUps = defineComponent({
   name: 'FollowUps',
   description:
-    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps), plus for blast-radius and package-deps the target copied from the question. gitg writes the wording, so never write a question yourself. Never contains a number.',
+    'Tappable follow-up questions under an answer. Each chip is one fixed template: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius, importers or package-deps), plus for blast-radius, importers and package-deps the target copied from the question. gitg writes the wording, so never write a question yourself. Never contains a number.',
   props: z.object({
     questions: z
       .array(questionTemplateSchema)
@@ -322,6 +323,20 @@ export const FocusGraph = defineComponent({
   ),
 });
 
+/** `ImportersTable` — the files that directly import one named file. */
+export const ImportersTable = defineComponent({
+  name: 'ImportersTable',
+  description:
+    'The files that directly import one file, read from the graph. Answer "what imports X" or "who uses X" with this component and name X copied from the question. Tapping a row flies the graph straight to that file.',
+  props: z.object({
+    target: pathSelector.describe(
+      'The file whose direct importers to list, copied from the question.',
+    ),
+    limit: rowLimit,
+  }),
+  component: ({ props }) => <ImportersTableView target={props.target} limit={props.limit} />,
+});
+
 /** `HubFilesTable` — file nodes ranked by import degree. */
 export const HubFilesTable = defineComponent({
   name: 'HubFilesTable',
@@ -392,6 +407,7 @@ export const Stack = defineComponent({
         DiagnosticGroups.ref,
         FocusGraph.ref,
         HubFilesTable.ref,
+        ImportersTable.ref,
         BlastRadiusTable.ref,
         CommunityTable.ref,
         FileKindBreakdown.ref,
@@ -419,6 +435,7 @@ export const answerLibrary = createLibrary({
     DiagnosticGroups,
     FocusGraph,
     HubFilesTable,
+    ImportersTable,
     BlastRadiusTable,
     CommunityTable,
     FileKindBreakdown,
@@ -437,8 +454,8 @@ export const answerPromptOptions: PromptOptions = {
     'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
     'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
     'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
-    'Use HubFilesTable for the most connected files, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
-    'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius or package-deps) plus the target copied from the question for blast-radius and package-deps.',
+    'Use HubFilesTable for the most connected files, ImportersTable for the files that directly import one file, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
+    'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius, importers or package-deps) plus the target copied from the question for blast-radius, importers and package-deps.',
     'Copy a target name only from the question; never invent one. A target the graph does not hold is dropped.',
     'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
     'Keep every Heading, Note and label short and free of digits.',

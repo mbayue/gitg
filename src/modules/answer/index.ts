@@ -36,11 +36,14 @@ export {
   findGraphNode,
   type HubFileRow,
   hubNode,
+  type ImporterResult,
+  type ImporterRow,
   normalizeFileClass,
   selectBlastRadiusRows,
   selectCommunityRows,
   selectFileKindBreakdown,
   selectHubFiles,
+  selectImporterRows,
 } from './graph-facts';
 export {
   buildFocusDirection,
@@ -50,7 +53,10 @@ export {
   focusCommunityRow,
   focusFileKindRow,
   focusHubRow,
+  focusImporterRow,
+  ImportersTableView,
   NO_MATCHING_NODES,
+  openBlastView,
 } from './graph-parts';
 export {
   answerLibrary,
@@ -60,6 +66,7 @@ export {
   FileKindBreakdown,
   FocusGraph,
   HubFilesTable,
+  ImportersTable,
 } from './library';
 export {
   formatDependencyKind,
@@ -67,6 +74,7 @@ export {
 } from './parts';
 export {
   type AskedQuestion,
+  FILE_STARTER_KINDS,
   needsTarget,
   QUESTION_KINDS,
   type QuestionKind,
@@ -75,7 +83,10 @@ export {
   questionFor,
   questionKey,
   questionTemplateSchema,
+  REPOSITORY_STARTER_KINDS,
   resolveQuestions,
+  type SuggestedQuestions,
+  suggestedQuestions,
 } from './question-template';
 export {
   type DependencyFilter,

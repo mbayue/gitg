@@ -756,6 +756,20 @@ export function GraphWorkspace({
     ],
   );
 
+  // The Blast radius answer's action (ADR 0011): open the workspace's blast
+  // radius view for the answer's resolved file path. The URL carries node and
+  // scope=impact, so the opened view is shareable and Back returns to Ask.
+  const onOpenBlastView = useCallback(
+    (path: string): void => {
+      const node = graph?.nodes.find(
+        (candidate) => candidate.attributes.path.toLowerCase() === path.trim().toLowerCase(),
+      );
+      if (node === undefined) return;
+      openNodeFromSummary(node.key, { scope: 'impact' });
+    },
+    [graph, openNodeFromSummary],
+  );
+
   const openCommunityFromSummary = useCallback(
     (community: number, hubNodeId: string): void => {
       setActiveCommunities([community]);
@@ -1568,12 +1582,14 @@ export function GraphWorkspace({
         <AskRail
           view={view}
           graph={graph}
+          selectedNodeId={selectedNodeId}
           onFocusGraph={onFocusGraph}
           onSelectNode={(id) => {
             selectNode(id);
             setRailTab('ask');
             updateSearch({ node: id, trace: undefined });
           }}
+          onOpenBlastView={onOpenBlastView}
           onActivity={!desktop ? () => changeDetent('expanded', false) : undefined}
         />
       </div>

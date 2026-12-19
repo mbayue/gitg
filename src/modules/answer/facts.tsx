@@ -52,6 +52,12 @@ export interface AnswerFacts {
    */
   readonly selectGraphNode?: (nodeId: string) => void;
   /**
+   * Opens the workspace's blast radius view for one file path, without a
+   * model call (the Blast radius answer's action). Falls back to a no-op
+   * when the surface has no such view; the path is resolved in the browser.
+   */
+  readonly openBlastView?: (path: string) => void;
+  /**
    * The questions already asked in this visit, by gitg's wording. A chip never
    * offers one of these again.
    */
@@ -68,6 +74,7 @@ export function AnswerFactsProvider({
   askTableRow,
   focusGraph,
   selectGraphNode,
+  openBlastView,
   asked,
   children,
 }: {
@@ -78,6 +85,7 @@ export function AnswerFactsProvider({
   readonly askTableRow?: (request: TableRowRequest) => void;
   readonly focusGraph?: (request: GraphFocusRequest) => void;
   readonly selectGraphNode?: (nodeId: string) => void;
+  readonly openBlastView?: (path: string) => void;
   readonly asked?: ReadonlySet<string>;
   readonly children: ReactNode;
 }): ReactNode {
@@ -91,6 +99,7 @@ export function AnswerFactsProvider({
         ...(askTableRow ? { askTableRow } : {}),
         ...(focusGraph ? { focusGraph } : {}),
         ...(selectGraphNode ? { selectGraphNode } : {}),
+        ...(openBlastView ? { openBlastView } : {}),
         ...(asked !== undefined ? { asked } : {}),
       }}
     >
