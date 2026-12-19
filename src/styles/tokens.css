@@ -18,7 +18,7 @@
   --bg: #e9f4ee;
   --sky-horizon: #ffe8a8;
   --fg: #0b1f2a;
-  --fg-muted: #1f3a47;
+  --fg-muted: #0f2733;
   --card: #ffffff;
   /* Opaque card colour for sticky headers, so rows never show through. */
   --card-solid: #ffffff;
@@ -254,7 +254,21 @@
   a,
   summary {
     touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
+}
+
+.hero-sky-mist {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--bg) 78%, transparent),
+    color-mix(in srgb, var(--bg) 42%, transparent) 55%,
+    transparent 100%
+  );
+}
+
+[data-theme="dark"] .hero-sky-mist {
+  background: none;
 }
 
 .wb-scroll {

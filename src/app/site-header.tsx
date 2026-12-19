@@ -27,7 +27,7 @@ export function ThemeToggle(): ReactNode {
 
 export function SiteHeader(): ReactNode {
   return (
-    <header className="absolute inset-x-0 top-0 z-30">
+    <header className="absolute inset-x-0 top-0 z-30 pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-4 sm:px-6">
         <Link to="/" className="rounded-sm bg-transparent p-0" aria-label="gitg home">
           <Wordmark />

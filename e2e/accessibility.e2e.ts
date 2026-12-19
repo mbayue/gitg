@@ -149,7 +149,7 @@ test.describe('keyboard and focus', () => {
     await page.goto('/no-such-page');
 
     const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('Back to search');
+    expect(names(focused)).toContain('Graph a repository');
     expectAllIndicated(focused);
   });
 

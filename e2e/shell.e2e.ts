@@ -9,7 +9,7 @@ test.describe('app shell', () => {
   test('loads the entry screen with the header and the working form', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Graph any repository' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Repository' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Analyze' })).toBeDisabled();
     await expect(page.getByRole('link', { name: 'gitg home' })).toBeVisible();
@@ -262,7 +262,8 @@ test.describe('app shell', () => {
       'https://gitg.xyz/mock/gitg',
     );
 
-    await page.goto('/definitely-not-a-page');
+    const notFoundResponse = await page.goto('/definitely-not-a-page');
+    expect(notFoundResponse?.status()).toBe(404);
     await expect(page).toHaveTitle('Page not found — gitg');
     await expect(page.locator('head meta[name="robots"]')).toHaveAttribute(
       'content',

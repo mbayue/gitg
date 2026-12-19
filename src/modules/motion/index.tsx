@@ -1,5 +1,14 @@
-import { animate, motion, Reorder, type Transition } from 'motion/react';
+import { animate, domAnimation, LazyMotion, m, type Transition } from 'motion/react';
 import { Children, type ReactNode, useEffect, useRef, useState } from 'react';
+import { MOTION_EASE, MOTION_TRANSITION, useReducedMotion } from './lib/preferences';
+
+export {
+  MOTION_EASE,
+  MOTION_TRANSITION,
+  prefersReducedMotion,
+  useReducedMotion,
+} from './lib/preferences';
+export { MotionList, MotionListItem } from './lib/reorder';
 
 /**
  * The shared motion language: an entrance (fade and rise, staggered), a
@@ -7,28 +16,6 @@ import { Children, type ReactNode, useEffect, useRef, useState } from 'react';
  * `transform`, and every primitive renders its final state immediately when the
  * visitor prefers reduced motion. Hover and focus states stay in CSS.
  */
-
-/** Matches the design reference's easing and a 240 ms entrance. */
-export const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
-export const MOTION_TRANSITION: Transition = { duration: 0.32, ease: MOTION_EASE };
-
-/** `true` when the visitor asked for less motion. Pure, so it is testable. */
-export function prefersReducedMotion(): boolean {
-  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
-}
-
-/** Follows the preference live, starting from its current value. */
-export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(prefersReducedMotion);
-  useEffect(() => {
-    const query = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (query === undefined) return undefined;
-    const onChange = (): void => setReduced(query.matches);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
-  return reduced;
-}
 
 /** The container's stagger: it passes the delay to each revealing child. */
 export const entranceContainer = (stagger: number, delay = 0): Transition => ({
@@ -62,23 +49,25 @@ export function MotionEntrance({
   const reduced = useReducedMotion();
   if (reduced) return <div className={className}>{children}</div>;
   return (
-    <motion.div
-      className={className}
-      initial="hidden"
-      animate="visible"
-      variants={{
-        hidden: {},
-        visible: {
-          transition: entranceContainer(cappedStagger(stagger, Children.count(children)), delay),
-        },
-      }}
-    >
-      {children}
-    </motion.div>
+    <LazyMotion features={domAnimation}>
+      <m.div
+        className={className}
+        initial="hidden"
+        animate="visible"
+        variants={{
+          hidden: {},
+          visible: {
+            transition: entranceContainer(cappedStagger(stagger, Children.count(children)), delay),
+          },
+        }}
+      >
+        {children}
+      </m.div>
+    </LazyMotion>
   );
 }
 
-/** One staggered item inside `MotionEntrance`. */
+/** One staggered item inside `MotionEntrance` (requires its `LazyMotion` boundary). */
 export function MotionReveal({
   children,
   className,
@@ -89,9 +78,9 @@ export function MotionReveal({
   const reduced = useReducedMotion();
   if (reduced) return <div className={className}>{children}</div>;
   return (
-    <motion.div className={className} variants={revealStates} transition={MOTION_TRANSITION}>
+    <m.div className={className} variants={revealStates} transition={MOTION_TRANSITION}>
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -120,87 +109,31 @@ export function MotionTableBody({
   const reduced = useReducedMotion();
   if (reduced) return <tbody>{children}</tbody>;
   return (
-    <motion.tbody
-      initial="hidden"
-      animate="visible"
-      variants={{
-        hidden: {},
-        visible: {
-          transition: entranceContainer(cappedStagger(stagger, Children.count(children)), delay),
-        },
-      }}
-    >
-      {children}
-    </motion.tbody>
+    <LazyMotion features={domAnimation}>
+      <m.tbody
+        initial="hidden"
+        animate="visible"
+        variants={{
+          hidden: {},
+          visible: {
+            transition: entranceContainer(cappedStagger(stagger, Children.count(children)), delay),
+          },
+        }}
+      >
+        {children}
+      </m.tbody>
+    </LazyMotion>
   );
 }
 
-/** One row inside a `MotionTableBody`. */
+/** One row inside `MotionTableBody` (requires its `LazyMotion` boundary). */
 export function MotionTableRow({ children }: { readonly children: ReactNode }): ReactNode {
   const reduced = useReducedMotion();
   if (reduced) return <tr>{children}</tr>;
   return (
-    <motion.tr variants={revealStates} transition={MOTION_TRANSITION}>
+    <m.tr variants={revealStates} transition={MOTION_TRANSITION}>
       {children}
-    </motion.tr>
-  );
-}
-
-interface MotionListProps<T> {
-  readonly values: readonly T[];
-  readonly onReorder: (values: T[]) => void;
-  readonly children: ReactNode;
-  readonly className?: string;
-  readonly label: string;
-}
-
-/**
- * A reorderable list. Items are `MotionListItem`s; the reorder animates position
- * only, and reduced motion renders the same order without movement.
- */
-export function MotionList<T>({
-  values,
-  onReorder,
-  children,
-  className,
-  label,
-}: MotionListProps<T>): ReactNode {
-  return (
-    <Reorder.Group
-      as="ul"
-      axis="y"
-      values={values as T[]}
-      onReorder={onReorder}
-      className={className}
-      aria-label={label}
-    >
-      {children}
-    </Reorder.Group>
-  );
-}
-
-/** One draggable row of a `MotionList`. */
-export function MotionListItem<T>({
-  value,
-  children,
-  className,
-}: {
-  readonly value: T;
-  readonly children: ReactNode;
-  readonly className?: string;
-}): ReactNode {
-  const reduced = useReducedMotion();
-  if (reduced) return <li className={className}>{children}</li>;
-  return (
-    <Reorder.Item
-      as="li"
-      value={value}
-      className={className}
-      drag="y"
-      transition={MOTION_TRANSITION}
-    >
-      {children}
-    </Reorder.Item>
+    </m.tr>
   );
 }
 

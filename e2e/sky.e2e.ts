@@ -67,7 +67,7 @@ test.describe('animated sky', () => {
 
   test('keeps painting new frames while the tab is visible', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Graph any repository' })).toBeVisible();
 
     const first = await skyDigest(page);
     await page.waitForTimeout(400);
@@ -79,7 +79,7 @@ test.describe('animated sky', () => {
 
   test('pauses while the page is hidden and resumes on return', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Graph any repository' })).toBeVisible();
 
     await setDocumentHidden(page, true);
     const hiddenAt = await skyDigest(page);
@@ -107,7 +107,7 @@ test.describe('animated sky', () => {
   test('draws one still frame and no entrance motion under reduced motion', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Graph any repository' })).toBeVisible();
 
     const first = await skyDigest(page);
     await page.waitForTimeout(400);
@@ -185,7 +185,7 @@ test.describe('animated sky', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Graph any repository' })).toBeVisible();
     await page.waitForTimeout(300);
 
     const probe = await page.evaluate(() =>
@@ -202,7 +202,7 @@ test.describe('animated sky', () => {
     request,
   }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Map any repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Graph any repository' })).toBeVisible();
 
     const entryLightBg = await page.evaluate(() => {
       const card = document.querySelector('form > div');

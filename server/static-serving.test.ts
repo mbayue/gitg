@@ -58,16 +58,38 @@ describe('production static serving', () => {
     expect(await response.text()).toBe(INDEX_HTML);
   });
 
-  it('serves the root document and built assets', async () => {
+  it('serves the root document with no-cache and hashed assets as immutable', async () => {
     const app = await boot(createStaticDir());
 
     const root = await app.handle(new Request('http://localhost/'));
     expect(root.status).toBe(200);
+    expect(root.headers.get('cache-control')).toBe('no-cache');
     expect(await root.text()).toBe(INDEX_HTML);
 
     const asset = await app.handle(new Request('http://localhost/assets/app.js'));
     expect(asset.status).toBe(200);
+    expect(asset.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(await asset.text()).toBe('globalThis.gitg = true;');
+  });
+
+  it('redirects direct /index.html requests to / so the router avoids a soft 404', async () => {
+    const app = await boot(createStaticDir());
+
+    const response = await app.handle(new Request('http://localhost/index.html?from=bookmark'));
+    expect(response.status).toBe(301);
+    expect(response.headers.get('location')).toBe('/?from=bookmark');
+  });
+
+  it('answers unmatched HTML routes with HTTP 404 and the app document', async () => {
+    const app = await boot(createStaticDir());
+
+    const response = await app.handle(
+      new Request('http://localhost/does-not-exist', { headers: { accept: 'text/html' } }),
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(response.headers.get('cache-control')).toBe('no-cache');
   });
 
   it('keeps unknown API paths as RFC 9457 problem details', async () => {

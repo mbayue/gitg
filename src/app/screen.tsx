@@ -30,6 +30,7 @@ export function Screen({
   width = 'narrow',
   heading,
   fit = false,
+  align = 'center',
 }: {
   readonly children: ReactNode;
   readonly width?: 'narrow' | 'mid' | 'wide';
@@ -40,18 +41,26 @@ export function Screen({
    * itself never scrolls and long content scrolls inside its own panels.
    */
   readonly fit?: boolean;
+  /**
+   * Anchor content near the top when asynchronous sections load below the fold
+   * (such as recent analyses), preventing vertical re-centering layout shifts.
+   */
+  readonly align?: 'center' | 'top';
 }): ReactNode {
   const maxWidth =
     width === 'wide' ? 'max-w-[1100px]' : width === 'mid' ? 'max-w-[720px]' : 'max-w-[680px]';
   const alignment = width === 'narrow' ? 'text-center' : 'text-left';
+  const placement = fit
+    ? 'pt-20 fit:h-dvh fit:min-h-0 fit:place-items-stretch fit:justify-items-center fit:pb-6'
+    : align === 'top'
+      ? 'place-items-start justify-items-center pt-24 pb-28 sm:pt-[clamp(6rem,13vh,9.5rem)]'
+      : 'place-items-center pt-20 pb-28';
 
   return (
     <main
       id="main"
       tabIndex={-1}
-      className={`relative z-10 grid min-h-screen place-items-center px-4 pt-20 pb-28 sm:px-6 ${
-        fit ? 'fit:h-dvh fit:min-h-0 fit:place-items-stretch fit:justify-items-center fit:pb-6' : ''
-      }`}
+      className={`relative z-10 grid min-h-screen px-4 sm:px-6 ${placement}`}
     >
       <section
         className={`w-full ${maxWidth} ${alignment} ${fit ? 'fit:flex fit:min-h-0 fit:flex-col' : ''}`}

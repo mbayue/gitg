@@ -65,12 +65,33 @@ describe('spa fallback', () => {
     expect(missingAsset.status).toBe(404);
   });
 
-  it('serves the app for a page load of a dotted path so the router shows not-found', async () => {
+  it('serves the app with HTTP 404 for a page load of a dotted path so the router shows not-found', async () => {
     const response = await appWithIndex().handle(
       new Request('http://localhost/anything.with.dot', { headers: { accept: 'text/html' } }),
     );
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-type')).toContain('text/html');
     expect(await response.text()).toContain('<title>Page not found — gitg</title>');
+  });
+
+  it('answers unmatched HTML routes with HTTP 404 and noindex while keeping root HTTP 200 no-cache', async () => {
+    const app = appWithIndex(FULL_TEMPLATE);
+
+    const notFound = await app.handle(
+      new Request('http://localhost/does-not-exist', { headers: { accept: 'text/html' } }),
+    );
+    expect(notFound.status).toBe(404);
+    expect(notFound.headers.get('content-type')).toContain('text/html');
+    expect(notFound.headers.get('cache-control')).toBe('no-cache');
+    const notFoundHtml = await notFound.text();
+    expect(notFoundHtml).toContain('<title>Page not found — gitg</title>');
+    expect(notFoundHtml).toContain('<meta name="robots" content="noindex, nofollow" />');
+
+    const root = await app.handle(
+      new Request('http://localhost/', { headers: { accept: 'text/html' } }),
+    );
+    expect(root.status).toBe(200);
+    expect(root.headers.get('cache-control')).toBe('no-cache');
   });
 
   it('never answers an API path', async () => {

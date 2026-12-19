@@ -73,7 +73,7 @@ export function UnavailableView({
       <MotionEntrance stagger={0.06}>
         <MotionReveal>
           <Card>
-            <h1 className="mb-2 text-display font-semibold">{heading}</h1>
+            <h1 className="mb-2 text-balance text-display font-semibold">{heading}</h1>
             <p className="mb-5 text-[var(--card-muted)]">
               {repository && unavailable
                 ? 'Check the owner and repository name, or enter a GitHub token with access to this repository.'
@@ -100,18 +100,19 @@ export function UnavailableView({
                   </label>
                   <input
                     id="unavailable-token"
+                    name="token"
                     type="password"
                     value={value}
                     onChange={(event) => setValue(event.target.value)}
                     placeholder="GitHub token, private repos only…"
                     autoComplete="off"
                     spellCheck={false}
-                    className="h-10 min-w-0 flex-1 rounded-[var(--radius-sm)] bg-[var(--card)] px-3 text-[var(--card-ink)] text-sm placeholder:text-[var(--card-muted)]"
+                    className="min-h-11 sm:h-10 sm:min-h-0 min-w-0 flex-1 rounded-[var(--radius-sm)] bg-[var(--card)] px-3 text-[var(--card-ink)] text-sm placeholder:text-[var(--card-muted)]"
                   />
                   <Button
                     type="submit"
                     disabled={value.trim().length === 0}
-                    className="h-10 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
+                    className="min-h-11 sm:h-10 sm:min-h-0 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
                   >
                     Use token
                   </Button>
@@ -130,7 +131,7 @@ export function UnavailableView({
 
             <Link
               to="/"
-              className="inline-flex h-12 items-center rounded-[var(--radius-sm)] bg-[var(--accent)] px-5 font-semibold text-[var(--accent-ink)]"
+              className="inline-flex h-12 items-center rounded-[var(--radius-sm)] bg-[var(--accent)] px-5 font-semibold text-[var(--accent-ink)] transition-opacity duration-[140ms] ease-[var(--ease)] hover:opacity-90"
             >
               Back to search
             </Link>

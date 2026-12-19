@@ -15,6 +15,11 @@ export function SkyCanvas(): ReactNode {
   const engineRef = useRef<SkyEngine | null>(null);
   const theme = useThemeStore((state) => state.theme);
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
+  const [initialViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  const usedInitialViewportRef = useRef(false);
 
   useEffect(() => {
     const query = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -29,9 +34,14 @@ export function SkyCanvas(): ReactNode {
     const canvas = canvasRef.current;
     if (canvas === null) return undefined;
 
+    const viewport = usedInitialViewportRef.current
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : initialViewport;
+    usedInitialViewportRef.current = true;
+
     const engine = createSkyEngine({
       canvas,
-      viewport: { width: window.innerWidth, height: window.innerHeight },
+      viewport,
       theme: useThemeStore.getState().theme,
       reducedMotion,
       lift: currentSkyLift(),
@@ -57,7 +67,7 @@ export function SkyCanvas(): ReactNode {
       engine.stop();
       engineRef.current = null;
     };
-  }, [reducedMotion]);
+  }, [reducedMotion, initialViewport]);
 
   useEffect(() => {
     // A live theme change repaints the next frame; it never restarts the scene.
