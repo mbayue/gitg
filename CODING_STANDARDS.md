@@ -68,6 +68,9 @@ the happy-path tests never reach. Review every new background path for these:
   asserted value to its own label or row; assert a non-empty sample before an
   `every()`; match URLs on the exact pathname. A new regression test is shown
   failing against the old code before it is trusted.
+- A test that asserts a policy for a class of inputs uses a fixture shaped like
+  production — for example a hash-named file under `assets/` for immutable
+  cache headers — so the test cannot pass while encoding the wrong case.
 - A stubbed request that must stay in flight while the test asserts on it is
   released by the test (a promise the test resolves), never by a timer; a
   timer that is long enough locally expires early on a slower CI runner.
@@ -82,6 +85,15 @@ the happy-path tests never reach. Review every new background path for these:
   worker, a WebGL context) lists only the data it renders in its deps and
   reads callback props through a ref. Callers pass inline arrows, so a
   callback in the deps tears the renderer down and rebuilds it every render.
+- An engine that sizes itself from the viewport cannot trust only a
+  render-time snapshot: after attaching its resize listener, reconcile against
+  the current viewport so changes between render and the passive effect cannot
+  leave it stale. Keep the initial read out of the effect when it would force
+  a layout; reconcile from a timer or observer callback instead.
+- When refactoring conditional Tailwind class strings, keep base utilities
+  that apply below a variant breakpoint in every branch (`place-items-center`
+  alongside `fit:place-items-stretch`); a shared base class must not disappear
+  silently.
 - TanStack Query sets `isError` when a background refetch fails while data is
   still cached. Before swapping a working view for an error view, check
   `data === undefined` (or use `isRefetchError` / `isFetchNextPageError`) and
@@ -107,6 +119,9 @@ the happy-path tests never reach. Review every new background path for these:
 - Keep root entrypoints small; split focused sibling entrypoints (like
   `github-client.ts`) instead of turning `index.ts` into a giant barrel
   re-exporting all of `lib/` (see `server/modules/README.md`).
+- Do not repeat a numeric literal from a constant in a nearby comment (for
+  example `240 ms` while `MOTION_TRANSITION` uses `duration: 0.32`); describe
+  the intent or reference the constant so the comment cannot drift.
 
 ## Security, streaming, and caching
 
@@ -115,6 +130,11 @@ the happy-path tests never reach. Review every new background path for these:
   or credentialed calls) on both success responses and thrown `ApiProblemError`
   responses. Append to `Vary` through `server/lib/http/vary.ts` so the CORS
   `Origin` value survives (`bun run lint:patterns` rejects direct assignment).
+- **Static/SPA route matrix:** Any change to static serving or SPA fallback
+  keeps the route matrix covered in `server/static-serving.test.ts`: `/`,
+  hashed `/assets/*` immutable, missing asset `404`, direct `/index.html`
+  redirect, unmatched HTML `404` with `no-cache`, and unknown `/api/v1/*`
+  problem details.
 - **Untrusted-key dictionary lookups:** Use `Map` or guard plain-object lookups
   with `Object.hasOwn(...)` whenever indexing by untrusted strings (filenames,
   extensions, headers) so prototype properties (`constructor`, `toString`)
