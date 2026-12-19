@@ -373,7 +373,7 @@
     pointer-events: none;
     image-rendering: pixelated;
     mask-image:
-      linear-gradient(black 45%, transparent 98%),
+      linear-gradient(black 48%, transparent 86%),
       radial-gradient(ellipse 48% 46% at 50% 39%, rgb(0 0 0 / 54%), black);
     mask-composite: intersect;
   }

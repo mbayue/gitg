@@ -256,7 +256,7 @@ export function HeadCell({
   return (
     <th
       scope="col"
-      className={`border-[var(--wb-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
+      className={`whitespace-nowrap border-[var(--wb-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
         hiddenInNarrow ? 'hidden @md:table-cell' : ''
       } ${alignRight ? 'text-right' : ''}`}
     >
@@ -346,14 +346,16 @@ export function PackageTableBody({
                       <span translate="no">{label}</span>
                       <span
                         translate="no"
-                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
+                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
                       >
                         {pkg.manifestPath}
                       </span>
                     </Cell>
                     <Cell>{pkg.ecosystem}</Cell>
                     <Cell hiddenInNarrow>
-                      <span translate="no">{pkg.manifestPath}</span>
+                      <span translate="no" className="[overflow-wrap:anywhere]">
+                        {pkg.manifestPath}
+                      </span>
                     </Cell>
                   </AskRow>
                 );
@@ -448,7 +450,7 @@ export function DependencyTableBody({
                       <span translate="no">{filteredByName ? owner : dependency.name}</span>
                       <span
                         translate="no"
-                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
+                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
                       >
                         {formatDependencyKind(dependency.kind)} · {dependency.ecosystem}
                         {filteredByName
@@ -468,7 +470,9 @@ export function DependencyTableBody({
                       </Cell>
                     ) : null}
                     <Cell hiddenInNarrow>
-                      <span translate="no">{dependency.manifestPath}</span>
+                      <span translate="no" className="[overflow-wrap:anywhere]">
+                        {dependency.manifestPath}
+                      </span>
                     </Cell>
                   </AskRow>
                 );
