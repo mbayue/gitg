@@ -144,13 +144,15 @@ export function HubFilesTableView({
                     <span translate="no">{row.label}</span>
                     <span
                       translate="no"
-                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
+                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
                     >
                       {row.path}
                     </span>
                   </Cell>
                   <Cell hiddenInNarrow>
-                    <span translate="no">{row.path}</span>
+                    <span translate="no" className="[overflow-wrap:anywhere]">
+                      {row.path}
+                    </span>
                   </Cell>
                   <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
                   <Cell alignRight>{row.importsOut.toLocaleString()}</Cell>
@@ -233,13 +235,15 @@ export function BlastRadiusTableView({
                     <span translate="no">{row.label}</span>
                     <span
                       translate="no"
-                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] @md:hidden"
+                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
                     >
                       {row.path}
                     </span>
                   </Cell>
                   <Cell hiddenInNarrow>
-                    <span translate="no">{row.path}</span>
+                    <span translate="no" className="[overflow-wrap:anywhere]">
+                      {row.path}
+                    </span>
                   </Cell>
                   <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
                 </GraphRow>
