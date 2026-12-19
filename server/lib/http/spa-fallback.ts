@@ -110,30 +110,41 @@ async function lookupPublicRepository(
   }
 }
 
-function buildDocumentSeo(
+interface DocumentRouteResult {
+  readonly seo: DocumentSeo;
+  readonly status: 200 | 404;
+}
+
+function buildDocumentRoute(
   cleanPath: string,
   repoRoute: ParsedRepositoryRoute | null,
   found: PublicRepositorySeoLike | null,
   siteOrigin?: string,
-): DocumentSeo {
+): DocumentRouteResult {
   const origin = normalizeSiteOrigin(siteOrigin);
   const homeCanonical = `${origin}/`;
 
   if (cleanPath === '/') {
     return {
-      title: DEFAULT_SEO_TITLE,
-      description: DEFAULT_SEO_DESCRIPTION,
-      robots: 'index, follow',
-      canonicalUrl: homeCanonical,
+      status: 200,
+      seo: {
+        title: DEFAULT_SEO_TITLE,
+        description: DEFAULT_SEO_DESCRIPTION,
+        robots: 'index, follow',
+        canonicalUrl: homeCanonical,
+      },
     };
   }
 
   if (/^\/analyses\/[^/]+$/.test(cleanPath)) {
     return {
-      title: DEFAULT_SEO_TITLE,
-      description: DEFAULT_SEO_DESCRIPTION,
-      robots: 'noindex, nofollow',
-      canonicalUrl: homeCanonical,
+      status: 200,
+      seo: {
+        title: DEFAULT_SEO_TITLE,
+        description: DEFAULT_SEO_DESCRIPTION,
+        robots: 'noindex, nofollow',
+        canonicalUrl: homeCanonical,
+      },
     };
   }
 
@@ -147,26 +158,48 @@ function buildDocumentSeo(
         description: found.description,
       });
       return {
-        title: repoSeo.title,
-        description: repoSeo.description,
-        robots: repoSeo.robots,
-        canonicalUrl: `${origin}${repoSeo.canonicalPath}`,
+        status: 200,
+        seo: {
+          title: repoSeo.title,
+          description: repoSeo.description,
+          robots: repoSeo.robots,
+          canonicalUrl: `${origin}${repoSeo.canonicalPath}`,
+        },
       };
     }
     return {
-      title: DEFAULT_SEO_TITLE,
-      description: DEFAULT_SEO_DESCRIPTION,
-      robots: 'noindex, follow',
-      canonicalUrl: homeCanonical,
+      status: 200,
+      seo: {
+        title: DEFAULT_SEO_TITLE,
+        description: DEFAULT_SEO_DESCRIPTION,
+        robots: 'noindex, follow',
+        canonicalUrl: homeCanonical,
+      },
     };
   }
 
   return {
-    title: 'Page not found — gitg',
-    description: DEFAULT_SEO_DESCRIPTION,
-    robots: 'noindex, nofollow',
-    canonicalUrl: homeCanonical,
+    status: 404,
+    seo: {
+      title: 'Page not found — gitg',
+      description: DEFAULT_SEO_DESCRIPTION,
+      robots: 'noindex, nofollow',
+      canonicalUrl: homeCanonical,
+    },
   };
+}
+
+async function resolveDocumentRoute(
+  pathname: string,
+  options: DocumentSeoOptions = {},
+): Promise<DocumentRouteResult> {
+  const cleanPath = normalizePathname(pathname);
+  const repoRoute = parseRepositoryRoute(cleanPath);
+  const found =
+    repoRoute === null
+      ? null
+      : await lookupPublicRepository(options, repoRoute.owner, repoRoute.repo);
+  return buildDocumentRoute(cleanPath, repoRoute, found, options.siteOrigin);
 }
 
 /** Resolves per-route `<head>` metadata; never echoes unverified or private repository names. */
@@ -174,13 +207,8 @@ export async function resolveDocumentSeo(
   pathname: string,
   options: DocumentSeoOptions = {},
 ): Promise<DocumentSeo> {
-  const cleanPath = normalizePathname(pathname);
-  const repoRoute = parseRepositoryRoute(cleanPath);
-  const found =
-    repoRoute === null
-      ? null
-      : await lookupPublicRepository(options, repoRoute.owner, repoRoute.repo);
-  return buildDocumentSeo(cleanPath, repoRoute, found, options.siteOrigin);
+  const route = await resolveDocumentRoute(pathname, options);
+  return route.seo;
 }
 
 function upsertHeadTag(html: string, pattern: RegExp, replacement: string): string {
@@ -262,25 +290,32 @@ export function spaFallback(options: SpaFallbackOptions) {
   let document: Promise<string> | undefined;
 
   return new Elysia({ name: 'spa-fallback' }).get('/*', async ({ request }) => {
-    const { pathname } = new URL(request.url);
+    const { pathname, search } = new URL(request.url);
     if (isApiPath(pathname)) throw new NotFoundError();
 
     const cleanPath = normalizePathname(pathname);
-    let seo: DocumentSeo;
+    if (cleanPath === '/index.html') {
+      return new Response(null, {
+        status: 301,
+        headers: { location: `/${search}` },
+      });
+    }
+    let route: DocumentRouteResult;
     if (looksLikeFile(pathname) && !isDocumentNavigation(request)) {
       const repoRoute = parseRepositoryRoute(cleanPath);
       if (repoRoute === null) throw new NotFoundError();
       const found = await lookupPublicRepository(options.seo, repoRoute.owner, repoRoute.repo);
       if (found === null) throw new NotFoundError();
-      seo = buildDocumentSeo(cleanPath, repoRoute, found, options.seo?.siteOrigin);
+      route = buildDocumentRoute(cleanPath, repoRoute, found, options.seo?.siteOrigin);
     } else {
-      seo = await resolveDocumentSeo(pathname, options.seo);
+      route = await resolveDocumentRoute(pathname, options.seo);
     }
 
     document ??= Bun.file(options.indexPath).text();
-    const html = applyDocumentSeo(await document, seo);
+    const html = applyDocumentSeo(await document, route.seo);
 
     return new Response(html, {
+      status: route.status,
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-cache',

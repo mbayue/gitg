@@ -4,17 +4,16 @@ import {
   createRoute,
   createRouter,
   defaultStringifySearch,
+  lazyRouteComponent,
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { z } from 'zod';
+import { z } from 'zod/v4-mini';
 import { useCredentialStore } from '@/modules/credential';
 import { SkyCanvas } from '@/modules/sky';
-import { AnalysisScreen } from './routes/analysis-screen';
 import { EntryScreen } from './routes/entry-screen';
 import { NotFoundScreen } from './routes/not-found-screen';
-import { RepositoryScreen } from './routes/repository-screen';
 import { ShellModeProvider, useShellModeValue } from './shell-mode';
 import { SiteHeader } from './site-header';
 import { workspaceSearchSchema } from './workspace-search';
@@ -53,8 +52,8 @@ function Shell(): ReactNode {
  * A prefilled link only fills the form; it never starts an analysis.
  */
 const entrySearchSchema = z.object({
-  repo: z.string().optional().catch(undefined),
-  ref: z.string().optional().catch(undefined),
+  repo: z.catch(z.optional(z.string()), undefined),
+  ref: z.catch(z.optional(z.string()), undefined),
 });
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -70,7 +69,7 @@ const analysisRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/analyses/$analysisId',
   validateSearch: workspaceSearchSchema,
-  component: AnalysisScreen,
+  component: lazyRouteComponent(() => import('./routes/analysis-screen'), 'AnalysisScreen'),
 });
 
 // The parent owns the workspace so switching views preserves the graph store.
@@ -78,7 +77,7 @@ const repositoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/$owner/$repo',
   validateSearch: workspaceSearchSchema,
-  component: RepositoryScreen,
+  component: lazyRouteComponent(() => import('./routes/repository-screen'), 'RepositoryScreen'),
 });
 const graphRoute = createRoute({ getParentRoute: () => repositoryRoute, path: 'graph' });
 const commitRoute = createRoute({ getParentRoute: () => repositoryRoute, path: 'commit/$sha' });

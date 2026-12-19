@@ -15,6 +15,11 @@ export function SkyCanvas(): ReactNode {
   const engineRef = useRef<SkyEngine | null>(null);
   const theme = useThemeStore((state) => state.theme);
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
+  const [initialViewport] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
+  const usedInitialViewportRef = useRef(false);
 
   useEffect(() => {
     const query = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -29,9 +34,14 @@ export function SkyCanvas(): ReactNode {
     const canvas = canvasRef.current;
     if (canvas === null) return undefined;
 
+    const viewport = usedInitialViewportRef.current
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : initialViewport;
+    usedInitialViewportRef.current = true;
+
     const engine = createSkyEngine({
       canvas,
-      viewport: { width: window.innerWidth, height: window.innerHeight },
+      viewport,
       theme: useThemeStore.getState().theme,
       reducedMotion,
       lift: currentSkyLift(),
@@ -41,14 +51,22 @@ export function SkyCanvas(): ReactNode {
     engine.start();
     const stopLift = onSkyLift((lift) => engine.setLift(lift));
 
+    let lastViewport = viewport;
     let resizeTimer: number | undefined;
+    const syncViewport = (): void => {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      if (width === lastViewport.width && height === lastViewport.height) return;
+      lastViewport = { width, height };
+      engine.resize(lastViewport);
+    };
     const onResize = (): void => {
       clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => {
-        engine.resize({ width: window.innerWidth, height: window.innerHeight });
-      }, 120);
+      resizeTimer = window.setTimeout(syncViewport, 120);
     };
     window.addEventListener('resize', onResize);
+    // Reconcile viewport changes between the render snapshot and listener attachment.
+    onResize();
 
     return () => {
       clearTimeout(resizeTimer);
@@ -57,7 +75,7 @@ export function SkyCanvas(): ReactNode {
       engine.stop();
       engineRef.current = null;
     };
-  }, [reducedMotion]);
+  }, [reducedMotion, initialViewport]);
 
   useEffect(() => {
     // A live theme change repaints the next frame; it never restarts the scene.

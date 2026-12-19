@@ -1,19 +1,19 @@
-import { z } from 'zod';
+import { z } from 'zod/v4-mini';
 
 /**
  * Search parameters shared by repository and legacy analysis links. Invalid values fall
  * back to `undefined` so a malformed link still opens cleanly.
  */
 export const workspaceSearchSchema = z.object({
-  view: z.enum(['graph', 'summary']).optional().catch(undefined),
-  node: z.string().optional().catch(undefined),
-  kinds: z.string().optional().catch(undefined),
-  classes: z.string().optional().catch(undefined),
-  colorBy: z.enum(['community', 'complexity']).optional().catch(undefined),
-  sizeBy: z.enum(['imports', 'complexity']).optional().catch(undefined),
-  scope: z.enum(['all', 'near', 'impact']).optional().catch(undefined),
-  trace: z.string().optional().catch(undefined),
-  layout: z.enum(['map', 'layers']).optional().catch(undefined),
+  view: z.catch(z.optional(z.enum(['graph', 'summary'])), undefined),
+  node: z.catch(z.optional(z.string()), undefined),
+  kinds: z.catch(z.optional(z.string()), undefined),
+  classes: z.catch(z.optional(z.string()), undefined),
+  colorBy: z.catch(z.optional(z.enum(['community', 'complexity'])), undefined),
+  sizeBy: z.catch(z.optional(z.enum(['imports', 'complexity'])), undefined),
+  scope: z.catch(z.optional(z.enum(['all', 'near', 'impact'])), undefined),
+  trace: z.catch(z.optional(z.string()), undefined),
+  layout: z.catch(z.optional(z.enum(['map', 'layers'])), undefined),
 });
 
 export type WorkspaceSearch = z.infer<typeof workspaceSearchSchema>;

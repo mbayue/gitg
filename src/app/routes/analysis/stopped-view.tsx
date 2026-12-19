@@ -53,7 +53,7 @@ export function StoppedView({
       <MotionEntrance stagger={0.06}>
         <MotionReveal>
           <Card>
-            <h1 className="mb-2 text-display font-semibold">
+            <h1 className="mb-2 text-balance text-display font-semibold">
               {kind === 'failed' ? 'Analysis failed' : 'Analysis cancelled'}
             </h1>
             <p className="text-[var(--card-muted)]">{failureExplanation(kind, view.errorCode)}</p>

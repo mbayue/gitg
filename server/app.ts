@@ -185,13 +185,35 @@ export function createApp(deps: AppDependencies) {
         }));
 
   const staticDir = deps.staticDir ?? DEFAULT_STATIC_DIR;
+  const assetsDir = join(staticDir, 'assets');
+
+  const assetStaticRoutes: Promise<Elysia> = isDirectory(assetsDir)
+    ? staticPlugin({
+        assets: assetsDir,
+        prefix: '/assets',
+        alwaysStatic: true,
+        indexHTML: false,
+        // Load-bearing: @elysiajs/static overwrites cache-control when ETag is enabled.
+        etag: false,
+        headers: { 'cache-control': 'public, max-age=31536000, immutable' },
+        detail: { hide: true },
+        silent: true,
+      })
+    : Promise.resolve(new Elysia({ name: 'asset-static-disabled' }));
 
   const staticRoutes: Promise<Elysia> = isDirectory(staticDir)
     ? staticPlugin({
         assets: staticDir,
         prefix: '',
         alwaysStatic: true,
-        indexHTML: true,
+        indexHTML: false,
+        ignorePatterns: [
+          '.DS_Store',
+          '.git',
+          '.env',
+          /^[/\\]index\.html$/,
+          /^[/\\]assets(?:[/\\]|$)/,
+        ],
         detail: { hide: true },
         silent: true,
       })
@@ -287,6 +309,7 @@ export function createApp(deps: AppDependencies) {
                 analysisService.listPublicRepositoriesForSitemap(5_000),
       }),
     )
+    .use(assetStaticRoutes)
     .use(staticRoutes)
     .use(
       spaFallback({

@@ -174,7 +174,7 @@ function NewRepository({
         <Link
           to="/"
           search={{ repo: repository.fullName, ref: address.sha }}
-          className="mt-3 inline-flex min-h-11 items-center text-sm text-[var(--accent)]"
+          className="mt-3 inline-flex min-h-11 items-center text-sm text-[var(--accent)] hover:underline"
         >
           Choose another revision
         </Link>

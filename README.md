@@ -11,7 +11,7 @@
   </p>
 </div>
 
-![gitg — Map any repository](./public/og-image.png)
+![gitg — Graph any repository](./public/og-image.png)
 
 `gitg` is a Bun-native repository intelligence platform built to surpass `gitSdm` v3 (historical notes under `docs/reference/` are archived v3 inputs, not the active specification). It ingests GitHub archives safely, extracts multi-language import graphs and file metrics deterministically, persists snapshots in PostgreSQL, and renders live interactive dependency graphs alongside fact-grounded Q&A.
 

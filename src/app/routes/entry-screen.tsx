@@ -177,18 +177,16 @@ export function EntryScreen(): ReactNode {
   }
 
   return (
-    <Screen heading="Analyze a repository">
+    <Screen heading="Analyze a repository" align="top">
       <MotionEntrance stagger={0.07}>
-        <MotionReveal>
+        <div className="hero-sky-mist mx-auto mb-7 max-w-[40rem] px-0 py-2 sm:px-3">
           <h1 className="mb-3 text-[clamp(2.25rem,5vw,3.5rem)] leading-[1.05] font-semibold tracking-[-0.04em] text-[var(--fg)]">
-            Map any repository
+            Graph any repository
           </h1>
-        </MotionReveal>
-        <MotionReveal>
-          <p className="mx-auto mb-7 max-w-[46ch] text-balance text-[var(--fg-muted)]">
+          <p className="mx-auto mb-0 max-w-[46ch] text-balance text-[var(--fg-muted)]">
             Paste a GitHub link to see how its packages and files fit together.
           </p>
-        </MotionReveal>
+        </div>
 
         <MotionReveal>
           <form onSubmit={onSubmit} noValidate>
@@ -199,6 +197,7 @@ export function EntryScreen(): ReactNode {
                 </label>
                 <input
                   id="repository"
+                  name="repository"
                   ref={repositoryRef}
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
@@ -243,6 +242,7 @@ export function EntryScreen(): ReactNode {
                   </label>
                   <input
                     id="revision"
+                    name="revision"
                     value={revision}
                     onChange={(event) => setRevision(event.target.value)}
                     disabled={pending}
@@ -256,6 +256,7 @@ export function EntryScreen(): ReactNode {
                   </label>
                   <input
                     id="token"
+                    name="token"
                     ref={tokenRef}
                     type="password"
                     onChange={(event) => setToken(event.target.value)}
@@ -286,8 +287,9 @@ export function EntryScreen(): ReactNode {
               <button
                 key={example}
                 type="button"
+                translate="no"
                 onClick={() => fillExample(example)}
-                className="h-10 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
+                className="min-h-11 sm:h-10 sm:min-h-0 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
               >
                 {example}
               </button>
