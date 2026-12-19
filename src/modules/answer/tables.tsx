@@ -256,7 +256,7 @@ export function HeadCell({
   return (
     <th
       scope="col"
-      className={`border-[var(--wb-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
+      className={`whitespace-nowrap border-[var(--wb-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
         hiddenInNarrow ? 'hidden @md:table-cell' : ''
       } ${alignRight ? 'text-right' : ''}`}
     >
@@ -278,7 +278,7 @@ export function Cell({
 }): ReactNode {
   return (
     <td
-      className={`border-[var(--wb-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 break-words [hyphens:none] ${
+      className={`border-[var(--wb-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 [overflow-wrap:anywhere] [hyphens:none] ${
         hiddenInNarrow ? 'hidden @md:table-cell' : ''
       } ${alignRight ? 'text-right tabular-nums' : ''} ${strong ? 'font-semibold' : ''}`}
     >

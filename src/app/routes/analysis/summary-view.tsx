@@ -5,7 +5,7 @@ import { formatDiagnosticTitle } from '@/modules/answer';
 import { useCredentialStore } from '@/modules/credential';
 import { communityColor, type GraphInsights, type ParsedGraph } from '@/modules/graph';
 import { CountUp, MotionTableBody, MotionTableRow } from '@/modules/motion';
-import { createSkyEngine, DEFAULT_SKY_LIFT, type SkyEngine } from '@/modules/sky';
+import { createSkyEngine, SKY_LIFT_COMPLETE, type SkyEngine } from '@/modules/sky';
 import {
   formatCompletedAt,
   type SummaryDiagnosticRow,
@@ -40,7 +40,7 @@ export function SummarySky(): ReactNode {
       canvas,
       theme: useThemeStore.getState().theme,
       viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
-      lift: DEFAULT_SKY_LIFT,
+      lift: SKY_LIFT_COMPLETE,
       reducedMotion: true,
       now: () => 0,
     });
