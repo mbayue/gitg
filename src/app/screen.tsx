@@ -51,7 +51,7 @@ export function Screen({
     width === 'wide' ? 'max-w-[1100px]' : width === 'mid' ? 'max-w-[720px]' : 'max-w-[680px]';
   const alignment = width === 'narrow' ? 'text-center' : 'text-left';
   const placement = fit
-    ? 'pt-20 fit:h-dvh fit:min-h-0 fit:place-items-stretch fit:justify-items-center fit:pb-6'
+    ? 'place-items-center pt-20 fit:h-dvh fit:min-h-0 fit:place-items-stretch fit:justify-items-center fit:pb-6'
     : align === 'top'
       ? 'place-items-start justify-items-center pt-24 pb-28 sm:pt-[clamp(6rem,13vh,9.5rem)]'
       : 'place-items-center pt-20 pb-28';

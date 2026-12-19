@@ -51,14 +51,22 @@ export function SkyCanvas(): ReactNode {
     engine.start();
     const stopLift = onSkyLift((lift) => engine.setLift(lift));
 
+    let lastViewport = viewport;
     let resizeTimer: number | undefined;
+    const syncViewport = (): void => {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      if (width === lastViewport.width && height === lastViewport.height) return;
+      lastViewport = { width, height };
+      engine.resize(lastViewport);
+    };
     const onResize = (): void => {
       clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(() => {
-        engine.resize({ width: window.innerWidth, height: window.innerHeight });
-      }, 120);
+      resizeTimer = window.setTimeout(syncViewport, 120);
     };
     window.addEventListener('resize', onResize);
+    // Reconcile viewport changes between the render snapshot and listener attachment.
+    onResize();
 
     return () => {
       clearTimeout(resizeTimer);

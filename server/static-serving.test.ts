@@ -22,7 +22,7 @@ function createStaticDir(): string {
   tempDirs.push(dir);
   writeFileSync(join(dir, 'index.html'), INDEX_HTML);
   mkdirSync(join(dir, 'assets'));
-  writeFileSync(join(dir, 'assets', 'app.js'), 'globalThis.gitg = true;');
+  writeFileSync(join(dir, 'assets', 'app-abc123.js'), 'globalThis.gitg = true;');
   return dir;
 }
 
@@ -66,7 +66,7 @@ describe('production static serving', () => {
     expect(root.headers.get('cache-control')).toBe('no-cache');
     expect(await root.text()).toBe(INDEX_HTML);
 
-    const asset = await app.handle(new Request('http://localhost/assets/app.js'));
+    const asset = await app.handle(new Request('http://localhost/assets/app-abc123.js'));
     expect(asset.status).toBe(200);
     expect(asset.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
     expect(await asset.text()).toBe('globalThis.gitg = true;');
