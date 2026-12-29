@@ -65,6 +65,47 @@ Keep `postgres` unexposed (no host `5432` port is published). Choose the upstrea
   Use `api:3000` when Caddy runs in the same Docker network, and omit `header_up -CF-Connecting-IP` when all traffic arrives exclusively through Cloudflare.
 - **Nginx:** Set `proxy_buffering off;` and `proxy_cache off;` for `/api/v1/analyses/`, and target `http://127.0.0.1:3000` (or `http://api:3000` on the Docker network). When **not** behind Cloudflare, also set `proxy_set_header CF-Connecting-IP "";` and `proxy_set_header X-Real-IP $remote_addr;`.
 
+### Canonical host: redirect `www` to `gitg.xyz`
+
+`gitg.xyz` is the only canonical host: canonical tags, Open Graph URLs, `/sitemap.xml`, and the `CORS_ORIGINS` default all use it. Redirect `www.gitg.xyz` there instead of serving the app on both names. Without a redirect, the proxy has no route for `www` and returns its own plain-text `404 page not found` (Traefik's default) before the request reaches `gitg`.
+
+On Cloudflare, add a **Redirect Rule** (dashboard: *Rules → Redirect Rules*, or the "Redirect from WWW to root" template). It runs at the edge, so no proxy route is needed. Keep a proxied (orange-cloud) DNS record for `www`, or the rule never runs.
+
+| Field | Value |
+| --- | --- |
+| When | `(http.host eq "www.gitg.xyz")` |
+| Then | Dynamic redirect to `concat("https://gitg.xyz", http.request.uri.path)` |
+| Status | `301` |
+| Query string | Preserved |
+
+The same rule with the Cloudflare CLI (`cf`), validated first and then applied. `phases update` replaces every rule in the zone's redirect phase, so include any redirect rules that already exist (`cf rulesets account-rulesets phases get http_request_dynamic_redirect -z gitg.xyz`):
+
+```sh
+cat > www-redirect-rules.json <<'JSON'
+[
+  {
+    "description": "Redirect www.gitg.xyz to gitg.xyz",
+    "expression": "(http.host eq \"www.gitg.xyz\")",
+    "action": "redirect",
+    "action_parameters": {
+      "from_value": {
+        "status_code": 301,
+        "target_url": { "expression": "concat(\"https://gitg.xyz\", http.request.uri.path)" },
+        "preserve_query_string": true
+      }
+    },
+    "enabled": true
+  }
+]
+JSON
+cf rulesets account-rulesets phases update http_request_dynamic_redirect -z gitg.xyz \
+  --name default --rules @www-redirect-rules.json --validate-only
+cf rulesets account-rulesets phases update http_request_dynamic_redirect -z gitg.xyz \
+  --name default --rules @www-redirect-rules.json
+```
+
+Without Cloudflare, add `www.gitg.xyz` as a second domain on the proxy and redirect it with a `301` (Dokploy/Coolify "redirect to" domain setting, a Traefik `redirectRegex` middleware, Caddy `redir https://gitg.xyz{uri} permanent`, or Nginx `return 301 https://gitg.xyz$request_uri;`).
+
 ## 4. Optional split-worker mode
 
 By default `WORKER_MODE=inline` runs the `pg-boss` analysis consumer inside `api` (with its terminable Bun compute `Worker` thread). To run heavy AST/graph jobs in a dedicated container, enable the `split-worker` profile:
@@ -82,4 +123,7 @@ Both `api` and `worker` share the same `gitg-app:latest` image, `DATABASE_URL`, 
 curl -fsS https://gitg.xyz/api/v1/health
 curl -fsS https://gitg.xyz/ | grep -o "<title>.*</title>"
 curl -fsS https://gitg.xyz/sitemap.xml | head -n 10
+# www redirects permanently to the canonical host, keeping path and query:
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' 'https://www.gitg.xyz/colinhacks/zod?view=graph'
+# expect: 301 https://gitg.xyz/colinhacks/zod?view=graph
 ```
