@@ -1,4 +1,15 @@
-import { createLibrary, defineComponent, type PromptOptions } from '@openuidev/react-lang';
+import {
+  createLibrary,
+  defineComponent,
+  type PromptOptions,
+  reactive,
+} from '@openuidev/react-lang';
+import {
+  createAnswerCheck,
+  LABEL_WITHOUT_DIGITS,
+  MAX_HEADING_LENGTH,
+  MAX_NOTE_LENGTH,
+} from '@shared/answer-check';
 import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import { z } from 'zod';
 import { DependencyBreakdownView } from './breakdown';
@@ -12,6 +23,7 @@ import {
   statValue,
   useAnswerFacts,
 } from './facts';
+import { FILTER_FIELDS, FilterView } from './filter';
 import {
   BlastRadiusTableView,
   CommunityTableView,
@@ -33,14 +45,19 @@ import { DependencyTableBody, PackageTableBody, TopDependenciesBody } from './ta
  */
 
 /** Short model-written labels. A digit here would look like a stated fact. */
-const shortLabel = z
-  .string()
-  .min(1)
-  .max(120)
-  .regex(/^[^0-9]*$/, {
-    message: 'Labels must not contain digits; show counts with Stat.',
-  })
-  .describe('A short label written by the model. Never contains a digit.');
+function label(maxLength: number) {
+  return z
+    .string()
+    .min(1)
+    .max(maxLength)
+    .regex(LABEL_WITHOUT_DIGITS, {
+      message: 'Labels must not contain digits; show counts with Stat.',
+    })
+    .describe('A short label written by the model. Never contains a digit.');
+}
+
+const headingLabel = label(MAX_HEADING_LENGTH);
+const noteLabel = label(MAX_NOTE_LENGTH);
 
 const rowLimit = z
   .number()
@@ -69,8 +86,8 @@ const pathSelector = z
   .describe('An exact name or path copied from the question. The component reads the rows.');
 
 /** The schema is the rule; the renderer drops text that breaks it. */
-function readLabel(text: string): string | null {
-  const parsed = shortLabel.safeParse(text);
+function readLabel(schema: typeof headingLabel, text: string): string | null {
+  const parsed = schema.safeParse(text);
   return parsed.success ? parsed.data : null;
 }
 
@@ -108,9 +125,9 @@ export const Stat = defineComponent({
 export const Heading = defineComponent({
   name: 'Heading',
   description: 'A short title for the answer. Never contains a number.',
-  props: z.object({ text: shortLabel }),
+  props: z.object({ text: headingLabel }),
   component: ({ props }) => {
-    const text = readLabel(props.text);
+    const text = readLabel(headingLabel, props.text);
     if (text === null) return null;
     return (
       <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
@@ -125,9 +142,9 @@ export const Note = defineComponent({
   name: 'Note',
   description:
     'A short plain sentence. Use it to say that gitg cannot answer a question yet, or to explain an empty result. Never contains a number.',
-  props: z.object({ text: shortLabel }),
+  props: z.object({ text: noteLabel }),
   component: ({ props }) => {
-    const text = readLabel(props.text);
+    const text = readLabel(noteLabel, props.text);
     if (text === null) return null;
     return <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">{text}</p>;
   },
@@ -188,6 +205,24 @@ export const FollowUps = defineComponent({
       </ul>
     );
   },
+});
+
+/** `FilterBy` — a row of choices that narrows the components sharing its `$variable`. */
+export const FilterBy = defineComponent({
+  // Not `Filter`: OpenUI Lang has a built-in function of that name, which wins.
+  name: 'FilterBy',
+  description:
+    'A row of choices that narrows the tables under it without another question. Declare a $variable, pass it here and pass the same $variable to the table argument it narrows. gitg reads the choices from the stored analysis, so never list them.',
+  props: z.object({
+    by: z
+      .enum(FILTER_FIELDS)
+      .describe(
+        'What to narrow by: dependency-kind for the DependencyTable kind, ecosystem for the PackageTable or DependencyTable ecosystem, file-class for the HubFilesTable fileClass or the FocusGraph fileClass target.',
+      ),
+    // `describe` copies a schema and would lose the mark, so it stays inside.
+    value: reactive(z.string().optional().describe('The $variable that holds the choice.')),
+  }),
+  component: ({ props }) => <FilterView by={props.by} value={props.value} />,
 });
 
 /** `PackageTable` — packages, optionally filtered by ecosystem or name. */
@@ -400,6 +435,7 @@ export const Stack = defineComponent({
         Heading.ref,
         Note.ref,
         Stat.ref,
+        FilterBy.ref,
         PackageTable.ref,
         DependencyTable.ref,
         TopDependencies.ref,
@@ -428,6 +464,7 @@ export const answerLibrary = createLibrary({
     Heading,
     Note,
     Stat,
+    FilterBy,
     PackageTable,
     DependencyTable,
     TopDependencies,
@@ -443,8 +480,11 @@ export const answerLibrary = createLibrary({
   ],
 });
 
+/** The shared blank-answer check, bound to the library this browser renders with. */
+export const checkAnswer = createAnswerCheck(answerLibrary.toJSONSchema(), 'Stack');
+
 /**
- * Prompt options the OpenUI cloud prompt sends. They carry gitg's rules, never
+ * Prompt options the OpenUI prompt sends. They carry gitg's rules, never
  * user-written text.
  */
 export const answerPromptOptions: PromptOptions = {
@@ -456,7 +496,8 @@ export const answerPromptOptions: PromptOptions = {
     'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
     'Use HubFilesTable for the most connected files, ImportersTable for the files that directly import one file, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
     'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius, importers or package-deps) plus the target copied from the question for blast-radius, importers and package-deps.',
-    'Copy a target name only from the question; never invent one. A target the graph does not hold is dropped.',
+    'Copy a target name only from the question or the previous answer; never invent one. A target the graph does not hold is dropped.',
+    'Use FilterBy above a DependencyTable, PackageTable or HubFilesTable when the person may want to narrow it. Start its $variable at an empty string to show everything, or at the value the question names. A $variable is only for FilterBy; never use operators, conditions or functions.',
     'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
     'Keep every Heading, Note and label short and free of digits.',
     'The root must be Stack. Do not use tools, queries or prose outside the program.',
@@ -466,6 +507,8 @@ export const answerPromptOptions: PromptOptions = {
     'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
     'root = Stack([focus, hubs, next])\nfocus = FocusGraph("hubs")\nhubs = HubFilesTable()\nnext = FollowUps([{kind: "diagnostics"}])',
     'root = Stack([focus, impact, groups, next])\nfocus = FocusGraph("blastRadius", "src/a.ts")\nimpact = BlastRadiusTable("src/a.ts")\ngroups = CommunityTable()\nnext = FollowUps([{kind: "communities"}])',
+    'root = Stack([title, pick, rows])\n$kind = ""\ntitle = Heading("Declared dependencies")\npick = FilterBy("dependency-kind", $kind)\nrows = DependencyTable(null, $kind)',
+    'root = Stack([pick, focus, hubs])\n$class = "test"\npick = FilterBy("file-class", $class)\nfocus = FocusGraph("fileClass", $class)\nhubs = HubFilesTable($class)',
     'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "hubs"}, {kind: "diagnostics"}])',
   ],
 };

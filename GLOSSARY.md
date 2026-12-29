@@ -111,6 +111,10 @@ _Avoid_: Response, reply, chat message
 The OpenUI Lang text that composes one `Answer`: written by a model for a typed `Question`, or by gitg for a `Question` picked from a fixed menu. It chooses components and what each should show, and carries no repository facts.
 _Avoid_: Response, markup, generated UI
 
+**Follow-up**:
+A typed `Question` read against the newest `Answer` on screen, such as "only the dev ones". It carries that `Answer`'s `Question` and `Answer program`, unless the person starts fresh.
+_Avoid_: Thread, conversation, chat history
+
 **Answer component**:
 A building block an `Answer program` may use. Each one is told what to show (a package name, a diagnostic code) and reads that fact from the `Analysis` itself.
 _Avoid_: Widget, card, block

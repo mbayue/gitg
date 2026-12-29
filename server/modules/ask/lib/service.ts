@@ -4,13 +4,14 @@ import { type AnalysisView, analysisNotFound } from '@server/modules/analyses';
 import { answerLibrarySpec } from '@shared/answer-library.spec';
 import { type LanguageModel, streamText } from 'ai';
 import type { Logger } from 'pino';
+import { checkAnswerProgram } from './answer-check';
 import { type AskCache, createMemoryAskCache } from './cache';
 import { buildDigest, type GraphDigestFacts } from './digest';
 import { type AskDailyCap, type AskQuotaGate, createDailyCap } from './limits';
 import { askUnavailable, askUpstreamFailure } from './problems';
 import { askSystemPrompt, askUserMessage } from './prompt';
 import { providerProblem } from './provider-errors';
-import { normalizeQuestion } from './question';
+import { type AskPrevious, normalizeQuestion } from './question';
 
 /**
  * The Ask deep `Module`: one small entry point that owns the analysis lookup,
@@ -19,6 +20,8 @@ import { normalizeQuestion } from './question';
 export interface AskRequest {
   readonly analysisId: string;
   readonly question: string;
+  /** The answer this question follows up on (ADR 0012); absent for a fresh question. */
+  readonly previous?: AskPrevious;
   /** The caller's bounded quota identity; never logged. */
   readonly clientKey: string;
   readonly signal: AbortSignal;
@@ -78,8 +81,16 @@ const SPEC_VERSION = createHash('sha256')
   .digest('hex')
   .slice(0, 16);
 
-function cacheKey(analysisId: string, question: string, modelId: string): string {
-  return [SPEC_VERSION, modelId, analysisId, question].join('\u0000');
+function cacheKey(
+  analysisId: string,
+  question: string,
+  modelId: string,
+  previous: AskPrevious | undefined,
+): string {
+  // A follow-up only means something next to the answer it refines, so the same
+  // words after a different answer are a different question.
+  const context = previous === undefined ? [] : [previous.question, previous.program];
+  return [SPEC_VERSION, modelId, analysisId, question, ...context].join('\u0000');
 }
 
 function textResponse(text: string): Response {
@@ -396,7 +407,14 @@ export function createAskService(options: AskServiceOptions): AskService {
       if (view.status !== 'completed') throw analysisNotFound();
 
       const question = normalizeQuestion(request.question);
-      const key = cacheKey(request.analysisId, question, modelId);
+      const previous: AskPrevious | undefined =
+        request.previous === undefined
+          ? undefined
+          : {
+              question: normalizeQuestion(request.previous.question),
+              program: request.previous.program,
+            };
+      const key = cacheKey(request.analysisId, question, modelId, previous);
 
       // A cached answer needs no provider, so the starters keep answering when
       // Ask is not configured. Only an uncached question is unavailable.
@@ -484,7 +502,7 @@ export function createAskService(options: AskServiceOptions): AskService {
       const generation = startGeneration({
         model: options.model,
         system,
-        prompt: askUserMessage(question, buildDigest(view, graphFacts)),
+        prompt: askUserMessage(question, buildDigest(view, graphFacts), previous),
         signal: generationSignal,
         leaderSignal: request.signal,
         onStreamCancel: releaseLeader,
@@ -501,7 +519,20 @@ export function createAskService(options: AskServiceOptions): AskService {
           // Settled before the feed finishes, so a joiner that releases on
           // the finish never aborts a generation that already completed.
           settled = true;
-          cache.set(key, text);
+          // Only a program that shows everything it asked for is worth keeping:
+          // a blank or cut-off one would be served to every visitor for a day.
+          const check = checkAnswerProgram(text);
+          if (check.complete) {
+            cache.set(key, text);
+          } else {
+            options.logger.warn(
+              {
+                analysisId: request.analysisId,
+                problem: check.usable ? 'ask-partial-answer' : 'ask-blank-answer',
+              },
+              'ask: answer not cached',
+            );
+          }
           feed.finish();
         })
         .catch((error: unknown) => {

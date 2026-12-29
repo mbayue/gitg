@@ -113,14 +113,16 @@ export function HubFilesTableView({
 }): ReactNode {
   const facts = useAnswerFacts();
   const graph = facts?.graph ?? null;
+  // An empty value is a `FilterBy` set to "All".
+  const wantedClass = (fileClass ?? '').trim().toLowerCase();
   const all = useMemo(
     () =>
       graph === null
         ? []
         : selectHubFiles(graph).filter(
-            (row) => fileClass === undefined || fileClass === null || row.fileClass === fileClass,
+            (row) => wantedClass === '' || row.fileClass === wantedClass,
           ),
-    [graph, fileClass],
+    [graph, wantedClass],
   );
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
@@ -576,6 +578,9 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
 
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return null;
+  if (kind === 'fileClass' && (target ?? '').trim() === '') {
+    return <EmptyState>Choose a file class to show it on the graph.</EmptyState>;
+  }
   if (direction === null || !hit || resolved === null) {
     return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
   }

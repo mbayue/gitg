@@ -44,8 +44,9 @@ describe('Heading and Note label rule', () => {
   it('rejects digits and over-long text in the schema', () => {
     for (const component of ['Heading', 'Note'] as const) {
       expect(goldenSchema(component).pattern).toBe('^[^0-9]*$');
-      expect(goldenSchema(component).maxLength).toBe(120);
     }
+    expect(goldenSchema('Heading').maxLength).toBe(120);
+    expect(goldenSchema('Note').maxLength).toBe(240);
   });
 
   it('drops a Heading with digits and keeps the rest of the answer', () => {
@@ -67,7 +68,7 @@ describe('Heading and Note label rule', () => {
   });
 
   it('drops a label longer than the limit and keeps the rest of the answer', () => {
-    const long = 'x'.repeat(121);
+    const long = 'x'.repeat(241);
     const html = render(`root = Stack([h, n])\nh = Heading("A title")\nn = Note("${long}")`);
 
     expect(html).toContain('A title');

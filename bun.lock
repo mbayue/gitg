@@ -15,8 +15,8 @@
         "@octokit/plugin-retry": "^8.1.1",
         "@octokit/plugin-throttling": "^11.0.5",
         "@octokit/rest": "^22.0.1",
-        "@openuidev/lang-core": "1.3.0",
-        "@openuidev/react-lang": "1.3.0",
+        "@openuidev/lang-core": "1.4.3",
+        "@openuidev/react-lang": "1.4.3",
         "@tanstack/react-query": "^5.108.7",
         "@tanstack/react-router": "^1.171.0",
         "ai": "^6.0.116",
@@ -309,11 +309,11 @@
 
     "@openuidev/devtools": ["@openuidev/devtools@0.3.2", "", { "dependencies": { "lucide-react": "^0.575.0" }, "peerDependencies": { "@openuidev/observability": ">=0.0.4 <0.1.0", "@openuidev/react-lang": ">=1.0.0 <2.0.0", "react": "^18.3.1 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["@openuidev/react-lang"] }, "sha512-ToTW6bDbCrz5pmPmtZ7tXddTBcE5R4D+pRyuyuF1cT3T2XhbwYfwMWF+Fpq+Fl9USNwUxWkMSSeiajtNbRbkOQ=="],
 
-    "@openuidev/lang-core": ["@openuidev/lang-core@1.3.0", "", { "peerDependencies": { "@modelcontextprotocol/sdk": ">=1.0.0", "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/sdk"], "hasInstallScript": true }, "sha512-vaCeGPUb5++Vqc4LBf0HlACLH/i5xGwKDFyFr8soFG8Pje45H0NzFQKFfzHHlTFmAL91phOS7Jm/AITvWLUa7Q=="],
+    "@openuidev/lang-core": ["@openuidev/lang-core@1.4.3", "", { "peerDependencies": { "@modelcontextprotocol/sdk": ">=1.0.0", "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/sdk"], "hasInstallScript": true }, "sha512-IxGtcidXhKxox5b3Lk5h0qag6rc8Qk/82LPB7th13ISnYu9bo8cD9vcbbVTJGLjndVaamZYE3GRU6ICEX5UzAw=="],
 
     "@openuidev/observability": ["@openuidev/observability@0.0.4", "", {}, "sha512-4fjIrWu3TqTlfDE/m7cG10CH1vV7wQk5GPwMOmXeF9vJtkg92dg4Bdk3AjKgud7H7Xypwwjgt52VcLGZCE2CJQ=="],
 
-    "@openuidev/react-lang": ["@openuidev/react-lang@1.3.0", "", { "dependencies": { "@openuidev/devtools": "^0.3.2", "@openuidev/lang-core": "^1.3.0", "@openuidev/observability": "^0.0.4" }, "peerDependencies": { "@modelcontextprotocol/sdk": ">=1.0.0", "react": "*", "react-dom": "*", "react-native": "*", "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/sdk", "react-dom", "react-native"] }, "sha512-R/qUaNpWMXYM2Tvkg0omeL8XcFdLucAd131fEanp9KoYzS+Gm3p/3lHPcEj8zjMKMCPCX8SHlLuJZl1R/5qIJw=="],
+    "@openuidev/react-lang": ["@openuidev/react-lang@1.4.3", "", { "dependencies": { "@openuidev/devtools": "^0.3.2", "@openuidev/lang-core": "^1.4.3", "@openuidev/observability": "^0.0.4" }, "peerDependencies": { "@modelcontextprotocol/sdk": ">=1.0.0", "react": "*", "react-dom": "*", "react-native": "*", "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["@modelcontextprotocol/sdk", "react-dom", "react-native"] }, "sha512-u6EqwvFX/czcMP+uwZJ0ydprn87I/f+grsayvHpILQYqc0+AEnreLOcnrfv4cEFmvS+mlBSOUT8Fbqwh99Ftiw=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.161.0", "", {}, "sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg=="],
 

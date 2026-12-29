@@ -3,7 +3,7 @@ import { REQUEST_ID_HEADER } from '@server/lib/http/request-id';
 import { rateLimitKey } from '@server/middleware/rate-limit';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
-import { askQuestionSchema } from '../question';
+import { askPreviousSchema, askQuestionSchema } from '../question';
 import type { AskService } from '../service';
 
 export interface AskRouteOptions {
@@ -21,7 +21,10 @@ function problem(description: string): NonNullable<DocumentDecoration['responses
 }
 
 const askParamsSchema = z.object({ id: z.uuid() });
-const askBodySchema = z.object({ question: askQuestionSchema });
+const askBodySchema = z.object({
+  question: askQuestionSchema,
+  previous: askPreviousSchema.optional(),
+});
 
 const askResponses: DocumentDecoration['responses'] = {
   200: {
@@ -29,7 +32,9 @@ const askResponses: DocumentDecoration['responses'] = {
       'The `Answer program` as a plain-text stream. Each chunk is OpenUI Lang; the browser renders it as pieces arrive.',
     content: { 'text/plain': { schema: { type: 'string' } } },
   },
-  400: problem('RFC 9457 problem returned when the analysis id or the question is invalid.'),
+  400: problem(
+    'RFC 9457 problem returned when the analysis id, the question or the previous answer is invalid.',
+  ),
   404: problem(
     'RFC 9457 problem returned before any model call: the neutral repository-not-found type when the analysis is unknown, expired or out of scope (a private repository), the same 404 the analysis routes return; analysis-not-found when a public analysis has not completed yet.',
   ),
@@ -51,6 +56,7 @@ export function registerAskRoute<const App extends AnyElysia>(app: App, options:
       const response = await options.askService.ask({
         analysisId: params.id,
         question: body.question,
+        ...(body.previous !== undefined ? { previous: body.previous } : {}),
         clientKey,
         signal: request.signal,
       });
@@ -65,7 +71,7 @@ export function registerAskRoute<const App extends AnyElysia>(app: App, options:
       detail: {
         summary: 'Ask gitg about one analysis',
         description:
-          'Streams an Answer program composed only from the Answer components. Facts are read by the browser from the stored analysis; the model never receives repository names of dependencies, paths or diagnostics.',
+          'Streams an Answer program composed only from the Answer components. Facts are read by the browser from the stored analysis. A follow-up may carry the previous question and its Answer program; the model never receives repository names of dependencies, paths or diagnostics.',
         tags: ['ask'],
         responses: askResponses,
       },

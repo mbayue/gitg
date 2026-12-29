@@ -1,5 +1,5 @@
 import { Renderer } from '@openuidev/react-lang';
-import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
+import { MAX_PREVIOUS_PROGRAM_LENGTH, MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import {
   type FormEvent,
   type ReactNode,
@@ -13,17 +13,19 @@ import type { AnalysisView } from '@/api/contracts';
 import {
   AnswerFactsProvider,
   answerLibrary,
+  answerProgram,
+  checkAnswer,
   dependencyQuestion,
   type GraphFocusRequest,
   packageNameQuestion,
-  type QuestionKind,
+  programForKind,
   type QuestionRequest,
   questionFor,
   resolveQuestions,
   suggestedQuestions,
   type TableRowRequest,
 } from '@/modules/answer';
-import { ApiError, askAnalysis, problemKind } from '@/modules/api';
+import { ApiError, type AskPrevious, askAnalysis, problemKind } from '@/modules/api';
 import { useCredentialStore } from '@/modules/credential';
 import type { ParsedGraph } from '@/modules/graph';
 
@@ -36,7 +38,7 @@ import type { ParsedGraph } from '@/modules/graph';
  * `focusGraph`/`selectGraphNode` seams.
  */
 
-type AnswerStatus = 'ready' | 'streaming' | 'error' | 'cancelled';
+type AnswerStatus = 'ready' | 'streaming' | 'blank' | 'error' | 'cancelled';
 
 interface RailAnswer {
   readonly id: number;
@@ -45,77 +47,39 @@ interface RailAnswer {
   readonly status: AnswerStatus;
   /** Who wrote the program: gitg for fixed templates, the model otherwise. */
   readonly source: 'gitg' | 'model';
+  /**
+   * The program names something gitg read from the stored analysis (a selected
+   * file, a tapped row). It must not travel to the model with a follow-up
+   * (ADR 0009, ADR 0012).
+   */
+  readonly namesStoredTarget?: boolean;
+  /** The answer this question followed up on, kept so a retry asks the same thing. */
+  readonly previous?: AskPrevious;
   readonly error?: string;
 }
+
+const BLANK_ANSWER = 'gitg could not turn that into an answer.';
+const BLANK_ANSWER_HINT = 'Try other words, or pick a suggested question.';
 
 interface Notice {
   readonly message: string;
 }
 
-/** `root = Stack([...])` plus one line per component, in declaration order. */
-function program(components: ReadonlyArray<readonly [string, string]>): string {
-  const names = components.map(([name]) => name).join(', ');
-  const lines = components.map(([name, value]) => `${name} = ${value}`);
-  return [`root = Stack([${names}])`, ...lines].join('\n');
-}
-
 /**
- * The fixed-template program for one question kind: every digit still comes
- * from a component reading the stored analysis or graph; these strings only
- * name components (and, for targeted kinds, the resolved target).
+ * What a typed question may follow up on: the newest answer, when it is on
+ * screen and holds only what the person typed or gitg's fixed wording. An
+ * older answer is never used instead, because the person is not looking at it.
  */
-function programForKind(kind: QuestionKind, target?: string): string {
-  const quoted = target === undefined ? 'null' : JSON.stringify(target);
-  switch (kind) {
-    case 'hubs':
-      return program([
-        ['h', 'Heading("Most connected files")'],
-        ['f', 'FocusGraph("hubs")'],
-        ['t', 'HubFilesTable()'],
-      ]);
-    case 'communities':
-      return program([
-        ['h', 'Heading("Communities")'],
-        ['t', 'CommunityTable()'],
-      ]);
-    case 'file-kinds':
-      return program([
-        ['h', 'Heading("Files by kind")'],
-        ['t', 'FileKindBreakdown()'],
-      ]);
-    case 'packages':
-      return program([
-        ['h', 'Heading("Packages")'],
-        ['t', 'PackageTable()'],
-      ]);
-    case 'shared-deps':
-      return program([
-        ['h', 'Heading("Most shared dependencies")'],
-        ['t', 'TopDependencies()'],
-      ]);
-    case 'diagnostics':
-      return program([
-        ['h', 'Heading("Analysis diagnostics")'],
-        ['f', 'FocusGraph("diagnostics")'],
-        ['t', 'DiagnosticGroups()'],
-      ]);
-    case 'blast-radius':
-      return program([
-        ['h', 'Heading("Blast radius")'],
-        ['t', `BlastRadiusTable(${quoted})`],
-      ]);
-    case 'importers':
-      return program([
-        ['h', 'Heading("Direct importers")'],
-        ['t', `ImportersTable(${quoted})`],
-      ]);
-    case 'package-deps':
-      return program([
-        ['h', 'Heading("Declared dependencies")'],
-        ['f', `FocusGraph("package", ${quoted})`],
-        ['t', `DependencyTable(null, null, null, ${quoted})`],
-      ]);
-  }
+function followableAnswer(entry: RailAnswer | undefined): AskPrevious | null {
+  if (entry === undefined || entry.status !== 'ready' || entry.program === null) return null;
+  if (entry.namesStoredTarget === true) return null;
+  // The route takes line feeds and no other control character; a model may
+  // still have written a tab or a carriage return between statements.
+  const program = entry.program
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\P{Cc}\n]|[\u2028\u2029]/gu, ' ');
+  if (program.length > MAX_PREVIOUS_PROGRAM_LENGTH) return null;
+  return { question: entry.question, program };
 }
 
 /** The reset time: a relative wait plus the clock time it points at. */
@@ -172,10 +136,16 @@ export function AskRail({
   const [live, setLive] = useState('');
   const controllersRef = useRef(new Map<number, AbortController>());
   const nextId = useRef(1);
+  /** The answer the person chose not to follow up on. */
+  const [unlinkedId, setUnlinkedId] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const revealRef = useRef<{ id: number | null; done: boolean }>({ id: null, done: false });
 
   const askedQuestions = useMemo(() => new Set(entries.map((entry) => entry.question)), [entries]);
+  const latest = entries.at(-1);
+  const followUp =
+    latest !== undefined && latest.id !== unlinkedId ? followableAnswer(latest) : null;
   const streaming = entries.some((entry) => entry.status === 'streaming');
   // Selection-aware suggestions (ADR 0011): file-specific questions while a
   // file is selected, repository-wide ones otherwise. The click handler
@@ -233,13 +203,20 @@ export function AskRail({
 
   /** Answers from a gitg-written program: no model call, works under notices. */
   const askLocal = useCallback(
-    (asked: string, localProgram: string): void => {
+    (asked: string, localProgram: string, namesStoredTarget: boolean): void => {
       const id = nextId.current++;
       onActivity?.();
       setNotice(null);
       setEntries((current) => [
         ...current,
-        { id, question: asked, program: localProgram, status: 'ready', source: 'gitg' },
+        {
+          id,
+          question: asked,
+          program: localProgram,
+          status: 'ready',
+          source: 'gitg',
+          namesStoredTarget,
+        },
       ]);
       announce(`Answer ready for “${asked}”.`);
     },
@@ -254,6 +231,7 @@ export function AskRail({
       askLocal(
         resolved?.label ?? questionFor(request.kind, request.target),
         programForKind(request.kind, request.target),
+        request.target !== undefined,
       );
     },
     [askLocal, graph, view],
@@ -264,26 +242,32 @@ export function AskRail({
       if (request.kind === 'package-dependencies') {
         askLocal(
           packageNameQuestion(request.packageName),
-          program([
+          answerProgram([
             ['h', 'Heading("Declared dependencies")'],
-            ['t', `DependencyTable(null, null, null, ${JSON.stringify(request.packageName)})`],
+            ['$kind', '""'],
+            ['pick', 'FilterBy("dependency-kind", $kind)'],
+            ['t', `DependencyTable(null, $kind, null, ${JSON.stringify(request.packageName)})`],
           ]),
+          true,
         );
         return;
       }
       askLocal(
         dependencyQuestion(request.dependencyName),
-        program([
+        answerProgram([
           ['h', 'Heading("Dependents")'],
-          ['t', `DependencyTable(${JSON.stringify(request.dependencyName)})`],
+          ['$kind', '""'],
+          ['pick', 'FilterBy("dependency-kind", $kind)'],
+          ['t', `DependencyTable(${JSON.stringify(request.dependencyName)}, $kind)`],
         ]),
+        true,
       );
     },
     [askLocal],
   );
 
   const ask = useCallback(
-    async (raw: string, replaceId?: number): Promise<void> => {
+    async (raw: string, previous?: AskPrevious, replaceId?: number): Promise<void> => {
       const trimmed = raw.trim();
       if (trimmed.length === 0 || trimmed.length > MAX_QUESTION_LENGTH) return;
 
@@ -298,7 +282,14 @@ export function AskRail({
       if (replaceId === undefined) {
         setEntries((current) => [
           ...current,
-          { id, question: trimmed, program: null, status: 'streaming', source: 'model' },
+          {
+            id,
+            question: trimmed,
+            program: null,
+            status: 'streaming',
+            source: 'model',
+            ...(previous !== undefined ? { previous } : {}),
+          },
         ]);
       } else {
         setEntries((current) =>
@@ -317,7 +308,10 @@ export function AskRail({
       };
 
       try {
-        const response = await askAnalysis(view.id, trimmed, { signal: controller.signal });
+        const response = await askAnalysis(view.id, trimmed, {
+          signal: controller.signal,
+          ...(previous !== undefined ? { previous } : {}),
+        });
         const body = response.body;
         if (body === null) throw new Error('Ask returned no answer stream.');
         const reader = body.getReader();
@@ -330,6 +324,13 @@ export function AskRail({
           update({ program: programText });
         }
         programText += decoder.decode();
+        // The renderer drops what it cannot show, so prose or a broken program
+        // would end as an empty space under the question.
+        if (!checkAnswer(programText).usable) {
+          update({ program: null, status: 'blank' });
+          announce(`${BLANK_ANSWER} ${BLANK_ANSWER_HINT}`);
+          return;
+        }
         update({ program: programText, status: 'ready' });
         announce(`Answer ready for “${trimmed}”.`);
       } catch (error) {
@@ -371,7 +372,7 @@ export function AskRail({
     }
     const asked = question;
     setQuestion('');
-    void ask(asked);
+    void ask(asked, followUp ?? undefined);
   }
 
   function onCancel(): void {
@@ -405,6 +406,7 @@ export function AskRail({
           Ask a question about this analysis
         </label>
         <input
+          ref={inputRef}
           id="ask-question"
           name="question"
           type="text"
@@ -414,7 +416,9 @@ export function AskRail({
           onFocus={() => onActivity?.()}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about this repository…"
-          aria-describedby="ask-privacy ask-count"
+          aria-describedby={
+            followUp === null ? 'ask-privacy ask-count' : 'ask-follow-up ask-privacy ask-count'
+          }
           className="min-h-11 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 py-2 text-sm text-[var(--wb-ink)] placeholder:text-[var(--wb-muted)]"
         />
         {streaming ? (
@@ -436,8 +440,28 @@ export function AskRail({
           </button>
         )}
       </form>
+      {followUp !== null && latest !== undefined && (
+        <div className="mt-1.5 flex items-center justify-between gap-3 text-sm text-[var(--wb-muted)]">
+          <p id="ask-follow-up" className="min-w-0 truncate">
+            Following up on <span className="text-[var(--wb-ink)]">“{followUp.question}”</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setUnlinkedId(latest.id);
+              announce('Your next question starts fresh.');
+              inputRef.current?.focus();
+            }}
+            className="-mr-2 inline-flex min-h-11 shrink-0 items-center rounded-[var(--radius-sm)] px-2 font-medium text-[var(--wb-ink)] underline underline-offset-2 hover:bg-[var(--wb-panel)] focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
+          >
+            Start fresh
+          </button>
+        </div>
+      )}
       <div className="mt-1.5 flex items-start justify-between gap-3 text-sm text-[var(--wb-muted)]">
-        <p id="ask-privacy">Typed questions and a short summary go to an AI provider.</p>
+        <p id="ask-privacy">
+          Typed questions, the answer you follow up on and a short summary go to an AI provider.
+        </p>
         <p id="ask-count" className="shrink-0 tabular-nums">
           {question.length}/{MAX_QUESTION_LENGTH}
         </p>
@@ -459,7 +483,11 @@ export function AskRail({
                 <button
                   type="button"
                   onClick={() =>
-                    askLocal(starter.question, programForKind(starter.kind, starter.target))
+                    askLocal(
+                      starter.question,
+                      programForKind(starter.kind, starter.target),
+                      starter.target !== undefined,
+                    )
                   }
                   className="inline-flex min-h-11 max-w-full items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] [overflow-wrap:anywhere] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
                 >
@@ -508,12 +536,19 @@ export function AskRail({
             {entry.status === 'cancelled' && (
               <p className="mt-1.5 text-sm text-[var(--wb-muted)]">Answer stopped.</p>
             )}
-            {entry.status === 'error' && (
+            {(entry.status === 'error' || entry.status === 'blank') && (
               <div className="mt-1.5">
-                <p className="text-sm text-[var(--danger)]">{entry.error}</p>
+                {entry.status === 'blank' ? (
+                  <p className="text-sm text-[var(--wb-ink)]">
+                    {BLANK_ANSWER}{' '}
+                    <span className="text-[var(--wb-muted)]">{BLANK_ANSWER_HINT}</span>
+                  </p>
+                ) : (
+                  <p className="text-sm text-[var(--danger)]">{entry.error}</p>
+                )}
                 <button
                   type="button"
-                  onClick={() => void ask(entry.question, entry.id)}
+                  onClick={() => void ask(entry.question, entry.previous, entry.id)}
                   className="mt-2 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
                 >
                   Try again

@@ -29,7 +29,7 @@ Opening a completed analysis launches the **Graph | Summary** workspace:
 
 - **Graph workspace:** Explore the live repository WebGL canvas with search-and-jump (`/` shortcut), node-kind and file-class filters, Community chips, Complexity encoding, the virtualized File Tree drawer, and the **Node Inspector** (**Near**, **Impact**, **Map / Layers** downstream chains, and **Trace blast radius**). State is synchronized to URL query parameters so every view and trace is directly shareable.
 - **Summary:** View repository metadata, package manifest counts, dependency totals, hotspots, and parser diagnostics without losing graph state when toggling back.
-- **Ask gitg:** Available on public repositories (hidden automatically whenever a GitHub token is active). Free-form questions send only the prompt and a compact non-identifying repository digest (ecosystems, dependency kinds, diagnostic codes — never file paths, symbol names, raw messages, counts, or tokens) to OpenUI Gateway (`THESYS_API_KEY`). Answers are cached for 24 hours behind per-IP quotas and a process-level daily cap.
+- **Ask gitg:** Available on public repositories (hidden automatically whenever a GitHub token is active). Free-form questions send only the question, the answer it follows up on (its question and program, never a name gitg read from the repository) and a compact non-identifying repository digest (ecosystems, dependency kinds, diagnostic codes — never file paths, symbol names, raw messages, counts, or tokens) to OpenUI Gateway (`THESYS_API_KEY`). Answers are cached for 24 hours behind per-IP quotas and a process-level daily cap.
 
 For the 60-second `colinhacks/zod` walkthrough and cache-warm script, see [docs/design/m6/demo.md](./docs/design/m6/demo.md).
 

@@ -325,7 +325,7 @@ test.describe('ask rail', () => {
     // The privacy line stays in view and is read with the field.
     await expect(page.locator('#ask-privacy')).toBeVisible();
     await expect(page.locator('#ask-privacy')).toHaveText(
-      'Typed questions and a short summary go to an AI provider.',
+      'Typed questions, the answer you follow up on and a short summary go to an AI provider.',
     );
     await expect(input).toHaveAccessibleDescription(/go to an AI provider\..*0\/300/);
 
@@ -339,6 +339,127 @@ test.describe('ask rail', () => {
     await expect(input).toHaveValue('a'.repeat(300));
     await expect(page.locator('#ask-count')).toHaveText('300/300');
     expect(calls).toEqual([]);
+  });
+
+  test('a typed follow-up carries the answer on screen, and can start fresh instead', async ({
+    page,
+    request,
+  }) => {
+    const analysis = await analyzeMockRepository(request);
+    const bodies: { question: string; previous?: { question: string; program: string } }[] = [];
+    page.on('request', (sent) => {
+      if (sent.method() === 'POST' && ASK_PATH.test(sent.url())) bodies.push(sent.postDataJSON());
+    });
+
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
+    const input = page.getByLabel('Ask a question about this analysis');
+    const link = page.locator('#ask-follow-up');
+    await expect(link).toHaveCount(0);
+
+    await input.fill('Which packages depend on react-dom?');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(link).toHaveText('Following up on “Which packages depend on react-dom?”');
+
+    await input.fill('only the dev ones');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    const narrowed = rail(page).getByLabel('Answer: only the dev ones');
+    await expect(narrowed.getByRole('heading', { name: 'Development dependencies' })).toBeVisible();
+    expect(bodies[0]?.previous).toBeUndefined();
+    expect(bodies[1]?.previous?.question).toBe('Which packages depend on react-dom?');
+    expect(bodies[1]?.previous?.program).toContain('DependencyTable()');
+
+    await page.getByRole('button', { name: 'Start fresh' }).click();
+    await expect(link).toHaveCount(0);
+    await expect(input).toBeFocused();
+    await input.fill('How many files were indexed?');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    await expect(rail(page).getByRole('heading', { name: 'Files indexed' })).toBeVisible();
+    expect(bodies[2]?.previous).toBeUndefined();
+  });
+
+  test('never carries a selected file or a tapped row to the model', async ({ page, request }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
+    const link = page.locator('#ask-follow-up');
+
+    await starters(page)
+      .getByRole('button', { name: 'Which files are the most connected?' })
+      .click();
+    await expect(link).toHaveText('Following up on “Which files are the most connected?”');
+    await rail(page)
+      .getByRole('row', { name: /^Select / })
+      .first()
+      .click();
+    await starters(page)
+      .getByRole('button', { name: /^What imports / })
+      .click();
+    await expect(rail(page).getByRole('heading', { name: 'Direct importers' })).toBeVisible();
+    await expect(link).toHaveCount(0);
+
+    const sent = page.waitForRequest((candidate) => ASK_PATH.test(candidate.url()));
+    await page
+      .getByLabel('Ask a question about this analysis')
+      .fill('How many files were indexed?');
+    await page.getByRole('button', { name: 'Ask' }).click();
+    expect((await sent).postDataJSON()).toEqual({ question: 'How many files were indexed?' });
+  });
+
+  test('a filter narrows its table without a model call', async ({ page, request }) => {
+    const analysis = await analyzeMockRepository(request);
+
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
+    const calls = recordAskRequests(page);
+
+    await starters(page)
+      .getByRole('button', { name: 'Which files are the most connected?' })
+      .click();
+    const card = rail(page).getByLabel('Answer: Which files are the most connected?');
+    const filter = card.getByRole('group', { name: 'File class' });
+    const rows = card.getByRole('row', { name: /^Select / });
+    await expect(filter.getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const count = card.getByText(/^(Showing \d+ of )?\d+ files?\.$/);
+    const everything = await count.textContent();
+
+    await filter.getByRole('button', { name: 'config', exact: true }).click();
+    await expect(filter.getByRole('button', { name: 'config', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(count).not.toHaveText(everything ?? '');
+    await expect(rows.first()).toBeVisible();
+
+    await filter.getByRole('button', { name: 'All' }).click();
+    await expect(count).toHaveText(everything ?? '');
+    expect(calls).toEqual([]);
+  });
+
+  test('an answer with nothing to show says so and offers a retry', async ({ page, request }) => {
+    const analysis = await analyzeMockRepository(request);
+    const question = 'Please write prose about this';
+
+    await page.goto(`/analyses/${analysis.id}?view=graph`);
+    await expectSlow(page.locator('[data-graph-nodes]')).toBeVisible();
+    const calls = recordAskRequests(page);
+
+    await page.getByLabel('Ask a question about this analysis').fill(question);
+    await page.getByRole('button', { name: 'Ask' }).click();
+
+    const card = rail(page).getByLabel(`Answer: ${question}`);
+    await expect(card.getByText(/gitg could not turn that into an answer\./)).toBeVisible();
+    await expect(card).not.toContainText('Sorry, I would rather');
+    // Nothing useful is on screen, so there is nothing to follow up on.
+    await expect(page.locator('#ask-follow-up')).toHaveCount(0);
+
+    await card.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => calls.length).toBe(2);
+    await expect(card.getByText(/gitg could not turn that into an answer\./)).toBeVisible();
   });
 
   test('cancel stops a streaming answer in the rail', async ({ page, request }) => {

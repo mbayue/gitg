@@ -152,7 +152,7 @@ describe('the Answer component library', () => {
     expect(window.hidden).toBe(3);
   });
 
-  it('names all sixteen Answer components in the committed spec', () => {
+  it('names all seventeen Answer components in the committed spec', () => {
     expect(Object.keys(answerLibrarySpec.components).sort()).toEqual(
       [
         'BlastRadiusTable',
@@ -161,6 +161,7 @@ describe('the Answer component library', () => {
         'DependencyTable',
         'DiagnosticGroups',
         'FileKindBreakdown',
+        'FilterBy',
         'FocusGraph',
         'FollowUps',
         'Heading',

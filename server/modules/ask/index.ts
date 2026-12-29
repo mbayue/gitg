@@ -4,6 +4,7 @@
  * mapping, and the ask route. It imports no browser code.
  */
 
+export { checkAnswerProgram } from './lib/answer-check';
 export {
   ASK_CACHE_TTL_MS,
   type AskCache,
@@ -27,6 +28,7 @@ export {
 } from './lib/problems';
 export { askSystemPrompt, askUserMessage } from './lib/prompt';
 export { providerProblem } from './lib/provider-errors';
+export { type AskPrevious, askPreviousSchema } from './lib/question';
 export { registerAskRoutes } from './lib/routes';
 export {
   ASK_MAX_OUTPUT_TOKENS,

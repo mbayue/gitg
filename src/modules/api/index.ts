@@ -245,6 +245,12 @@ export async function listRepositories(
   return (await response.json()) as RepositoryListResponse;
 }
 
+/** The earlier question and `Answer program` a typed follow-up refines (ADR 0012). */
+export interface AskPrevious {
+  readonly question: string;
+  readonly program: string;
+}
+
 /**
  * `POST /api/v1/analyses/:id/ask` — starts one streamed `Answer program`. A
  * failure before the first byte is an `ApiError`; a later failure breaks the
@@ -253,14 +259,15 @@ export async function listRepositories(
 export async function askAnalysis(
   id: string,
   question: string,
-  options: Pick<RequestOptions, 'signal'> = {},
+  options: Pick<RequestOptions, 'signal'> & { readonly previous?: AskPrevious } = {},
 ): Promise<Response> {
+  const { previous } = options;
   return send(
     `/api/v1/analyses/${encodeURIComponent(id)}/ask`,
     {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'text/plain' },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, ...(previous !== undefined ? { previous } : {}) }),
     },
     options.signal,
   );
