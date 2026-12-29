@@ -1,6 +1,6 @@
 # The model never writes facts: Answers show the Analysis by reference
 
-Status: accepted
+Status: accepted, amended by [ADR 0012](./0012-follow-ups-carry-the-previous-answer.md)
 
 "Ask gitg" (M5.5) lets a model compose an `Answer` from a fixed library of `Answer components`. The model chooses components and tells each one what to show (a package name, a diagnostic code); every number, name, version and path on screen is read from the stored `Analysis` by the component itself. Model-written text is limited to short labels with no digits. This extends the rule that AI never overwrites deterministic `Analysis` or `Graph` facts to the case where the AI draws the screen.
 

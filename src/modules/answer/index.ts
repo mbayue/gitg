@@ -26,6 +26,13 @@ export {
   useAnswerFacts,
 } from './facts';
 export {
+  FILTER_FIELDS,
+  type FilterField,
+  type FilterOption,
+  filterOptions,
+  matchFilterOption,
+} from './filter';
+export {
   type BlastRadiusResult,
   type BlastRadiusRow,
   type BlastRadiusSeed,
@@ -58,12 +65,15 @@ export {
   NO_MATCHING_NODES,
   openBlastView,
 } from './graph-parts';
+export { answerProgram, programForKind } from './instant-programs';
 export {
   answerLibrary,
   answerPromptOptions,
   BlastRadiusTable,
   CommunityTable,
+  checkAnswer,
   FileKindBreakdown,
+  FilterBy,
   FocusGraph,
   HubFilesTable,
   ImportersTable,

@@ -16,6 +16,9 @@ import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
  * stored analysis and graph themselves (ADR 0009).
  *
  * A question containing "slow" streams slowly enough to press Stop, and one
+ * containing "write prose" is answered with a sentence instead of a program.
+ * "only the dev ones" narrows the dependents table, but only when the turn
+ * carries an earlier answer; asked fresh, it gets the default program. One
  * containing "fail once" breaks mid-stream on its first attempt so the rail's
  * retry can be driven.
  */
@@ -44,6 +47,18 @@ const PROGRAMS = {
     'rows = DependencyTable()',
     'next = FollowUps([{kind: "hubs"}])',
   ].join('\n'),
+
+  /** A typed follow-up that narrows the table the person is looking at. */
+  devOnly: [
+    'root = Stack([title, pick, rows])',
+    '$kind = "dev"',
+    'title = Heading("Development dependencies")',
+    'pick = FilterBy("dependency-kind", $kind)',
+    'rows = DependencyTable(null, $kind)',
+  ].join('\n'),
+
+  /** Prose the renderer cannot show. */
+  prose: 'Sorry, I would rather describe that in words.',
 
   /** A typed question that re-stages the graph: the most connected files. */
   hubs: [
@@ -105,6 +120,10 @@ function questionIn(prompt: string): string {
 /** Maps the question in the user turn to the program the journeys expect. */
 function programFor(prompt: string): string {
   const question = questionIn(prompt);
+  if (question.includes('write prose')) return PROGRAMS.prose;
+  // Only a real block has a closing tag; the system prompt names the opening one.
+  const followsUp = prompt.includes('</untrusted_previous>');
+  if (followsUp && question.includes('only the dev ones')) return PROGRAMS.devOnly;
   const asksParsing =
     question.includes('went wrong') ||
     question.includes('go wrong') ||

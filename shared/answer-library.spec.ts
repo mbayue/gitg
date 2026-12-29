@@ -11,7 +11,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
   components: {
     Stack: {
       signature:
-        'Stack(children: (Heading | Note | Stat | PackageTable | DependencyTable | TopDependencies | DependencyBreakdown | DiagnosticGroups | FocusGraph | HubFilesTable | ImportersTable | BlastRadiusTable | CommunityTable | FileKindBreakdown | FollowUps)[])',
+        'Stack(children: (Heading | Note | Stat | FilterBy | PackageTable | DependencyTable | TopDependencies | DependencyBreakdown | DiagnosticGroups | FocusGraph | HubFilesTable | ImportersTable | BlastRadiusTable | CommunityTable | FileKindBreakdown | FollowUps)[])',
       description: 'The root of every answer. Stacks the answer components top to bottom.',
     },
     Heading: {
@@ -27,6 +27,12 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       signature: 'Stat(metric: "files" | "folders" | "packages" | "dependencies" | "diagnostics")',
       description:
         'Show one exact count read from the stored analysis: files, folders, packages, dependencies or diagnostics. Use this for every number; never write a number in text.',
+    },
+    FilterBy: {
+      signature:
+        'FilterBy(by: "dependency-kind" | "ecosystem" | "file-class", value?: $binding<string>)',
+      description:
+        'A row of choices that narrows the tables under it without another question. Declare a $variable, pass it here and pass the same $variable to the table argument it narrows. gitg reads the choices from the stored analysis, so never list them.',
     },
     PackageTable: {
       signature: 'PackageTable(ecosystem?: string, nameContains?: string, limit?: number)',
@@ -108,6 +114,9 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       Stat: {
         $ref: '#/$defs/Stat',
       },
+      FilterBy: {
+        $ref: '#/$defs/FilterBy',
+      },
       PackageTable: {
         $ref: '#/$defs/PackageTable',
       },
@@ -150,6 +159,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       'Heading',
       'Note',
       'Stat',
+      'FilterBy',
       'PackageTable',
       'DependencyTable',
       'TopDependencies',
@@ -180,6 +190,9 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
                 },
                 {
                   $ref: '#/$defs/Stat',
+                },
+                {
+                  $ref: '#/$defs/FilterBy',
                 },
                 {
                   $ref: '#/$defs/PackageTable',
@@ -245,7 +258,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
           text: {
             type: 'string',
             minLength: 1,
-            maxLength: 120,
+            maxLength: 240,
             pattern: '^[^0-9]*$',
           },
         },
@@ -266,6 +279,22 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         additionalProperties: false,
         description:
           'Show one exact count read from the stored analysis: files, folders, packages, dependencies or diagnostics. Use this for every number; never write a number in text.',
+      },
+      FilterBy: {
+        type: 'object',
+        properties: {
+          by: {
+            type: 'string',
+            enum: ['dependency-kind', 'ecosystem', 'file-class'],
+          },
+          value: {
+            type: 'string',
+          },
+        },
+        required: ['by'],
+        additionalProperties: false,
+        description:
+          'A row of choices that narrows the tables under it without another question. Declare a $variable, pass it here and pass the same $variable to the table argument it narrows. gitg reads the choices from the stored analysis, so never list them.',
       },
       PackageTable: {
         type: 'object',
@@ -538,7 +567,8 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
       'Use HubFilesTable for the most connected files, ImportersTable for the files that directly import one file, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
       'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius, importers or package-deps) plus the target copied from the question for blast-radius, importers and package-deps.',
-      'Copy a target name only from the question; never invent one. A target the graph does not hold is dropped.',
+      'Copy a target name only from the question or the previous answer; never invent one. A target the graph does not hold is dropped.',
+      'Use FilterBy above a DependencyTable, PackageTable or HubFilesTable when the person may want to narrow it. Start its $variable at an empty string to show everything, or at the value the question names. A $variable is only for FilterBy; never use operators, conditions or functions.',
       'If the question asks about git history, code quality, file contents or anything these components cannot show, reply with Note and FollowUps that point at answerable templates.',
       'Keep every Heading, Note and label short and free of digits.',
       'The root must be Stack. Do not use tools, queries or prose outside the program.',
@@ -548,6 +578,8 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       'root = Stack([title, rows])\ntitle = Heading("Declared dependencies")\nrows = DependencyTable("react")',
       'root = Stack([focus, hubs, next])\nfocus = FocusGraph("hubs")\nhubs = HubFilesTable()\nnext = FollowUps([{kind: "diagnostics"}])',
       'root = Stack([focus, impact, groups, next])\nfocus = FocusGraph("blastRadius", "src/a.ts")\nimpact = BlastRadiusTable("src/a.ts")\ngroups = CommunityTable()\nnext = FollowUps([{kind: "communities"}])',
+      'root = Stack([title, pick, rows])\n$kind = ""\ntitle = Heading("Declared dependencies")\npick = FilterBy("dependency-kind", $kind)\nrows = DependencyTable(null, $kind)',
+      'root = Stack([pick, focus, hubs])\n$class = "test"\npick = FilterBy("file-class", $class)\nfocus = FocusGraph("fileClass", $class)\nhubs = HubFilesTable($class)',
       'root = Stack([note, next])\nnote = Note("gitg cannot answer that yet")\nnext = FollowUps([{kind: "hubs"}, {kind: "diagnostics"}])',
     ],
   },
