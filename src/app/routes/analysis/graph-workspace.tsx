@@ -756,6 +756,18 @@ export function GraphWorkspace({
     ],
   );
 
+  // The Blast radius answer's action (ADR 0011): open the workspace's blast
+  // radius view for the node the answer already resolved. Matching by id (not
+  // a case-folded path) keeps `README.md` and `readme.md` apart. The URL
+  // carries node and scope=impact, so the view is shareable and Back returns to Ask.
+  const onOpenBlastView = useCallback(
+    (nodeId: string): void => {
+      if (graph?.nodes.some((candidate) => candidate.key === nodeId) !== true) return;
+      openNodeFromSummary(nodeId, { scope: 'impact' });
+    },
+    [graph, openNodeFromSummary],
+  );
+
   const openCommunityFromSummary = useCallback(
     (community: number, hubNodeId: string): void => {
       setActiveCommunities([community]);
@@ -1568,12 +1580,14 @@ export function GraphWorkspace({
         <AskRail
           view={view}
           graph={graph}
+          selectedNodeId={selectedNodeId}
           onFocusGraph={onFocusGraph}
           onSelectNode={(id) => {
             selectNode(id);
             setRailTab('ask');
             updateSearch({ node: id, trace: undefined });
           }}
+          onOpenBlastView={onOpenBlastView}
           onActivity={!desktop ? () => changeDetent('expanded', false) : undefined}
         />
       </div>

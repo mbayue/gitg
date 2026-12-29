@@ -7,6 +7,7 @@ import {
   questionFor,
   questionKey,
   resolveQuestions,
+  suggestedQuestions,
 } from '@/modules/answer';
 import { analysis, GRAPH_FIXTURE } from './fixtures';
 
@@ -38,7 +39,11 @@ describe('the fixed question wording', () => {
   });
 
   it('knows the kinds that need a target', () => {
-    expect(QUESTION_KINDS.filter(needsTarget)).toEqual(['blast-radius', 'package-deps']);
+    expect(QUESTION_KINDS.filter(needsTarget)).toEqual([
+      'blast-radius',
+      'importers',
+      'package-deps',
+    ]);
     expect(QUESTION_KINDS.filter((kind) => !needsTarget(kind))).toEqual([
       'hubs',
       'communities',
@@ -51,6 +56,25 @@ describe('the fixed question wording', () => {
 });
 
 describe('resolving a template against the graph and analysis', () => {
+  it('words an importers question around the file gitg resolved', () => {
+    expect(questionFor('importers', 'a.ts')).toBe('What imports a.ts?');
+  });
+
+  it('resolves an importers target loosely to its canonical path', () => {
+    for (const target of ['a.ts', 'src/a.ts', 'file-a']) {
+      const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
+        { kind: 'importers', target },
+      ]);
+      expect(asked).toEqual([
+        {
+          kind: 'importers',
+          target: 'src/a.ts',
+          label: 'What imports a.ts?',
+        },
+      ]);
+    }
+  });
+
   it('resolves a blast-radius target loosely to its canonical path', () => {
     for (const target of ['a.ts', 'src/a.ts', 'file-a']) {
       const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
@@ -73,6 +97,14 @@ describe('resolving a template against the graph and analysis', () => {
     ]);
 
     expect(asked).toEqual([{ kind: 'hubs', label: 'Which files are the most connected?' }]);
+  });
+
+  it('drops an importers target the graph does not hold', () => {
+    const asked = resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [
+      { kind: 'importers', target: 'invented.ts' },
+    ]);
+
+    expect(asked).toEqual([]);
   });
 
   it('drops a targeted question when there is no graph at all', () => {
@@ -156,9 +188,9 @@ describe('resolving a template against the graph and analysis', () => {
   });
 
   it('drops a targeted kind that carries no target', () => {
-    expect(resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [{ kind: 'blast-radius' }])).toEqual(
-      [],
-    );
+    for (const kind of ['blast-radius', 'importers', 'package-deps'] as const) {
+      expect(resolveQuestions(GRAPH_FIXTURE, VIEW_WITH_PACKAGE, [{ kind }])).toEqual([]);
+    }
   });
 
   it('resolves repository-wide kinds even while the graph is loading', () => {
@@ -217,5 +249,68 @@ describe('resolving a template against the graph and analysis', () => {
     ]);
 
     expect(asked).toEqual([]);
+  });
+});
+
+describe('the suggested questions for the current selection', () => {
+  it('offers repository-wide questions while nothing is selected', () => {
+    const suggested = suggestedQuestions(GRAPH_FIXTURE, null);
+
+    expect(suggested.subject).toBeNull();
+    expect(suggested.questions.map((question) => question.kind)).toEqual([
+      'hubs',
+      'communities',
+      'file-kinds',
+      'diagnostics',
+    ]);
+    expect(suggested.questions.every((question) => question.target === undefined)).toBe(true);
+  });
+
+  it('offers file-specific questions for the selected file, with its visible label', () => {
+    const suggested = suggestedQuestions(GRAPH_FIXTURE, 'file-a');
+
+    expect(suggested.subject).toBe('a.ts');
+    expect(suggested.questions).toEqual([
+      { kind: 'importers', target: 'src/a.ts', label: 'What imports a.ts?' },
+      { kind: 'blast-radius', target: 'src/a.ts', label: 'What is the blast radius of a.ts?' },
+    ]);
+  });
+
+  it('keeps repository-wide questions for a folder or package selection', () => {
+    expect(suggestedQuestions(GRAPH_FIXTURE, 'folder-src').subject).toBeNull();
+    expect(suggestedQuestions(GRAPH_FIXTURE, 'pkg-app').questions.map((q) => q.kind)).toEqual([
+      'hubs',
+      'communities',
+      'file-kinds',
+      'diagnostics',
+    ]);
+  });
+
+  it('words the subject by path when another file shares its name', () => {
+    const indexA = {
+      key: 'index-a',
+      attributes: { kind: 'file' as const, path: 'apps/a/index.ts', label: 'index.ts' },
+    };
+    const indexB = {
+      key: 'index-b',
+      attributes: { kind: 'file' as const, path: 'apps/b/index.ts', label: 'index.ts' },
+    };
+    const graph = { ...GRAPH_FIXTURE, nodes: [...GRAPH_FIXTURE.nodes, indexA, indexB] };
+
+    const suggested = suggestedQuestions(graph, 'index-a');
+
+    expect(suggested.subject).toBe('apps/a/index.ts');
+    expect(suggested.questions[0]).toEqual({
+      kind: 'importers',
+      target: 'apps/a/index.ts',
+      label: 'What imports apps/a/index.ts?',
+    });
+  });
+
+  it('falls back to repository-wide questions while the graph is loading', () => {
+    const suggested = suggestedQuestions(null, 'file-a');
+
+    expect(suggested.subject).toBeNull();
+    expect(suggested.questions).toHaveLength(4);
   });
 });

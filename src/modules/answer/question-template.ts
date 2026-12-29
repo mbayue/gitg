@@ -1,6 +1,6 @@
 import { MAX_QUESTION_LENGTH } from '@shared/ask-limits';
 import { z } from 'zod';
-import type { AnalysisView } from '@/api/contracts';
+import type { AnalysisView, StoredGraphNode } from '@/api/contracts';
 import type { ParsedGraph } from '@/modules/graph';
 import { findGraphNode } from './graph-facts';
 import { packageLabel } from './package-label';
@@ -22,6 +22,7 @@ export const QUESTION_KINDS = [
   'shared-deps',
   'diagnostics',
   'blast-radius',
+  'importers',
   'package-deps',
 ] as const;
 
@@ -38,7 +39,7 @@ export const questionTemplateSchema = z.object({
     .max(MAX_QUESTION_LENGTH)
     .optional()
     .describe(
-      'A file, folder or package name copied from the question. Required for blast-radius and package-deps; omit it for every other kind.',
+      'A file, folder or package name copied from the question. Required for blast-radius, importers and package-deps; omit it for every other kind.',
     ),
 });
 
@@ -63,10 +64,70 @@ export interface AskedQuestion extends QuestionRequest {
 export function questionKey(question: QuestionRequest): string {
   return `${question.kind}\u0000${question.target ?? ''}`;
 }
+/** The kinds the Ask rail offers while nothing is selected (ADR 0011). */
+export const REPOSITORY_STARTER_KINDS: readonly QuestionKind[] = [
+  'hubs',
+  'communities',
+  'file-kinds',
+  'diagnostics',
+];
 
-/** `blast-radius` and `package-deps` ask about one named file or package. */
+/** The file-specific kinds the Ask rail offers for a selected file (ADR 0011). */
+export const FILE_STARTER_KINDS: readonly QuestionKind[] = ['importers', 'blast-radius'];
+
+export interface SuggestedQuestions {
+  /**
+   * The visible name of the selected file the suggestions are about, or
+   * `null` while nothing (or nothing file-shaped) is selected.
+   */
+  readonly subject: string | null;
+  readonly questions: readonly AskedQuestion[];
+}
+
+/**
+ * The visible subject name for a selected node: its label unless another
+ * node shares that label, then its path — the same wording a chip for it
+ * would use, so the rail's caption and the question text agree.
+ */
+function subjectLabel(graph: ParsedGraph, node: StoredGraphNode): string {
+  const wanted = node.attributes.label.toLowerCase();
+  const shared = graph.nodes.some(
+    (other) => other.key !== node.key && other.attributes.label.toLowerCase() === wanted,
+  );
+  return shared ? node.attributes.path : node.attributes.label;
+}
+
+/**
+ * The suggested Questions for the `Graph` `Workspace` selection (ADR 0011):
+ * file-specific questions when a file is selected, repository-wide ones
+ * otherwise. The selection resolves locally, so it never reaches the model.
+ */
+export function suggestedQuestions(
+  graph: ParsedGraph | null,
+  selectedNodeId: string | null,
+): SuggestedQuestions {
+  const node =
+    graph !== null && selectedNodeId !== null
+      ? graph.nodes.find((candidate) => candidate.key === selectedNodeId)
+      : undefined;
+  if (graph === null || node === undefined || node.attributes.kind !== 'file') {
+    return {
+      subject: null,
+      questions: REPOSITORY_STARTER_KINDS.map((kind) => ({
+        kind,
+        label: questionFor(kind),
+      })),
+    };
+  }
+  const questions = resolveQuestions(graph, null, [
+    ...FILE_STARTER_KINDS.map((kind) => ({ kind, target: node.attributes.path })),
+  ]);
+  return { subject: subjectLabel(graph, node), questions };
+}
+
+/** `blast-radius`, `importers` and `package-deps` ask about one named file or package. */
 export function needsTarget(kind: QuestionKind): boolean {
-  return kind === 'blast-radius' || kind === 'package-deps';
+  return kind === 'blast-radius' || kind === 'importers' || kind === 'package-deps';
 }
 
 /** gitg's own wording for one question; the model never writes it. */
@@ -86,6 +147,8 @@ export function questionFor(kind: QuestionKind, targetLabel?: string): string {
       return 'What issues were found during analysis?';
     case 'blast-radius':
       return `What is the blast radius of ${targetLabel ?? 'the most connected file'}?`;
+    case 'importers':
+      return `What imports ${targetLabel ?? 'this file'}?`;
     case 'package-deps':
       return `What does ${targetLabel ?? 'this repository'} depend on?`;
   }
@@ -147,7 +210,7 @@ export function resolveQuestions(
     let displayLabel: string | undefined;
     if (needsTarget(kind)) {
       if (target === undefined) continue;
-      if (kind === 'blast-radius') {
+      if (kind === 'blast-radius' || kind === 'importers') {
         const node = findGraphNode(graph, target);
         if (node === undefined) continue;
         // The path is the precise program target; the label words the chip

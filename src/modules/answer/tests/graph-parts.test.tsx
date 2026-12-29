@@ -12,6 +12,7 @@ import {
   focusFileKindRow,
   focusHubRow,
   NO_MATCHING_NODES,
+  openBlastView,
   selectBlastRadiusRows,
   selectCommunityRows,
   selectFileKindBreakdown,
@@ -33,35 +34,57 @@ const VIEW = analysis({
   ],
 });
 
-function render(program: string, graph: ParsedGraph | null = GRAPH_FIXTURE): string {
-  return renderToStaticMarkup(<Program program={program} graph={graph} />);
+function render(
+  program: string,
+  graph: ParsedGraph | null = GRAPH_FIXTURE,
+  options: { readonly withFocusGraph?: boolean } = {},
+): string {
+  return renderToStaticMarkup(
+    <Program program={program} graph={graph} withFocusGraph={options.withFocusGraph ?? true} />,
+  );
 }
 
 function Program({
   program,
   graph,
+  withFocusGraph,
 }: {
   readonly program: string;
   readonly graph: ParsedGraph | null;
+  readonly withFocusGraph: boolean;
 }): ReactElement {
   return (
-    <AnswerFactsProvider view={VIEW} graph={graph} ask={() => undefined}>
+    <AnswerFactsProvider
+      view={VIEW}
+      graph={graph}
+      ask={() => undefined}
+      openBlastView={() => undefined}
+      {...(withFocusGraph ? { focusGraph: () => undefined } : {})}
+    >
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>
   );
 }
 
-function factsWithSpies(): {
+function factsWithSpies(options: { readonly withBlastView?: boolean } = {}): {
   readonly facts: AnswerFacts;
-  readonly calls: { ask: string[]; selected: string[]; focused: unknown[] };
+  readonly calls: { ask: string[]; selected: string[]; focused: unknown[]; blasts: string[] };
 } {
-  const calls = { ask: [] as string[], selected: [] as string[], focused: [] as unknown[] };
+  const calls = {
+    ask: [] as string[],
+    selected: [] as string[],
+    focused: [] as unknown[],
+    blasts: [] as string[],
+  };
   const facts: AnswerFacts = {
     view: VIEW,
     graph: GRAPH_FIXTURE,
     ask: (question: string) => calls.ask.push(question),
     selectGraphNode: (nodeId: string) => calls.selected.push(nodeId),
     focusGraph: (request) => calls.focused.push(request.direction),
+    ...(options.withBlastView === false
+      ? {}
+      : { openBlastView: (nodeId: string) => calls.blasts.push(nodeId) }),
   };
   return { facts, calls };
 }
@@ -113,12 +136,45 @@ describe('the graph-backed tables', () => {
     expect(html).toContain(NO_MATCHING_NODES);
   });
 
+  it('gives direct and transitive counts and an action opening the blast radius view', () => {
+    const html = render('root = Stack([rows])\nrows = BlastRadiusTable("src/a.ts")');
+
+    // 2 files import a.ts directly (b.ts, a.test.ts); c.ts is transitive.
+    expect(html).toContain('2 direct · 1 transitive');
+    expect(html).toContain('Open blast radius view');
+  });
+
   it('renders CommunityTable with counts and hub files', () => {
     const html = render('root = Stack([rows])\nrows = CommunityTable()');
 
     expect(html).toContain('Community 0');
     expect(html).toContain('Focus community 0');
     expect(html).toContain('a.ts');
+  });
+
+  it('renders ImportersTable with the direct importers of the named file', () => {
+    const html = render('root = Stack([rows])\nrows = ImportersTable("src/a.ts")');
+
+    // The listed files import a.ts, so the caption must not read "Imported by a.ts".
+    expect(html).toContain('aria-label="Files that import a.ts"');
+    expect(html).toContain('Files that import');
+    // Row order matches selectImporterRows: sorted by path.
+    expect(renderedRows(html).map(([path]) => path)).toEqual(['src/a.test.ts', 'src/b.ts']);
+    expect(html).toContain('src/a.test.ts');
+    expect(html).toContain('b.ts');
+  });
+
+  it('renders a calm empty note when nothing imports the file', () => {
+    const html = render('root = Stack([rows])\nrows = ImportersTable("docs/guide.md")');
+
+    expect(html).toContain('docs/guide.md');
+    expect(html).toContain('No other files import it directly.');
+  });
+
+  it('renders the calm miss note for an importer target that matches nothing', () => {
+    const html = render('root = Stack([rows])\nrows = ImportersTable("nope.ts")');
+
+    expect(html).toContain(NO_MATCHING_NODES);
   });
 
   it('renders FileKindBreakdown counts by class', () => {
@@ -138,28 +194,39 @@ describe('the graph-backed tables', () => {
 });
 
 describe('FocusGraph stage direction rendering', () => {
-  it('renders nothing on a hit for hubs, blast radius and community', () => {
-    for (const [program, without] of [
-      [
-        'root = Stack([f, t])\nf = FocusGraph("hubs")\nt = Heading("Hubs")',
-        'root = Stack([t])\nt = Heading("Hubs")',
-      ],
+  it('offers a focus action instead of moving the graph itself (ADR 0011)', () => {
+    for (const [program, name] of [
+      ['root = Stack([f, t])\nf = FocusGraph("hubs")\nt = Heading("Hubs")', 'Most connected files'],
       [
         'root = Stack([f, t])\nf = FocusGraph("blastRadius", "src/a.ts")\nt = Heading("Impact")',
-        'root = Stack([t])\nt = Heading("Impact")',
+        'Blast radius of a.ts',
       ],
       [
         'root = Stack([f, t])\nf = FocusGraph("community", null, 1)\nt = Heading("Cluster")',
-        'root = Stack([t])\nt = Heading("Cluster")',
+        'Community 1',
       ],
       [
         'root = Stack([f, t])\nf = FocusGraph("diagnostics")\nt = Heading("Problems")',
-        'root = Stack([t])\nt = Heading("Problems")',
+        'Files with diagnostics',
       ],
     ] as const) {
-      // A hit adds no markup: the program renders exactly as it would without FocusGraph.
-      expect(render(program)).toBe(render(without));
+      // A hit renders one button naming the slice; the graph moves only
+      // when the person presses it (ADR 0011).
+      const html = render(program);
+      expect(html).toContain(`Show on the graph: ${name}`);
     }
+  });
+
+  it('offers no dead action on a surface with no graph to move', () => {
+    const html = render(
+      'root = Stack([f, t])\nf = FocusGraph("hubs")\nt = Heading("Hubs")',
+      GRAPH_FIXTURE,
+      { withFocusGraph: false },
+    );
+
+    expect(html).toContain('Hubs');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain(NO_MATCHING_NODES);
   });
 
   it('renders the calm miss note when the target matches nothing', () => {
@@ -184,6 +251,7 @@ describe('FocusGraph stage direction rendering', () => {
 
     expect(html).toContain('Hubs');
     expect(html).not.toContain(NO_MATCHING_NODES);
+    expect(html).not.toContain('Show ');
   });
 
   it('parses a golden FocusGraph + graph tables program without errors', () => {
@@ -260,6 +328,40 @@ function firstRow<T>(rows: readonly T[]): T {
   if (row === undefined) throw new Error('expected at least one row');
   return row;
 }
+
+describe('the blast radius action opens the Impact view through the workspace', () => {
+  it('a blast radius answer action opens the view for its seed and never asks', () => {
+    const { facts, calls } = factsWithSpies();
+    const result = selectBlastRadiusRows(GRAPH_FIXTURE, 'src/a.ts');
+    const seed = result.seed;
+    if (seed === null) throw new Error('expected src/a.ts to resolve');
+
+    openBlastView(facts, result);
+
+    // The resolved seed's node id, so the workspace never re-matches a path.
+    expect(seed.path).toBe('src/a.ts');
+    expect(calls.blasts).toEqual([seed.nodeId]);
+    expect(calls.ask).toEqual([]);
+    expect(calls.selected).toEqual([]);
+    expect(calls.focused).toEqual([]);
+  });
+
+  it('does nothing when the workspace has not wired the seam', () => {
+    const { facts, calls } = factsWithSpies({ withBlastView: false });
+
+    openBlastView(facts, selectBlastRadiusRows(GRAPH_FIXTURE, 'src/a.ts'));
+
+    expect(calls.blasts).toEqual([]);
+  });
+
+  it('does nothing when the target resolved to no seed', () => {
+    const { facts, calls } = factsWithSpies();
+
+    openBlastView(facts, selectBlastRadiusRows(GRAPH_FIXTURE, 'nope.ts'));
+
+    expect(calls.blasts).toEqual([]);
+  });
+});
 
 describe('graph row taps cost zero Ask calls', () => {
   it('a hub row tap selects the node and never asks', () => {

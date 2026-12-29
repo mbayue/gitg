@@ -99,6 +99,10 @@ _Avoid_: Session, dashboard, project view
 A plain-language question a person types or taps about one `Analysis`.
 _Avoid_: Prompt, query, message
 
+**Question target**:
+The file or other entity in the `Analysis` that a `Question` refers to. It stays the same for that `Question` when the person changes their selection in the `Graph` `Workspace`.
+_Avoid_: Selection, subject, context
+
 **Answer**:
 The interface composed in reply to one `Question`, built from `Answer components` that show facts of the `Analysis` it was asked about. An `Answer` never states a fact of its own.
 _Avoid_: Response, reply, chat message
@@ -112,5 +116,5 @@ A building block an `Answer program` may use. Each one is told what to show (a p
 _Avoid_: Widget, card, block
 
 **Stage direction**:
-The part of an `Answer program` that directs the `Graph` `Workspace` on what to focus or highlight (hubs, `Blast radius`, `Package`, folder, file class, `Community`, diagnostics, or isolated files), never where to place nodes or what facts to state.
+The part of an `Answer program` that offers to focus or highlight a part of the `Graph` `Workspace`, such as a `Blast radius` or `Community`. The person applies it from the `Answer`.
 _Avoid_: Camera command, animation, layout

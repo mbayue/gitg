@@ -40,17 +40,21 @@ function filesOf(graph: ParsedGraph | null): StoredGraphNode[] {
 /**
  * Finds one node loosely by key, path, label or package name, copied from
  * the question. Exact matches win over substring matches, so a name the
- * person typed loosely still lands on the node they meant.
+ * person typed loosely still lands on the node they meant. An exact,
+ * case-sensitive path wins over a case-folded one, so a path gitg bound
+ * from a selection (`readme.md`) never lands on its case twin (`README.md`).
  */
 export function findGraphNode(
   graph: ParsedGraph | null,
   target: string | undefined,
 ): StoredGraphNode | undefined {
-  const wanted = (target ?? '').trim().toLowerCase();
+  const exact = (target ?? '').trim();
+  const wanted = exact.toLowerCase();
   if (graph === null || wanted.length === 0) return undefined;
   const nodes = graph.nodes;
   return (
-    nodes.find((node) => node.key === target?.trim()) ??
+    nodes.find((node) => node.key === exact) ??
+    nodes.find((node) => node.attributes.path === exact) ??
     nodes.find((node) => node.attributes.path.toLowerCase() === wanted) ??
     nodes.find((node) => node.attributes.label.toLowerCase() === wanted) ??
     nodes.find((node) =>
@@ -171,6 +175,86 @@ export function selectBlastRadiusRows(
       left.hop - right.hop ||
       right.importsIn + right.importsOut - (left.importsIn + left.importsOut) ||
       (left.nodeId < right.nodeId ? -1 : left.nodeId > right.nodeId ? 1 : 0),
+  );
+  const bounded = limit === undefined ? rows : rows.slice(0, Math.max(1, Math.trunc(limit)));
+  return {
+    seed: {
+      nodeId: seedNode.key,
+      label: seedNode.attributes.label,
+      path: seedNode.attributes.path,
+      fileClass: normalizeFileClass(seedNode.attributes.fileClass),
+    },
+    rows: bounded,
+    total: rows.length,
+    missingTarget: false,
+  };
+}
+
+export interface ImporterRow {
+  readonly nodeId: string;
+  readonly label: string;
+  readonly path: string;
+  readonly fileClass: FileKind;
+  readonly community: number | undefined;
+  readonly importsIn: number;
+  readonly importsOut: number;
+  readonly complexityScore: number | undefined;
+}
+
+export interface ImporterResult {
+  readonly seed: BlastRadiusSeed | null;
+  readonly rows: readonly ImporterRow[];
+  /** Rows that exist before `limit` slicing, so a table never hides them silently. */
+  readonly total: number;
+  /** A named target matched no node. An omitted target reads as a miss too. */
+  readonly missingTarget: boolean;
+}
+
+/**
+ * The files that directly `import` the named file: hop one of the blast
+ * radius, seeds excluded. The walk is `blastRadiusHops` at `maxDepth` 1 from
+ * the same seeds as `selectBlastRadiusRows` (every file a named folder or
+ * package contains), so importing a containing folder or package credits
+ * the contained file, a folder target lists its files' importers, and both
+ * views agree.
+ */
+export function selectImporterRows(
+  graph: ParsedGraph | null,
+  target?: string,
+  limit?: number,
+): ImporterResult {
+  const named = target !== undefined && target.trim().length > 0;
+  if (graph === null) {
+    return { seed: null, rows: [], total: 0, missingTarget: named };
+  }
+  const seedNode = named ? findGraphNode(graph, target) : undefined;
+  if (seedNode === undefined) {
+    return { seed: null, rows: [], total: 0, missingTarget: named };
+  }
+
+  const hops = blastRadiusHops(graph, [...containedFileIds(graph, [seedNode.key])], 1);
+  const byKey = new Map(graph.nodes.map((node) => [node.key, node]));
+  const rows: ImporterRow[] = [];
+  for (const [nodeId, hop] of hops) {
+    if (hop !== 1) continue;
+    const node = byKey.get(nodeId);
+    if (node === undefined) continue;
+    rows.push({
+      nodeId: node.key,
+      label: node.attributes.label,
+      path: node.attributes.path,
+      fileClass: normalizeFileClass(node.attributes.fileClass),
+      community: node.attributes.community,
+      importsIn: node.attributes.importsIn ?? 0,
+      importsOut: node.attributes.importsOut ?? 0,
+      complexityScore: complexityOf(node),
+    });
+  }
+
+  rows.sort(
+    (left, right) =>
+      (left.path < right.path ? -1 : left.path > right.path ? 1 : 0) ||
+      (left.nodeId < right.nodeId ? -1 : 1),
   );
   const bounded = limit === undefined ? rows : rows.slice(0, Math.max(1, Math.trunc(limit)));
   return {

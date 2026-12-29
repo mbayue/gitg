@@ -5,6 +5,7 @@ import {
   selectCommunityRows,
   selectFileKindBreakdown,
   selectHubFiles,
+  selectImporterRows,
 } from '@/modules/answer';
 import { type ParsedGraph, resolveFocusGraph } from '@/modules/graph';
 import { GRAPH_FIXTURE } from './fixtures';
@@ -154,6 +155,164 @@ describe('selectBlastRadiusRows', () => {
     expect(result.rows.map((row) => [row.nodeId, row.hop])).toEqual([
       ['file:packages/app/a.ts', 1],
     ]);
+  });
+});
+
+describe('selectImporterRows', () => {
+  it('lists the direct importers of the named file, sorted by path', () => {
+    const result = selectImporterRows(GRAPH_FIXTURE, 'src/a.ts');
+
+    expect(result.missingTarget).toBe(false);
+    expect(result.seed?.nodeId).toBe('file-a');
+    expect(result.rows.map((row) => [row.nodeId, row.path])).toEqual([
+      ['file-test', 'src/a.test.ts'],
+      ['file-b', 'src/b.ts'],
+    ]);
+    expect(result.total).toBe(2);
+  });
+
+  it('lists nothing when no file imports it', () => {
+    const result = selectImporterRows(GRAPH_FIXTURE, 'docs/guide.md');
+
+    expect(result.missingTarget).toBe(false);
+    expect(result.seed?.nodeId).toBe('file-doc');
+    expect(result.rows).toEqual([]);
+    expect(result.total).toBe(0);
+  });
+
+  it('finds the target loosely by label and by key', () => {
+    expect(selectImporterRows(GRAPH_FIXTURE, 'a.ts').seed?.nodeId).toBe('file-a');
+    expect(selectImporterRows(GRAPH_FIXTURE, 'file-a').seed?.nodeId).toBe('file-a');
+  });
+
+  it('reports a named target nothing matches as missing', () => {
+    expect(selectImporterRows(GRAPH_FIXTURE, 'nope.ts')).toEqual({
+      seed: null,
+      rows: [],
+      total: 0,
+      missingTarget: true,
+    });
+  });
+
+  it('reads nothing from a missing graph', () => {
+    expect(selectImporterRows(null, 'src/a.ts')).toEqual({
+      seed: null,
+      rows: [],
+      total: 0,
+      missingTarget: true,
+    });
+  });
+
+  it('credits a package import to the contained file, matching hop one of the blast radius', () => {
+    // The workspace fixture from the blast-radius tests: importing the
+    // `packages/ui` package credits `index.ts` as the importer target, so
+    // the file's direct importers include `a.ts` even though the `imports`
+    // edge targets the package node.
+    const workspace: ParsedGraph = {
+      analysisId: GRAPH_FIXTURE.analysisId,
+      sha: GRAPH_FIXTURE.sha,
+      truncated: false,
+      nodes: [
+        {
+          key: 'package:packages/ui',
+          attributes: { kind: 'package', path: 'packages/ui', label: 'ui' },
+        },
+        {
+          key: 'file:packages/ui/index.ts',
+          attributes: { kind: 'file', path: 'packages/ui/index.ts', label: 'index.ts' },
+        },
+        {
+          key: 'file:packages/app/a.ts',
+          attributes: { kind: 'file', path: 'packages/app/a.ts', label: 'a.ts' },
+        },
+      ],
+      edges: [
+        {
+          key: 'c1',
+          source: 'package:packages/ui',
+          target: 'file:packages/ui/index.ts',
+          attributes: { type: 'contains' },
+        },
+        {
+          key: 'i1',
+          source: 'file:packages/app/a.ts',
+          target: 'package:packages/ui',
+          attributes: { type: 'imports' },
+        },
+      ],
+    };
+
+    const result = selectImporterRows(workspace, 'packages/ui/index.ts');
+
+    expect(result.rows.map((row) => row.nodeId)).toEqual(['file:packages/app/a.ts']);
+  });
+
+  it('lists the importers of the files a named package contains, like hop one of the blast radius', () => {
+    // `a.ts` imports `packages/ui/index.ts` directly, never the package node.
+    const workspace: ParsedGraph = {
+      analysisId: GRAPH_FIXTURE.analysisId,
+      sha: GRAPH_FIXTURE.sha,
+      truncated: false,
+      nodes: [
+        {
+          key: 'package:packages/ui',
+          attributes: { kind: 'package', path: 'packages/ui', label: 'ui' },
+        },
+        {
+          key: 'file:packages/ui/index.ts',
+          attributes: { kind: 'file', path: 'packages/ui/index.ts', label: 'index.ts' },
+        },
+        {
+          key: 'file:packages/app/a.ts',
+          attributes: { kind: 'file', path: 'packages/app/a.ts', label: 'a.ts' },
+        },
+      ],
+      edges: [
+        {
+          key: 'c1',
+          source: 'package:packages/ui',
+          target: 'file:packages/ui/index.ts',
+          attributes: { type: 'contains' },
+        },
+        {
+          key: 'i1',
+          source: 'file:packages/app/a.ts',
+          target: 'file:packages/ui/index.ts',
+          attributes: { type: 'imports' },
+        },
+      ],
+    };
+
+    const importers = selectImporterRows(workspace, 'packages/ui');
+    const hopOne = selectBlastRadiusRows(workspace, 'packages/ui', 1);
+
+    expect(importers.seed?.nodeId).toBe('package:packages/ui');
+    expect(importers.rows.map((row) => row.nodeId)).toEqual(['file:packages/app/a.ts']);
+    expect(importers.rows.map((row) => row.nodeId)).toEqual(hopOne.rows.map((row) => row.nodeId));
+  });
+});
+
+describe('findGraphNode', () => {
+  it('prefers the exact-case path over a case twin listed first', () => {
+    const twins: ParsedGraph = {
+      ...GRAPH_FIXTURE,
+      nodes: [
+        {
+          key: 'file:docs/README.md',
+          attributes: { kind: 'file', path: 'docs/README.md', label: 'README.md' },
+        },
+        {
+          key: 'file:docs/readme.md',
+          attributes: { kind: 'file', path: 'docs/readme.md', label: 'readme.md' },
+        },
+      ],
+      edges: [],
+    };
+
+    expect(findGraphNode(twins, 'docs/readme.md')?.key).toBe('file:docs/readme.md');
+    expect(findGraphNode(twins, 'docs/README.md')?.key).toBe('file:docs/README.md');
+    // A loosely typed path still folds case when no exact match exists.
+    expect(findGraphNode(twins, 'DOCS/Readme.MD')?.key).toBe('file:docs/README.md');
   });
 });
 
