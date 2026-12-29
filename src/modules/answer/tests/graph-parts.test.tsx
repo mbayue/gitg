@@ -75,7 +75,7 @@ function factsWithSpies(options: { readonly withBlastView?: boolean } = {}): {
     focusGraph: (request) => calls.focused.push(request.direction),
     ...(options.withBlastView === false
       ? {}
-      : { openBlastView: (path: string) => calls.blasts.push(path) }),
+      : { openBlastView: (nodeId: string) => calls.blasts.push(nodeId) }),
   };
   return { facts, calls };
 }
@@ -146,7 +146,9 @@ describe('the graph-backed tables', () => {
   it('renders ImportersTable with the direct importers of the named file', () => {
     const html = render('root = Stack([rows])\nrows = ImportersTable("src/a.ts")');
 
-    expect(html).toContain('Imported by');
+    // The listed files import a.ts, so the caption must not read "Imported by a.ts".
+    expect(html).toContain('aria-label="Files that import a.ts"');
+    expect(html).toContain('Files that import');
     // Row order matches selectImporterRows: sorted by path.
     expect(renderedRows(html).map(([path]) => path)).toEqual(['src/a.test.ts', 'src/b.ts']);
     expect(html).toContain('src/a.test.ts');
@@ -309,10 +311,15 @@ function firstRow<T>(rows: readonly T[]): T {
 describe('the blast radius action opens the Impact view through the workspace', () => {
   it('a blast radius answer action opens the view for its seed and never asks', () => {
     const { facts, calls } = factsWithSpies();
+    const result = selectBlastRadiusRows(GRAPH_FIXTURE, 'src/a.ts');
+    const seed = result.seed;
+    if (seed === null) throw new Error('expected src/a.ts to resolve');
 
-    openBlastView(facts, selectBlastRadiusRows(GRAPH_FIXTURE, 'src/a.ts'));
+    openBlastView(facts, result);
 
-    expect(calls.blasts).toEqual(['src/a.ts']);
+    // The resolved seed's node id, so the workspace never re-matches a path.
+    expect(seed.path).toBe('src/a.ts');
+    expect(calls.blasts).toEqual([seed.nodeId]);
     expect(calls.ask).toEqual([]);
     expect(calls.selected).toEqual([]);
     expect(calls.focused).toEqual([]);

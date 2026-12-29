@@ -159,10 +159,10 @@ export function AskRail({
   readonly onFocusGraph?: (request: GraphFocusRequest) => void;
   readonly onSelectNode: (nodeId: string) => void;
   /**
-   * Opens the workspace's blast radius view for one file path (the Blast
+   * Opens the workspace's blast radius view for one graph node (the Blast
    * radius answer's action). Omitted on surfaces with no such view.
    */
-  readonly onOpenBlastView?: (path: string) => void;
+  readonly onOpenBlastView?: (nodeId: string) => void;
   readonly onActivity?: () => void;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);

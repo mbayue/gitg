@@ -101,6 +101,7 @@ _Avoid_: Prompt, query, message
 
 **Question target**:
 The file or other entity in the `Analysis` that a `Question` refers to. It stays the same for that `Question` when the person changes their selection in the `Graph` `Workspace`.
+_Avoid_: Selection, subject, context
 
 **Answer**:
 The interface composed in reply to one `Question`, built from `Answer components` that show facts of the `Analysis` it was asked about. An `Answer` never states a fact of its own.

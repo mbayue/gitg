@@ -757,15 +757,13 @@ export function GraphWorkspace({
   );
 
   // The Blast radius answer's action (ADR 0011): open the workspace's blast
-  // radius view for the answer's resolved file path. The URL carries node and
-  // scope=impact, so the opened view is shareable and Back returns to Ask.
+  // radius view for the node the answer already resolved. Matching by id (not
+  // a case-folded path) keeps `README.md` and `readme.md` apart. The URL
+  // carries node and scope=impact, so the view is shareable and Back returns to Ask.
   const onOpenBlastView = useCallback(
-    (path: string): void => {
-      const node = graph?.nodes.find(
-        (candidate) => candidate.attributes.path.toLowerCase() === path.trim().toLowerCase(),
-      );
-      if (node === undefined) return;
-      openNodeFromSummary(node.key, { scope: 'impact' });
+    (nodeId: string): void => {
+      if (graph?.nodes.some((candidate) => candidate.key === nodeId) !== true) return;
+      openNodeFromSummary(nodeId, { scope: 'impact' });
     },
     [graph, openNodeFromSummary],
   );

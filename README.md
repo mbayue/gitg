@@ -125,7 +125,7 @@ gitg/
 │   └── modules/                  # Feature modules (graph + Sigma renderer, sky canvas, answer UI, summary, recent, API)
 ├── public/                       # Favicons, PWA icons, site.webmanifest, og-image.png, robots.txt
 ├── e2e/                          # Offline Playwright E2E suite (server + mock/gitg against gitg_test)
-└── docs/                         # ADRs (0001–0010), research notes, roadmap, agent workflow, design audits
+└── docs/                         # ADRs (0001–0011), research notes, roadmap, agent workflow, design audits
 ```
 
 - **Backend:** Bun `1.4.x` · Elysia · Zod v4 · `@elysiajs/openapi` · `@elysiajs/cors` · `@elysiajs/static` · PostgreSQL + `pgvector` · Drizzle ORM · `pg-boss` · `@octokit/rest` · `web-tree-sitter` · `graphology` · Vercel `ai` SDK · `pino` · Biome
@@ -176,6 +176,6 @@ A multi-stage non-root [Dockerfile](./Dockerfile) and production Docker Compose 
 - [CODING_STANDARDS.md](./CODING_STANDARDS.md) — Judgement-call coding and E2E standards
 - [GLOSSARY.md](./GLOSSARY.md) — Canonical domain vocabulary
 - [docs/roadmap.md](./docs/roadmap.md) — 10-milestone roadmap (`M1–M10`)
-- [docs/adr/](./docs/adr/) — Architecture Decision Records (`0001`–`0010`)
+- [docs/adr/](./docs/adr/) — Architecture Decision Records (`0001`–`0011`)
 - [server/modules/README.md](./server/modules/README.md) — Deep-module layout and boundary rules
 - [docs/agents/](./docs/agents/) — Milestone workflow, issue tracker, triage labels, and domain-doc conventions

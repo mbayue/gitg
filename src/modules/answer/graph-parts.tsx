@@ -81,12 +81,12 @@ export function focusBlastRow(facts: AnswerFacts, row: BlastRadiusRow): void {
 
 /**
  * The Blast radius answer's action: open the workspace's blast radius view
- * for the resolved seed path. Zero Ask calls; a missing seam or a missing
+ * for the resolved seed node. Zero Ask calls; a missing seam or a missing
  * seed leaves the graph as it is (ADR 0011).
  */
 export function openBlastView(facts: AnswerFacts, result: BlastRadiusResult): void {
   if (result.seed === null) return;
-  facts.openBlastView?.(result.seed.path);
+  facts.openBlastView?.(result.seed.nodeId);
 }
 
 /** A community row tap: focus the whole cluster. Zero Ask calls. */
@@ -317,10 +317,10 @@ export function ImportersTableView({
   const window = limitRows(result.rows, limit ?? undefined);
 
   return (
-    <section aria-label={`Imported by ${result.seed.label}`} className="flex flex-col gap-2">
+    <section aria-label={`Files that import ${result.seed.label}`} className="flex flex-col gap-2">
       <TruncationNote view={facts.view} />
       <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
-        Imported by{' '}
+        Files that import{' '}
         <span translate="no" className="font-mono">
           {result.seed.path}
         </span>
