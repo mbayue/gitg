@@ -73,8 +73,13 @@ interface Notice {
 function followableAnswer(entry: RailAnswer | undefined): AskPrevious | null {
   if (entry === undefined || entry.status !== 'ready' || entry.program === null) return null;
   if (entry.namesStoredTarget === true) return null;
-  if (entry.program.length > MAX_PREVIOUS_PROGRAM_LENGTH) return null;
-  return { question: entry.question, program: entry.program };
+  // The route takes line feeds and no other control character; a model may
+  // still have written a tab or a carriage return between statements.
+  const program = entry.program
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\P{Cc}\n]|[\u2028\u2029]/gu, ' ');
+  if (program.length > MAX_PREVIOUS_PROGRAM_LENGTH) return null;
+  return { question: entry.question, program };
 }
 
 /** The reset time: a relative wait plus the clock time it points at. */

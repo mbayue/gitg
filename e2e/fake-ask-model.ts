@@ -40,13 +40,16 @@ const PROGRAMS = {
     'next = FollowUps([{kind: "hubs"}])',
   ].join('\n'),
 
-  /** A typed question asking who depends on a dependency. */
+  /**
+   * A typed question asking who depends on a dependency. Its CRLF line ends
+   * prove a follow-up survives control characters a model may write.
+   */
   dependents: [
     'root = Stack([title, rows, next])',
     'title = Heading("Dependents")',
     'rows = DependencyTable()',
     'next = FollowUps([{kind: "hubs"}])',
-  ].join('\n'),
+  ].join('\r\n'),
 
   /** A typed follow-up that narrows the table the person is looking at. */
   devOnly: [
