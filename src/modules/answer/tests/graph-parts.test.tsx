@@ -34,16 +34,24 @@ const VIEW = analysis({
   ],
 });
 
-function render(program: string, graph: ParsedGraph | null = GRAPH_FIXTURE): string {
-  return renderToStaticMarkup(<Program program={program} graph={graph} />);
+function render(
+  program: string,
+  graph: ParsedGraph | null = GRAPH_FIXTURE,
+  options: { readonly withFocusGraph?: boolean } = {},
+): string {
+  return renderToStaticMarkup(
+    <Program program={program} graph={graph} withFocusGraph={options.withFocusGraph ?? true} />,
+  );
 }
 
 function Program({
   program,
   graph,
+  withFocusGraph,
 }: {
   readonly program: string;
   readonly graph: ParsedGraph | null;
+  readonly withFocusGraph: boolean;
 }): ReactElement {
   return (
     <AnswerFactsProvider
@@ -51,6 +59,7 @@ function Program({
       graph={graph}
       ask={() => undefined}
       openBlastView={() => undefined}
+      {...(withFocusGraph ? { focusGraph: () => undefined } : {})}
     >
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>
@@ -204,8 +213,20 @@ describe('FocusGraph stage direction rendering', () => {
       // A hit renders one button naming the slice; the graph moves only
       // when the person presses it (ADR 0011).
       const html = render(program);
-      expect(html).toContain(`Show ${name} on the graph`);
+      expect(html).toContain(`Show on the graph: ${name}`);
     }
+  });
+
+  it('offers no dead action on a surface with no graph to move', () => {
+    const html = render(
+      'root = Stack([f, t])\nf = FocusGraph("hubs")\nt = Heading("Hubs")',
+      GRAPH_FIXTURE,
+      { withFocusGraph: false },
+    );
+
+    expect(html).toContain('Hubs');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain(NO_MATCHING_NODES);
   });
 
   it('renders the calm miss note when the target matches nothing', () => {

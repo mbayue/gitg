@@ -246,6 +246,74 @@ describe('selectImporterRows', () => {
 
     expect(result.rows.map((row) => row.nodeId)).toEqual(['file:packages/app/a.ts']);
   });
+
+  it('lists the importers of the files a named package contains, like hop one of the blast radius', () => {
+    // `a.ts` imports `packages/ui/index.ts` directly, never the package node.
+    const workspace: ParsedGraph = {
+      analysisId: GRAPH_FIXTURE.analysisId,
+      sha: GRAPH_FIXTURE.sha,
+      truncated: false,
+      nodes: [
+        {
+          key: 'package:packages/ui',
+          attributes: { kind: 'package', path: 'packages/ui', label: 'ui' },
+        },
+        {
+          key: 'file:packages/ui/index.ts',
+          attributes: { kind: 'file', path: 'packages/ui/index.ts', label: 'index.ts' },
+        },
+        {
+          key: 'file:packages/app/a.ts',
+          attributes: { kind: 'file', path: 'packages/app/a.ts', label: 'a.ts' },
+        },
+      ],
+      edges: [
+        {
+          key: 'c1',
+          source: 'package:packages/ui',
+          target: 'file:packages/ui/index.ts',
+          attributes: { type: 'contains' },
+        },
+        {
+          key: 'i1',
+          source: 'file:packages/app/a.ts',
+          target: 'file:packages/ui/index.ts',
+          attributes: { type: 'imports' },
+        },
+      ],
+    };
+
+    const importers = selectImporterRows(workspace, 'packages/ui');
+    const hopOne = selectBlastRadiusRows(workspace, 'packages/ui', 1);
+
+    expect(importers.seed?.nodeId).toBe('package:packages/ui');
+    expect(importers.rows.map((row) => row.nodeId)).toEqual(['file:packages/app/a.ts']);
+    expect(importers.rows.map((row) => row.nodeId)).toEqual(hopOne.rows.map((row) => row.nodeId));
+  });
+});
+
+describe('findGraphNode', () => {
+  it('prefers the exact-case path over a case twin listed first', () => {
+    const twins: ParsedGraph = {
+      ...GRAPH_FIXTURE,
+      nodes: [
+        {
+          key: 'file:docs/README.md',
+          attributes: { kind: 'file', path: 'docs/README.md', label: 'README.md' },
+        },
+        {
+          key: 'file:docs/readme.md',
+          attributes: { kind: 'file', path: 'docs/readme.md', label: 'readme.md' },
+        },
+      ],
+      edges: [],
+    };
+
+    expect(findGraphNode(twins, 'docs/readme.md')?.key).toBe('file:docs/readme.md');
+    expect(findGraphNode(twins, 'docs/README.md')?.key).toBe('file:docs/README.md');
+    // A loosely typed path still folds case when no exact match exists.
+    expect(findGraphNode(twins, 'DOCS/Readme.MD')?.key).toBe('file:docs/README.md');
+  });
 });
 
 describe('selectCommunityRows', () => {

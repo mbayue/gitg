@@ -579,13 +579,16 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
   if (direction === null || !hit || resolved === null) {
     return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
   }
+  // A surface with no graph to move offers no action, never a dead button.
+  const focusGraph = facts.focusGraph;
+  if (focusGraph === undefined) return null;
   return (
     <button
       type="button"
-      onClick={() => facts.focusGraph?.({ direction })}
-      className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
+      onClick={() => focusGraph({ direction })}
+      className="inline-flex min-h-11 items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
     >
-      Show {resolved.label} on the graph
+      Show on the graph: {resolved.label}
     </button>
   );
 }

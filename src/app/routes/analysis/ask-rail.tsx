@@ -106,7 +106,7 @@ function programForKind(kind: QuestionKind, target?: string): string {
       ]);
     case 'importers':
       return program([
-        ['h', 'Heading("Imported by")'],
+        ['h', 'Heading("Direct importers")'],
         ['t', `ImportersTable(${quoted})`],
       ]);
     case 'package-deps':
@@ -446,7 +446,7 @@ export function AskRail({
       {starters.length > 0 && (
         <div className="mt-2.5">
           {suggested.subject !== null && (
-            <p className="mb-1.5 text-sm text-[var(--wb-muted)]">
+            <p className="mb-1.5 text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere]">
               About{' '}
               <span translate="no" className="font-mono text-[var(--wb-ink)]">
                 {suggested.subject}
@@ -461,7 +461,7 @@ export function AskRail({
                   onClick={() =>
                     askLocal(starter.question, programForKind(starter.kind, starter.target))
                   }
-                  className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
+                  className="inline-flex min-h-11 max-w-full items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-sm text-[var(--wb-ink)] [overflow-wrap:anywhere] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100"
                 >
                   {starter.question}
                 </button>

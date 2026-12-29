@@ -40,17 +40,21 @@ function filesOf(graph: ParsedGraph | null): StoredGraphNode[] {
 /**
  * Finds one node loosely by key, path, label or package name, copied from
  * the question. Exact matches win over substring matches, so a name the
- * person typed loosely still lands on the node they meant.
+ * person typed loosely still lands on the node they meant. An exact,
+ * case-sensitive path wins over a case-folded one, so a path gitg bound
+ * from a selection (`readme.md`) never lands on its case twin (`README.md`).
  */
 export function findGraphNode(
   graph: ParsedGraph | null,
   target: string | undefined,
 ): StoredGraphNode | undefined {
-  const wanted = (target ?? '').trim().toLowerCase();
+  const exact = (target ?? '').trim();
+  const wanted = exact.toLowerCase();
   if (graph === null || wanted.length === 0) return undefined;
   const nodes = graph.nodes;
   return (
-    nodes.find((node) => node.key === target?.trim()) ??
+    nodes.find((node) => node.key === exact) ??
+    nodes.find((node) => node.attributes.path === exact) ??
     nodes.find((node) => node.attributes.path.toLowerCase() === wanted) ??
     nodes.find((node) => node.attributes.label.toLowerCase() === wanted) ??
     nodes.find((node) =>
@@ -208,9 +212,11 @@ export interface ImporterResult {
 
 /**
  * The files that directly `import` the named file: hop one of the blast
- * radius, seed excluded. The walk is `blastRadiusHops` at `maxDepth` 1, so
- * importing a containing folder or package credits the contained file the
- * same way the blast radius does, and both views agree.
+ * radius, seeds excluded. The walk is `blastRadiusHops` at `maxDepth` 1 from
+ * the same seeds as `selectBlastRadiusRows` (every file a named folder or
+ * package contains), so importing a containing folder or package credits
+ * the contained file, a folder target lists its files' importers, and both
+ * views agree.
  */
 export function selectImporterRows(
   graph: ParsedGraph | null,
@@ -226,7 +232,7 @@ export function selectImporterRows(
     return { seed: null, rows: [], total: 0, missingTarget: named };
   }
 
-  const hops = blastRadiusHops(graph, [seedNode.key], 1);
+  const hops = blastRadiusHops(graph, [...containedFileIds(graph, [seedNode.key])], 1);
   const byKey = new Map(graph.nodes.map((node) => [node.key, node]));
   const rows: ImporterRow[] = [];
   for (const [nodeId, hop] of hops) {

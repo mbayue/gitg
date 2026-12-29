@@ -135,7 +135,7 @@ test.describe('ask rail', () => {
       /.+/,
     );
     await rail(page)
-      .getByRole('button', { name: /^Show Blast radius of .+ on the graph$/ })
+      .getByRole('button', { name: /^Show on the graph: Blast radius of .+$/ })
       .click();
     await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
     expect(calls).toHaveLength(1);
@@ -170,7 +170,7 @@ test.describe('ask rail', () => {
       /.+/,
     );
     await rail(page)
-      .getByRole('button', { name: 'Show Most connected files on the graph' })
+      .getByRole('button', { name: 'Show on the graph: Most connected files' })
       .click();
     await expect(page.locator('[data-graph-nodes]')).toHaveAttribute('data-focused-nodes', /.+/);
     expect(calls).toHaveLength(1);
@@ -258,7 +258,7 @@ test.describe('ask rail', () => {
 
     // Importers answers locally from the stored graph.
     await starters(page).getByRole('button', { name: 'What imports App.tsx?' }).click();
-    await expect(rail(page).getByRole('heading', { name: 'Imported by' })).toBeVisible();
+    await expect(rail(page).getByRole('heading', { name: 'Direct importers' })).toBeVisible();
     await expect(
       rail(page)
         .getByRole('row', { name: /^Select / })
