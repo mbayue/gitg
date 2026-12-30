@@ -48,6 +48,7 @@ test('shows the file at the analysed commit, and downloads the viewer only then'
 
   await expect(title(page)).toHaveText('develop.md');
   await expect(code(page, 'docs/develop.md')).toContainText('Branch-specific documentation');
+  expect(requested.some((path) => path.includes('code-view'))).toBe(true);
   await expect(section(page).getByRole('link', { name: 'Open on GitHub' })).toHaveAttribute(
     'href',
     `https://github.com/mock/gitg/blob/${analysis.commitSha}/docs/develop.md`,
@@ -106,6 +107,11 @@ test('a link to a line far down brings that line into sight', async ({ page, req
   // A line past the end is the last one; one that is no line at all is ignored.
   await openFile(page, analysis, 'src/App.tsx', '&line=9999');
   await expect(linkedLine(page)).toHaveText('const line400 = 399;');
+  await expect(lineField(page)).toHaveValue('400');
+  await expect(section(page).getByRole('link', { name: 'Open on GitHub' })).toHaveAttribute(
+    'href',
+    /\/src\/App\.tsx#L400$/,
+  );
   await openFile(page, analysis, 'src/App.tsx', '&line=-3');
   await expect(code(page, 'src/App.tsx')).toContainText('const line1 = 0;');
   await expect(linkedLine(page)).toHaveCount(0);
@@ -147,6 +153,12 @@ test('searches inside the file and goes to a line with the keyboard alone', asyn
   await expect(linkedLine(page)).toBeInViewport();
   await expect(lineField(page)).toBeFocused();
   expect(searchParam(page, 'line')).toBe('250');
+
+  // Submitting an empty Line input clears the linked line for keyboard users.
+  await lineField(page).fill('');
+  await page.keyboard.press('Enter');
+  await expect(linkedLine(page)).toHaveCount(0);
+  expect(searchParam(page, 'line')).toBeNull();
 });
 
 test('a line that imports a file has a button that opens it', async ({ page, request }) => {
@@ -215,7 +227,9 @@ test('sends the token as a header only, and never puts it in an address', async 
   await page.getByRole('button', { name: /^(Analyze|Checking…)$/ }).click();
   await expect(title(page)).toHaveText('mock/gitg');
   await page.getByLabel('Find a file or folder').fill('src/App.tsx');
-  const read = page.waitForRequest(/\/file\?/);
+  const read = page.waitForRequest((req) =>
+    /^\/api\/v1\/analyses\/[^/]+\/file$/.test(new URL(req.url()).pathname),
+  );
   await page.keyboard.press('Enter');
   const sent = await read;
   expect(sent.headers()['x-github-token']).toBe(token);

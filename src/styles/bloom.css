@@ -293,11 +293,15 @@
   }
   .code-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 18px;
+    gap: 6px 18px;
     border-bottom: 1px solid color-mix(in srgb, var(--bloom-ink) 18%, transparent);
-    padding: 0 14px;
+    padding: 2px 14px;
     font-size: 15px;
+  }
+  .code-bar :focus-visible {
+    outline-offset: -3px;
   }
   .code-line-form {
     display: flex;
@@ -306,8 +310,8 @@
     font-weight: 700;
   }
   .code-line-input {
-    width: 58px;
-    height: 32px;
+    width: 60px;
+    height: 36px;
     border: 1.5px solid var(--bloom-ink);
     border-radius: 8px;
     background: transparent;

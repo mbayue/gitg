@@ -29,14 +29,14 @@ export const linkedLineMarks: Extension = [
   linkedLine,
   EditorView.decorations.compute([linkedLine], (state) => {
     const line = state.field(linkedLine);
-    if (line === undefined) return Decoration.none;
+    if (line === undefined || line < 1 || line > state.doc.lines) return Decoration.none;
     return Decoration.set(
       Decoration.line({ class: 'code-linked' }).range(state.doc.line(line).from),
     );
   }),
   gutterLineClass.compute([linkedLine], (state) => {
     const line = state.field(linkedLine);
-    return line === undefined
+    return line === undefined || line < 1 || line > state.doc.lines
       ? RangeSet.empty
       : RangeSet.of(linkedMarker.range(state.doc.line(line).from));
   }),
@@ -79,6 +79,7 @@ export function importButtons(
   return EditorView.decorations.compute([], (state): DecorationSet => {
     const buttons: Range<Decoration>[] = [];
     for (const [line, target] of lines) {
+      if (line < 1 || line > state.doc.lines) continue;
       buttons.push(
         Decoration.widget({ widget: new ImportButton(target, open), side: 1 }).range(
           state.doc.line(line).to,

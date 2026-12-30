@@ -241,6 +241,7 @@ describe('GET /analyses/:id/file', () => {
 
     const unknown = await readFile(crypto.randomUUID(), 'src/App.tsx');
     expect(unknown.status).toBe(404);
+    expect(unknown.headers.get('cache-control')).not.toBe('public, no-cache');
     expect(((await unknown.json()) as { type: string }).type).toBe(NOT_FOUND);
   });
 

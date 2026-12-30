@@ -134,7 +134,7 @@ const queryClient = new QueryClient({
 // hides it. Living next to the client means it works on every screen.
 useCredentialStore.subscribe((state, previous) => {
   if (state.epoch === previous.epoch) return;
-  for (const key of ['analysis', 'analysis-graph', 'repository']) {
+  for (const key of ['analysis', 'analysis-graph', 'analysis-file', 'repository']) {
     queryClient.removeQueries({
       queryKey: [key],
       predicate: (query) => query.queryKey[2] !== state.epoch,

@@ -33,6 +33,8 @@
   min-width: 44px;
   cursor: pointer;
   padding: 0 8px 0 10px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 .code-holder .cm-lineNumbers .cm-gutterElement:hover {
   color: var(--bloom-ink);
@@ -59,11 +61,16 @@
   background: var(--bloom-pop);
   color: var(--bloom-pop-ink);
 }
-/* Stays in sight at the right edge when the line is longer than the box. */
+/* Stays in sight at the right edge on desktop; sits inline on narrow screens so it never covers code. */
 .code-go {
   position: sticky;
   right: 8px;
   margin-left: 14px;
+  max-width: min(220px, 60vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
   border-radius: 999px;
   background: var(--bloom-ink);
   padding: 0 11px;
@@ -73,8 +80,11 @@
     Figtree,
     sans-serif;
 }
-/* Where little of a long line fits, the button leaves more of it to read. */
+/* Where little of a long line fits, keep the button inline at the end of the line. */
 @media (max-width: 719px) {
+  .code-go {
+    position: static;
+  }
   .code-go-name {
     display: none;
   }
@@ -97,6 +107,7 @@
     500 15px / 1.4 "Figtree Variable",
     Figtree,
     sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 .code-find input {
   min-width: 0;
@@ -123,6 +134,9 @@
   border-radius: 6px;
   font-size: 18px;
   font-weight: 700;
+}
+.code-find button:focus-visible {
+  outline-offset: -3px;
 }
 .code-holder .cm-editor:has(.cm-content:focus-visible) {
   outline: 3px solid var(--bloom-ink);

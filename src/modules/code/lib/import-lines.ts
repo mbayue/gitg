@@ -5,13 +5,17 @@ export interface ImportTarget {
 }
 
 const MAX_LINE_LENGTH = 1000;
+const MAX_SCANNED_LINES = 20_000;
+const MAX_NAMES_PER_LINE = 32;
+const MAX_SUFFIX_PARTS = 16;
 
 /** `import x from './x'`, `} from "./x"`, `require('./x')`, `import('./x')`, `@import './x'`. */
-const QUOTED = /(?:\bfrom|\bimport|\brequire|@import|@use)\s*\(?\s*(['"])([^'"]+)\1/;
+const QUOTED = /(?:\bfrom|\bimport|\brequire|@import|@use)\s*(?:\(\s*)?(['"])([^'"]+)\1/;
 /** Python `from .x import y`, and Python or Java `import a.b.c`. */
 const DOTTED = /^\s*(?:from\s+([.\w]+)\s+import\s+([\w, ]+)|import\s+(?:static\s+)?([\w.]+))/;
 /** Rust `mod x;`. */
 const MOD = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/;
+const LINE_BREAK = /\r\n|\r|\n/;
 
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1);
 
@@ -50,13 +54,29 @@ function namedOn(line: string, path: string): { whole: string[]; loose: string[]
   if (from === undefined) return none;
   const dots = /^\.*/.exec(from)?.[0].length ?? 0;
   const base = from.slice(dots).replaceAll('.', '/');
-  const inside = names.split(',').map((name) => {
-    const [first = ''] = name.trim().split(' ');
-    return base === '' ? first : `${base}/${first}`;
-  });
+  const inside = names
+    .split(',')
+    .slice(0, MAX_NAMES_PER_LINE)
+    .map((name) => {
+      const [first = ''] = name.trim().split(' ');
+      return base === '' ? first : `${base}/${first}`;
+    });
   if (dots === 0) return { whole: [], loose: [base, ...inside] };
   const up = `./${'../'.repeat(dots - 1)}`;
   return { whole: [base, ...inside].map((name) => resolve(path, up + name)), loose: [] };
+}
+
+type IndexEntry = ImportTarget | 'ambiguous';
+
+function recordUnique(map: Map<string, IndexEntry>, key: string, target: ImportTarget): void {
+  const existing = map.get(key);
+  if (existing === undefined) map.set(key, target);
+  else if (existing !== target) map.set(key, 'ambiguous');
+}
+
+function uniqueOf(map: ReadonlyMap<string, IndexEntry>, key: string): ImportTarget | undefined {
+  const found = map.get(key);
+  return found === undefined || found === 'ambiguous' ? undefined : found;
 }
 
 /**
@@ -71,30 +91,37 @@ export function importLines(
 ): ReadonlyMap<number, ImportTarget> {
   const found = new Map<number, ImportTarget>();
   if (targets.length === 0) return found;
-  const stems = targets.map((target) => ({ target, stem: stem(target.path) }));
-  const only = (matches: (candidate: string) => boolean): ImportTarget | undefined => {
-    const [first, ...others] = stems.filter((candidate) => matches(candidate.stem));
-    return others.length === 0 ? first?.target : undefined;
-  };
+
+  const byPath = new Map<string, ImportTarget>();
+  const byStem = new Map<string, IndexEntry>();
+  const bySuffix = new Map<string, IndexEntry>();
+  for (const target of targets) {
+    byPath.set(target.path, target);
+    const targetStem = stem(target.path);
+    recordUnique(byStem, targetStem, target);
+    const parts = targetStem.split('/').filter(Boolean);
+    const start = Math.max(0, parts.length - MAX_SUFFIX_PARTS);
+    for (let index = start; index < parts.length; index += 1) {
+      recordUnique(bySuffix, parts.slice(index).join('/'), target);
+    }
+  }
 
   let number = 0;
-  for (const line of text.split('\n')) {
+  for (const line of text.split(LINE_BREAK)) {
     number += 1;
+    if (number > MAX_SCANNED_LINES) break;
     if (line.length > MAX_LINE_LENGTH || !/import|from|require|@use|\bmod\b/.test(line)) continue;
     const { whole, loose } = namedOn(line, path);
     let target: ImportTarget | undefined;
     for (const name of whole) {
       const plain = stem(name);
-      target ??=
-        targets.find((candidate) => candidate.path === name) ??
-        only((candidate) => candidate === name || candidate === plain);
+      target ??= byPath.get(name) ?? uniqueOf(byStem, name) ?? uniqueOf(byStem, plain);
     }
     for (const name of loose) {
       // An alias or a package name comes first, so drop parts from the front.
-      const parts = stem(name).split('/').filter(Boolean);
+      const parts = stem(name).split('/').filter(Boolean).slice(-MAX_SUFFIX_PARTS);
       for (let skip = 0; target === undefined && skip < parts.length; skip += 1) {
-        const end = parts.slice(skip).join('/');
-        target = only((candidate) => candidate === end || candidate.endsWith(`/${end}`));
+        target = uniqueOf(bySuffix, parts.slice(skip).join('/'));
       }
     }
     if (target !== undefined) found.set(number, target);

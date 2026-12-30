@@ -53,8 +53,7 @@ export function registerAnalysisFileRoute<const App extends AnyElysia>(
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
       const vary = appendVary(set, GITHUB_TOKEN_HEADER);
-      // The repository can turn private later, so a cache must always ask again.
-      set.headers['cache-control'] = hasToken ? 'private, no-store' : 'public, no-cache';
+      if (hasToken) set.headers['cache-control'] = 'private, no-store';
 
       let view: AnalysisFileView;
       try {
@@ -65,6 +64,8 @@ export function registerAnalysisFileRoute<const App extends AnyElysia>(
         rethrowWithIsolation(error, hasToken, vary);
       }
 
+      // The repository can turn private later, so a cache must always ask again.
+      if (!hasToken) set.headers['cache-control'] = 'public, no-cache';
       return success(view, requestId);
     },
     {

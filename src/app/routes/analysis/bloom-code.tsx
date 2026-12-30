@@ -21,18 +21,25 @@ const SIZE_FORMAT = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 
 
 function sizeText(bytes: number): string {
   return bytes < KILOBYTE * KILOBYTE
-    ? `${SIZE_FORMAT.format(Math.round(bytes / KILOBYTE))} KB`
-    : `${SIZE_FORMAT.format(bytes / KILOBYTE / KILOBYTE)} MB`;
+    ? `${SIZE_FORMAT.format(Math.round(bytes / KILOBYTE))}\u00A0KB`
+    : `${SIZE_FORMAT.format(bytes / KILOBYTE / KILOBYTE)}\u00A0MB`;
 }
+
+type OmittedReason = NonNullable<AnalysisFile['file']['omittedReason']>;
+
+const OMITTED_REASONS: Record<OmittedReason, (size: number) => string> = {
+  binary: () => 'This is a binary file, so there is no code to read.',
+  too_large: (size) => `This file is ${sizeText(size)}. Files over 500\u00A0KB are not shown here.`,
+};
 
 /** Why there is no code to read, or `null` when there is. */
 function whyNoCode({ omittedReason, size, content }: AnalysisFile['file']): string | null {
-  if (omittedReason === 'binary') return 'This is a binary file, so there is no code to read.';
-  if (omittedReason === 'too_large') {
-    return `This file is ${sizeText(size)}. Files over 500 KB are not shown here.`;
-  }
+  if (omittedReason !== undefined) return OMITTED_REASONS[omittedReason](size);
+  if (content === null) return 'This file is not shown here.';
   return content === '' ? 'This file is empty.' : null;
 }
+
+const LINE_BREAK = /\r\n|\r|\n/;
 
 function whyFailed(error: Error): string {
   if (error instanceof ApiError && error.status === 404) {
@@ -77,6 +84,18 @@ export function CodeSection({
     [bloom, file],
   );
 
+  const opened = query.data?.data.file;
+  const reason = opened === undefined ? null : whyNoCode(opened);
+  const totalLines = useMemo(
+    () =>
+      opened?.content !== undefined && opened.content !== null && reason === null
+        ? opened.content.split(LINE_BREAK).length
+        : undefined,
+    [opened?.content, reason],
+  );
+  const shownLine =
+    line !== undefined && totalLines !== undefined ? Math.min(Math.max(1, line), totalLines) : line;
+
   const navigate = useNavigate();
   const router = useRouter();
   function linkLine(next: number | undefined): void {
@@ -88,12 +107,13 @@ export function CodeSection({
     });
   }
   /** Names the commit, so the line is still the same one after the branch moves on. */
-  function copyLink(): Promise<void> {
+  async function copyLink(): Promise<void> {
+    if (navigator.clipboard === undefined) throw new Error('Clipboard unavailable');
     const pinned = address && { ...address, sha: view.commitSha };
     const { href } = router.buildLocation(
-      workspaceLocation(view.id, pinned, 'graph', { node: key, line }),
+      workspaceLocation(view.id, pinned, 'graph', { node: key, line: shownLine }),
     );
-    return navigator.clipboard.writeText(new URL(href, globalThis.location.origin).href);
+    await navigator.clipboard.writeText(new URL(href, globalThis.location.origin).href);
   }
 
   // On a small screen the code starts below the title and may not fit under it,
@@ -107,8 +127,6 @@ export function CodeSection({
     if (bottom > globalThis.innerHeight) boxRef.current?.scrollIntoView({ block: 'start' });
   }, []);
 
-  const opened = query.data?.data.file;
-  const reason = opened === undefined ? null : whyNoCode(opened);
   const lines = bloom.files[file]?.lines ?? 0;
   const waiting = (
     <p role="status" className="code-note" style={{ minHeight: `${Math.min(lines, 12) * 22}px` }}>
@@ -137,7 +155,7 @@ export function CodeSection({
               <CodeView
                 text={opened.content ?? ''}
                 path={path}
-                line={line}
+                line={shownLine}
                 onShown={bringUp}
                 targets={targets}
                 onLine={linkLine}
@@ -153,13 +171,15 @@ export function CodeSection({
           view.repository,
           view.commitSha,
           path,
-          reason === null ? line : undefined,
+          reason === null ? shownLine : undefined,
         )}
         target="_blank"
         rel="noopener noreferrer"
         className="bloom-link"
       >
-        Open on GitHub
+        <span>
+          Open on <span translate="no">GitHub</span>
+        </span>
       </a>
     </section>
   );

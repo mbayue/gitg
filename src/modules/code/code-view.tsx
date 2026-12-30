@@ -71,9 +71,9 @@ export default function CodeView({
   const holderRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineRef = useRef<HTMLInputElement | null>(null);
-  const events = useRef({ line, onLine, onOpenFile });
+  const events = useRef({ line, onLine, onOpenFile, onShown });
   useLayoutEffect(() => {
-    events.current = { line, onLine, onOpenFile };
+    events.current = { line, onLine, onOpenFile, onShown };
   });
 
   useLayoutEffect(() => {
@@ -133,12 +133,13 @@ export default function CodeView({
   useLayoutEffect(() => {
     const view = viewRef.current;
     if (view === null) return;
-    if (lineRef.current !== null) lineRef.current.value = String(line ?? '');
     if (line === undefined) {
+      if (lineRef.current !== null) lineRef.current.value = '';
       view.dispatch({ effects: setLinkedLine.of(undefined) });
       return;
     }
     const shown = lineIn(view.state, line);
+    if (lineRef.current !== null) lineRef.current.value = String(shown);
     view.dispatch({
       effects: [
         setLinkedLine.of(shown),
@@ -149,7 +150,7 @@ export default function CodeView({
     });
   }, [line, text, path, targets]);
 
-  useEffect(() => onShown(), [onShown]);
+  useEffect(() => events.current.onShown(), []);
 
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   useEffect(() => {
@@ -162,8 +163,14 @@ export default function CodeView({
   function goToLine(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const view = viewRef.current;
-    const wanted = Number(new FormData(event.currentTarget).get('line'));
-    if (view === null || !Number.isInteger(wanted) || wanted < 1) return;
+    if (view === null) return;
+    const raw = String(new FormData(event.currentTarget).get('line') ?? '').trim();
+    if (raw === '') {
+      onLine(undefined);
+      return;
+    }
+    const wanted = Number(raw);
+    if (!Number.isInteger(wanted) || wanted < 1) return;
     onLine(lineIn(view.state, wanted));
   }
 
@@ -190,6 +197,7 @@ export default function CodeView({
             inputMode="numeric"
             pattern="[0-9]*"
             autoComplete="off"
+            spellCheck={false}
             enterKeyHint="go"
           />
         </form>

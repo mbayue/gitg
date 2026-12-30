@@ -79,6 +79,19 @@ describe('importLines', () => {
       [2, 'src/Card.tsx'],
     ]);
   });
+
+  it('handles bare carriage-return lines and stays quick on adversarial whitespace', () => {
+    expect(lines("import './a';\rimport './b';", 'src/index.ts', ['src/a.ts', 'src/b.ts'])).toEqual(
+      [
+        [1, 'src/a.ts'],
+        [2, 'src/b.ts'],
+      ],
+    );
+    const padded = Array.from({ length: 200 }, () => `import${' '.repeat(900)}x`).join('\n');
+    const start = performance.now();
+    expect(lines(padded, 'src/index.ts', ['src/a.ts'])).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(200);
+  });
 });
 
 describe('githubFileUrl', () => {

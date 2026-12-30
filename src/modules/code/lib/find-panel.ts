@@ -11,6 +11,7 @@ import { EditorView, type Panel, runScopeHandlers } from '@codemirror/view';
 
 /** Counting stops here, so one common letter in a large file stays quick. */
 const MAX_COUNTED = 1000;
+const NUMBER_FORMAT = new Intl.NumberFormat();
 
 interface Matches {
   readonly count: number;
@@ -34,8 +35,9 @@ function countMatches(state: EditorState, query: SearchQuery): Matches {
 function matchText({ count, current }: Matches, query: SearchQuery): string {
   if (!query.valid) return '';
   if (count === 0) return 'No match';
-  const all = count === MAX_COUNTED ? `${MAX_COUNTED}+` : String(count);
-  return current === 0 ? all : `${current} of ${all}`;
+  const all =
+    count === MAX_COUNTED ? `${NUMBER_FORMAT.format(MAX_COUNTED)}+` : NUMBER_FORMAT.format(count);
+  return current === 0 ? all : `${NUMBER_FORMAT.format(current)} of ${all}`;
 }
 
 /** Moves to the first match at or after the place the search started from. */
