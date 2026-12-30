@@ -319,6 +319,7 @@
     vertical-align: 0.12em;
   }
   .code-sheet {
+    container: code-sheet / inline-size;
     display: flex;
     min-height: 260px;
     flex: 1 1 0;
@@ -354,6 +355,31 @@
     width: 16px;
     height: 4px;
     border-radius: 4px;
+  }
+  /* Narrow sheets give up the last number first, and then the colours. */
+  @container code-sheet (max-width: 519px) {
+    .code-tab-extra {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+  @container code-sheet (max-width: 459px) {
+    .code-tab {
+      padding: 0 8px;
+      font-size: 15px;
+    }
+    .code-swatch {
+      display: none;
+    }
+  }
+  @container code-sheet (max-width: 359px) {
+    .code-tab {
+      padding: 0 6px;
+      font-size: 14px;
+    }
   }
   .code-box,
   .code-links {
@@ -417,6 +443,97 @@
     padding: 0 8px;
     font-weight: 500;
   }
+  /* What a change reaches (Spec #87, ticket #91). */
+  .bloom-row-action {
+    flex: none;
+    margin-left: 4px;
+    padding: 0 10px;
+    font-size: 15px;
+  }
+  .reach-lead {
+    font-size: 18px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .reach-lead:focus {
+    outline: none;
+  }
+  .reach-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(38px, 1fr));
+    max-height: 240px;
+    gap: 4px;
+    overflow-y: auto;
+    margin: 10px -6px 4px;
+  }
+  .reach-step {
+    display: flex;
+    min-height: 44px;
+    max-width: 84px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    border-radius: 10px;
+    padding: 6px 4px 4px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .reach-step:hover {
+    background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+  }
+  .reach-step[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--bloom-ink) 15%, transparent);
+  }
+  .reach-bar {
+    width: 100%;
+    max-width: 44px;
+    border: 1.5px solid var(--bloom-in);
+    border-radius: 14px 14px 3px 3px;
+    transition: background-color 0.25s;
+  }
+  .reach-step[data-reached] .reach-bar {
+    background: var(--bloom-in);
+  }
+  .reach-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .reach-row .bloom-link:disabled {
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .reach-find {
+    display: block;
+    margin: 10px 0;
+  }
+  .reach-find .bloom-field input {
+    height: 40px;
+    font-size: 16px;
+  }
+  .reach-route {
+    margin: 8px 0;
+  }
+  .reach-number {
+    display: grid;
+    width: 26px;
+    height: 26px;
+    flex: none;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--bloom-in);
+    color: var(--bloom-sheet);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .reach-why {
+    display: block;
+    font-size: 15px;
+    font-weight: 500;
+  }
+
   /* Phones and small windows: the flowers on top, the words below. Keep this
      query identical to `COMPACT_QUERY` in `bloom-workspace.tsx`. A phone on
      its side is low but wide, so it keeps them next to each other. */
@@ -467,19 +584,14 @@
       gap: 12px;
       font-size: 16px;
     }
-    .code-tab {
-      gap: 6px;
-      padding: 0 10px;
-      font-size: 15px;
+    .reach-steps {
+      grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
     }
     .bloom-title[data-long] {
       font-size: 27px;
     }
   }
   @media (max-width: 379px) {
-    .code-swatch {
-      display: none;
-    }
     .code-bar {
       gap: 6px;
       padding: 0 12px;

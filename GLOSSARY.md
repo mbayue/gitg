@@ -50,6 +50,10 @@ _Avoid_: Group, module, cluster color
 The selected file, or every file inside the selected folder or package, together with the files that directly or transitively import it or them.
 _Avoid_: Impact set, dependents tree
 
+**Route**:
+A shortest chain of imports along which a change to one file reaches another file.
+_Avoid_: Trace, chain, path between files
+
 **Diagram**:
 An AI-generated or edited Mermaid architecture visualization tied to a `Repository` and `Revision`.
 _Avoid_: Chart, graph, flowchart

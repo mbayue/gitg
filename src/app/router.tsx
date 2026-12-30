@@ -111,7 +111,9 @@ declare module '@tanstack/react-router' {
     /** The flowers a person went into in Bloom; some have no folder to name in the address. */
     bloomTrail?: readonly number[];
     /** The import list used to open this file in Bloom. */
-    bloomImportTab?: 'in' | 'out';
+    bloomTab?: 'in' | 'out';
+    /** The flower a person looks into while Bloom shows a `Blast radius`. */
+    bloomLook?: readonly number[];
   }
   interface Register {
     router: typeof router;

@@ -1,0 +1,208 @@
+import {
+  type BlastRadiusAnalysis,
+  buildReverseImportIndex,
+  computeBlastRadius,
+  type ParsedGraph,
+  traceShortestPaths,
+} from '@/modules/graph';
+import { type Bloom, linkCount } from './bloom';
+import type { Neighbour } from './neighbours';
+import type { GardenFlower, Place } from './places';
+
+/** The `Blast radius` of a file, folder or package, in Bloom's file ids. */
+export interface Reach {
+  /** `Graph` key of what changes. */
+  readonly origin: string;
+  /** The files that change: one, or all of a folder or package. */
+  readonly seeds: readonly number[];
+  /** Files one step away, two steps away, and so on, the most connected first. */
+  readonly steps: readonly (readonly number[])[];
+  /** Files a change can reach, without the ones that change. */
+  readonly count: number;
+  /** Files that import what changes by its own name; the rest of the first step imports a folder it is in. */
+  readonly direct: number;
+  /** Steps to each file: 0 for what changes, -1 where a change cannot get. */
+  readonly stepOf: Int32Array;
+  /** The files one step nearer that a file is reached through. */
+  readonly reachedFrom: (file: number) => readonly number[];
+}
+
+/** One shortest way for a change to get from one file to another. */
+export interface Route {
+  /** From the file that changes to the one it reaches; each one imports the one before it. */
+  readonly files: readonly number[];
+  /**
+   * For each file, the folder it imports to get the one before it; `null` where
+   * it imports that file itself.
+   */
+  readonly folders: readonly (string | null)[];
+}
+
+/** How much of a `Reach` the picture shows. */
+export interface Spread {
+  readonly reach: Reach;
+  /** Steps the change has taken so far. */
+  readonly upTo: number;
+  /** Two files and what lies between them, instead of everything in reach. */
+  readonly route: { readonly files: readonly number[]; readonly joined: boolean } | null;
+}
+
+export interface ReachFinder {
+  /** `null` when the `Graph` has nothing by this key. */
+  readonly reachOf: (key: string) => Reach | null;
+  /** The shortest routes to a file, all equally long; empty when there is none. */
+  readonly routesTo: (reach: Reach, file: number) => readonly Route[];
+}
+
+/** As many as today's site offers. */
+const MAX_ROUTES = 6;
+
+/**
+ * Answers what a change can reach. It counts exactly like today's site, folder
+ * and package imports included, because it asks the same `computeBlastRadius`.
+ */
+export function reachFinder(graph: ParsedGraph, bloom: Bloom): ReachFinder {
+  const index = buildReverseImportIndex(graph);
+  const analyses = new WeakMap<Reach, BlastRadiusAnalysis>();
+
+  const idsOf = (keys: Iterable<string>): number[] =>
+    [...keys].flatMap((key) => {
+      const file = bloom.fileByKey(key);
+      return file === undefined ? [] : [file];
+    });
+
+  /** The nearest folder of `target` that `importer` imports, when it does not import the file. */
+  const folderBetween = (target: string, importer: string): string | null => {
+    let current: string | undefined = target;
+    while (current !== undefined) {
+      if (index.importers.get(current)?.includes(importer)) {
+        return current === target ? null : (index.byKey.get(current)?.attributes.path ?? null);
+      }
+      current = index.containsParent.get(current);
+    }
+    return null;
+  };
+
+  return {
+    reachOf: (key) => {
+      if (!index.byKey.has(key)) return null;
+      const analysis = computeBlastRadius(graph, key, undefined, index);
+      const stepOf = new Int32Array(bloom.files.length).fill(-1);
+      const steps: number[][] = Array.from({ length: analysis.maxDepth }, () => []);
+      for (const [node, step] of analysis.depths) {
+        const file = bloom.fileByKey(node);
+        if (file === undefined) continue;
+        stepOf[file] = step;
+        steps[step - 1]?.push(file);
+      }
+      for (const files of steps) {
+        files.sort((a, b) => linkCount(bloom, b) - linkCount(bloom, a) || a - b);
+      }
+      const reach: Reach = {
+        origin: key,
+        seeds: idsOf(analysis.seedIds),
+        steps,
+        count: steps.reduce((sum, files) => sum + files.length, 0),
+        direct: index.importers.get(key)?.length ?? 0,
+        stepOf,
+        reachedFrom: (file) => idsOf(analysis.parents.get(bloom.files[file]?.key ?? '') ?? []),
+      };
+      analyses.set(reach, analysis);
+      return reach;
+    },
+    routesTo: (reach, file) => {
+      const analysis = analyses.get(reach);
+      const target = bloom.files[file]?.key;
+      if (analysis === undefined || target === undefined) return [];
+      return traceShortestPaths(graph, analysis, target, MAX_ROUTES, index.byKey).map((chain) => {
+        // A folder that is imported itself starts the chain without being a file.
+        const known = chain.filter((key) => bloom.fileByKey(key) !== undefined);
+        return {
+          files: idsOf(known),
+          folders: known.map((key) => {
+            const before = chain[chain.indexOf(key) - 1];
+            if (before === undefined) return null;
+            return bloom.fileByKey(before) === undefined
+              ? (index.byKey.get(before)?.attributes.path ?? null)
+              : folderBetween(before, key);
+          }),
+        };
+      });
+    },
+  };
+}
+
+/** How brightly a file shows while a change spreads. */
+export function isLit({ reach, upTo, route }: Spread, file: number): boolean {
+  if (route !== null) return route.files.includes(file);
+  const step = reach.stepOf[file] ?? -1;
+  return step >= 0 && step <= upTo;
+}
+
+export interface FlowerReach {
+  /** Files reached after each number of steps, by step; what changes is at 0. */
+  readonly atStep: readonly number[];
+}
+
+export interface ReachTie {
+  readonly from: number;
+  readonly to: number;
+  readonly count: number;
+  /** The step in which the change first gets across. */
+  readonly step: number;
+}
+
+/** A `Reach` seen from a garden: how much of each flower, and how it gets from one to another. */
+export interface GardenReach {
+  readonly flowers: readonly FlowerReach[];
+  /** Widest first. */
+  readonly ties: readonly ReachTie[];
+}
+
+export function gardenReach(place: Place, reach: Reach): GardenReach {
+  const { garden } = place;
+  if (garden === null) return { flowers: [], ties: [] };
+  const length = reach.steps.length + 1;
+  const flowers = garden.flowers.map(() => ({ atStep: new Array<number>(length).fill(0) }));
+  const ties = new Map<number, { from: number; to: number; count: number; step: number }>();
+  for (const file of place.files) {
+    const step = reach.stepOf[file] ?? -1;
+    const to = garden.flowerOf[file] ?? -1;
+    const flower = flowers[to];
+    if (step < 0 || flower === undefined) continue;
+    flower.atStep[step] = (flower.atStep[step] ?? 0) + 1;
+    const from = garden.flowerOf[reach.reachedFrom(file)[0] ?? -1] ?? -1;
+    if (from < 0 || from === to) continue;
+    const key = from * garden.flowers.length + to;
+    const tie = ties.get(key);
+    if (tie === undefined) ties.set(key, { from, to, count: 1, step });
+    else {
+      tie.count += 1;
+      tie.step = Math.min(tie.step, step);
+    }
+  }
+  return {
+    flowers,
+    ties: [...ties.values()].sort((a, b) => b.count - a.count || a.from - b.from || a.to - b.to),
+  };
+}
+
+/** The flowers outside a place that hold some of these files, fullest first. */
+export function flowersOutside(place: Place, files: readonly number[]): Neighbour[] {
+  const inside = new Set(place.files);
+  const found = new Map<GardenFlower, { garden: Place; count: number }>();
+  for (const file of files) {
+    if (inside.has(file)) continue;
+    for (let garden = place.parent; garden !== null; garden = garden.parent) {
+      const flower = garden.garden?.flowers[garden.garden.flowerOf[file] ?? -1];
+      if (flower === undefined) continue;
+      const entry = found.get(flower) ?? { garden, count: 0 };
+      entry.count += 1;
+      found.set(flower, entry);
+      break;
+    }
+  }
+  return [...found]
+    .map(([flower, { garden, count }]) => ({ flower, garden, incoming: count, outgoing: 0 }))
+    .sort((a, b) => b.incoming - a.incoming || a.flower.index - b.flower.index);
+}

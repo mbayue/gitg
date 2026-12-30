@@ -129,6 +129,7 @@ export {
 export { type GraphUiState, useGraphUiStore } from './store';
 export {
   type BlastRadiusAnalysis,
+  buildReverseImportIndex,
   computeBlastRadius,
   DIRECTIONAL_COLORS,
   type GraphScope,

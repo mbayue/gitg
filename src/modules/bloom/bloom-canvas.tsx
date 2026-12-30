@@ -3,6 +3,7 @@ import { useThemeStore } from '@/modules/theme';
 import type { Bloom } from './lib/bloom';
 import type { BloomTheme } from './lib/draw';
 import type { GardenFlower, Place } from './lib/places';
+import type { Spread } from './lib/reach';
 import { type Point, Stage } from './lib/stage';
 
 /** Sharper than this costs time and cannot be seen. */
@@ -36,6 +37,7 @@ export function BloomCanvas({
   place,
   file,
   found,
+  spread,
   label,
   compact,
   areaClassName,
@@ -48,6 +50,8 @@ export function BloomCanvas({
   readonly place: Place;
   readonly file: number | null;
   readonly found: ReadonlySet<number> | null;
+  /** What a change to the open file reaches, instead of its own imports. */
+  readonly spread: Spread | null;
   readonly label: string;
   /** Fewer, smaller labels and no neighbouring flowers. */
   readonly compact: boolean;
@@ -132,8 +136,8 @@ export function BloomCanvas({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage needs its first scene.
   useEffect(() => {
-    stageRef.current?.show({ place, file, found });
-  }, [bloom, place, file, found]);
+    stageRef.current?.show({ place, file, found, spread });
+  }, [bloom, place, file, found, spread]);
 
   const pointOf = (event: {
     target: EventTarget | null;

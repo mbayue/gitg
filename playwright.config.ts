@@ -35,6 +35,7 @@ const DARK_JOURNEYS = [
   'ask-rail.e2e.ts',
   'bloom.e2e.ts',
   'bloom-code.e2e.ts',
+  'bloom-reach.e2e.ts',
 ].map((file) => `**/${file}`);
 
 export default defineConfig({

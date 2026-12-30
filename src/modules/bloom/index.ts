@@ -20,3 +20,14 @@ export type { Flower, Petal, PetalGroup } from './lib/flower';
 export { type Neighbour, neighboursOf } from './lib/neighbours';
 export { flowerColor, petalColor } from './lib/palette';
 export { type Garden, type GardenFlower, MAX_PETALS, type Place, type Tie } from './lib/places';
+export {
+  flowersOutside,
+  type GardenReach,
+  gardenReach,
+  isLit,
+  type Reach,
+  type ReachFinder,
+  type Route,
+  reachFinder,
+  type Spread,
+} from './lib/reach';
