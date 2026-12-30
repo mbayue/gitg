@@ -64,6 +64,12 @@ export interface RepositorySnapshotQuery {
   readonly token?: string;
 }
 
+/** A snapshot and where it came from; `shared` joined another caller's download. */
+interface LoadedSnapshot {
+  readonly snapshot: RepositorySnapshotResult;
+  readonly source: 'memory' | 'shared' | 'download' | 'empty';
+}
+
 /** Input for {@link RepositoryService.getFile}. */
 export interface RepositoryFileQuery extends RepositorySnapshotQuery {
   /** Repository-relative file path validated by the strict path schema. */
@@ -342,9 +348,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
-  async function resolveSnapshot(
-    query: RepositorySnapshotQuery,
-  ): Promise<RepositorySnapshotResult> {
+  async function loadSnapshot(query: RepositorySnapshotQuery): Promise<LoadedSnapshot> {
     // One deadline for the whole snapshot: metadata, ref resolution, tarball
     // download and extraction together stay within `timeoutMs`.
     const signal = AbortSignal.timeout(timeoutMs);
@@ -362,7 +366,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         },
         'resolved empty repository revision',
       );
-      return emptySnapshot(repository, resolvedRevision);
+      return { snapshot: emptySnapshot(repository, resolvedRevision), source: 'empty' };
     }
 
     const scope = cacheScope(repository, callerToken, options.hmacSecret);
@@ -379,12 +383,15 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         { owner: query.owner, repo: query.repo, sha: revision.sha, private: repository.private },
         'served repository snapshot from cache',
       );
-      return withRequestedRef(cached, resolvedRevision.ref);
+      return { snapshot: withRequestedRef(cached, resolvedRevision.ref), source: 'memory' };
     }
 
     const pendingLoad = inFlight.get(key);
     if (pendingLoad !== undefined) {
-      return withRequestedRef(await pendingLoad, resolvedRevision.ref);
+      return {
+        snapshot: withRequestedRef(await pendingLoad, resolvedRevision.ref),
+        source: 'shared',
+      };
     }
 
     const pending = (async () => {
@@ -416,7 +423,11 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       });
 
     inFlight.set(key, pending);
-    return pending;
+    return { snapshot: await pending, source: 'download' };
+  }
+
+  async function getSnapshot(query: RepositorySnapshotQuery): Promise<RepositorySnapshotResult> {
+    return (await loadSnapshot(query)).snapshot;
   }
 
   async function getFile(query: RepositoryFileQuery): Promise<RepositoryFileResult> {
@@ -425,7 +436,21 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       throw new ApiProblemError(400, 'path must be a safe repository-relative file path.');
     }
 
-    const snapshot = await resolveSnapshot(query);
+    const startedAt = performance.now();
+    const { snapshot, source } = await loadSnapshot(query);
+    // How often an archive is downloaded again for one more file decides whether
+    // snapshots should be kept longer. A private repository is never named.
+    logger?.info(
+      {
+        source,
+        private: snapshot.repository.private,
+        ...(snapshot.repository.private
+          ? {}
+          : { owner: query.owner, repo: query.repo, sha: snapshot.revision.sha }),
+        durationMs: Math.round(performance.now() - startedAt),
+      },
+      'read repository file',
+    );
     const entry = snapshot.files.get(parsed.data);
     if (entry === undefined) {
       throw new ApiProblemError(404, `File "${parsed.data}" was not found.`);
@@ -452,5 +477,5 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
-  return { getSnapshot: resolveSnapshot, getFile, resolveRepository };
+  return { getSnapshot, getFile, resolveRepository };
 }

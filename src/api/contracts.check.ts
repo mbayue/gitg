@@ -1,5 +1,6 @@
 import type { problemDetailsSchema } from '@server/lib/http/problem';
 import type {
+  AnalysisFileBody,
   AnalysisPayload,
   AnalysisResponseBody,
   AnalyzeAcceptedBody,
@@ -10,6 +11,7 @@ import type {
 } from '@server/modules/analyses';
 import type { z } from 'zod';
 import type {
+  AnalysisFileResponse,
   AnalysisResponse,
   AnalyzeAcceptedResponse,
   ProblemDetails,
@@ -41,6 +43,7 @@ type Exact<Client, Server> =
   Mutual<Client, Server> extends true ? Mutual<DeepRequired<Client>, DeepRequired<Server>> : false;
 const expectAnalysis: Exact<AnalysisResponse, AnalysisResponseBody> = true;
 const expectAnalysisPayload: Exact<AnalysisResponse['data'], AnalysisPayload> = true;
+const expectAnalysisFile: Exact<AnalysisFileResponse, AnalysisFileBody> = true;
 const expectAccepted: Exact<AnalyzeAcceptedResponse, AnalyzeAcceptedBody> = true;
 const expectAcceptedPayload: Exact<AnalyzeAcceptedResponse['data'], AnalyzeAcceptedPayload> = true;
 const expectRepositoryDetail: Exact<RepositoryDetailResponse, RepositoryDetailBody> = true;
@@ -52,6 +55,7 @@ export {
   expectAccepted,
   expectAcceptedPayload,
   expectAnalysis,
+  expectAnalysisFile,
   expectAnalysisPayload,
   expectGraphBody,
   expectProblem,

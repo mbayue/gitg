@@ -19,6 +19,7 @@ import { reportStage } from './events';
 import {
   ANALYSIS_QUEUE,
   ANALYZER_VERSION,
+  type AnalysisFileView,
   type AnalysisGraphFacts,
   type AnalysisGraphView,
   type AnalysisJobData,
@@ -178,6 +179,15 @@ export interface AnalysisService {
    * neutral `404`.
    */
   assertGraphReadable(id: string, query?: AnalysisReadQuery): Promise<void>;
+  /**
+   * One file as it was at the analysed commit. The stored scope is checked
+   * before GitHub is asked, with the same neutral `404` as every other read.
+   */
+  getFileByAnalysisId(
+    id: string,
+    path: string,
+    query?: AnalysisReadQuery,
+  ): Promise<AnalysisFileView>;
   /** Fixed digest facts (file classes, booleans) of one completed analysis. */
   getGraphDigestFacts(id: string, query?: AnalysisReadQuery): Promise<AnalysisGraphFacts>;
   listRepositories(query?: RepositoryListQuery): Promise<RepositoryListResult>;
@@ -820,6 +830,24 @@ class AnalysisServiceImpl implements AnalysisService {
     await this.#assertCompletedReadable(id, query);
   }
 
+  async getFileByAnalysisId(
+    id: string,
+    path: string,
+    query: AnalysisReadQuery = {},
+  ): Promise<AnalysisFileView> {
+    const { analysis, repository } = await this.#assertCompletedReadable(id, query);
+    const token = normalizeToken(query.token);
+    const { file } = await this.#repositoryService.getFile({
+      owner: repository.owner,
+      repo: repository.name,
+      // The commit, never `analysis.ref`: a branch moves on.
+      ref: analysis.commitSha,
+      path,
+      ...(token !== null ? { token } : {}),
+    });
+    return { analysisId: analysis.id, commitSha: analysis.commitSha, file };
+  }
+
   async getGraphDigestFacts(
     id: string,
     query: AnalysisReadQuery = {},
@@ -852,7 +880,10 @@ class AnalysisServiceImpl implements AnalysisService {
    * snapshot bytes: the analysis is completed, unexpired, readable by the
    * caller and has a stored graph.
    */
-  async #assertCompletedReadable(id: string, query: AnalysisReadQuery): Promise<void> {
+  async #assertCompletedReadable(
+    id: string,
+    query: AnalysisReadQuery,
+  ): Promise<AnalysisWithRepository> {
     const [row] = await this.#database.db
       .select({ analysis: analyses, repository: repositories })
       .from(analyses)
@@ -861,7 +892,7 @@ class AnalysisServiceImpl implements AnalysisService {
       .where(eq(analyses.id, id))
       .limit(1);
 
-    this.#checkCompletedReadable(row, query);
+    return this.#checkCompletedReadable(row, query);
   }
 
   /** Every miss (unknown, out of scope, expired, still running) is the same neutral `404`. */

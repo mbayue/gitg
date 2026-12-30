@@ -5,6 +5,7 @@ import type {
   DiagnosticJson,
   PackageJson,
 } from '@server/db';
+import type { RepositoryFile } from '@server/modules/repositories';
 
 export type { AnalysisCountsJson, AnalysisStatus } from '@server/db';
 
@@ -60,6 +61,13 @@ export interface AnalysisView {
   readonly updatedAt: string;
   readonly startedAt: string | null;
   readonly completedAt: string | null;
+}
+
+/** One file of an analysed `Repository`, read at the analysed commit. */
+export interface AnalysisFileView {
+  readonly analysisId: string;
+  readonly commitSha: string;
+  readonly file: RepositoryFile;
 }
 
 export interface AnalysisGraphView {

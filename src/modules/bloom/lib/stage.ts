@@ -51,6 +51,8 @@ export interface StageSize {
 export interface StageEvents {
   readonly onOpenFlower: (garden: Place, flower: GardenFlower) => void;
   readonly onOpenFile: (file: number) => void;
+  /** The petal under the pointer changed; `null` when there is none. */
+  readonly onPointFile: (file: number | null) => void;
 }
 
 export interface Point {
@@ -139,6 +141,9 @@ export class Stage {
   #sproutedAt = 0;
   #pointer: Point | null = null;
   #hovered: Petal | null = null;
+  /** A file somebody points at outside the canvas, such as an import in the code. */
+  #marked: number | null = null;
+  #pointedFile: number | null = null;
   #hoveredFlower: GardenFlower | null = null;
   readonly #lift = new Map<GardenFlower, number>();
   #standing: readonly StandingFlower[] = [];
@@ -230,6 +235,13 @@ export class Stage {
     this.refresh();
   }
 
+  /** Lights up a file's petal, or the flower next door that holds it. */
+  setMarked(file: number | null): void {
+    if (this.#destroyed) return;
+    this.#marked = file;
+    this.refresh();
+  }
+
   /** Opens whatever is under the point. */
   tap(point: Point): void {
     const scene = this.#scene;
@@ -256,6 +268,8 @@ export class Stage {
     readonly frameTimes: readonly number[];
     readonly flowers: readonly Point[];
     readonly petals: readonly (Point & { readonly file: number })[];
+    /** The file whose petal is lit up. */
+    readonly lit: number | null;
   } {
     const open = this.#open;
     const view = open?.circle == null ? null : this.#viewOf(open, 1);
@@ -277,6 +291,7 @@ export class Stage {
       frameTimes: this.#frameTimes,
       flowers: this.#standing.map(({ x, y }) => ({ x, y })),
       petals,
+      lit: this.#hovered?.file ?? null,
     };
   }
 
@@ -286,6 +301,7 @@ export class Stage {
     this.#hovered = null;
     this.#hoveredFlower = null;
     this.#pointer = null;
+    this.#tellPointed(null);
     const now = performance.now();
     const step = to.trail.at(-1);
     const entered =
@@ -801,8 +817,18 @@ export class Stage {
     this.#aim(open, focus, elapsed);
 
     const door = this.#pointer === null ? null : this.#doorAt(this.#pointer);
-    this.#hovered = this.#pointer === null || door !== null ? null : this.#petalAt(this.#pointer);
-    this.canvas.style.cursor = this.#hovered !== null || door !== null ? 'pointer' : '';
+    const pointed = this.#pointer === null || door !== null ? null : this.#petalAt(this.#pointer);
+    this.canvas.style.cursor = pointed !== null || door !== null ? 'pointer' : '';
+    this.#tellPointed(pointed?.file ?? null);
+    const marked = this.#marked;
+    this.#hovered = pointed ?? (marked === null ? null : (open.flower.petalOf.get(marked) ?? null));
+    const hot =
+      door ??
+      (marked === null || this.#hovered !== null
+        ? null
+        : (this.#doors.find(
+            ({ neighbour: { garden, flower } }) => garden.garden?.flowerOf[marked] === flower.index,
+          )?.neighbour ?? null));
 
     const ctx = this.#ctx;
     if (open.place.parent !== null) {
@@ -812,7 +838,13 @@ export class Stage {
     const light = this.#lightOf(open, focus);
     this.#drawDoorLines(open, view, focus, theme, scene.file);
     this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now, light });
-    this.#labelOpen(open, scene, focus, theme, now, door, light);
+    this.#labelOpen(open, scene, focus, theme, now, hot, light);
+  }
+
+  #tellPointed(file: number | null): void {
+    if (file === this.#pointedFile) return;
+    this.#pointedFile = file;
+    this.events().onPointFile(file);
   }
 
   /** Turns the open file towards its panel, and spreads the petals under the pointer. */
@@ -906,7 +938,10 @@ export class Stage {
     drawPetals(ctx, flower, view, this.#fills, this.#size?.ratio ?? 1);
   }
 
-  /** Imports in and out of the open file, or of the petal under the pointer. */
+  /**
+   * Imports in and out of the open file, or of the petal under the pointer. With
+   * both, the ones between the two stand out.
+   */
   #drawStrongImports(
     open: OpenFlower,
     view: FlowerView,
@@ -917,16 +952,23 @@ export class Stage {
     const petal = focus ?? this.#hovered;
     if (petal === null) return;
     const ctx = this.#ctx;
-    const draw = (curves: readonly Curve[], color: string, width: number): void => {
+    const other = focus === null || this.#hovered === focus ? null : this.#hovered;
+    const isPicked = petal.imports.concat(petal.importedBy).some((linked) => linked === other);
+    const strokes = (
+      curves: readonly Curve[],
+      color: string,
+      width: number,
+      alpha: number,
+    ): void => {
       if (curves.length === 0) return;
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
-      ctx.globalAlpha = curves.length > 60 ? 0.5 : 0.85;
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
       for (const curve of curves) traceCurve(ctx, curve);
       ctx.stroke();
       ctx.globalAlpha = 1;
-      if (this.#still) return;
+      if (this.#still || alpha < 0.5) return;
       // A dot runs from the importing file to the imported one.
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -937,16 +979,18 @@ export class Stage {
       });
       ctx.fill();
     };
-    draw(
-      petal.importedBy.map((other) => importCurve(open.flower, view, other, petal)),
-      theme.incoming,
-      1.7,
-    );
-    draw(
-      petal.imports.map((other) => importCurve(open.flower, view, petal, other)),
-      theme.outgoing,
-      2.6,
-    );
+    const draw = (all: readonly Petal[], out: boolean, color: string, width: number): void => {
+      const curveTo = (linked: Petal): Curve =>
+        out
+          ? importCurve(open.flower, view, petal, linked)
+          : importCurve(open.flower, view, linked, petal);
+      if (isPicked) {
+        strokes(all.filter((linked) => linked !== other).map(curveTo), color, width * 0.6, 0.25);
+        strokes(all.filter((linked) => linked === other).map(curveTo), color, width * 1.9, 1);
+      } else strokes(all.map(curveTo), color, width, all.length > 60 ? 0.5 : 0.85);
+    };
+    draw(petal.importedBy, false, theme.incoming, 1.7);
+    draw(petal.imports, true, theme.outgoing, 2.6);
   }
 
   // Flowers next door
@@ -1084,8 +1128,8 @@ export class Stage {
       atTip(name, 260, seenAngle(view, petal.angle).angle, length, style);
     };
     const pill: LabelStyle = { size: 16, weight: 700, pill: true, always: true };
-    if (this.#hovered !== null && this.#hovered !== focus) labelPetal(this.#hovered, pill);
     if (focus !== null) labelPetal(focus, pill);
+    if (this.#hovered !== null && this.#hovered !== focus) labelPetal(this.#hovered, pill);
 
     if (light !== null) {
       const imported = new Set(scene.file === null ? [] : this.bloom.imports[scene.file]);

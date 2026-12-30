@@ -142,6 +142,25 @@ export interface StoredGraphBody {
   };
 }
 
+/** `GET /api/v1/analyses/:id/file?path=` payload: one file at the analysed commit. */
+export interface AnalysisFile {
+  readonly analysisId: string;
+  readonly commitSha: string;
+  readonly file: {
+    readonly path: string;
+    readonly name: string;
+    readonly size: number;
+    readonly fileClass: 'entry' | 'source' | 'test' | 'config' | 'doc' | 'asset' | 'other';
+    readonly isManifest: boolean;
+    readonly language: string | null;
+    readonly isBinary: boolean;
+    /** The whole text, or `null` with the reason in `omittedReason`. */
+    readonly content: string | null;
+    readonly contentTruncated: boolean;
+    readonly omittedReason?: 'binary' | 'too_large';
+  };
+}
+
 export interface RepositoryAnalysisSummary {
   readonly id: string;
   /** The Revision the analysis was produced at (branch, tag or commit). */
@@ -201,5 +220,6 @@ export interface RepositoryListResponse {
 
 export type AnalysisResponse = SuccessEnvelope<AnalysisView>;
 export type StoredGraphResponse = StoredGraphBody;
+export type AnalysisFileResponse = SuccessEnvelope<AnalysisFile>;
 export type RepositoryDetailResponse = SuccessEnvelope<RepositoryDetail>;
 export type AnalyzeAcceptedResponse = SuccessEnvelope<AnalyzeAccepted>;

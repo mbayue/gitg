@@ -1,4 +1,5 @@
 import type {
+  AnalysisFile,
   AnalysisView,
   ProblemDetails,
   RepositoryDetail,
@@ -300,6 +301,20 @@ export async function getAnalysisGraph(
     options.signal,
   );
   return (await response.json()) as StoredGraphBody;
+}
+
+/** `GET /api/v1/analyses/:id/file` — one file as it was at the analysed commit. */
+export async function getAnalysisFile(
+  id: string,
+  path: string,
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<AnalysisFile>> {
+  const response = await send(
+    `/api/v1/analyses/${encodeURIComponent(id)}/file?path=${encodeURIComponent(path)}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<AnalysisFile>;
 }
 
 export type StartAnalysisResponse =

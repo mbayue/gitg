@@ -409,6 +409,7 @@ describe('private-repository isolation', () => {
       fetch: fake.fetch,
       logger: {
         debug: (fields) => logs.push(fields),
+        info: (fields) => logs.push(fields),
         warn: (fields) => logs.push(fields),
       },
     });
@@ -418,6 +419,32 @@ describe('private-repository isolation', () => {
     const serialized = JSON.stringify(logs);
     expect(serialized).not.toContain('super-secret-token');
     expect(serialized).not.toContain(SECRET);
+  });
+});
+
+describe('file read log', () => {
+  it('says where each file came from, and never names a private repository', async () => {
+    const reads: Array<Record<string, unknown>> = [];
+    const fake = createFakeGitHub({
+      'octo/public': { files: { 'a.txt': 'a', 'b.txt': 'b' } },
+      'octo/secret': { private: true, files: { 'a.txt': 'x' } },
+    });
+    const service = createRepositoryService({
+      hmacSecret: SECRET,
+      fetch: fake.fetch,
+      logger: { debug: () => {}, info: (fields) => reads.push(fields), warn: () => {} },
+    });
+
+    await service.getFile({ owner: 'octo', repo: 'public', path: 'a.txt' });
+    await service.getFile({ owner: 'octo', repo: 'public', path: 'b.txt' });
+    await service.getFile({ owner: 'octo', repo: 'secret', path: 'a.txt', token: 'token-a' });
+
+    expect(reads.map((read) => [read.source, read.private, read.repo])).toEqual([
+      ['download', false, 'public'],
+      ['memory', false, 'public'],
+      ['download', true, undefined],
+    ]);
+    expect(JSON.stringify(reads.at(-1))).not.toContain('secret');
   });
 });
 

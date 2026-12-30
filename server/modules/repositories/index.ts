@@ -17,6 +17,7 @@ export { type ParsedGitHubRepository, parseGitHubUrl } from './lib/github-url';
 export {
   GITHUB_TOKEN_HEADER,
   type RepositoryRoutesOptions,
+  repositoryFileSchema,
   repositoryRoutes,
 } from './lib/routes';
 export {

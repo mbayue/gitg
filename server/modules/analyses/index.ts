@@ -17,6 +17,7 @@ export { ANALYZER_VERSION, type AnalysisGraphFacts, type AnalysisView } from './
 export { analysisNotFound } from './lib/problems';
 export { registerAnalysisRoutes } from './lib/routes';
 export type {
+  AnalysisFileBody,
   AnalysisPayload,
   AnalysisResponseBody,
   AnalyzeAcceptedBody,

@@ -1,3 +1,4 @@
+import { repositoryFileSchema } from '@server/modules/repositories';
 import { z } from 'zod';
 
 const dateTime = z.iso.datetime();
@@ -70,6 +71,15 @@ export const analysisViewSchema = z.object({
 
 export const analysisResponseSchema = z.object({
   data: analysisViewSchema,
+  meta: z.object({ requestId: z.string().min(1) }),
+});
+
+export const analysisFileResponseSchema = z.object({
+  data: z.object({
+    analysisId: z.uuid(),
+    commitSha: z.string(),
+    file: repositoryFileSchema,
+  }),
   meta: z.object({ requestId: z.string().min(1) }),
 });
 
