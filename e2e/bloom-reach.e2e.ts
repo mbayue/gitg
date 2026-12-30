@@ -230,6 +230,12 @@ test('fits all four tabs and the steps on the screen', async ({ page, request })
     await expect(page.getByRole('tab', { name })).toBeInViewport({ ratio: 1 });
   }
   await expect(step(page, '3 steps away, 230 files')).toBeInViewport({ ratio: 1 });
+  // Under the picture, the first file of the list shows without scrolling.
+  await expect(
+    panel(page)
+      .getByRole('button', { name: /^Route to / })
+      .first(),
+  ).toBeInViewport({ ratio: 1 });
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );

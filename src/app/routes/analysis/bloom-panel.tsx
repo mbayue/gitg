@@ -257,14 +257,16 @@ export function BloomTitle({
           />
           {words}
         </h1>
-        <p className="bloom-small">
+        <p className="bloom-small bloom-path" title={entry?.path}>
           {under !== null && (
             <span translate="no">
               <PathText text={under} />
             </span>
           )}
-          {under !== null && facts !== '' && ' · '}
-          {facts}
+          <span>
+            {under !== null && facts !== '' && ' · '}
+            {facts}
+          </span>
         </p>
       </div>
     );

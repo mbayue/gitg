@@ -1,4 +1,12 @@
-import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   type Bloom,
   findFiles,
@@ -106,7 +114,7 @@ export function ReachPanel(props: Shared): ReactNode {
     if (shownTarget.current === target) return;
     shownTarget.current = target;
     leadRef.current?.focus({ preventScroll: true });
-    leadRef.current?.closest('.code-links')?.scrollTo({ top: 0 });
+    leadRef.current?.scrollIntoView({ block: 'nearest' });
   }, [target]);
   const { seeAll } = props.view.actions;
   return (
@@ -192,7 +200,7 @@ function Steps(props: Shared): ReactNode {
             <span
               aria-hidden="true"
               className="reach-bar"
-              style={{ height: `${6 + 34 * Math.sqrt(step.length / most)}px` }}
+              style={{ '--share': Math.sqrt(step.length / most) } as CSSProperties}
             />
             <span className="reach-count">{step.length.toLocaleString()}</span>
           </button>

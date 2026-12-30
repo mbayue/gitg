@@ -174,6 +174,12 @@
   .bloom-trail {
     font-size: 16px;
   }
+  .bloom-trail ol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+  }
   .bloom-inline {
     border-radius: 4px;
     font-weight: 700;
@@ -487,6 +493,7 @@
   }
   .reach-bar {
     width: 100%;
+    height: calc(6px + var(--reach-high, 34px) * var(--share));
     max-width: 44px;
     border: 1.5px solid var(--bloom-in);
     border-radius: 14px 14px 3px 3px;
@@ -584,8 +591,55 @@
       gap: 12px;
       font-size: 16px;
     }
+    /* One line each for the trail and the path leaves more room for the file. */
+    .bloom-top .bloom-trail ol {
+      flex-wrap: nowrap;
+    }
+    .bloom-top .bloom-trail li:first-child {
+      flex: none;
+    }
+    .bloom-top > :first-child {
+      max-width: calc(100% - 142px);
+    }
+    .bloom-top .bloom-link {
+      display: block;
+      overflow: hidden;
+      line-height: 44px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bloom-path {
+      display: flex;
+      white-space: pre;
+    }
+    .bloom-path wbr {
+      display: none;
+    }
+    .bloom-path > :first-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* A list is as long as it needs to be, and scrolls with the panel under the picture. */
+    .code-sheet:has(> .code-links) {
+      flex: 1 0 auto;
+    }
+    .code-links {
+      overflow: visible;
+    }
+    .code-sheet:has(> .code-links) .code-tabs {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      background: var(--bloom-bg);
+    }
+    .reach-lead {
+      scroll-margin-top: 60px;
+      font-size: 17px;
+    }
     .reach-steps {
-      grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+      --reach-high: 24px;
+      grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
     }
     .bloom-title[data-long] {
       font-size: 27px;

@@ -124,6 +124,10 @@ const FULL_LENS = 4.5;
 const FRAME_SAMPLES = 240;
 /** Dots on the lines inside one flower; more of them look like noise. */
 const MAX_DOTS = 48;
+/** Ways between flowers that stay bold when a change takes more than this; the rest fade. */
+const BOLD_TIES = 10;
+/** Between the names of a route that stand in one column. */
+const TAG_GAP = 32;
 /** Lines between flowers drawn at once. */
 const MAX_TIES = 46;
 /** Radians a garden flower turns at the end of its sway. */
@@ -720,14 +724,18 @@ export class Stage {
     ctx.strokeStyle = theme.incoming;
     ctx.fillStyle = theme.incoming;
     const ties = this.#reachIn(place, spread.reach).ties.filter(({ step }) => step <= spread.upTo);
-    for (const { from, to, count } of ties.slice(0, MAX_TIES)) {
+    const shown = ties.slice(0, MAX_TIES).map((tie, rank) => ({
+      ...tie,
+      isFaint: hovered < 0 ? rank >= BOLD_TIES : tie.from !== hovered && tie.to !== hovered,
+    }));
+    // The faint ones first, so the bold ones cross over them.
+    for (const { from, to, count, isFaint } of shown.reverse()) {
       const a = this.#standing[from];
       const b = this.#standing[to];
       if (a === undefined || b === undefined) continue;
       const curve = archOf(a, b);
-      const isFaint = hovered >= 0 && from !== hovered && to !== hovered;
-      ctx.globalAlpha = (isFaint ? 0.15 : 0.75) * Math.min(a.grown, b.grown);
-      ctx.lineWidth = clamp(Math.log2(1 + count) * 0.75, 1.2, 6);
+      ctx.globalAlpha = (isFaint ? 0.2 : 0.85) * Math.min(a.grown, b.grown);
+      ctx.lineWidth = isFaint ? 1.2 : clamp(Math.log2(1 + count) * 0.75, 1.6, 6);
       ctx.beginPath();
       traceCurve(ctx, curve);
       ctx.stroke();
@@ -765,9 +773,10 @@ export class Stage {
     board: LabelBoard,
     seconds: number,
   ): void {
+    const size = this.#size;
+    if (size === null) return;
     const { files, joined } = route;
     const points = files.map((file) => this.#petalInGarden(place, file));
-    const ctx = this.#ctx;
     if (joined) {
       const curves = points.flatMap((to, step) => {
         const from = points[step - 1];
@@ -775,30 +784,118 @@ export class Stage {
       });
       this.#drawRoute(curves, theme, seconds);
     }
-    ctx.fillStyle = theme.ink;
-    points.forEach((point, step) => {
-      if (point === null) return;
-      ctx.beginPath();
-      ctx.arc(point.x, point.y, 4.5, 0, TAU);
-      ctx.fill();
-      const isEnd = step === 0 || step === files.length - 1;
-      this.#writeStop(board, route, step, point.x, point.y - 18, isEnd);
-    });
+    const { area } = size;
+    // Names stand beside each flower, where there is more room.
+    const byFlower = Map.groupBy(
+      points.flatMap((point, step) => (point === null ? [] : [{ ...point, step }])),
+      ({ index }) => index,
+    );
+    for (const [index, stops] of byFlower) {
+      const flower = this.#standing[index];
+      if (flower === undefined) continue;
+      const side: LabelSide = flower.x > area.x + area.width / 2 ? 'left' : 'right';
+      const x = flower.x + (side === 'left' ? -1 : 1) * (flower.radius + 16);
+      const middle = stops.reduce((sum, { y }) => sum + y, 0) / stops.length;
+      const top = middle - ((stops.length - 1) * TAG_GAP) / 2;
+      stops
+        .sort((a, b) => a.y - b.y)
+        .forEach((stop, row) => {
+          this.#writeStop(board, route, stop, { x, y: top + row * TAG_GAP }, side, theme);
+        });
+    }
   }
 
-  /** The numbered name of one file of a route. */
+  /** The files of a route inside one flower, with their names away from the petals. */
+  #labelStops(
+    board: LabelBoard,
+    route: NonNullable<Spread['route']>,
+    open: OpenFlower,
+    view: FlowerView,
+    theme: BloomTheme,
+  ): void {
+    const size = this.#size;
+    if (size === null) return;
+    const { area, compact } = size;
+    const stops = route.files.flatMap((file, step) => {
+      const petal = open.flower.petalOf.get(file);
+      if (petal === undefined) return [];
+      const { angle } = seenAngle(view, petal.angle);
+      const long = view.radius * (HEART + (1 - HEART) * petal.length * 0.75);
+      return [{ step, x: view.x + Math.cos(angle) * long, y: view.y + Math.sin(angle) * long }];
+    });
+    const { left = [], right = [] } = Object.groupBy(stops, ({ x }) =>
+      x < view.x ? 'left' : 'right',
+    );
+    for (const [side, column] of [
+      ['left', left],
+      ['right', right],
+    ] as const) {
+      column.sort((a, b) => a.y - b.y);
+      const top = Math.min(...column.map(({ y }) => y));
+      const bottom = Math.max(...column.map(({ y }) => y));
+      const upper = Math.ceil(column.length / 2);
+      column.forEach((stop, row) => {
+        // On a phone the open petal points down, so both sides of the flower are free. Next to
+        // a wide panel it points left: names go above and below the petals there.
+        const y = compact
+          ? Math.min(view.y + view.radius, bottom) - (column.length - 1 - row) * TAG_GAP
+          : row < upper
+            ? top - (upper - row) * TAG_GAP
+            : bottom + (row - upper + 1) * TAG_GAP;
+        const x = side === 'left' ? area.x + 2 : area.x + area.width - 2;
+        const at = compact || side === 'left' ? x : Math.min(x, view.x + view.radius);
+        this.#writeStop(
+          board,
+          route,
+          stop,
+          { x: at, y },
+          side === 'left' ? 'right' : 'left',
+          theme,
+        );
+      });
+    }
+  }
+
+  /** The numbered name of one file of a route, tied to its petal by a thin line. */
   #writeStop(
     board: LabelBoard,
     { files, joined }: NonNullable<Spread['route']>,
-    step: number,
-    x: number,
-    y: number,
-    always: boolean,
-    side: LabelSide = 'middle',
+    stop: Point & { readonly step: number },
+    tag: Point,
+    side: LabelSide,
+    theme: BloomTheme,
   ): void {
-    const style: LabelStyle = { size: 14, weight: 700, pill: true, always };
-    const name = this.bloom.files[files[step] ?? -1]?.label ?? '';
-    board.write(board.fit(joined ? `${step + 1} ${name}` : name, 220, style), x, y, style, side);
+    const compact = this.#size?.compact === true;
+    const style: LabelStyle = { size: compact ? 13 : 14, weight: 700, pill: true, always: true };
+    const name = this.bloom.files[files[stop.step] ?? -1]?.label ?? '';
+    const text = board.fit(joined ? `${stop.step + 1} ${name}` : name, compact ? 140 : 240, style);
+    const box = board.write(text, tag.x, tag.y, style, side);
+    const ctx = this.#ctx;
+    if (box !== null) {
+      const from = {
+        x: clamp(stop.x, box.left + 12, box.right - 12),
+        y: clamp(stop.y, box.top, box.bottom),
+      };
+      if (from.y > box.top && from.y < box.bottom) {
+        from.x = stop.x < from.x ? box.left : box.right;
+      }
+      ctx.lineCap = 'round';
+      for (const [color, width] of [
+        [theme.paper, 5],
+        [theme.ink, 1.6],
+      ] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(stop.x, stop.y);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = theme.ink;
+    ctx.beginPath();
+    ctx.arc(stop.x, stop.y, 4.5, 0, TAU);
+    ctx.fill();
   }
 
   /** The line of a route, with one dot that runs along all of it. */
@@ -1193,16 +1290,24 @@ export class Stage {
       const from = reach.reachedFrom(petal.file).find((file) => petalOf.has(file));
       return between(from === undefined ? undefined : petalOf.get(from), petal);
     });
-    this.#stroke(lines, theme.incoming, 1.7, alpha * (lines.length > 60 ? 0.5 : 0.85), now);
+    this.#stroke(
+      lines,
+      theme.incoming,
+      1.7,
+      alpha * clamp(40 / lines.length, 0.24, 0.85),
+      now,
+      true,
+    );
   }
 
-  /** Curves in one colour. On strong ones, a dot runs from start to end. */
+  /** Curves in one colour. With dots, some run from start to end. */
   #stroke(
     curves: readonly Curve[],
     color: string,
     width: number,
     alpha: number,
     now: number,
+    hasDots = alpha >= 0.5,
   ): void {
     if (curves.length === 0) return;
     const ctx = this.#ctx;
@@ -1213,7 +1318,7 @@ export class Stage {
     for (const curve of curves) traceCurve(ctx, curve);
     ctx.stroke();
     ctx.globalAlpha = 1;
-    if (this.#still || alpha < 0.5) return;
+    if (this.#still || !hasDots) return;
     ctx.fillStyle = color;
     ctx.beginPath();
     const every = Math.ceil(curves.length / MAX_DOTS);
@@ -1413,16 +1518,7 @@ export class Stage {
     };
     const pill: LabelStyle = { size: 16, weight: 700, pill: true, always: true };
     const route = scene.spread?.route ?? null;
-    route?.files.forEach((file, step) => {
-      const petal = flower.petalOf.get(file);
-      if (petal === undefined) return;
-      const { angle } = seenAngle(view, petal.angle);
-      const length = start + reach * petal.length * (open.openness[petal.index] ?? 1) + 9;
-      const cos = Math.cos(angle);
-      const y = view.y + Math.sin(angle) * (length + 14);
-      const side = cos > 0.3 ? 'right' : cos < -0.3 ? 'left' : 'middle';
-      this.#writeStop(board, route, step, view.x + cos * length, y, true, side);
-    });
+    if (route !== null) this.#labelStops(board, route, open, view, theme);
     if (focus !== null && route === null) labelPetal(focus, pill);
     if (this.#hovered !== null && this.#hovered !== focus) labelPetal(this.#hovered, pill);
     if (route !== null) return;

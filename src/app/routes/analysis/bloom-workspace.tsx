@@ -557,9 +557,12 @@ function Garden({
       </button>
     ) : trailSteps.length > 1 ? (
       <nav aria-label="Trail" className={`bloom-trail ${file === null ? '-mb-4' : ''}`}>
-        <ol className="flex flex-wrap items-center gap-x-1.5">
+        <ol>
           {trailSteps.map((step, index) => (
-            <li key={step.place.trail.join('.') || 'root'} className="flex items-center gap-1.5">
+            <li
+              key={step.place.trail.join('.') || 'root'}
+              className="flex min-w-0 items-center gap-1.5"
+            >
               {index > 0 && (
                 <span aria-hidden="true" className="opacity-65">
                   ›

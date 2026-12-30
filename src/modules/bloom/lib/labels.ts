@@ -16,6 +16,13 @@ export interface LabelStyle {
 /** `left` and `right` end at the point, `middle` is centred on it. */
 export type LabelSide = 'left' | 'right' | 'middle';
 
+export interface LabelPlace {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
 /** Left, top, right, bottom. */
 type Box = readonly [number, number, number, number];
 
@@ -59,7 +66,14 @@ export class LabelBoard {
     return `${chars.slice(0, low).join('')}…`;
   }
 
-  write(text: string, x: number, y: number, style: LabelStyle, side: LabelSide = 'middle'): void {
+  /** Returns where the label ended up, or `null` when there was no room for it. */
+  write(
+    text: string,
+    x: number,
+    y: number,
+    style: LabelStyle,
+    side: LabelSide = 'middle',
+  ): LabelPlace | null {
     const { ctx, theme, bounds } = this;
     this.#setFont(style);
     const padding = style.pill ? 10 : 2;
@@ -91,7 +105,13 @@ export class LabelBoard {
       }
     }
     const box = boxAt(middle);
-    if (covered !== undefined && !style.always) return;
+    if (covered !== undefined && !style.always) return null;
+    const place = {
+      left,
+      right: left + width,
+      top: middle - height / 2,
+      bottom: middle + height / 2,
+    };
     this.#taken.push(box);
     if (style.pill) {
       ctx.fillStyle = theme.ink;
@@ -100,7 +120,7 @@ export class LabelBoard {
       ctx.fill();
       ctx.fillStyle = theme.paper;
       ctx.fillText(text, left + padding, middle + 1);
-      return;
+      return place;
     }
     // An outline in the paper colour keeps the text readable over petals.
     ctx.lineWidth = 5;
@@ -109,5 +129,6 @@ export class LabelBoard {
     ctx.strokeText(text, left + padding, middle);
     ctx.fillStyle = theme.ink;
     ctx.fillText(text, left + padding, middle);
+    return place;
   }
 }
