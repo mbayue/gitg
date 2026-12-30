@@ -184,6 +184,7 @@ test('searches inside the file and goes to a line with the keyboard alone', asyn
 test('an import in the code is a link to its file, and so is the petal beside it', async ({
   page,
   request,
+  isMobile,
 }) => {
   const analysis = await analyzeMockRepository(request);
   await openFile(page, analysis, 'src/App.tsx');
@@ -202,7 +203,13 @@ test('an import in the code is a link to its file, and so is the petal beside it
 
   await page.goBack();
   await expect(title(page)).toHaveText('App.tsx');
-  await page.locator(`.code-petal${toButton}`).click();
+  // The space around the petal counts too, or a finger would miss it.
+  const petal = page.locator(`.code-petal${toButton}`);
+  const box = await petal.boundingBox();
+  const least = isMobile ? { width: 36, height: 24 } : { width: 26, height: 22 };
+  expect(box?.width).toBeGreaterThanOrEqual(least.width);
+  expect(box?.height).toBeGreaterThanOrEqual(least.height);
+  await petal.click({ position: { x: 1, y: 1 } });
   await expect(title(page)).toHaveText('Button.tsx');
 });
 
