@@ -73,6 +73,18 @@
   --wb-dot: color-mix(in srgb, var(--accent) 15%, var(--wb-canvas));
   --wb-shadow: 0 8px 24px -14px rgb(4 13 20 / 28%);
 
+  /* Bloom (ADR 0013), day. The canvas reads the same tokens. */
+  --bloom-bg: #ffc9dc;
+  --bloom-ink: #4a0a2a;
+  --bloom-pop: #ff4b1f;
+  --bloom-pop-ink: #2b0516;
+  --bloom-sheet: #fff2f6;
+  --bloom-seed: #7a1444;
+  --bloom-in: #d1190f;
+  --bloom-out: #4422c4;
+  --bloom-stem: #1f6b45;
+  --bloom-leaf: #2f8a57;
+
   --radius-sm: 10px;
   --radius-md: 16px;
   --space-1: 4px;
@@ -160,6 +172,18 @@
   --wb-edge-trace-line: rgba(255, 209, 115, 0.38);
   --wb-dot: color-mix(in srgb, var(--accent) 15%, var(--wb-canvas));
   --wb-shadow: 0 8px 24px -14px rgb(0 0 0 / 60%);
+
+  /* Bloom (ADR 0013), night. */
+  --bloom-bg: #07261d;
+  --bloom-ink: #ffe6ee;
+  --bloom-pop: #ff6a3d;
+  --bloom-pop-ink: #2b0516;
+  --bloom-sheet: #0d3529;
+  --bloom-seed: #ffc63d;
+  --bloom-in: #ffd24a;
+  --bloom-out: #8fd0ff;
+  --bloom-stem: #3f8f68;
+  --bloom-leaf: #2c7552;
 }
 
 @theme inline {
@@ -245,7 +269,7 @@
      page or navigate history. Every other page keeps the browser's overscroll
      and swipe gestures; the workspace panels use `overscroll-contain`. */
   @media (pointer: fine) {
-    html:has(.wb-shell) {
+    html:has(.wb-shell, .bloom) {
       overscroll-behavior: none;
     }
   }

@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
+import { isBloomOn } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import type { WorkspaceView } from './analysis/graph-workspace';
 import { ProgressView } from './analysis/progress-view';
@@ -22,6 +23,11 @@ import { UnavailableView } from './analysis/unavailable-view';
 // Sigma ships in the workspace chunk only: the entry page never downloads it.
 const GraphWorkspace = lazy(() =>
   import('./analysis/graph-workspace').then((module) => ({ default: module.GraphWorkspace })),
+);
+
+// Behind the hidden setting until it replaces the workspace above (ADR 0013).
+const BloomWorkspace = lazy(() =>
+  import('./analysis/bloom-workspace').then((module) => ({ default: module.BloomWorkspace })),
 );
 
 /**
@@ -210,6 +216,7 @@ export function AnalysisResult({
     );
   }
   if (kind === 'summary') {
+    const Workspace = isBloomOn() ? BloomWorkspace : GraphWorkspace;
     return (
       <CatchBoundary getResetKey={() => view.id} errorComponent={WorkspaceLoadError}>
         <Suspense
@@ -221,7 +228,7 @@ export function AnalysisResult({
             </Screen>
           }
         >
-          <GraphWorkspace key={view.id} view={view} activeView={activeView} address={address} />
+          <Workspace key={view.id} view={view} activeView={activeView} address={address} />
         </Suspense>
       </CatchBoundary>
     );
