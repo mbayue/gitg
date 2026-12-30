@@ -172,19 +172,32 @@ function useSpot(
   }, [bloom, node, trail]);
 }
 
-function backTarget({
-  place,
-  file,
-}: Spot): { readonly text: string; readonly name: boolean } | null {
-  if (file !== null) {
-    return place.parent === null
-      ? { text: 'the whole flower', name: false }
-      : { text: place.name, name: true };
+interface TrailStep {
+  readonly place: Place;
+  readonly text: string;
+  readonly name: boolean;
+}
+
+/** Ancestor places from root down to the immediate parent of the current spot. */
+function trailOf({ place, file }: Spot): TrailStep[] {
+  const parents: Place[] = [];
+  for (
+    let current = file === null ? place.parent : place;
+    current !== null;
+    current = current.parent
+  ) {
+    parents.push(current);
   }
-  if (place.parent === null) return null;
-  return place.parent.parent === null
-    ? { text: 'the garden', name: false }
-    : { text: place.parent.name, name: true };
+  parents.reverse();
+  return parents.map((ancestor) =>
+    ancestor.parent === null
+      ? {
+          place: ancestor,
+          text: ancestor.garden === null ? 'the whole flower' : 'the garden',
+          name: false,
+        }
+      : { place: ancestor, text: ancestor.name, name: true },
+  );
 }
 
 function pictureLabel({ place, file }: Spot, bloom: Bloom): string {
@@ -343,7 +356,8 @@ function Garden({
     else if (folder !== undefined) actions.openFolder(folder.path);
   }
 
-  const backTo = backTarget(spot);
+  const trailSteps = trailOf(spot);
+  const onlyBack = trailSteps.length === 1 ? trailSteps[0] : undefined;
   const spotKey = `${place.trail.join('.')}/${file ?? ''}`;
   return (
     <>
@@ -359,18 +373,51 @@ function Garden({
         onOpenFile={actions.openFile}
       />
       <main id="main" ref={panelRef} className="bloom-panel">
-        {backTo !== null && (
+        {onlyBack !== undefined ? (
           <button
             type="button"
             className="bloom-link bloom-back -mb-4 self-start"
             onClick={() => {
               setText('');
-              go({ place: file === null ? (place.parent ?? place) : place, file: null });
+              go({ place: onlyBack.place, file: null });
             }}
           >
-            Back to {backTo.name ? <span translate="no">{backTo.text}</span> : backTo.text}
+            Back to {onlyBack.name ? <span translate="no">{onlyBack.text}</span> : onlyBack.text}
           </button>
-        )}
+        ) : trailSteps.length > 1 ? (
+          <nav aria-label="Trail" className="bloom-trail -mb-4">
+            <ol className="flex flex-wrap items-center gap-x-1.5">
+              {trailSteps.map((step, index) => (
+                <li
+                  key={step.place.trail.join('.') || 'root'}
+                  className="flex items-center gap-1.5"
+                >
+                  {index > 0 && (
+                    <span aria-hidden="true" className="opacity-65">
+                      ›
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="bloom-link bloom-back"
+                    onClick={() => {
+                      setText('');
+                      go({ place: step.place, file: null });
+                    }}
+                  >
+                    {step.name ? (
+                      <span translate="no">{step.text}</span>
+                    ) : index === 0 ? (
+                      `${step.text[0]?.toUpperCase() ?? ''}${step.text.slice(1)}`
+                    ) : (
+                      step.text
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        ) : null}
         <BloomTitle bloom={bloom} place={place} file={file} view={view} headingRef={headingRef} />
         <search>
           <form className="bloom-field" onSubmit={openFirst}>

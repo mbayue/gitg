@@ -171,6 +171,9 @@
   .bloom-back:hover {
     text-decoration-thickness: 2px;
   }
+  .bloom-trail {
+    font-size: 16px;
+  }
   .bloom-inline {
     border-radius: 4px;
     font-weight: 700;

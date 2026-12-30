@@ -232,12 +232,28 @@ test.describe('a garden', () => {
     await expect(title(page)).toBeFocused();
     await expect(title(page)).toHaveText('client/part-0.ts');
     await expect(picture(page)).toHaveAttribute('data-bloom-place', '0');
+    await expect(page.getByRole('navigation', { name: 'Trail' })).toBeVisible();
     await expect(page.getByRole('region', { name: '1 file imports it' })).toBeVisible();
     await page
       .getByRole('region', { name: 'It imports 1 file' })
       .getByRole('button', { name: /^shared\/part-0\.ts/ })
       .press('Enter');
     await expect(picture(page)).toHaveAttribute('data-bloom-place', '2');
+    await page
+      .getByRole('navigation', { name: 'Trail' })
+      .getByRole('button', { name: 'shared' })
+      .click();
+    await expect(title(page)).toHaveText('shared');
+    await expect(
+      page
+        .getByRole('region', { name: 'Connected flowers' })
+        .getByRole('button', { name: /^client/ }),
+    ).toBeVisible();
+    await page
+      .getByRole('region', { name: 'Connected flowers' })
+      .getByRole('button', { name: /^client/ })
+      .click();
+    await expect(title(page)).toHaveText('client');
   });
 
   test('finds files and folders, and says when nothing matches', async ({ page, request }) => {

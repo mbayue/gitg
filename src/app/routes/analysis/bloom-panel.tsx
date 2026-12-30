@@ -17,6 +17,8 @@ import {
   isPetal,
   linkCount,
   linksOf,
+  type Neighbour,
+  neighboursOf,
   type Place,
   petalColor,
 } from '@/modules/bloom';
@@ -281,6 +283,19 @@ export function PlacePanel({
     return bestFile;
   }, [bloom, root]);
   const seeds = place.garden === null ? bloom.flower(place).seeds.length : 0;
+  const neighbours = useMemo(
+    () => (place.garden === null && !root ? neighboursOf(bloom, place, null) : []),
+    [bloom, place, root],
+  );
+  const neighboursId = useId();
+  const neighbourRow = (neighbour: Neighbour): Row => ({
+    key: `${neighbour.garden.trail.join('.')}:${neighbour.flower.index}`,
+    name: neighbour.flower.name,
+    path: neighbour.flower.title,
+    value: count(neighbour.incoming + neighbour.outgoing, 'import'),
+    color: flowerColor(neighbour.flower.species, dark),
+    onOpen: () => actions.openFlower(neighbour.garden, neighbour.flower),
+  });
 
   if (place.files.length === 0) {
     return <p className="bloom-lead">There are no files to show in this analysis.</p>;
@@ -324,6 +339,18 @@ export function PlacePanel({
           />
         )}
       </section>
+      {neighbours.length > 0 && (
+        <section aria-labelledby={neighboursId}>
+          <h2 id={neighboursId} className="bloom-heading">
+            Connected flowers
+          </h2>
+          <Rows
+            items={neighbours}
+            rowOf={neighbourRow}
+            moreLabel={`List all ${count(neighbours.length, 'flower')}`}
+          />
+        </section>
+      )}
     </>
   );
 }
