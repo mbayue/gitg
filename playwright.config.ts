@@ -24,7 +24,7 @@ const MOBILE = {
   launchOptions: { args: WEBGL_ARGS },
 };
 /**
- * The graph workspace journeys again in the dark theme (the app follows the
+ * The graph workspace and Bloom journeys again in the dark theme (the app follows the
  * system colour scheme until a choice is saved). Specs that already loop over
  * both themes, or that are not about the workspace, run light only.
  */
@@ -33,6 +33,7 @@ const DARK_JOURNEYS = [
   'graph-controls.e2e.ts',
   'inspector.e2e.ts',
   'ask-rail.e2e.ts',
+  'bloom.e2e.ts',
 ].map((file) => `**/${file}`);
 
 export default defineConfig({

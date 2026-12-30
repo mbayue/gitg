@@ -108,6 +108,8 @@ export const router = createRouter({
 declare module '@tanstack/react-router' {
   interface HistoryState {
     afterAnalysis?: 'latest' | 'commit';
+    /** The flowers a person went into in Bloom; some have no folder to name in the address. */
+    bloomTrail?: readonly number[];
   }
   interface Register {
     router: typeof router;

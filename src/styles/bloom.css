@@ -1,0 +1,259 @@
+/*
+ * Bloom (ADR 0013). Imported by the Bloom chunk only, so its fonts are never
+ * downloaded for today's site. Colours are the `--bloom-*` tokens.
+ */
+@import "@fontsource/caprasimo";
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/red-hat-mono";
+
+@layer components {
+  .bloom {
+    --bloom-head: 64px;
+    --bloom-panel: clamp(340px, 31vw, 440px);
+    --bloom-edge: 40px;
+    position: relative;
+    height: 100dvh;
+    min-height: 320px;
+    overflow: hidden;
+    background: var(--bloom-bg);
+    color: var(--bloom-ink);
+    font:
+      500 17px / 1.4 "Figtree Variable",
+      Figtree,
+      system-ui,
+      sans-serif;
+  }
+  .bloom :focus-visible {
+    outline: 3px solid var(--bloom-ink);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  .bloom h1:focus-visible {
+    outline: none;
+  }
+
+  .bloom-head {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    height: var(--bloom-head);
+    padding: 8px var(--bloom-edge) 0;
+    pointer-events: none;
+  }
+  .bloom-head > * {
+    pointer-events: auto;
+  }
+  .bloom-brand {
+    margin-right: auto;
+    font:
+      400 32px / 44px Caprasimo,
+      Georgia,
+      serif;
+  }
+  .bloom-action {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    font-weight: 600;
+  }
+
+  /* The free area for the flowers. The canvas itself covers the whole screen. */
+  .bloom-area {
+    position: absolute;
+    top: calc(var(--bloom-head) + 4px);
+    right: 14px;
+    bottom: 28px;
+    left: calc(var(--bloom-edge) + var(--bloom-panel) + 24px);
+  }
+
+  .bloom-panel {
+    position: absolute;
+    top: calc(var(--bloom-head) + 8px);
+    bottom: 16px;
+    left: calc(var(--bloom-edge) - 6px);
+    display: flex;
+    width: calc(var(--bloom-panel) + 12px);
+    flex-direction: column;
+    gap: 18px;
+    justify-content: safe center;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 6px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--bloom-ink) 40%, transparent) transparent;
+  }
+  .bloom-panel > * {
+    flex: none;
+  }
+
+  .bloom-title {
+    font:
+      400 clamp(30px, 3.4vw, 50px) / 1.05 Caprasimo,
+      Georgia,
+      serif;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .bloom-title[data-long] {
+    font-size: clamp(26px, 2.5vw, 36px);
+  }
+  .bloom-lead {
+    font-size: 20px;
+    line-height: 1.35;
+  }
+  .bloom-small {
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .bloom-code {
+    font:
+      500 14px / 1.4 "Red Hat Mono Variable",
+      ui-monospace,
+      monospace;
+  }
+  .bloom-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .bloom-link {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    font-weight: 700;
+    text-align: left;
+  }
+  .bloom-action:hover,
+  .bloom-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .bloom-back {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .bloom-inline {
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  .bloom-row {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 10px;
+    border-radius: 10px;
+    padding: 4px 6px;
+    margin-inline: -6px;
+    width: calc(100% + 12px);
+    text-align: left;
+  }
+  .bloom-row:hover {
+    background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+  }
+  .bloom-row-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .bloom-row-value {
+    flex: none;
+    font-size: 15px;
+  }
+  /* A petal, in the colour it has in the picture. */
+  .bloom-petal {
+    width: 22px;
+    height: 10px;
+    flex: none;
+    border-radius: 10px 2px;
+    background: var(--petal, var(--bloom-seed));
+  }
+
+  .bloom-field {
+    display: flex;
+    border: 2px solid var(--bloom-ink);
+    border-radius: 999px;
+    padding: 4px;
+  }
+  .bloom-field:focus-within {
+    outline: 3px solid var(--bloom-ink);
+    outline-offset: 2px;
+  }
+  .bloom-field input {
+    min-width: 0;
+    height: 44px;
+    flex: 1;
+    background: transparent;
+    padding: 0 8px 0 18px;
+    font-weight: 500;
+  }
+  .bloom-field input:focus-visible {
+    outline: none;
+  }
+  .bloom-field input::placeholder {
+    color: var(--bloom-ink);
+    opacity: 0.8;
+  }
+  .bloom-button {
+    min-height: 44px;
+    border-radius: 999px;
+    background: var(--bloom-ink);
+    padding: 0 20px;
+    color: var(--bloom-bg);
+    font-weight: 700;
+  }
+  .bloom-button:hover {
+    opacity: 0.9;
+  }
+
+  /* Phones and small windows: the flowers on top, the words below. A phone on
+     its side is low but wide, so it keeps them next to each other. */
+  @media (max-width: 719px), (max-width: 999px) and (min-height: 521px) {
+    .bloom {
+      --bloom-edge: 20px;
+      --bloom-head: 56px;
+      --bloom-stage: min(92vw, 47dvh);
+    }
+    .bloom-head {
+      padding-top: 0;
+    }
+    .bloom-brand {
+      font-size: 28px;
+    }
+    .bloom-area {
+      top: var(--bloom-head);
+      right: 4px;
+      bottom: auto;
+      left: 4px;
+      height: var(--bloom-stage);
+    }
+    .bloom-panel {
+      top: calc(var(--bloom-head) + var(--bloom-stage) + 8px);
+      right: 0;
+      bottom: 0;
+      left: 0;
+      width: auto;
+      justify-content: flex-start;
+      padding: 8px max(20px, calc(50% - 300px)) 24px;
+      background: var(--bloom-bg);
+    }
+    .bloom-title {
+      font-size: 34px;
+    }
+    .bloom-title[data-long] {
+      font-size: 27px;
+    }
+  }
+}
