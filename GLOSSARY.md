@@ -92,6 +92,22 @@ _Avoid_: Snippet, document, vector
 The user's active browser view of a `Repository` at a `Revision`, including active layout, filters, selected node or file, and open panels.
 _Avoid_: Session, dashboard, project view
 
+**Bloom**:
+The view that draws a `Repository` as flowers instead of nodes and lines (ADR 0013). It opens as one flower, or as a garden when more than 420 connected files would share one.
+_Avoid_: Flower mode, visualization, theme
+
+**Garden**:
+A place in `Bloom` with several flowers, usually one for each folder. Going inside a flower shows its files, or another garden when it is still too large.
+_Avoid_: Overview, map, field
+
+**Petal**:
+A file with at least one `Import` in or out, drawn in `Bloom`. Its length stands for lines of code.
+_Avoid_: Node, leaf, segment
+
+**Seed**:
+A file without any `Import` in or out, drawn in the middle of its flower in `Bloom`.
+_Avoid_: Orphan, isolated node, dot
+
 
 ### Ask
 
