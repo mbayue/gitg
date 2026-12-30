@@ -209,8 +209,17 @@ test('an import in the code is a link to its file, and so is the petal beside it
   const least = isMobile ? { width: 36, height: 24 } : { width: 26, height: 22 };
   expect(box?.width).toBeGreaterThanOrEqual(least.width);
   expect(box?.height).toBeGreaterThanOrEqual(least.height);
-  await petal.click({ position: { x: 1, y: 1 } });
+  const corner = { x: 1, y: 1 };
+  if (isMobile) await petal.tap({ position: corner });
+  else await petal.click({ position: corner });
   await expect(title(page)).toHaveText('Button.tsx');
+
+  if (isMobile) {
+    await page.goBack();
+    await expect(title(page)).toHaveText('App.tsx');
+    await petal.tap({ position: { x: 33, y: 21 } });
+    await expect(title(page)).toHaveText('Button.tsx');
+  }
 });
 
 test('code and flower point at each other', async ({ page, request, isMobile }) => {
