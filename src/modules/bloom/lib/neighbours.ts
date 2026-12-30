@@ -16,6 +16,7 @@ export interface Neighbour {
  * all of its files. A file is found in the nearest garden both places share.
  */
 export function neighboursOf(bloom: Bloom, place: Place, file: number | null): Neighbour[] {
+  if (place.parent === null) return [];
   const inside = new Set(place.files);
   const found = new Map<GardenFlower, { garden: Place; incoming: number; outgoing: number }>();
   const see = (other: number, direction: 'incoming' | 'outgoing'): void => {
@@ -37,6 +38,8 @@ export function neighboursOf(bloom: Bloom, place: Place, file: number | null): N
     .map(([flower, entry]) => ({ flower, ...entry }))
     .sort(
       (a, b) =>
-        b.incoming + b.outgoing - (a.incoming + a.outgoing) || a.flower.index - b.flower.index,
+        b.incoming + b.outgoing - (a.incoming + a.outgoing) ||
+        b.garden.trail.length - a.garden.trail.length ||
+        a.flower.index - b.flower.index,
     );
 }

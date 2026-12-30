@@ -1,4 +1,4 @@
-import { type BloomFiles, isConnected } from './files';
+import { type BloomFiles, byText, isConnected } from './files';
 import type { GardenFlower, Place } from './places';
 
 export const TAU = Math.PI * 2;
@@ -41,7 +41,9 @@ export interface Flower {
 
 interface Group {
   readonly depth: number;
-  readonly name: string;
+  readonly path: string;
+  /** Files directly in `path` (cannot be split further). */
+  readonly direct: boolean;
   readonly files: readonly number[];
   readonly settled: boolean;
 }
@@ -50,8 +52,17 @@ const OTHER_FOLDERS = 'other folders';
 
 /** Longer with every line, but slower and slower, so one huge file does not flatten the rest. */
 function lengthOf(lines: number): number {
-  const share = Math.log2(1 + lines / 25) / Math.log2(1 + FULL_LENGTH_LINES / 25);
+  const safe = Number.isFinite(lines) ? Math.max(0, lines) : 0;
+  const share = Math.log2(1 + safe / 25) / Math.log2(1 + FULL_LENGTH_LINES / 25);
   return 0.2 + 0.8 * Math.min(1, share) ** 1.25;
+}
+
+function maxNumber(values: Iterable<number>): number {
+  let highest = Number.NEGATIVE_INFINITY;
+  for (const value of values) {
+    if (value > highest) highest = value;
+  }
+  return highest;
 }
 
 /**
@@ -60,35 +71,37 @@ function lengthOf(lines: number): number {
  */
 function groupFiles(source: BloomFiles, files: readonly number[], base: string): Group[] {
   const prefix = base === '' ? '' : `${base}/`;
-  // Files directly in a folder end in `/*`: that group cannot be split further.
-  const segment = (file: number, depth: number): string => {
+  const bucketOf = (file: number, depth: number): { path: string; direct: boolean } => {
     const path = source.files[file]?.path ?? '';
     const parts = (path.startsWith(prefix) ? path.slice(prefix.length) : path).split('/');
-    if (parts.length > depth + 1) return parts.slice(0, depth + 1).join('/');
-    return parts.length > 1 ? `${parts.slice(0, -1).join('/')}/*` : '/*';
+    if (parts.length > depth + 1)
+      return { path: parts.slice(0, depth + 1).join('/'), direct: false };
+    return { path: parts.length > 1 ? parts.slice(0, -1).join('/') : '', direct: true };
   };
   const tooSmall = Math.max(3, files.length * 0.022);
-  let groups: Group[] = [{ depth: -1, name: '', files, settled: false }];
+  let groups: Group[] = [{ depth: -1, path: '', direct: false, files, settled: false }];
   for (let turn = 0; turn < 40; turn += 1) {
     const [largest] = groups
       .filter((g) => !g.settled && (g.depth < 0 || g.files.length > files.length * 0.2))
       .sort((a, b) => b.files.length - a.files.length);
     if (largest === undefined) break;
     if (largest.depth >= 0 && groups.filter((g) => g.files.length >= tooSmall).length > 10) break;
-    const split = new Map<string, number[]>();
+    const split = new Map<string, { path: string; direct: boolean; members: number[] }>();
     for (const file of largest.files) {
-      const name = segment(file, largest.depth + 1);
-      const list = split.get(name);
-      if (list === undefined) split.set(name, [file]);
-      else list.push(file);
+      const bucket = bucketOf(file, largest.depth + 1);
+      const key = `${bucket.direct ? '1' : '0'}:${bucket.path}`;
+      const existing = split.get(key);
+      if (existing === undefined) split.set(key, { ...bucket, members: [file] });
+      else existing.members.push(file);
     }
     groups = [
       ...groups.filter((g) => g !== largest),
-      ...[...split].map(([name, members]) => ({
+      ...[...split.values()].map(({ path, direct, members }) => ({
         depth: largest.depth + 1,
-        name,
+        path,
+        direct,
         files: members,
-        settled: name.endsWith('/*'),
+        settled: direct,
       })),
     ];
   }
@@ -97,17 +110,20 @@ function groupFiles(source: BloomFiles, files: readonly number[], base: string):
     groups = groups.filter((g) => g.files.length >= tooSmall);
     groups.push({
       depth: 0,
-      name: OTHER_FOLDERS,
+      path: OTHER_FOLDERS,
+      direct: false,
       files: small.flatMap((g) => g.files),
       settled: true,
     });
   }
-  return groups.sort((a, b) => (a.name < b.name ? -1 : 1));
+  return groups.sort(
+    (a, b) => byText(a.path, b.path) || (a.direct === b.direct ? 0 : a.direct ? 1 : -1),
+  );
 }
 
-function groupName(name: string): string {
-  if (name === '/*') return 'files here';
-  return name.replace(/\/\*$/, ', top level');
+function groupName(group: Pick<Group, 'path' | 'direct'>): string {
+  if (!group.direct) return group.path;
+  return group.path === '' ? 'files here' : `${group.path}, top level`;
 }
 
 /** Long petals in the middle of a group, short ones at its edges, like a leaf. */
@@ -132,7 +148,7 @@ export function growFlower(
   const lengths = new Map(files.map((file) => [file, lengthOf(source.files[file]?.lines ?? 0)]));
   if (place.species >= 0 && files.length > 0) {
     // Garden flowers grow to the same size, whatever their longest file is.
-    const stretch = Math.max(1, 0.92 / Math.max(...lengths.values()));
+    const stretch = Math.max(1, 0.92 / maxNumber(lengths.values()));
     for (const [file, length] of lengths) {
       lengths.set(file, Math.min(1, Math.max(0.26, length * stretch)));
     }
@@ -164,10 +180,10 @@ export function growFlower(
       });
     });
     petalGroups.push({
-      name: groupName(group.name),
+      name: groupName(group),
       count: group.files.length,
       middle: (at + group.files.length / 2) * step,
-      longest: Math.max(...group.files.map(lengthFor)),
+      longest: maxNumber(group.files.map(lengthFor)),
     });
     at += group.files.length + gap;
   });

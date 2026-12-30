@@ -19,7 +19,7 @@ export const PETAL_COLORS = [
   ['#123a9e', '#4f8df5'],
 ] as const;
 
-/** In a garden every flower is a species: three colours that sit well together. */
+/** In a garden every flower is a species: a small harmony of petal colours. */
 const SPECIES = [
   [0, 3, 7],
   [5, 1, 10],
@@ -31,11 +31,14 @@ const SPECIES = [
   [9, 6, 11],
 ] as const;
 
+const ROOT_PALETTE_SIZE = 9;
+
 /** Which of `PETAL_COLORS` a group of petals wears. */
 export function colorIndex(species: number, group: number): number {
-  // A whole repository in one flower uses the first nine, one for each folder.
-  if (species < 0) return group % 9;
-  return SPECIES[species % SPECIES.length]?.[group % 3] ?? 0;
+  // A whole repository in one flower cycles across ROOT_PALETTE_SIZE colours, one per folder.
+  if (species < 0) return group % ROOT_PALETTE_SIZE;
+  const harmony = SPECIES[species % SPECIES.length];
+  return harmony?.[group % harmony.length] ?? 0;
 }
 
 const swatch = (index: number, dark: boolean): string =>

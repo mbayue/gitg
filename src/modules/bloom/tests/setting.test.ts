@@ -28,4 +28,54 @@ describe('the hidden Bloom setting', () => {
     expect(takeBloomSetting('https://gitg.xyz/?bloom=maybe')).toBe('/');
     expect(isBloomOn()).toBe(false);
   });
+
+  it('collapses protocol-relative paths and ignores malformed URLs', () => {
+    expect(takeBloomSetting('https://gitg.xyz//evil.com?bloom=on')).toBe('/evil.com');
+    expect(isBloomOn()).toBe(true);
+    expect(takeBloomSetting('not a url')).toBeNull();
+  });
+
+  it('persists to localStorage when available and survives a throwing storage backend', () => {
+    const store = new Map<string, string>();
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    try {
+      setBloom(true);
+      expect(store.get('gitg-bloom')).toBe('on');
+      setBloom(false);
+      expect(store.has('gitg-bloom')).toBe(false);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: () => {
+          throw new Error('blocked');
+        },
+        setItem: () => {
+          throw new Error('blocked');
+        },
+        removeItem: () => {
+          throw new Error('blocked');
+        },
+      },
+    });
+    try {
+      setBloom(true);
+      expect(isBloomOn()).toBe(true);
+    } finally {
+      if (original) Object.defineProperty(globalThis, 'localStorage', original);
+      else delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  });
 });

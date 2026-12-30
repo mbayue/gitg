@@ -33,15 +33,21 @@ export class LabelBoard {
     this.ctx.font = `${style.weight} ${style.size}px ${FAMILY}`;
   }
 
-  /** Shortens a name from its end until it fits. */
+  /** Shortens a name from its end until it fits (code-point safe, binary search). */
   fit(text: string, width: number, style: LabelStyle): string {
     this.#setFont(style);
     if (this.ctx.measureText(text).width <= width) return text;
-    let short = text;
-    while (short.length > 4 && this.ctx.measureText(`${short}…`).width > width) {
-      short = short.slice(0, -1);
+    const chars = [...text];
+    if (chars.length <= 4) return text;
+    let low = 4;
+    let high = chars.length - 1;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      const candidate = `${chars.slice(0, mid).join('')}…`;
+      if (this.ctx.measureText(candidate).width <= width) low = mid;
+      else high = mid - 1;
     }
-    return `${short}…`;
+    return `${chars.slice(0, low).join('')}…`;
   }
 
   write(text: string, x: number, y: number, style: LabelStyle, side: LabelSide = 'middle'): void {

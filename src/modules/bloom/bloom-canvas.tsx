@@ -81,6 +81,7 @@ export function BloomCanvas({
       motion.removeEventListener('change', onMotion);
       document.fonts.removeEventListener('loadingdone', onFonts);
       stage.destroy();
+      delete (canvas as HTMLCanvasElement & { __gitgBloom?: Stage }).__gitgBloom;
       stageRef.current = null;
     };
   }, [bloom]);
@@ -106,7 +107,6 @@ export function BloomCanvas({
         },
       });
     };
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(canvas);
     observer.observe(area);
@@ -124,7 +124,15 @@ export function BloomCanvas({
     stageRef.current?.show({ place, file, found });
   }, [bloom, place, file, found]);
 
-  const pointOf = (event: { clientX: number; clientY: number }): Point => {
+  const pointOf = (event: {
+    target: EventTarget | null;
+    clientX: number;
+    clientY: number;
+    nativeEvent: { offsetX: number; offsetY: number };
+  }): Point => {
+    if (event.target === canvasRef.current) {
+      return { x: event.nativeEvent.offsetX, y: event.nativeEvent.offsetY };
+    }
     const box = canvasRef.current?.getBoundingClientRect();
     return { x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) };
   };
@@ -137,7 +145,7 @@ export function BloomCanvas({
         aria-label={label}
         data-bloom-place={place.trail.join('.')}
         data-bloom-flowers={place.garden?.flowers.length ?? 1}
-        className="absolute inset-0 size-full"
+        className="bloom-canvas absolute inset-0 size-full"
         onPointerMove={(event) => {
           // A finger has no hover: a tap would leave the lens stuck where it was.
           if (event.pointerType !== 'touch') stageRef.current?.setPointer(pointOf(event));

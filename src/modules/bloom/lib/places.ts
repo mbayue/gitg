@@ -1,4 +1,4 @@
-import { type BloomFiles, type Folder, isConnected } from './files';
+import { type BloomFiles, byText, type Folder, isConnected } from './files';
 
 /** A place with more connected files than this opens as a garden instead of one flower. */
 export const MAX_PETALS = 420;
@@ -17,9 +17,10 @@ export interface GardenFlower {
   readonly name: string;
   /** Full name: the folder path, or what the flower gathers. */
   readonly title: string;
+  /** Folder path prefix stripped when grouping petals inside this flower. */
   readonly base: string;
-  /** The one folder this flower stands for; absent when it gathers several or a part. */
-  readonly folder: Folder | null;
+  /** The folder path this flower stands for; absent when it gathers several or a part. */
+  readonly folderPath: string | null;
   readonly files: readonly number[];
   readonly petals: number;
   /** Picks the flower's shape and colours. */
@@ -48,8 +49,10 @@ export interface Place {
   readonly parent: Place | null;
   readonly name: string;
   readonly title: string;
+  /** Folder path prefix stripped when grouping petals inside this place. */
   readonly base: string;
-  readonly folder: Folder | null;
+  /** The folder path this place stands for, or `null` when it gathers several or a part. */
+  readonly folderPath: string | null;
   readonly files: readonly number[];
   readonly petals: number;
   /** -1 for the whole `Repository`. */
@@ -72,6 +75,9 @@ interface Piece {
   readonly own: boolean;
   readonly size: number;
 }
+
+/** Internal folder tree backing each `GardenFlower`, kept off the public module boundary. */
+const folderOfFlower = new WeakMap<GardenFlower, Folder>();
 
 export const countPetals = (source: BloomFiles, files: readonly number[]): number =>
   files.reduce((sum, file) => sum + (isConnected(source, file) ? 1 : 0), 0);
@@ -134,8 +140,11 @@ function partsByFolder(source: BloomFiles, folder: Folder): Part[] {
   const kin = new Map<string, Piece[]>();
   for (const piece of rest) {
     const segment = piece.folder.path.split('/')[depth] ?? '';
-    kin.set(segment, [...(kin.get(segment) ?? []), piece]);
+    const bucket = kin.get(segment);
+    if (bucket === undefined) kin.set(segment, [piece]);
+    else bucket.push(piece);
   }
+  const merged = new Set<Piece>();
   for (const [segment, members] of kin) {
     if (segment === '' || members.length < 3) continue;
     if (members.reduce((sum, piece) => sum + piece.size, 0) <= total * 0.012) continue;
@@ -146,8 +155,9 @@ function partsByFolder(source: BloomFiles, folder: Folder): Part[] {
       files: members.flatMap(filesOf),
       named: 'words',
     });
-    rest = rest.filter((piece) => !members.includes(piece));
+    for (const member of members) merged.add(member);
   }
+  if (merged.size > 0) rest = rest.filter((piece) => !merged.has(piece));
   if (rest.length > 0) {
     parts.push({
       title:
@@ -174,9 +184,10 @@ function partsByName(source: BloomFiles, files: readonly number[], base: string)
     const stem = first.replace(/(?!^)\..*$/, '');
     return stem.slice(0, 12).replace(/[-_.]+$/, '') || first;
   };
-  const sorted = [...files].sort((a, b) => (inner(a) < inner(b) ? -1 : 1));
-  const beds = Math.ceil(countPetals(source, files) / PETALS_PER_RANGE);
-  const perBed = countPetals(source, files) / beds;
+  const sorted = [...files].sort((a, b) => byText(inner(a), inner(b)) || a - b);
+  const totalPetals = countPetals(source, files);
+  const beds = Math.ceil(totalPetals / PETALS_PER_RANGE);
+  const perBed = totalPetals / beds;
   const ranges: number[][] = [[]];
   let petals = 0;
   for (const file of sorted) {
@@ -213,45 +224,54 @@ function shortName(part: Part): string {
   return segments.slice(-2).join('/');
 }
 
-function tiesOf(source: BloomFiles, files: readonly number[], flowerOf: Int16Array): Tie[] {
+function tiesOf(
+  source: BloomFiles,
+  files: readonly number[],
+  flowerOf: Int16Array,
+  flowerCount: number,
+): Tie[] {
+  const stride = Math.max(1, flowerCount);
   const counts = new Map<number, number>();
   for (const file of files) {
     const here = flowerOf[file] ?? -1;
     for (const target of source.imports[file] ?? []) {
       const there = flowerOf[target] ?? -1;
       if (there < 0 || there === here) continue;
-      const key = Math.min(here, there) * 1000 + Math.max(here, there);
+      const key = Math.min(here, there) * stride + Math.max(here, there);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
   return [...counts]
-    .map(([key, count]) => ({ from: Math.floor(key / 1000), to: key % 1000, count }))
+    .map(([key, count]) => ({ from: Math.floor(key / stride), to: key % stride, count }))
     .sort((a, b) => b.count - a.count || a.from - b.from || a.to - b.to);
 }
 
-function growGarden(source: BloomFiles, place: Omit<Place, 'garden'>): Garden | null {
+function growGarden(
+  source: BloomFiles,
+  place: Omit<Place, 'garden'>,
+  folder: Folder | null,
+): Garden | null {
   if (place.petals <= MAX_PETALS) return null;
-  let parts =
-    place.folder !== null && place.folder.folders.length > 0
-      ? partsByFolder(source, place.folder)
-      : [];
+  let parts = folder !== null && folder.folders.length > 0 ? partsByFolder(source, folder) : [];
   // One flower would only lead to the same files again.
   if (parts.length < 2) parts = partsByName(source, place.files, place.base);
   const flowerOf = new Int16Array(source.files.length).fill(-1);
   const flowers = parts.map((part, index): GardenFlower => {
     for (const file of part.files) flowerOf[file] = index;
-    return {
+    const flower: GardenFlower = {
       index,
       name: shortName(part),
       title: part.title,
       base: part.base,
-      folder: part.folder,
+      folderPath: part.folder?.path ?? null,
       files: part.files,
       petals: countPetals(source, part.files),
       species: Math.max(0, place.species) + index,
     };
+    if (part.folder !== null) folderOfFlower.set(flower, part.folder);
+    return flower;
   });
-  return { flowers, flowerOf, ties: tiesOf(source, place.files, flowerOf) };
+  return { flowers, flowerOf, ties: tiesOf(source, place.files, flowerOf, flowers.length) };
 }
 
 export function wholeRepository(source: BloomFiles, name: string): Place {
@@ -261,12 +281,12 @@ export function wholeRepository(source: BloomFiles, name: string): Place {
     name,
     title: name,
     base: '',
-    folder: source.top,
+    folderPath: source.top.path,
     files: source.top.all,
     petals: source.top.petals,
     species: -1,
   };
-  return { ...place, garden: growGarden(source, place) };
+  return { ...place, garden: growGarden(source, place, source.top) };
 }
 
 export function insideFlower(source: BloomFiles, parent: Place, flower: GardenFlower): Place {
@@ -276,10 +296,10 @@ export function insideFlower(source: BloomFiles, parent: Place, flower: GardenFl
     name: flower.name,
     title: flower.title,
     base: flower.base,
-    folder: flower.folder,
+    folderPath: flower.folderPath,
     files: flower.files,
     petals: flower.petals,
     species: flower.species,
   };
-  return { ...place, garden: growGarden(source, place) };
+  return { ...place, garden: growGarden(source, place, folderOfFlower.get(flower) ?? null) };
 }

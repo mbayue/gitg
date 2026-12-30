@@ -157,7 +157,7 @@ export function importCurve(flower: Flower, view: FlowerView, from: Petal, to: P
   ];
 }
 
-export function traceCurve(ctx: CanvasRenderingContext2D, curve: Curve): void {
+export function traceCurve(ctx: CanvasPath, curve: Curve): void {
   ctx.moveTo(curve[0], curve[1]);
   ctx.bezierCurveTo(curve[2], curve[3], curve[4], curve[5], curve[6], curve[7]);
 }
@@ -172,6 +172,9 @@ export function pointOnCurve(curve: Curve, share: number): { x: number; y: numbe
   return { x: at(0), y: at(1) };
 }
 
+/** Caps background import curves drawn per frame so dense graphs stay responsive. */
+const MAX_DRAWN_IMPORTS = 4_000;
+
 /** Every import of the flower, faint, in the colour of the group it starts from. */
 export function drawImports(
   ctx: CanvasRenderingContext2D,
@@ -185,13 +188,15 @@ export function drawImports(
   ctx.lineWidth = Math.max(0.5, view.radius * 0.0022);
   ctx.globalAlpha = alpha;
   const paths = flower.groups.map(() => new Path2D());
+  let drawn = 0;
   for (const petal of flower.petals) {
+    if (drawn >= MAX_DRAWN_IMPORTS) break;
     const path = paths[petal.group];
     if (path === undefined) continue;
     for (const target of petal.imports) {
-      const curve = importCurve(flower, view, petal, target);
-      path.moveTo(curve[0], curve[1]);
-      path.bezierCurveTo(curve[2], curve[3], curve[4], curve[5], curve[6], curve[7]);
+      if (drawn >= MAX_DRAWN_IMPORTS) break;
+      traceCurve(path, importCurve(flower, view, petal, target));
+      drawn += 1;
     }
   }
   paths.forEach((path, group) => {

@@ -28,8 +28,17 @@ const MAX_NUDGES = 420;
  */
 export function arrangeGarden(garden: Garden, area: Area, labelHeight: number): readonly Spot[] {
   const { flowers } = garden;
+  if (flowers.length === 0) return [];
+  if (area.width <= 0 || area.height <= 0) {
+    return flowers.map(() => ({
+      x: area.x + Math.max(0, area.width) / 2,
+      y: area.y + Math.max(0, area.height) / 2,
+      radius: 0,
+    }));
+  }
   const weights = flowers.map((f) => (f.petals + f.files.length * 0.25 + 6) ** 0.36);
   const covered = weights.reduce((sum, weight) => sum + Math.PI * weight * weight, 0);
+  if (covered <= 0) return [];
   let scale = Math.sqrt((area.width * area.height * 0.66) / covered);
   for (let round = 1; ; round += 1, scale *= 0.94) {
     const { spots, overlap } = nudge(weights, scale, area, labelHeight);
@@ -57,8 +66,12 @@ function nudge(
   let overlap = 0;
   for (let turn = 0; turn < MAX_NUDGES; turn += 1) {
     overlap = 0;
-    spots.forEach((a, index) => {
-      for (const b of spots.slice(index + 1)) {
+    for (let i = 0; i < count; i += 1) {
+      const a = spots[i];
+      if (a === undefined) continue;
+      for (let j = i + 1; j < count; j += 1) {
+        const b = spots[j];
+        if (b === undefined) continue;
         const dx = b.x - a.x || 0.1;
         const dy = b.y - a.y || 0.1;
         const distance = Math.hypot(dx, dy);
@@ -67,20 +80,24 @@ function nudge(
         if (missing <= 0) continue;
         overlap = Math.max(overlap, missing);
         const push = (missing / distance) * 0.7;
-        const share = b.radius / (a.radius + b.radius);
+        const totalRadius = a.radius + b.radius;
+        const share = totalRadius > 0 ? b.radius / totalRadius : 0.5;
         a.x -= dx * push * share;
         a.y -= dy * push * share;
         b.x += dx * push * (1 - share);
         b.y += dy * push * (1 - share);
       }
-    });
+    }
     for (const spot of spots) {
-      spot.x = clamp(spot.x, area.x + spot.radius, area.x + area.width - spot.radius);
-      spot.y = clamp(
-        spot.y,
-        area.y + spot.radius,
-        area.y + area.height - spot.radius - labelHeight,
-      );
+      const minX = area.x + spot.radius;
+      const maxX = area.x + area.width - spot.radius;
+      spot.x = minX <= maxX ? clamp(spot.x, minX, maxX) : area.x + area.width / 2;
+      const minY = area.y + spot.radius;
+      const maxY = area.y + area.height - spot.radius - labelHeight;
+      spot.y =
+        minY <= maxY
+          ? clamp(spot.y, minY, maxY)
+          : area.y + Math.max(0, area.height - labelHeight) / 2;
     }
     if (overlap < 1) break;
   }

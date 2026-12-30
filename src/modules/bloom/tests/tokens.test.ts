@@ -5,9 +5,12 @@ const css = await Bun.file(new URL('../../../styles/tokens.css', import.meta.url
 /** The `--bloom-*` tokens of one theme block. */
 function tokensOf(selector: string): Map<string, string> {
   const start = css.indexOf(`${selector} {`);
-  const block = css.slice(start, css.indexOf('\n}', start));
+  if (start === -1) throw new Error(`Missing token block for ${selector}`);
+  const end = css.indexOf('\n}', start);
+  if (end === -1) throw new Error(`Unterminated token block for ${selector}`);
+  const block = css.slice(start, end);
   return new Map(
-    [...block.matchAll(/--bloom-([a-z-]+): (#[0-9a-f]{6});/g)].map((match) => [
+    [...block.matchAll(/--bloom-([a-z-]+): (#[0-9a-f]{6});/gi)].map((match) => [
       match[1] ?? '',
       match[2] ?? '',
     ]),

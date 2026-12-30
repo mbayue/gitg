@@ -1,5 +1,11 @@
 import type { ParsedGraph } from '@/modules/graph';
-import { type BloomFile, type BloomFiles, isConnected, readFiles } from './files';
+import {
+  type BloomFile,
+  type BloomFiles,
+  type FolderSummary,
+  isConnected,
+  readFiles,
+} from './files';
 import { type Flower, growFlower } from './flower';
 import { type GardenFlower, insideFlower, type Place, wholeRepository } from './places';
 
@@ -10,6 +16,7 @@ import { type GardenFlower, insideFlower, type Place, wholeRepository } from './
  */
 export interface Bloom {
   readonly files: readonly BloomFile[];
+  readonly folders: readonly FolderSummary[];
   /** File ids each file imports, and the ones that import it. */
   readonly imports: readonly (readonly number[])[];
   readonly importedBy: readonly (readonly number[])[];
@@ -56,6 +63,7 @@ export function growBloom(graph: ParsedGraph, name: string): Bloom {
 
   return {
     files: source.files,
+    folders: source.folders,
     imports: source.imports,
     importedBy: source.importedBy,
     root,
@@ -79,10 +87,13 @@ export function growBloom(graph: ParsedGraph, name: string): Bloom {
     },
     placeOfFile: (file) => placeOfAll([file]),
     placeOfFolder: (path) => {
-      const prefix = `${path}/`;
-      const files = source.files.flatMap((file, index) =>
-        file.path.startsWith(prefix) ? [index] : [],
-      );
+      const normalized = path.replace(/\/+$/, '');
+      if (normalized === '') return root;
+      const prefix = `${normalized}/`;
+      const files: number[] = [];
+      for (let index = 0; index < source.files.length; index += 1) {
+        if (source.files[index]?.path.startsWith(prefix)) files.push(index);
+      }
       return files.length === 0 ? root : placeOfAll(files);
     },
   };

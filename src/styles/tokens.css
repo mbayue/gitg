@@ -269,7 +269,7 @@
      page or navigate history. Every other page keeps the browser's overscroll
      and swipe gestures; the workspace panels use `overscroll-contain`. */
   @media (pointer: fine) {
-    html:has(.wb-shell) {
+    html:has(.wb-shell, .bloom) {
       overscroll-behavior: none;
     }
   }

@@ -34,6 +34,11 @@ export interface Scene {
 
 /** A name cut shorter than this says too little to show. */
 const SHORTEST_NAME = 110;
+/** Space reserved on desktop for the column of neighbouring flowers and their labels. */
+const DOOR_COLUMN_WIDTH = 112;
+const NUMBER_FORMAT = new Intl.NumberFormat();
+
+type PetalLight = 'focus' | 'near' | 'dim';
 /** The canvas covers more than the free area, so stems and labels can run past it. */
 export interface StageSize {
   readonly width: number;
@@ -115,8 +120,15 @@ export class Stage {
   readonly #ctx: CanvasRenderingContext2D;
   readonly #fills: readonly CanvasGradient[];
   readonly #pictures = new Map<GardenFlower, Picture>();
+  readonly #doorPictures = new Map<GardenFlower, Picture>();
   readonly #spots = new WeakMap<Place, { key: string; spots: readonly Spot[] }>();
   readonly #frameTimes: number[] = [];
+  #litCache: {
+    readonly place: Place;
+    readonly found: ReadonlySet<number> | null;
+    readonly lit: ReadonlySet<number> | null;
+  } | null = null;
+  #destroyed = false;
   #frames = 0;
   #scene: Scene | null = null;
   #size: StageSize | null = null;
@@ -146,41 +158,64 @@ export class Stage {
   }
 
   destroy(): void {
+    this.#destroyed = true;
     cancelAnimationFrame(this.#request);
     this.#request = 0;
+    for (const picture of this.#pictures.values()) {
+      picture.canvas.width = 0;
+      picture.canvas.height = 0;
+    }
+    for (const picture of this.#doorPictures.values()) {
+      picture.canvas.width = 0;
+      picture.canvas.height = 0;
+    }
+    if (this.#open?.seeds != null) {
+      this.#open.seeds.canvas.width = 0;
+      this.#open.seeds.canvas.height = 0;
+    }
     this.#pictures.clear();
+    this.#doorPictures.clear();
+    this.#lift.clear();
+    this.#open = null;
+    this.#travel = null;
+    this.#litCache = null;
   }
 
   /** Draws again soon. Animated scenes keep themselves going. */
   refresh(): void {
-    if (this.#request !== 0) return;
+    if (this.#destroyed || this.#request !== 0) return;
     this.#request = requestAnimationFrame((time) => {
       this.#request = 0;
-      this.#frame(time);
+      if (!this.#destroyed) this.#frame(time);
     });
   }
 
   resize(size: StageSize): void {
+    if (this.#destroyed) return;
     this.#size = size;
-    this.canvas.width = Math.round(size.width * size.ratio);
-    this.canvas.height = Math.round(size.height * size.ratio);
+    this.canvas.width = Math.max(0, Math.round(size.width * size.ratio));
+    this.canvas.height = Math.max(0, Math.round(size.height * size.ratio));
+    if (this.#travel?.back) this.#open = null;
     this.#travel = null;
     if (this.#open !== null) this.#open.circle = null;
     this.refresh();
   }
 
   setTheme(theme: BloomTheme): void {
+    if (this.#destroyed) return;
     this.#theme = theme;
     this.refresh();
   }
 
   /** Reduced motion: every change lands at once, and nothing moves while it is on. */
   setStill(still: boolean): void {
+    if (this.#destroyed) return;
     this.#still = still;
     this.refresh();
   }
 
   show(scene: Scene): void {
+    if (this.#destroyed) return;
     const before = this.#scene;
     this.#scene = scene;
     if (before?.place !== scene.place) this.#go(before?.place ?? null, scene.place);
@@ -190,6 +225,7 @@ export class Stage {
   }
 
   setPointer(point: Point | null): void {
+    if (this.#destroyed) return;
     this.#pointer = point;
     this.refresh();
   }
@@ -222,11 +258,11 @@ export class Stage {
     readonly petals: readonly (Point & { readonly file: number })[];
   } {
     const open = this.#open;
+    const view = open?.circle == null ? null : this.#viewOf(open, 1);
     const petals =
-      open?.circle == null
+      open === null || view === null
         ? []
         : open.flower.petals.map((petal) => {
-            const view = this.#viewOf(open, 1);
             const { angle } = seenAngle(view, petal.angle);
             const reach = view.radius * (HEART + 0.6 * petal.length * 0.6);
             return {
@@ -326,7 +362,7 @@ export class Stage {
       };
     }
     // Neighbouring flowers stand at the right edge.
-    const side = place.parent === null ? 6 : 112;
+    const side = place.parent === null ? 6 : DOOR_COLUMN_WIDTH;
     const width = area.width - side;
     return {
       x: area.x + width / 2,
@@ -413,14 +449,20 @@ export class Stage {
       if (garden == null) return true;
       return garden.flowers.every((flower) => this.#pictures.has(flower));
     }
-    return performance.now() - open.bornAt > 1300;
+    return this.#still || performance.now() - open.bornAt > 1300;
+  }
+
+  #ease(elapsed: number, ms: number): number {
+    return this.#still ? 1 : 1 - Math.exp(-elapsed / ms);
   }
 
   #frame(time: number): void {
     const size = this.#size;
     const theme = this.#theme;
     const scene = this.#scene;
-    if (size === null || theme === null || scene === null || size.width === 0) return;
+    if (size === null || theme === null || scene === null || size.width <= 0 || size.height <= 0) {
+      return;
+    }
     const startedAt = performance.now();
     const elapsed = clamp(time - this.#lastFrameAt, 0, 60);
     this.#lastFrameAt = time;
@@ -570,7 +612,13 @@ export class Stage {
     const { garden } = place;
     const found = this.#scene?.found ?? null;
     if (garden === null || found === null) return null;
-    return new Set([...found].map((file) => garden.flowerOf[file] ?? -1));
+    if (this.#litCache?.place === place && this.#litCache.found === found) {
+      return this.#litCache.lit;
+    }
+    const lit = new Set<number>();
+    for (const file of found) lit.add(garden.flowerOf[file] ?? -1);
+    this.#litCache = { place, found, lit };
+    return lit;
   }
 
   #drawTies(
@@ -622,15 +670,17 @@ export class Stage {
     radius: number,
     theme: BloomTheme,
     mayDraw: boolean,
+    cache: Map<GardenFlower, Picture> = this.#pictures,
   ): HTMLCanvasElement | null {
     const ratio = this.#size?.ratio ?? 1;
     // Rounded, so a small change of size reuses the picture.
     const key = [theme.dark, Math.round((radius * ratio) / 12)].join();
-    const known = this.#pictures.get(flower);
+    const known = cache.get(flower);
     if (known?.key === key) return known.canvas;
     if (!mayDraw) return known?.canvas ?? null;
-    const canvas = document.createElement('canvas');
     const side = Math.ceil(radius * PICTURE_MARGIN * 2 * ratio);
+    if (side <= 0) return null;
+    const canvas = document.createElement('canvas');
     canvas.width = side;
     canvas.height = side;
     const ctx = canvas.getContext('2d');
@@ -657,7 +707,7 @@ export class Stage {
     }
     drawSeeds(ctx, drawn, view, theme, 1);
     drawPetals(ctx, drawn, view, petalFills(ctx), ratio);
-    this.#pictures.set(flower, { canvas, key });
+    cache.set(flower, { canvas, key });
     return canvas;
   }
 
@@ -666,8 +716,9 @@ export class Stage {
     const { radius } = open.circle ?? this.#circleFor(open.place);
     const key = [theme.dark, Math.round((radius * ratio) / 12)].join();
     if (open.seeds?.key === key) return open.seeds.canvas;
-    const canvas = document.createElement('canvas');
     const side = Math.ceil(radius * SEED_REACH * 2 * ratio);
+    if (side <= 0) return null;
+    const canvas = document.createElement('canvas');
     canvas.width = side;
     canvas.height = side;
     const ctx = canvas.getContext('2d');
@@ -703,7 +754,7 @@ export class Stage {
     if (hovered !== null && over !== undefined) {
       const files = hovered.files.length;
       board.write(
-        `${hovered.title}, ${files.toLocaleString('en')} ${files === 1 ? 'file' : 'files'}`,
+        `${hovered.title}, ${NUMBER_FORMAT.format(files)} ${files === 1 ? 'file' : 'files'}`,
         over.x,
         over.y + over.radius + 14,
         { size: 16, weight: 700, pill: true, always: true },
@@ -758,17 +809,17 @@ export class Stage {
       drawStem(ctx, theme, size.height, { ...open.circle, bend: 1, alpha: 1, lean: 0 });
     }
     const view = this.#viewOf(open, 1);
+    const light = this.#lightOf(open, focus);
     this.#drawDoorLines(open, view, focus, theme, scene.file);
-    this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now });
-    this.#labelOpen(open, scene, focus, theme, now, door);
+    this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now, light });
+    this.#labelOpen(open, scene, focus, theme, now, door, light);
   }
 
   /** Turns the open file towards its panel, and spreads the petals under the pointer. */
   #aim(open: OpenFlower, focus: Petal | null, elapsed: number): void {
-    const ease = (ms: number): number => (this.#still ? 1 : 1 - Math.exp(-elapsed / ms));
     if (focus !== null) {
       const facing = this.#size?.compact === true ? Math.PI / 2 : Math.PI;
-      open.turn += wrapAngle(facing - focus.angle - open.turn) * ease(320);
+      open.turn += wrapAngle(facing - focus.angle - open.turn) * this.#ease(elapsed, 320);
     }
     const pointed = this.#pointer === null ? null : this.#angleAt(this.#pointer);
     let wanted = 0;
@@ -776,16 +827,17 @@ export class Stage {
       open.lensAngle = pointed;
       wanted = FULL_LENS;
     } else if (focus !== null) {
-      open.lensAngle += wrapAngle(focus.angle + open.turn - open.lensAngle) * ease(140);
+      open.lensAngle +=
+        wrapAngle(focus.angle + open.turn - open.lensAngle) * this.#ease(elapsed, 140);
       wanted = FULL_LENS;
     }
     // A few petals are wide enough already.
     wanted *= Math.min(1, open.flower.petals.length / 90);
-    open.lens += (wanted - open.lens) * ease(130);
+    open.lens += (wanted - open.lens) * this.#ease(elapsed, 130);
   }
 
-  /** 2 for the file itself, 1 for what it is tied to or what was found, 0 for the rest. */
-  #lightOf(open: OpenFlower, focus: Petal | null): ((petal: Petal) => number) | null {
+  /** Highlights the open file, its connected/found petals, or dims the rest. */
+  #lightOf(open: OpenFlower, focus: Petal | null): ((petal: Petal) => PetalLight) | null {
     const scene = this.#scene;
     if (scene === null) return null;
     if (scene.file !== null) {
@@ -793,11 +845,11 @@ export class Stage {
         ...(this.bloom.imports[scene.file] ?? []),
         ...(this.bloom.importedBy[scene.file] ?? []),
       ]);
-      return (petal) => (petal === focus ? 2 : near.has(petal.file) ? 1 : 0);
+      return (petal) => (petal === focus ? 'focus' : near.has(petal.file) ? 'near' : 'dim');
     }
     const { found } = scene;
     if (found === null || !open.flower.petals.some((petal) => found.has(petal.file))) return null;
-    return (petal) => (found.has(petal.file) ? 1 : 0);
+    return (petal) => (found.has(petal.file) ? 'near' : 'dim');
   }
 
   #drawPetalsOf(
@@ -806,18 +858,21 @@ export class Stage {
     alpha: number,
     circle: Circle,
     elapsed: number,
-    detail?: { readonly focus: Petal | null; readonly now: number },
+    detail?: {
+      readonly focus: Petal | null;
+      readonly now: number;
+      readonly light: ((petal: Petal) => PetalLight) | null;
+    },
   ): void {
     const ctx = this.#ctx;
     const { flower } = open;
     const now = detail?.now ?? performance.now();
     const age = now - open.bornAt;
-    const light = detail === undefined ? null : this.#lightOf(open, detail.focus);
-    const ease = (ms: number): number => (this.#still ? 1 : 1 - Math.exp(-elapsed / ms));
+    const light = detail?.light ?? null;
     for (const petal of flower.petals) {
-      const level = light === null ? 1 : light(petal);
-      let openness = level === 2 ? 1.12 : level === 1 ? 1 : 0.42;
-      let shown = level > 0 ? 1 : 0.3;
+      const level = light === null ? 'near' : light(petal);
+      let openness = level === 'focus' ? 1.12 : level === 'near' ? 1 : 0.42;
+      let shown = level === 'dim' ? 0.3 : 1;
       if (petal === this.#hovered) {
         openness = Math.max(openness, 0.7) * 1.12;
         shown = 1;
@@ -827,8 +882,8 @@ export class Stage {
       const isOpen = open.openness[petal.index] ?? 0;
       const isShown = open.alpha[petal.index] ?? 1;
       open.openness[petal.index] =
-        isOpen + (openness * grown - isOpen) * ease(grown < 1 ? 90 : 150);
-      open.alpha[petal.index] = isShown + (shown - isShown) * ease(130);
+        isOpen + (openness * grown - isOpen) * this.#ease(elapsed, grown < 1 ? 90 : 150);
+      open.alpha[petal.index] = isShown + (shown - isShown) * this.#ease(elapsed, 130);
     }
 
     const view = this.#viewOf(open, alpha, circle);
@@ -917,7 +972,7 @@ export class Stage {
     const size = this.#size;
     if (size === null) return;
     const { area } = size;
-    const most = Math.max(3, Math.floor((area.height - 100) / 112));
+    const most = Math.max(3, Math.floor((area.height - 100) / DOOR_COLUMN_WIDTH));
     const neighbours = this.#neighbours(open, file).slice(0, most);
     const gap = Math.min(118, (area.height - 60) / Math.max(1, neighbours.length));
     this.#doors = neighbours.map((neighbour, index) => ({
@@ -970,6 +1025,7 @@ export class Stage {
     theme: BloomTheme,
     now: number,
     hot: Neighbour | null,
+    light: ((petal: Petal) => PetalLight) | null,
   ): void {
     const size = this.#size;
     const circle = open.circle;
@@ -982,7 +1038,7 @@ export class Stage {
 
     this.#doors.forEach((door, index) => {
       const garden = door.neighbour.flower;
-      const picture = this.#pictureOf(garden, 60, theme, true);
+      const picture = this.#pictureOf(garden, 60, theme, true, this.#doorPictures);
       const radius = door.radius * (door.neighbour === hot ? 1.12 : 1);
       if (picture !== null) {
         const sway = this.#still ? 0 : Math.sin((now / 1000) * 0.9 + index) * 0.06;
@@ -990,16 +1046,21 @@ export class Stage {
       }
       const style: LabelStyle = { size: 13, weight: 600, always: true };
       const count = door.neighbour.incoming + door.neighbour.outgoing;
-      board.write(board.fit(garden.name, 112, style), door.x, door.y + door.radius + 9, style);
       board.write(
-        `${count.toLocaleString('en')} ${count === 1 ? 'import' : 'imports'}`,
+        board.fit(garden.name, DOOR_COLUMN_WIDTH, style),
+        door.x,
+        door.y + door.radius + 9,
+        style,
+      );
+      board.write(
+        `${NUMBER_FORMAT.format(count)} ${count === 1 ? 'import' : 'imports'}`,
         door.x,
         door.y + door.radius + 25,
         { ...style, weight: 500 },
       );
     });
 
-    // Names stop before the column of neighbours. Their own text is up to 112 wide.
+    // Names stop before the column of neighbours (each label spans up to DOOR_COLUMN_WIDTH).
     const column = Math.min(...this.#doors.map((door) => door.x)) - 64;
     /** Text at the tip of a petal, on the side the petal points to. */
     const atTip = (
@@ -1026,12 +1087,11 @@ export class Stage {
     if (this.#hovered !== null && this.#hovered !== focus) labelPetal(this.#hovered, pill);
     if (focus !== null) labelPetal(focus, pill);
 
-    const light = this.#lightOf(open, focus);
     if (light !== null) {
       const imported = new Set(scene.file === null ? [] : this.bloom.imports[scene.file]);
       const first = (petal: Petal): number => (imported.has(petal.file) ? 1 : 0);
       flower.petals
-        .filter((petal) => petal !== focus && petal !== this.#hovered && light(petal) > 0)
+        .filter((petal) => petal !== focus && petal !== this.#hovered && light(petal) !== 'dim')
         .sort(
           (a, b) =>
             first(b) - first(a) || linkCount(this.bloom, b.file) - linkCount(this.bloom, a.file),

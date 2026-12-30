@@ -41,10 +41,17 @@ export function setBloom(on: boolean): void {
  * says nothing about it. Any other value is ignored, but still removed.
  */
 export function takeBloomSetting(address: string): string | null {
-  const url = new URL(address);
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
   const choice = url.searchParams.get(PARAM);
   if (choice === null) return null;
   if (choice === 'on' || choice === 'off') setBloom(choice === 'on');
   url.searchParams.delete(PARAM);
-  return url.pathname + url.search + url.hash;
+  // Collapse leading slashes so `https://host//other.com?bloom=on` never becomes protocol-relative.
+  const pathname = url.pathname.replace(/^\/{2,}/, '/');
+  return pathname + url.search + url.hash;
 }

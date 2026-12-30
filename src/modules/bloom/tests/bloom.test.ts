@@ -3,12 +3,14 @@ import {
   arrangeGarden,
   type Bloom,
   findFiles,
+  flowerColor,
   growBloom,
   isPetal,
   linksOf,
   MAX_PETALS,
   neighboursOf,
   type Place,
+  petalColor,
 } from '../index';
 import { chain, graphOf, graphOfChains } from './graph-fixture';
 
@@ -169,9 +171,38 @@ describe('one flower', () => {
   it('links petals both ways', () => {
     const bloom = growBloom(graphOf(['a.ts', 'b.ts'], [['a.ts', 'b.ts']]), 'links');
     const [a, b] = bloom.flower(bloom.root).petals.toSorted((x, y) => x.file - y.file);
-    expect(a?.imports).toEqual([b] as never);
-    expect(b?.importedBy).toEqual([a] as never);
-    expect(a?.importedBy).toEqual([]);
+    expect(a).toBeDefined();
+    expect(b).toBeDefined();
+    if (a === undefined || b === undefined) throw new Error('expected two petals');
+    expect(a.imports).toEqual([b]);
+    expect(b.importedBy).toEqual([a]);
+    expect(a.importedBy).toEqual([]);
+  });
+
+  it('clamps negative and non-finite line counts without poisoning petal lengths', () => {
+    const bloom = growBloom(
+      graphOf(
+        [
+          { path: 'src/neg.ts', lines: -50 },
+          { path: 'src/nan.ts', lines: Number.NaN },
+          { path: 'src/ok.ts', lines: 120 },
+        ],
+        [
+          ['src/neg.ts', 'src/ok.ts'],
+          ['src/nan.ts', 'src/ok.ts'],
+        ],
+      ),
+      'safe-lines',
+    );
+    const flower = bloom.flower(bloom.root);
+    expect(flower.petals.every((petal) => Number.isFinite(petal.length) && petal.length > 0)).toBe(
+      true,
+    );
+    for (const petal of flower.petals) {
+      expect(petalColor(flower, petal, false)).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(petalColor(flower, petal, true)).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+    expect(flowerColor(0, false)).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
   it('grows from an empty repository', () => {
@@ -244,8 +275,27 @@ describe('labels', () => {
 
   it('shortens a long one, and never gives two files the same label', () => {
     const paths = ['one/a/b/c/index.ts', 'two/a/b/c/index.ts', 'two/x/b/c/index.ts'];
-    const labels = growBloom(graphOf(paths), 'labels').files.map((file) => file.label);
-    expect(labels).toEqual(['one/…/index.ts', 'two/…/index.ts', 'x/…/index.ts']);
+    const fileLabels = growBloom(graphOf(paths), 'labels').files.map((file) => file.label);
+    expect(fileLabels).toEqual(['one/…/index.ts', 'two/…/index.ts', 'x/…/index.ts']);
+  });
+
+  it('keeps labels unique when shortening across depths would collide, and terminates on duplicate paths', () => {
+    const colliding = ['x/a/c/d/index.ts', 'a/b/c/d/index.ts', 'y/b/c/d/index.ts'];
+    const uniqueLabels = growBloom(graphOf(colliding), 'collide').files.map((file) => file.label);
+    expect(new Set(uniqueLabels).size).toBe(colliding.length);
+
+    const dupGraph = graphOf(['dup/index.ts', 'other/index.ts']);
+    const withDup = {
+      ...dupGraph,
+      nodes: [
+        ...dupGraph.nodes,
+        {
+          key: 'file:dup/index.ts#2',
+          attributes: { kind: 'file' as const, path: 'dup/index.ts', label: 'index.ts' },
+        },
+      ],
+    };
+    expect(growBloom(withDup, 'dup').files).toHaveLength(3);
   });
 });
 
@@ -309,6 +359,7 @@ describe('finding a place', () => {
 
   it('opens a folder at the deepest place that holds all of it', () => {
     expect(bloom.placeOfFolder('packages/core').title).toBe('packages/core');
+    expect(bloom.placeOfFolder('packages/core/').title).toBe('packages/core');
     expect(bloom.placeOfFolder('packages')).toBe(bloom.root);
     expect(bloom.placeOfFolder('not/here')).toBe(bloom.root);
   });
@@ -337,10 +388,19 @@ describe('findFiles', () => {
     ]);
   });
 
-  it('finds a full path first and needs two letters', () => {
+  it('finds a full path first, matches partial folder paths, and needs two letters', () => {
     expect(labels(bloom, findFiles(bloom, 'src/graph.ts').files)).toEqual(['src/graph.ts']);
+    expect(findFiles(bloom, 'docs/graphs').folders).toEqual([{ path: 'docs/graphs', files: 1 }]);
     expect(findFiles(bloom, 'g')).toEqual({ files: [], folders: [] });
     expect(findFiles(bloom, 'constructor')).toEqual({ files: [], folders: [] });
+  });
+
+  it('matches multi-segment partial folder paths without listing every descendant', () => {
+    const nested = growBloom(
+      graphOf(['packages/app/src/routes/home.ts', 'packages/app/src/lib/util.ts']),
+      'nested',
+    );
+    expect(findFiles(nested, 'app/src').folders).toEqual([{ path: 'packages/app/src', files: 2 }]);
   });
 });
 
@@ -375,5 +435,16 @@ describe('arrangeGarden', () => {
     const radiusOf = (title: string): number =>
       spots[garden.flowers.findIndex((flower) => flower.title === title)]?.radius ?? 0;
     expect(radiusOf('packages/core')).toBeGreaterThan(radiusOf('docs'));
+  });
+
+  it('returns finite spots even when the area is collapsed to zero', () => {
+    const spots = arrangeGarden(garden, { x: 10, y: 20, width: 0, height: 0 }, 20);
+    expect(spots).toHaveLength(garden.flowers.length);
+    expect(
+      spots.every(
+        (spot) =>
+          Number.isFinite(spot.x) && Number.isFinite(spot.y) && Number.isFinite(spot.radius),
+      ),
+    ).toBe(true);
   });
 });

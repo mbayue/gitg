@@ -21,7 +21,7 @@ import {
   workspaceLocation,
 } from '@/app/workspace-search';
 import { getAnalysisGraph } from '@/modules/api';
-import { type Bloom, findFiles, growBloom, isQuery, type Place } from '@/modules/bloom';
+import { type Bloom, findFiles, growBloom, isPetal, isQuery, type Place } from '@/modules/bloom';
 import { BloomCanvas } from '@/modules/bloom/bloom-canvas';
 import { setBloom } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
@@ -51,10 +51,14 @@ function useThemeColor(): void {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the token changes with the theme.
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]');
-    const before = meta?.getAttribute('content') ?? '';
-    const color = getComputedStyle(document.documentElement).getPropertyValue('--bloom-bg').trim();
-    meta?.setAttribute('content', color);
-    return () => meta?.setAttribute('content', before);
+    const read = (token: string): string =>
+      getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+    const color = read('--bloom-bg');
+    if (color !== '') meta?.setAttribute('content', color);
+    return () => {
+      const siteColor = read('--bg');
+      if (siteColor !== '') meta?.setAttribute('content', siteColor);
+    };
   }, [theme]);
 }
 
@@ -91,6 +95,9 @@ export function BloomWorkspace({
   );
   return (
     <div className="bloom">
+      <a href="#main" className="bloom-skip">
+        Skip to content
+      </a>
       <BloomHeader />
       {graph !== null && bloom !== null ? (
         <Garden graph={graph} bloom={bloom} view={view} activeView={activeView} address={address} />
@@ -128,7 +135,7 @@ function BloomHeader(): ReactNode {
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
   return (
     <header className="bloom-head">
-      <Link to="/" aria-label="gitg home" className="bloom-brand">
+      <Link to="/" aria-label="gitg home" translate="no" className="bloom-brand">
         gitg
       </Link>
       <Link to="/" className="bloom-action">
@@ -165,18 +172,48 @@ function useSpot(
   }, [bloom, node, trail]);
 }
 
-function backLabel({ place, file }: Spot): string | null {
-  if (file !== null) return `Back to ${place.parent === null ? 'the whole flower' : place.name}`;
+function backTarget({
+  place,
+  file,
+}: Spot): { readonly text: string; readonly name: boolean } | null {
+  if (file !== null) {
+    return place.parent === null
+      ? { text: 'the whole flower', name: false }
+      : { text: place.name, name: true };
+  }
   if (place.parent === null) return null;
-  return `Back to ${place.parent.parent === null ? 'the garden' : place.parent.name}`;
+  return place.parent.parent === null
+    ? { text: 'the garden', name: false }
+    : { text: place.parent.name, name: true };
 }
 
 function pictureLabel({ place, file }: Spot, bloom: Bloom): string {
-  if (file !== null) return `${bloom.files[file]?.path} as a petal, with its imports.`;
-  if (place.garden === null) {
-    return `${place.name} as one flower with ${bloom.flower(place).petals.length} petals.`;
+  if (file !== null) {
+    const path = bloom.files[file]?.path ?? '';
+    return isPetal(bloom, file)
+      ? `${path} as a petal, with its imports.`
+      : `${path} as a seed, without imports.`;
   }
-  return `${place.name} as a garden of ${place.garden.flowers.length} flowers.`;
+  if (place.garden === null) {
+    const flower = bloom.flower(place);
+    const petals = flower.petals.length;
+    if (petals === 0) {
+      const seeds = flower.seeds.length;
+      return `${place.name} as one flower with ${seeds} ${seeds === 1 ? 'seed' : 'seeds'}.`;
+    }
+    return `${place.name} as one flower with ${petals} ${petals === 1 ? 'petal' : 'petals'}.`;
+  }
+  const flowers = place.garden.flowers.length;
+  return `${place.name} as a garden of ${flowers} ${flowers === 1 ? 'flower' : 'flowers'}.`;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
 }
 
 function Garden({
@@ -226,8 +263,8 @@ function Garden({
       const key =
         next.file !== null
           ? bloom.files[next.file]?.key
-          : next.place.parent !== null && next.place.folder !== null
-            ? folderKeys.get(next.place.folder.path)
+          : next.place.parent !== null && next.place.folderPath !== null
+            ? folderKeys.get(next.place.folderPath)
             : undefined;
       const search = (previous: WorkspaceSearch): WorkspaceSearch =>
         workspaceLocation(view.id, address, activeView, {
@@ -267,9 +304,17 @@ function Garden({
   const findRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      ) {
+        return;
+      }
       if (event.key === 'Escape') back();
-      if (event.key !== '/' || event.target instanceof HTMLInputElement) return;
+      if (event.key !== '/' || isEditableTarget(event.target)) return;
       event.preventDefault();
       findRef.current?.focus();
     };
@@ -298,7 +343,7 @@ function Garden({
     else if (folder !== undefined) actions.openFolder(folder.path);
   }
 
-  const backText = backLabel(spot);
+  const backTo = backTarget(spot);
   const spotKey = `${place.trail.join('.')}/${file ?? ''}`;
   return (
     <>
@@ -314,7 +359,7 @@ function Garden({
         onOpenFile={actions.openFile}
       />
       <main id="main" ref={panelRef} className="bloom-panel">
-        {backText !== null && (
+        {backTo !== null && (
           <button
             type="button"
             className="bloom-link bloom-back -mb-4 self-start"
@@ -323,7 +368,7 @@ function Garden({
               go({ place: file === null ? (place.parent ?? place) : place, file: null });
             }}
           >
-            {backText}
+            Back to {backTo.name ? <span translate="no">{backTo.text}</span> : backTo.text}
           </button>
         )}
         <BloomTitle bloom={bloom} place={place} file={file} view={view} headingRef={headingRef} />
@@ -335,9 +380,10 @@ function Garden({
             <input
               ref={findRef}
               id="bloom-find"
-              type="text"
+              name="find"
+              type="search"
               value={text}
-              placeholder="Find a file or folder"
+              placeholder="Find a file or folder…"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -349,7 +395,7 @@ function Garden({
           </form>
         </search>
         {found !== null ? (
-          <FoundPanel key={query} bloom={bloom} found={found} dark={dark} actions={actions} />
+          <FoundPanel query={query} bloom={bloom} found={found} dark={dark} actions={actions} />
         ) : file !== null ? (
           <FilePanel key={spotKey} bloom={bloom} file={file} dark={dark} actions={actions} />
         ) : (
@@ -363,7 +409,7 @@ function Garden({
           />
         )}
         <p className="bloom-small">
-          Bloom is still being built. Summary and Ask are on{' '}
+          <span translate="no">Bloom</span> is still being built. Summary and Ask are on{' '}
           <button
             type="button"
             className="bloom-inline"

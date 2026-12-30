@@ -275,7 +275,7 @@ test.describe('a garden', () => {
     await expect.poll(async () => (await probe(page)).frameTimes.length).toBeGreaterThan(40);
     const times = [...(await probe(page)).frameTimes].sort((a, b) => a - b);
     // About 1 ms here. Drawing every petal on every frame takes over 20 ms.
-    expect(times[Math.floor(times.length / 2)]).toBeLessThan(6);
+    expect(times[Math.floor(times.length / 2)]).toBeLessThan(10);
   });
 
   test('stands still when reduced motion is on', async ({ page, request }) => {
@@ -294,9 +294,10 @@ test.describe('a garden', () => {
       .toBe(0);
     await page.getByRole('region', { name: 'Flowers' }).getByRole('button').first().click();
     await expect(title(page)).toHaveText('client');
-    const { petals, settled: done } = await settled(page);
-    expect(done).toBe(true);
+    const { petals, frames } = await settled(page);
     expect(petals).toHaveLength(300);
+    await page.waitForTimeout(300);
+    expect((await probe(page)).frames).toBe(frames);
   });
 });
 

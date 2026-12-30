@@ -26,8 +26,10 @@ import { formatFileClassLabel, isGraphFileClass } from '@/modules/graph';
 const FIRST_ROWS = 5;
 const MORE_ROWS = 100;
 
+const NUMBER_FORMAT = new Intl.NumberFormat();
+
 const count = (value: number, one: string, many = `${one}s`): string =>
-  `${value.toLocaleString('en')} ${value === 1 ? one : many}`;
+  `${NUMBER_FORMAT.format(value)} ${value === 1 ? one : many}`;
 
 export interface BloomActions {
   readonly openFile: (file: number) => void;
@@ -69,7 +71,9 @@ function Rows<Item>({
                   className="bloom-petal"
                   style={{ '--petal': row.color } as CSSProperties}
                 />
-                <span className="bloom-row-name">{row.name}</span>
+                <span translate="no" className="bloom-row-name">
+                  {row.name}
+                </span>
                 {row.value !== undefined && <span className="bloom-row-value">{row.value}</span>}
               </button>
             </li>
@@ -85,7 +89,7 @@ function Rows<Item>({
           }
         >
           {items.length > MORE_ROWS
-            ? `Show more of ${items.length.toLocaleString('en')}`
+            ? `Show more of ${NUMBER_FORMAT.format(items.length)}`
             : moreLabel}
         </button>
       )}
@@ -118,7 +122,7 @@ function FileRows({
       key: entry?.key ?? String(file),
       name: entry?.label ?? '',
       path: entry?.path ?? '',
-      value: links === 0 ? 'seed' : count(links, 'link'),
+      value: links === 0 ? 'seed' : count(links, 'import'),
       color: petal === undefined ? undefined : petalColor(flower, petal, dark),
       onOpen: () => actions.openFile(file),
     };
@@ -153,7 +157,15 @@ export function BloomTitle({
 }): ReactNode {
   const entry = file === null ? undefined : bloom.files[file];
   const title = entry?.label ?? place.name;
-  const under = entry?.path ?? (place.title === title ? null : place.title);
+  const under =
+    entry !== undefined
+      ? entry.path === title
+        ? null
+        : entry.path
+      : place.title === title
+        ? null
+        : place.title;
+  const facts = entry === undefined ? '' : fileFacts(entry);
   return (
     <div>
       <h1
@@ -178,7 +190,7 @@ export function BloomTitle({
           </span>
         </p>
       )}
-      {entry !== undefined && <p className="bloom-small">{fileFacts(entry)}</p>}
+      {facts !== '' && <p className="bloom-small">{facts}</p>}
     </div>
   );
 }
@@ -199,7 +211,7 @@ function placeSentence(bloom: Bloom, place: Place, packages: number): string {
     const flowers = place.garden.flowers.length;
     if (!root) return `${files}, too many for one flower, so they grow as ${flowers}.`;
     const inPackages = packages > 1 ? ` in ${count(packages, 'package')}` : '';
-    const byFolder = place.garden.flowers.some((flower) => flower.folder !== null);
+    const byFolder = place.garden.flowers.some((flower) => flower.folderPath !== null);
     return `${files}${inPackages}, grown as ${flowers} flowers. ${
       byFolder ? 'Each flower is a folder.' : 'They stand in alphabetical order.'
     }`;
@@ -212,7 +224,7 @@ function placeSentence(bloom: Bloom, place: Place, packages: number): string {
       ? `${files}, and none imports another.`
       : `${files}, tied together by ${count(inside, 'import')}.`;
   }
-  const outer = outside === 0 ? 'none' : outside.toLocaleString('en');
+  const outer = outside === 0 ? 'none' : NUMBER_FORMAT.format(outside);
   return inside === 0
     ? `${files} that do not import each other. ${count(outside, 'import')} to and from other flowers.`
     : `${files} with ${count(inside, 'import')} between them, and ${outer} to and from other flowers.`;
@@ -224,7 +236,7 @@ function legend(place: Place, seeds: number): string {
   const petals = 'Each petal is a file, longer when it has more lines.';
   if (seeds === 0) return petals;
   if (seeds === 1) return `${petals} The seed in the middle is a file without imports.`;
-  return `${petals} The ${seeds.toLocaleString('en')} seeds in the middle are files without imports.`;
+  return `${petals} The ${NUMBER_FORMAT.format(seeds)} seeds in the middle are files without imports.`;
 }
 
 /** What a place holds: its flowers, or its files. */
@@ -256,9 +268,18 @@ export function PlacePanel({
     onOpen: () => actions.openFlower(place, flower),
   });
   const busiest = useMemo(() => {
-    const [first] = [...bloom.root.files].sort((a, b) => linkCount(bloom, b) - linkCount(bloom, a));
-    return first !== undefined && linkCount(bloom, first) > 0 ? first : null;
-  }, [bloom]);
+    if (!root) return null;
+    let bestFile: number | null = null;
+    let bestLinks = 0;
+    for (const file of bloom.root.files) {
+      const links = linkCount(bloom, file);
+      if (links > bestLinks) {
+        bestLinks = links;
+        bestFile = file;
+      }
+    }
+    return bestFile;
+  }, [bloom, root]);
   const seeds = place.garden === null ? bloom.flower(place).seeds.length : 0;
 
   if (place.files.length === 0) {
@@ -380,11 +401,13 @@ function LinkSection({
 
 /** Files and folders that match the find box. */
 export function FoundPanel({
+  query,
   bloom,
   found,
   dark,
   actions,
 }: PanelProps & {
+  readonly query: string;
   readonly found: FoundFiles;
 }): ReactNode {
   const { files, folders } = found;
@@ -407,6 +430,7 @@ export function FoundPanel({
       {files.length > 0 && (
         <section aria-label="Matching files">
           <FileRows
+            key={query}
             {...{ bloom, dark, actions }}
             files={files}
             moreLabel={`Show all ${count(files.length, 'file')}`}
@@ -416,6 +440,7 @@ export function FoundPanel({
       {folders.length > 0 && (
         <section aria-label="Matching folders">
           <Rows
+            key={query}
             items={folders}
             rowOf={folderRow}
             moreLabel={`Show all ${count(folders.length, 'folder')}`}

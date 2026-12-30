@@ -1,7 +1,8 @@
 import { type Bloom, linkCount } from './bloom';
+import { byText } from './files';
 
 export interface FoundFiles {
-  /** Folders whose own name matches, shortest path first. */
+  /** Folders whose own name or path matches, shortest path first. */
   readonly folders: readonly { readonly path: string; readonly files: number }[];
   /** Best matches first. */
   readonly files: readonly number[];
@@ -25,19 +26,25 @@ export function findFiles(bloom: Bloom, text: string): FoundFiles {
     return name.includes(query) ? 2 : 3;
   };
   const files: number[] = [];
-  const folders = new Map<string, number>();
   bloom.files.forEach((file, index) => {
-    const path = file.path.toLowerCase();
-    if (path.includes(query)) files.push(index);
-    // Lower-casing can change the length of some text, so match each segment.
-    const segments = file.path.split('/');
-    for (let depth = 1; depth < segments.length; depth += 1) {
-      const folder = segments.slice(0, depth).join('/');
-      const lower = folder.toLowerCase();
-      if (!segments[depth - 1]?.toLowerCase().includes(query) && lower !== query) continue;
-      folders.set(folder, (folders.get(folder) ?? 0) + 1);
-    }
+    if (file.path.toLowerCase().includes(query)) files.push(index);
   });
+  const folderQuery = query.replace(/\/+$/, '');
+  const hasSlash = folderQuery.includes('/');
+  const folders: { path: string; files: number }[] = [];
+  if (folderQuery.length > 0) {
+    for (const folder of bloom.folders) {
+      if (hasSlash) {
+        const lower = folder.path.toLowerCase();
+        const slash = lower.lastIndexOf('/');
+        const parent = slash < 0 ? '' : lower.slice(0, slash);
+        if (!lower.includes(folderQuery) || parent.includes(folderQuery)) continue;
+      } else if (!folder.name.toLowerCase().includes(folderQuery)) {
+        continue;
+      }
+      folders.push({ path: folder.path, files: folder.files });
+    }
+  }
   const ranks = new Map(files.map((file) => [file, rank(file)]));
   files.sort(
     (a, b) =>
@@ -45,10 +52,6 @@ export function findFiles(bloom: Bloom, text: string): FoundFiles {
       linkCount(bloom, b) - linkCount(bloom, a) ||
       a - b,
   );
-  return {
-    files,
-    folders: [...folders]
-      .map(([path, count]) => ({ path, files: count }))
-      .sort((a, b) => a.path.length - b.path.length || (a.path < b.path ? -1 : 1)),
-  };
+  folders.sort((a, b) => a.path.length - b.path.length || byText(a.path, b.path));
+  return { files, folders };
 }

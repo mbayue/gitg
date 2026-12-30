@@ -24,12 +24,19 @@ export interface Folder {
   readonly petals: number;
 }
 
+export interface FolderSummary {
+  readonly path: string;
+  readonly name: string;
+  readonly files: number;
+}
+
 export interface BloomFiles {
   readonly files: readonly BloomFile[];
   readonly byKey: ReadonlyMap<string, number>;
   readonly imports: readonly (readonly number[])[];
   readonly importedBy: readonly (readonly number[])[];
   readonly top: Folder;
+  readonly folders: readonly FolderSummary[];
 }
 
 /**
@@ -40,7 +47,7 @@ export interface BloomFiles {
 const MAX_DIRECTORY_LINKS = 200_000;
 
 const parentPath = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf('/')));
-const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 interface OpenFolder {
   readonly path: string;
@@ -86,10 +93,12 @@ function totalFolder(folder: OpenFolder, connected: (file: number) => boolean): 
 
 /**
  * The shortest ending of each path that no other file shares. A long one keeps
- * only the folder that tells it apart: `parser/…/lib.rs`.
+ * only the folder that tells it apart (`parser/…/lib.rs`) unless shortening
+ * would clash with another file's label.
  */
 function labelsOf(paths: readonly string[], names: readonly string[]): string[] {
   const labels = [...names];
+  const segmentsOf = paths.map((path) => path.split('/'));
   const sameName = new Map<string, number[]>();
   names.forEach((name, index) => {
     const list = sameName.get(name);
@@ -97,22 +106,46 @@ function labelsOf(paths: readonly string[], names: readonly string[]): string[] 
     else list.push(index);
   });
   for (const [name, group] of sameName) {
+    if (group.length < 2) continue;
     let clashing = group;
-    for (let length = 2; clashing.length > 1; length += 1) {
+    const maxDepth = group.reduce(
+      (deepest, index) => Math.max(deepest, segmentsOf[index]?.length ?? 1),
+      1,
+    );
+    const resolved: { index: number; suffix: string; short: string | null }[] = [];
+    for (let length = 2; clashing.length > 1 && length <= maxDepth; length += 1) {
       const bySuffix = new Map<string, number[]>();
       for (const index of clashing) {
-        const suffix = (paths[index] ?? '').split('/').slice(-length).join('/');
-        bySuffix.set(suffix, [...(bySuffix.get(suffix) ?? []), index]);
+        const suffix = (segmentsOf[index] ?? []).slice(-length).join('/');
+        const bucket = bySuffix.get(suffix);
+        if (bucket === undefined) bySuffix.set(suffix, [index]);
+        else bucket.push(index);
       }
       clashing = [];
       for (const [suffix, members] of bySuffix) {
         const [only] = members;
-        if (members.length > 1) clashing.push(...members);
-        else if (only !== undefined) {
+        if (members.length > 1) {
+          clashing.push(...members);
+        } else if (only !== undefined) {
           const segments = suffix.split('/');
-          labels[only] = segments.length > 3 ? `${segments[0]}/…/${name}` : suffix;
+          resolved.push({
+            index: only,
+            suffix,
+            short: segments.length > 3 ? `${segments[0]}/…/${name}` : null,
+          });
         }
       }
+    }
+    for (const index of clashing) {
+      labels[index] = paths[index] ?? name;
+    }
+    const shortCounts = new Map<string, number>();
+    for (const item of resolved) {
+      if (item.short !== null) shortCounts.set(item.short, (shortCounts.get(item.short) ?? 0) + 1);
+    }
+    for (const item of resolved) {
+      labels[item.index] =
+        item.short !== null && shortCounts.get(item.short) === 1 ? item.short : item.suffix;
     }
   }
   return labels;
@@ -124,12 +157,28 @@ export const isConnected = (
   file: number,
 ): boolean => (links.imports[file]?.length ?? 0) + (links.importedBy[file]?.length ?? 0) > 0;
 
+function flattenFolders(top: Folder): FolderSummary[] {
+  const out: FolderSummary[] = [];
+  const stack: Folder[] = [...top.folders];
+  while (stack.length > 0) {
+    const folder = stack.pop();
+    if (folder === undefined) continue;
+    out.push({
+      path: folder.path,
+      name: folder.path.slice(folder.path.lastIndexOf('/') + 1),
+      files: folder.all.length,
+    });
+    for (const child of folder.folders) stack.push(child);
+  }
+  return out;
+}
+
 /** Reads the files, folders and file-to-file imports out of a stored `Graph`. */
 export function readFiles(graph: ParsedGraph): BloomFiles {
-  // Sorted by path, so the order of nodes in the snapshot never changes a garden.
+  // Sorted by path (and key tie-breaker), so snapshot order never changes a garden.
   const nodes = graph.nodes
     .filter((node) => node.attributes.kind === 'file')
-    .sort((a, b) => byText(a.attributes.path, b.attributes.path));
+    .sort((a, b) => byText(a.attributes.path, b.attributes.path) || byText(a.key, b.key));
   const paths = nodes.map((node) => node.attributes.path);
   const names = paths.map((path) => path.slice(path.lastIndexOf('/') + 1));
   const labels = labelsOf(paths, names);
@@ -145,7 +194,8 @@ export function readFiles(graph: ParsedGraph): BloomFiles {
   );
   const byKey = new Map(files.map((file, index) => [file.key, index]));
   const links = readImports(graph, nodes, byKey);
-  return { files, byKey, ...links, top: buildFolders(paths, (file) => isConnected(links, file)) };
+  const top = buildFolders(paths, (file) => isConnected(links, file));
+  return { files, byKey, ...links, top, folders: flattenFolders(top) };
 }
 
 function readImports(
@@ -167,7 +217,7 @@ function readImports(
   });
 
   const targets = nodes.map(() => new Set<number>());
-  let directoryLinks = 0;
+  const directoryEdges: [number, string][] = [];
   for (const edge of graph.edges) {
     if (edge.attributes.type !== 'imports') continue;
     const from = byKey.get(edge.source);
@@ -178,7 +228,13 @@ function readImports(
       continue;
     }
     const directory = directories.get(edge.target);
-    if (directory === undefined) continue;
+    if (directory !== undefined) directoryEdges.push([from, directory]);
+  }
+  // Sort directory imports so hitting MAX_DIRECTORY_LINKS is independent of snapshot edge order.
+  directoryEdges.sort((a, b) => a[0] - b[0] || byText(a[1], b[1]));
+  let directoryLinks = 0;
+  for (const [from, directory] of directoryEdges) {
+    if (directoryLinks >= MAX_DIRECTORY_LINKS) break;
     for (const file of sourcesIn.get(directory) ?? []) {
       if (directoryLinks >= MAX_DIRECTORY_LINKS) break;
       if (file === from) continue;
