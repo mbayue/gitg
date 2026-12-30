@@ -79,6 +79,11 @@
   --bloom-pop: #ff4b1f;
   --bloom-pop-ink: #2b0516;
   --bloom-sheet: #fff2f6;
+  /* The line a link names, and code colours on the sheet. */
+  --bloom-mark: #ffdccf;
+  --bloom-code-word: #b3123f;
+  --bloom-code-text: #0b6a44;
+  --bloom-code-note: #7d4a62;
   --bloom-seed: #7a1444;
   --bloom-in: #d1190f;
   --bloom-out: #4422c4;
@@ -179,6 +184,10 @@
   --bloom-pop: #ff6a3d;
   --bloom-pop-ink: #2b0516;
   --bloom-sheet: #0d3529;
+  --bloom-mark: #2a4a33;
+  --bloom-code-word: #ff94b4;
+  --bloom-code-text: #90e6b8;
+  --bloom-code-note: #9cc4b4;
   --bloom-seed: #ffc63d;
   --bloom-in: #ffd24a;
   --bloom-out: #8fd0ff;

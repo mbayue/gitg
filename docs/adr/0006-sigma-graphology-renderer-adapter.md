@@ -18,3 +18,9 @@ We decouple graph algorithms from React by using **`graphology`** for traversal,
 ## Amendment (2026-12-13): Sigma.js v4.1.0 adopted in place of v3
 
 The G1 graph workspace shipped on **`sigma@4.1.0`** instead of the v3 line named above. v4 keeps the graphology/WebGL adapter shape but changes the rendering APIs the workspace now uses: native node dragging (`enableNodeDrag`), WebGL2 SDF labels with hover backdrops, edge extremities via `sigma/primitives` + `extremityArrow` from `sigma/rendering`, and `nodeReducer`/`edgeReducer` returning `NodeDisplayData`/`EdgeDisplayData`. References to "Sigma.js v3" above describe the original decision context; the implemented renderer is Sigma v4.1.0.
+
+## Amendment (2026-12-30): how the code viewer reads a file
+
+The CodeMirror 6 viewer opens beside a file's flower in Bloom (#94). `GET /api/v1/analyses/:id/file?path=` checks the stored scope first and then reads the file at the analysed commit from the existing in-memory repository snapshot (15 minutes for a public `Repository`, 5 for a private one). We do not store file contents anywhere else.
+
+Measured on six public repositories, the first file takes 0.3 to 1.9 seconds because the archive is downloaded (8 seconds for DefinitelyTyped), and every later file about 30 ms plus two GitHub calls. A browser keeps the files it opened. The server logs `read repository file` with `source: download | memory | shared`, without naming private repositories. Keep snapshots longer only if that log shows the same commit being downloaded again and again.

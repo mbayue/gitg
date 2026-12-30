@@ -3,7 +3,12 @@ import type {
   repositoryDetailResponseSchema,
   repositoryListResponseSchema,
 } from './repository-schemas';
-import type { analysisResponseSchema, analyzeAcceptedSchema, graphResponseSchema } from './schemas';
+import type {
+  analysisFileResponseSchema,
+  analysisResponseSchema,
+  analyzeAcceptedSchema,
+  graphResponseSchema,
+} from './schemas';
 
 /**
  * Wire types derived from the route response schemas, exported through the
@@ -18,4 +23,5 @@ export type RepositoryDetailBody = z.infer<typeof repositoryDetailResponseSchema
 export type RepositoryDetailPayload = RepositoryDetailBody['data'];
 export type RepositoryListBody = z.infer<typeof repositoryListResponseSchema>;
 export type RepositoryListPayload = RepositoryListBody['data'];
+export type AnalysisFileBody = z.infer<typeof analysisFileResponseSchema>;
 export type GraphBody = z.infer<typeof graphResponseSchema>;

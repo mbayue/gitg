@@ -1,0 +1,137 @@
+/*
+ * The code viewer's own parts. Outside the cascade layers, like the styles
+ * CodeMirror adds to the page, because a layered rule always loses to those.
+ */
+.code-holder .cm-editor {
+  max-height: var(--bloom-code-height);
+  font:
+    500 13.5px / 22px "Red Hat Mono Variable",
+    ui-monospace,
+    monospace;
+}
+.code-holder .cm-editor.cm-focused {
+  outline: none;
+}
+.code-holder .cm-scroller {
+  font: inherit;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--bloom-ink) 40%, transparent) transparent;
+}
+.code-holder .cm-content {
+  padding: 8px 0 14px;
+}
+.code-holder .cm-line {
+  padding: 0 16px 0 10px;
+}
+.code-holder .cm-gutters {
+  border: 0;
+  background: var(--bloom-sheet);
+  color: var(--bloom-code-note);
+}
+.code-holder .cm-lineNumbers .cm-gutterElement {
+  min-width: 44px;
+  cursor: pointer;
+  padding: 0 8px 0 10px;
+}
+.code-holder .cm-lineNumbers .cm-gutterElement:hover {
+  color: var(--bloom-ink);
+  text-decoration: underline;
+}
+.code-holder .code-linked,
+.code-holder .cm-gutterElement.code-linked-number {
+  background: var(--bloom-mark);
+}
+.code-holder .cm-gutterElement.code-linked-number {
+  color: var(--bloom-ink);
+  font-weight: 700;
+}
+.code-holder .cm-line ::selection,
+.code-holder .cm-line::selection {
+  background: color-mix(in srgb, var(--bloom-pop) 34%, transparent);
+}
+.code-holder .cm-searchMatch {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bloom-pop) 30%, transparent);
+}
+.code-holder .cm-searchMatch-selected,
+.code-holder .cm-searchMatch-selected span {
+  background: var(--bloom-pop);
+  color: var(--bloom-pop-ink);
+}
+/* Stays in sight at the right edge when the line is longer than the box. */
+.code-go {
+  position: sticky;
+  right: 8px;
+  margin-left: 14px;
+  border-radius: 999px;
+  background: var(--bloom-ink);
+  padding: 0 11px;
+  color: var(--bloom-bg);
+  font:
+    700 13px / 20px "Figtree Variable",
+    Figtree,
+    sans-serif;
+}
+/* Where little of a long line fits, the button leaves more of it to read. */
+@media (max-width: 719px) {
+  .code-go-name {
+    display: none;
+  }
+}
+.code-go:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.code-holder .cm-panels {
+  border: 0;
+  background: var(--bloom-sheet);
+  color: inherit;
+}
+.code-find {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid color-mix(in srgb, var(--bloom-ink) 18%, transparent);
+  padding: 0 6px 0 0;
+  font:
+    500 15px / 1.4 "Figtree Variable",
+    Figtree,
+    sans-serif;
+}
+.code-find input {
+  min-width: 0;
+  height: 44px;
+  flex: 1;
+  background: transparent;
+  padding: 0 8px 0 14px;
+}
+.code-find input:focus-visible {
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+.code-find input::placeholder {
+  color: var(--bloom-ink);
+  opacity: 0.8;
+}
+.code-find-count {
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.code-find button {
+  width: 40px;
+  height: 44px;
+  border-radius: 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.code-holder .cm-editor:has(.cm-content:focus-visible) {
+  outline: 3px solid var(--bloom-ink);
+  outline-offset: -3px;
+  border-radius: 0 0 14px 14px;
+}
+.code-holder .cm-content:focus-visible {
+  outline: none;
+}
+.code-find button:hover {
+  background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+}

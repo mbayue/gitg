@@ -259,7 +259,12 @@ export function GraphWorkspace({
     ): void => {
       const targetView = patch.view ?? activeView;
       const merge = (prev: WorkspaceSearch): WorkspaceSearch =>
-        workspaceLocation(view.id, address, targetView, { ...prev, ...patch }).search;
+        workspaceLocation(view.id, address, targetView, {
+          ...prev,
+          // A line belongs to the file it was linked with.
+          ...('node' in patch ? { line: undefined } : {}),
+          ...patch,
+        }).search;
       if (!address) {
         void navigate({
           to: '/analyses/$analysisId',

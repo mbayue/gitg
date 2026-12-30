@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   type FormEvent,
+  Fragment,
   type ReactNode,
   useCallback,
   useDeferredValue,
@@ -27,6 +28,7 @@ import { setBloom } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { type ParsedGraph, parseGraphBody } from '@/modules/graph';
 import { useThemeStore } from '@/modules/theme';
+import { CodeSection } from './bloom-code';
 import { type BloomActions, BloomTitle, FilePanel, FoundPanel, PlacePanel } from './bloom-panel';
 import type { WorkspaceView } from './graph-workspace';
 
@@ -245,7 +247,7 @@ function Garden({
   const compact = useMediaQuery(COMPACT_QUERY);
   const dark = useThemeStore((state) => state.theme) === 'dark';
   const navigate = useNavigate();
-  const { node } = useSearch({ strict: false });
+  const { node, line } = useSearch({ strict: false });
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail);
   const { place, file } = spot;
@@ -283,6 +285,7 @@ function Garden({
         workspaceLocation(view.id, address, activeView, {
           ...previous,
           node: key,
+          line: undefined,
           scope: undefined,
           trace: undefined,
           layout: undefined,
@@ -372,7 +375,12 @@ function Garden({
         onOpenFlower={actions.openFlower}
         onOpenFile={actions.openFile}
       />
-      <main id="main" ref={panelRef} className="bloom-panel">
+      <main
+        id="main"
+        ref={panelRef}
+        className="bloom-panel"
+        data-file={file === null ? undefined : ''}
+      >
         {onlyBack !== undefined ? (
           <button
             type="button"
@@ -444,7 +452,17 @@ function Garden({
         {found !== null ? (
           <FoundPanel query={query} bloom={bloom} found={found} dark={dark} actions={actions} />
         ) : file !== null ? (
-          <FilePanel key={spotKey} bloom={bloom} file={file} dark={dark} actions={actions} />
+          <Fragment key={spotKey}>
+            <CodeSection
+              bloom={bloom}
+              file={file}
+              line={line}
+              view={view}
+              address={address}
+              onOpenFile={actions.openFile}
+            />
+            <FilePanel bloom={bloom} file={file} dark={dark} actions={actions} />
+          </Fragment>
         ) : (
           <PlacePanel
             key={spotKey}

@@ -7,6 +7,8 @@ import { z } from 'zod/v4-mini';
 export const workspaceSearchSchema = z.object({
   view: z.catch(z.optional(z.enum(['graph', 'summary'])), undefined),
   node: z.catch(z.optional(z.string()), undefined),
+  /** A line of the file in `node`, counted from 1. */
+  line: z.catch(z.optional(z.int().check(z.positive())), undefined),
   kinds: z.catch(z.optional(z.string()), undefined),
   classes: z.catch(z.optional(z.string()), undefined),
   colorBy: z.catch(z.optional(z.enum(['community', 'complexity'])), undefined),

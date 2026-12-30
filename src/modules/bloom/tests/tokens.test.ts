@@ -42,6 +42,13 @@ describe.each([
       ['ink', 'bg'],
       ['ink', 'sheet'],
       ['pop-ink', 'pop'],
+      ['ink', 'mark'],
+      ['code-word', 'sheet'],
+      ['code-word', 'mark'],
+      ['code-text', 'sheet'],
+      ['code-text', 'mark'],
+      ['code-note', 'sheet'],
+      ['code-note', 'mark'],
     ] as const) {
       expect(contrast(tokens.get(text), tokens.get(paper))).toBeGreaterThanOrEqual(4.5);
     }

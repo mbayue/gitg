@@ -272,6 +272,48 @@
     transform: scale(0.97);
   }
 
+  /* An open file: wider words, for its code (ADR 0006, ADR 0013). */
+  .bloom:has(.bloom-panel[data-file]) {
+    --bloom-panel: clamp(400px, 39vw, 640px);
+    --bloom-code-height: max(240px, 47dvh);
+  }
+  .bloom-panel[data-file] {
+    justify-content: flex-start;
+  }
+  .code-section {
+    scroll-margin-top: 8px;
+  }
+  .code-box {
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--bloom-sheet);
+  }
+  .code-note {
+    padding: 14px 16px;
+  }
+  .code-bar {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    border-bottom: 1px solid color-mix(in srgb, var(--bloom-ink) 18%, transparent);
+    padding: 0 14px;
+    font-size: 15px;
+  }
+  .code-line-form {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 700;
+  }
+  .code-line-input {
+    width: 58px;
+    height: 32px;
+    border: 1.5px solid var(--bloom-ink);
+    border-radius: 8px;
+    background: transparent;
+    padding: 0 8px;
+    font-weight: 500;
+  }
   /* Phones and small windows: the flowers on top, the words below. Keep this
      query identical to `COMPACT_QUERY` in `bloom-workspace.tsx`. A phone on
      its side is low but wide, so it keeps them next to each other. */
@@ -303,6 +345,10 @@
       justify-content: flex-start;
       padding: 8px max(20px, calc(50% - 300px)) calc(24px + env(safe-area-inset-bottom));
       background: var(--bloom-bg);
+    }
+    .bloom:has(.bloom-panel[data-file]) {
+      --bloom-stage: min(80vw, 34dvh);
+      --bloom-code-height: min(420px, 46dvh);
     }
     .bloom-title {
       font-size: 34px;
