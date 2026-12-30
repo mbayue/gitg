@@ -6,6 +6,7 @@ import {
   GutterMarker,
   gutter,
   gutterLineClass,
+  ViewPlugin,
 } from '@codemirror/view';
 import type { ImportLine, ImportTarget } from './import-lines';
 
@@ -70,8 +71,10 @@ class PetalMarker extends GutterMarker {
     return other.target === this.target;
   }
   override toDOM(): HTMLElement {
-    const petal = document.createElement('span');
+    const petal = document.createElement('a');
     petal.className = 'code-petal';
+    petal.href = this.target.href;
+    petal.tabIndex = -1;
     petal.dataset.file = String(this.target.id);
     petal.title = this.target.path;
     const colors = this.target.colors();
@@ -87,6 +90,82 @@ const fileOf = (target: EventTarget | null): number | null => {
   const holder = target instanceof Element ? target.closest<HTMLElement>('[data-file]') : null;
   return holder === null ? null : Number(holder.dataset.file);
 };
+
+/** Touch hit testing can target the gutter cell instead of its marker. */
+function fileInGutter(target: EventTarget | null): number | null {
+  const marker =
+    target instanceof Element
+      ? target.closest('.cm-gutterElement')?.querySelector('.code-petal')
+      : null;
+  return fileOf(marker ?? null);
+}
+
+const TAP_SLOP = 8;
+
+/** A browser can retarget a corner tap to a neighboring gutter or code line. */
+function gutterTaps(open: (file: number) => void): Extension {
+  return ViewPlugin.define((view) => {
+    const listeners = new AbortController();
+    const capture = { capture: true, signal: listeners.signal };
+    let start: { touch: Touch; file: number } | null = null;
+    const fileAt = (touch: Touch): number | null => {
+      const hit = view.dom.ownerDocument.elementFromPoint(touch.clientX, touch.clientY);
+      const marker = hit?.closest('.code-petal');
+      return marker && view.dom.contains(marker) ? fileOf(marker) : null;
+    };
+    const withinTap = (touch: Touch, origin: Touch): boolean =>
+      touch.identifier === origin.identifier &&
+      Math.hypot(touch.clientX - origin.clientX, touch.clientY - origin.clientY) <= TAP_SLOP;
+    view.dom.addEventListener(
+      'touchstart',
+      (event) => {
+        start = null;
+        if (event.touches.length !== 1) return;
+        const touch = event.touches.item(0);
+        if (touch === null) return;
+        const file = fileAt(touch);
+        if (file !== null) start = { touch, file };
+      },
+      { ...capture, passive: true },
+    );
+    view.dom.addEventListener(
+      'touchmove',
+      (event) => {
+        const touch = event.touches.item(0);
+        if (start && (touch === null || !withinTap(touch, start.touch))) start = null;
+      },
+      { ...capture, passive: true },
+    );
+    view.dom.addEventListener(
+      'touchcancel',
+      () => {
+        start = null;
+      },
+      capture,
+    );
+    view.dom.addEventListener(
+      'touchend',
+      (event) => {
+        const tap = start;
+        start = null;
+        const touch = event.changedTouches.item(0);
+        if (
+          tap === null ||
+          touch === null ||
+          !event.cancelable ||
+          !withinTap(touch, tap.touch) ||
+          fileAt(touch) !== tap.file
+        )
+          return;
+        // Consume the tap before the browser synthesizes a click at its adjusted point.
+        event.preventDefault();
+        open(tap.file);
+      },
+      { ...capture, passive: false },
+    );
+    return { destroy: () => listeners.abort() };
+  });
+}
 
 /**
  * Makes each import a link to the file it names, with that file's petal next to
@@ -130,8 +209,7 @@ export function importMarks(
     // The editor is read-only and is recreated when the file text changes.
     update: (current) => current,
   });
-  const open = (event: MouseEvent): boolean => {
-    const file = fileOf(event.target);
+  const open = (event: MouseEvent, file = fileOf(event.target)): boolean => {
     // A new tab or window is the browser's work.
     if (file === null || event.metaKey || event.ctrlKey || event.shiftKey) return false;
     event.preventDefault();
@@ -149,6 +227,7 @@ export function importMarks(
   return [
     pointedFile,
     marks,
+    gutterTaps(events.open),
     EditorView.decorations.from(marks, (value) => value.links),
     EditorView.decorations.compute([pointedFile, marks], (state) => {
       const file = state.field(pointedFile);
@@ -160,13 +239,13 @@ export function importMarks(
       class: 'code-petals',
       markers: (view) => view.state.field(marks).petals,
       domEventHandlers: {
-        click: (_view, _line, event) => open(event as MouseEvent),
+        click: (_view, _line, event) => open(event as MouseEvent, fileInGutter(event.target)),
         mouseover: (_view, _line, event) => point(event),
         mouseout: leave,
       },
     }),
     EditorView.domEventHandlers({
-      click: open,
+      click: (event) => open(event),
       mouseover: point,
       mouseout: leave,
       focusin: point,

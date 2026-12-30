@@ -38,8 +38,15 @@
 }
 .code-petals .cm-gutterElement {
   display: flex;
-  align-items: center;
-  justify-content: center;
+}
+/* A finger needs more room than a mouse, so lines and petals grow a little. */
+@media (pointer: coarse) {
+  .code-holder .cm-editor {
+    line-height: 24px;
+  }
+  .code-petals {
+    width: 36px;
+  }
 }
 .code-holder .cm-lineNumbers .cm-gutterElement {
   min-width: 44px;
@@ -95,19 +102,27 @@
 .code-holder .code-pointed {
   background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
 }
+/* The whole space beside the line number can be clicked, not just the petal in it. */
 .code-petal {
-  width: 18px;
-  height: 9px;
-  border-radius: 9px 2px;
-  background: var(--day);
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-[data-theme="dark"] .code-petal {
-  background: var(--night);
+.code-petal::before {
+  width: 18px;
+  height: 9px;
+  border-radius: 9px 2px;
+  background: var(--day, var(--bloom-seed));
+  content: "";
 }
-.code-petal:hover {
+[data-theme="dark"] .code-petal::before {
+  background: var(--night, var(--bloom-seed));
+}
+.code-petal:hover::before {
   outline: 2px solid var(--bloom-ink);
   outline-offset: 1px;
 }
