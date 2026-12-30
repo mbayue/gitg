@@ -169,19 +169,30 @@ function Code({
     () =>
       (bloom.imports[file] ?? []).flatMap((id) => {
         const target = bloom.files[id];
-        const flower = bloom.flower(bloom.placeOfFile(id));
-        const petal = flower.petalOf.get(id);
-        if (target === undefined || petal === undefined) return [];
-        const { href } = router.buildLocation(
-          workspaceLocation(view.id, address, 'graph', { node: target.key }),
-        );
-        return {
-          id,
-          path: target.path,
-          href,
-          day: petalColor(flower, petal, false),
-          night: petalColor(flower, petal, true),
-        };
+        if (target === undefined) return [];
+        let href: string | undefined;
+        return [
+          {
+            id,
+            path: target.path,
+            get href() {
+              href ??= router.buildLocation(
+                workspaceLocation(view.id, address, 'graph', { node: target.key }),
+              ).href;
+              return href;
+            },
+            colors() {
+              const flower = bloom.flower(bloom.placeOfFile(id));
+              const petal = flower.petalOf.get(id);
+              return petal === undefined
+                ? undefined
+                : {
+                    day: petalColor(flower, petal, false),
+                    night: petalColor(flower, petal, true),
+                  };
+            },
+          },
+        ];
       }),
     [bloom, file, router, view.id, address],
   );

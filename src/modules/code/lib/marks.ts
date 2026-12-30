@@ -1,11 +1,12 @@
+import { type Extension, type Range, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import {
-  type EditorState,
-  type Extension,
-  RangeSet,
-  StateEffect,
-  StateField,
-} from '@codemirror/state';
-import { Decoration, EditorView, GutterMarker, gutter, gutterLineClass } from '@codemirror/view';
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  GutterMarker,
+  gutter,
+  gutterLineClass,
+} from '@codemirror/view';
 import type { ImportLine, ImportTarget } from './import-lines';
 
 /** Marks one line, or none, as the line the address names. */
@@ -58,8 +59,7 @@ const pointedFile = StateField.define<number | null>({
 /** An imported file, in the colours its petal has by day and by night. */
 export interface PetalTarget extends ImportTarget {
   readonly href: string;
-  readonly day: string;
-  readonly night: string;
+  readonly colors: () => { readonly day: string; readonly night: string } | undefined;
 }
 
 class PetalMarker extends GutterMarker {
@@ -74,8 +74,11 @@ class PetalMarker extends GutterMarker {
     petal.className = 'code-petal';
     petal.dataset.file = String(this.target.id);
     petal.title = this.target.path;
-    petal.style.setProperty('--day', this.target.day);
-    petal.style.setProperty('--night', this.target.night);
+    const colors = this.target.colors();
+    if (colors !== undefined) {
+      petal.style.setProperty('--day', colors.day);
+      petal.style.setProperty('--night', colors.night);
+    }
     return petal;
   }
 }
@@ -97,9 +100,36 @@ export function importMarks(
     readonly point: (file: number | null) => void;
   },
 ): Extension {
-  const linesIn = (state: EditorState) =>
-    [...lines].filter(([line]) => line >= 1 && line <= state.doc.lines);
   if (lines.size === 0) return [];
+  const marks = StateField.define({
+    create(state) {
+      const links: Range<Decoration>[] = [];
+      const petals: Range<GutterMarker>[] = [];
+      const byFile = new Map<number, Range<Decoration>[]>();
+      const pointedLine = Decoration.line({ class: 'code-pointed' });
+      for (const [line, { target, from, to }] of lines) {
+        if (line < 1 || line > state.doc.lines) continue;
+        const { from: start, length } = state.doc.line(line);
+        if (from < 0 || from >= to || to > length) continue;
+        links.push(
+          Decoration.mark({
+            tagName: 'a',
+            class: 'code-link',
+            attributes: { href: target.href, title: target.path, 'data-file': String(target.id) },
+          }).range(start + from, start + to),
+        );
+        petals.push(new PetalMarker(target).range(start));
+        const highlights = byFile.get(target.id);
+        if (highlights === undefined) byFile.set(target.id, [pointedLine.range(start)]);
+        else highlights.push(pointedLine.range(start));
+      }
+      const highlights = new Map<number, DecorationSet>();
+      for (const [file, ranges] of byFile) highlights.set(file, Decoration.set(ranges));
+      return { links: Decoration.set(links), petals: RangeSet.of(petals), highlights };
+    },
+    // The editor is read-only and is recreated when the file text changes.
+    update: (current) => current,
+  });
   const open = (event: MouseEvent): boolean => {
     const file = fileOf(event.target);
     // A new tab or window is the browser's work.
@@ -118,36 +148,17 @@ export function importMarks(
   };
   return [
     pointedFile,
-    EditorView.decorations.compute([], (state) =>
-      Decoration.set(
-        linesIn(state).map(([line, { target, from, to }]) => {
-          const start = state.doc.line(line).from;
-          return Decoration.mark({
-            tagName: 'a',
-            class: 'code-link',
-            attributes: { href: target.href, title: target.path, 'data-file': String(target.id) },
-          }).range(start + from, start + to);
-        }),
-      ),
-    ),
-    EditorView.decorations.compute([pointedFile], (state) => {
+    marks,
+    EditorView.decorations.from(marks, (value) => value.links),
+    EditorView.decorations.compute([pointedFile, marks], (state) => {
       const file = state.field(pointedFile);
-      return Decoration.set(
-        linesIn(state)
-          .filter(([, { target }]) => target.id === file)
-          .map(([line]) =>
-            Decoration.line({ class: 'code-pointed' }).range(state.doc.line(line).from),
-          ),
-      );
+      return file === null
+        ? Decoration.none
+        : (state.field(marks).highlights.get(file) ?? Decoration.none);
     }),
     gutter({
       class: 'code-petals',
-      markers: (view) =>
-        RangeSet.of(
-          linesIn(view.state).map(([line, { target }]) =>
-            new PetalMarker(target).range(view.state.doc.line(line).from),
-          ),
-        ),
+      markers: (view) => view.state.field(marks).petals,
       domEventHandlers: {
         click: (_view, _line, event) => open(event as MouseEvent),
         mouseover: (_view, _line, event) => point(event),

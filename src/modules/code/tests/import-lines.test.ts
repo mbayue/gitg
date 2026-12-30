@@ -77,7 +77,35 @@ describe('importLines', () => {
     ]);
     expect(words('from b import b', 'api/main.py', 'api/b.py')).toEqual(['b']);
     expect(words('from . import views', 'api/main.py', 'api/views.py')).toEqual(['views']);
+    expect(words('from . import exported_name', 'api/main.py', 'api/__init__.py')).toEqual(['.']);
+    expect(words('from . import views, helpers', 'api/main.py', 'api/helpers.py')).toEqual([
+      'helpers',
+    ]);
+    expect(
+      words('from .models import views, helpers', 'api/main.py', 'api/models/helpers.py'),
+    ).toEqual(['helpers']);
     expect(words('pub mod engine;', 'src/lib.rs', 'src/engine.rs')).toEqual(['engine']);
+    const rust = 'pub(in crate::model) mod el;';
+    expect(importLines(rust, 'src/lib.rs', [{ id: 0, path: 'src/el.rs' }]).get(1)?.from).toBe(
+      rust.lastIndexOf('el'),
+    );
+  });
+
+  it('links the wildcard to its package and skips an unfinished import', () => {
+    const wildcard = 'from . import   *';
+    const text = `${wildcard}\nfrom . import    `;
+    const target = { id: 0, path: 'api/__init__.py' };
+    const found = importLines(text, 'api/main.py', [target]);
+    expect([...found]).toEqual([
+      [
+        1,
+        {
+          target,
+          from: wildcard.indexOf('*'),
+          to: wildcard.length,
+        },
+      ],
+    ]);
   });
 
   it('never guesses between two files, and points at nothing it does not know', () => {

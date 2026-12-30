@@ -183,7 +183,11 @@ test('an import in the code is a link to its file, and so is the petal beside it
   const link = code(page, 'src/App.tsx').getByRole('link').first();
   await expect(link).toHaveText('@components/Button');
   // The words are a real address, so they also open in a new tab.
-  await expect(link).toHaveAttribute('href', /node=file(:|%3A)src(\/|%2F)components/);
+  const href = await link.getAttribute('href');
+  expect(href).toBeTruthy();
+  const target = new URL(href ?? '', page.url());
+  expect(target.pathname).toBe(`/analyses/${analysis.id}`);
+  expect(target.searchParams.get('node')).toBe('file:src/components/Button.tsx');
   await link.press('Enter');
   await expect(title(page)).toHaveText('Button.tsx');
   await expect(title(page)).toBeFocused();

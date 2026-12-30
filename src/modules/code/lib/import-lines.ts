@@ -20,9 +20,10 @@ const MAX_SUFFIX_PARTS = 16;
 /** `import x from './x'`, `} from "./x"`, `require('./x')`, `import('./x')`, `@import './x'`. */
 const QUOTED = /(?:\bfrom|\bimport|\brequire|@import|@use)\s*(?:\(\s*)?(['"])([^'"]+)\1/;
 /** Python `from .x import y`, and Python or Java `import a.b.c`. */
-const DOTTED = /^\s*(?:from\s+([.\w]+)\s+import\s+([\w, ]+)|import\s+(?:static\s+)?([\w.]+))/;
+const DOTTED =
+  /^\s*(?:from\s+([.\w]+)\s+import\s+([\w*][\w*, \t]*)|import\s+(?:static\s+)?([\w.]+))/d;
 /** Rust `mod x;`. */
-const MOD = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/;
+const MOD = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;/d;
 const LINE_BREAK = /\r\n|\r|\n/;
 
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1);
@@ -46,56 +47,71 @@ interface Named {
   /** Where in the line the file is named. */
   readonly from: number;
   readonly to: number;
-  readonly whole: readonly string[];
-  /** Names that may start with an alias or a package. */
-  readonly loose: readonly string[];
+  readonly name: string;
+  /** Relative names resolve against the current file; others may have an alias. */
+  readonly relative: boolean;
 }
 
-function namedOn(line: string, path: string): Named | null {
-  /** The first place these words stand after a keyword. */
-  const after = (keyword: string, words: string): Pick<Named, 'from' | 'to'> => {
-    const from = line.indexOf(words, line.indexOf(keyword) + keyword.length);
-    return { from, to: from + words.length };
-  };
+function namesOn(line: string, path: string): readonly Named[] {
   const match = QUOTED.exec(line);
   const quoted = match?.[2];
   if (match !== null && quoted !== undefined) {
     // The match ends with the closing quote.
     const to = match.index + match[0].length - 1;
-    const place = { from: to - quoted.length, to };
-    return quoted.startsWith('.')
-      ? { ...place, whole: [resolve(path, quoted)], loose: [] }
-      : { ...place, whole: [], loose: [quoted] };
+    const relative = quoted.startsWith('.');
+    return [
+      { from: to - quoted.length, to, name: relative ? resolve(path, quoted) : quoted, relative },
+    ];
   }
-  const module = MOD.exec(line)?.[1];
-  if (module !== undefined) {
-    return {
-      ...after('mod', module),
-      whole: [resolve(path, module), `${stem(path)}/${module}`],
-      loose: [],
-    };
+  const rust = MOD.exec(line);
+  const module = rust?.[1];
+  const moduleRange = rust?.indices?.[1];
+  if (module !== undefined && moduleRange !== undefined) {
+    const [from, to] = moduleRange;
+    return [resolve(path, module), `${stem(path)}/${module}`].map((name) => ({
+      from,
+      to,
+      name,
+      relative: true,
+    }));
   }
   const dotted = DOTTED.exec(line);
-  if (dotted === null) return null;
-  const [, from, names = '', plain] = dotted;
-  if (plain !== undefined) {
-    return { ...after('import', plain), whole: [], loose: [plain.replaceAll('.', '/')] };
+  if (dotted === null) return [];
+  const [, moduleName, names = '', plain] = dotted;
+  const plainRange = dotted.indices?.[3];
+  if (plain !== undefined && plainRange !== undefined) {
+    const [from, to] = plainRange;
+    return [{ from, to, name: plain.replaceAll('.', '/'), relative: false }];
   }
-  if (from === undefined) return null;
-  const dots = /^\.*/.exec(from)?.[0].length ?? 0;
-  const base = from.slice(dots).replaceAll('.', '/');
-  const inside = names
-    .split(',')
-    .slice(0, MAX_NAMES_PER_LINE)
-    .map((name) => {
-      const [first = ''] = name.trim().split(' ');
-      return base === '' ? first : `${base}/${first}`;
-    });
-  // `from . import views` names the file after `import`.
-  const place = base === '' ? after('import', names.trim()) : after('from', from);
-  if (dots === 0) return { ...place, whole: [], loose: [base, ...inside] };
-  const up = `./${'../'.repeat(dots - 1)}`;
-  return { ...place, whole: [base, ...inside].map((name) => resolve(path, up + name)), loose: [] };
+  const moduleNameRange = dotted.indices?.[1];
+  const namesRange = dotted.indices?.[2];
+  if (moduleName === undefined || moduleNameRange === undefined || namesRange === undefined)
+    return [];
+  const dots = /^\.*/.exec(moduleName)?.[0].length ?? 0;
+  const base = moduleName.slice(dots).replaceAll('.', '/');
+  const relative = dots > 0;
+  const up = relative ? `./${'../'.repeat(dots - 1)}` : '';
+  const candidate = (name: string, [from, to]: [number, number]): Named => ({
+    from,
+    to,
+    name: relative ? resolve(path, up + name) : name,
+    relative,
+  });
+  const found = base === '' ? [] : [candidate(base, moduleNameRange)];
+  for (const match of names.matchAll(/(?:^|,)\s*(\w+|\*)/dg)) {
+    if (found.length >= MAX_NAMES_PER_LINE) break;
+    const word = match[1];
+    const range = match.indices?.[1];
+    if (word === undefined || range === undefined || (word === '*' && base !== '')) continue;
+    const name = base === '' ? (word === '*' ? '' : word) : `${base}/${word}`;
+    const offset = namesRange[0];
+    found.push(candidate(name, [offset + range[0], offset + range[1]]));
+  }
+  // An imported name may be exported by this package's initializer.
+  if (base === '' && found.length > 0 && !names.startsWith('*')) {
+    found.push(candidate('', moduleNameRange));
+  }
+  return found;
 }
 
 type IndexEntry<Target> = Target | 'ambiguous';
@@ -150,22 +166,23 @@ export function importLines<Target extends ImportTarget>(
     number += 1;
     if (number > MAX_SCANNED_LINES) break;
     if (line.length > MAX_LINE_LENGTH || !/import|from|require|@use|\bmod\b/.test(line)) continue;
-    const named = namedOn(line, path);
-    if (named === null) continue;
-    const { from, to, whole, loose } = named;
-    let target: Target | undefined;
-    for (const name of whole) {
+    for (const { from, to, name, relative } of namesOn(line, path)) {
+      if (from >= to) continue;
       const plain = stem(name);
-      target ??= byPath.get(name) ?? uniqueOf(byStem, name) ?? uniqueOf(byStem, plain);
-    }
-    for (const name of loose) {
-      // An alias or a package name comes first, so drop parts from the front.
-      const parts = stem(name).split('/').filter(Boolean).slice(-MAX_SUFFIX_PARTS);
-      for (let skip = 0; target === undefined && skip < parts.length; skip += 1) {
-        target = uniqueOf(bySuffix, parts.slice(skip).join('/'));
+      let target: Target | undefined;
+      if (relative) {
+        target = byPath.get(name) ?? uniqueOf(byStem, name) ?? uniqueOf(byStem, plain);
+      } else {
+        // An alias or a package name comes first, so drop parts from the front.
+        const parts = plain.split('/').filter(Boolean).slice(-MAX_SUFFIX_PARTS);
+        for (let skip = 0; target === undefined && skip < parts.length; skip += 1) {
+          target = uniqueOf(bySuffix, parts.slice(skip).join('/'));
+        }
       }
+      if (target === undefined) continue;
+      found.set(number, { target, from, to });
+      break;
     }
-    if (target !== undefined) found.set(number, { target, from, to });
   }
   return found;
 }
