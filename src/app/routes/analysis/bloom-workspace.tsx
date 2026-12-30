@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   type FormEvent,
-  Fragment,
   type ReactNode,
   useCallback,
   useDeferredValue,
@@ -28,8 +27,8 @@ import { setBloom } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { type ParsedGraph, parseGraphBody } from '@/modules/graph';
 import { useThemeStore } from '@/modules/theme';
-import { CodeSection } from './bloom-code';
-import { type BloomActions, BloomTitle, FilePanel, FoundPanel, PlacePanel } from './bloom-panel';
+import { FileSheet } from './bloom-code';
+import { type BloomActions, BloomTitle, FoundPanel, PlacePanel } from './bloom-panel';
 import type { WorkspaceView } from './graph-workspace';
 
 /** The flowers move above the words here; `styles/bloom.css` has the same limit. */
@@ -174,6 +173,13 @@ function useSpot(
   }, [bloom, node, trail]);
 }
 
+/** A file under the pointer, on one side of the screen, to light up on the other. */
+interface Pointed {
+  readonly spot: Spot;
+  readonly file: number | null;
+  readonly on: 'panel' | 'picture';
+}
+
 interface TrailStep {
   readonly place: Place;
   readonly text: string;
@@ -302,13 +308,26 @@ function Garden({
     [bloom, folderKeys, navigate, view.id, address, activeView],
   );
 
+  // Pointing belongs to the spot it happened in: what was pointed at is gone after it.
+  const [pointed, setPointed] = useState<Pointed | null>(null);
+  const pointedNow = pointed?.spot === spot ? pointed : null;
+  const pointAt = useCallback(
+    (file: number | null, on: Pointed['on']): void =>
+      setPointed((current) =>
+        // Leaving one side is told after arriving on the other.
+        file === null && current?.on !== on ? current : { spot, file, on },
+      ),
+    [spot],
+  );
+
   const actions = useMemo(
     (): BloomActions => ({
       openFile: (next) => go({ place: bloom.placeOfFile(next), file: next }),
       openFlower: (garden, flower) => go({ place: bloom.inside(garden, flower), file: null }),
       openFolder: (path) => go({ place: bloom.placeOfFolder(path), file: null }),
+      pointAt: (next) => pointAt(next, 'panel'),
     }),
-    [bloom, go],
+    [bloom, go, pointAt],
   );
 
   const back = useCallback((): void => {
@@ -362,6 +381,85 @@ function Garden({
   const trailSteps = trailOf(spot);
   const onlyBack = trailSteps.length === 1 ? trailSteps[0] : undefined;
   const spotKey = `${place.trail.join('.')}/${file ?? ''}`;
+  const trailRow =
+    onlyBack !== undefined ? (
+      <button
+        type="button"
+        className={`bloom-link bloom-back ${file === null ? '-mb-4 self-start' : ''}`}
+        onClick={() => {
+          setText('');
+          go({ place: onlyBack.place, file: null });
+        }}
+      >
+        Back to {onlyBack.name ? <span translate="no">{onlyBack.text}</span> : onlyBack.text}
+      </button>
+    ) : trailSteps.length > 1 ? (
+      <nav aria-label="Trail" className={`bloom-trail ${file === null ? '-mb-4' : ''}`}>
+        <ol className="flex flex-wrap items-center gap-x-1.5">
+          {trailSteps.map((step, index) => (
+            <li key={step.place.trail.join('.') || 'root'} className="flex items-center gap-1.5">
+              {index > 0 && (
+                <span aria-hidden="true" className="opacity-65">
+                  ›
+                </span>
+              )}
+              <button
+                type="button"
+                className="bloom-link bloom-back"
+                onClick={() => {
+                  setText('');
+                  go({ place: step.place, file: null });
+                }}
+              >
+                {step.name ? (
+                  <span translate="no">{step.text}</span>
+                ) : index === 0 ? (
+                  `${step.text[0]?.toUpperCase() ?? ''}${step.text.slice(1)}`
+                ) : (
+                  step.text
+                )}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+    ) : null;
+  const title = (
+    <BloomTitle
+      bloom={bloom}
+      place={place}
+      file={file}
+      view={view}
+      dark={dark}
+      headingRef={headingRef}
+    />
+  );
+  const find = (
+    <search>
+      <form className="bloom-field" onSubmit={openFirst}>
+        <label htmlFor="bloom-find" className="sr-only">
+          Find a file or folder
+        </label>
+        <input
+          ref={findRef}
+          id="bloom-find"
+          name="find"
+          type="search"
+          value={text}
+          placeholder={file === null ? 'Find a file or folder…' : 'Find a file…'}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          onChange={(event) => setText(event.target.value)}
+        />
+        {file === null && (
+          <button type="submit" className="bloom-button">
+            Go
+          </button>
+        )}
+      </form>
+    </search>
+  );
   return (
     <>
       <BloomCanvas
@@ -372,8 +470,10 @@ function Garden({
         label={pictureLabel(spot, bloom)}
         compact={compact}
         areaClassName="bloom-area"
+        marked={pointedNow?.on === 'panel' ? pointedNow.file : null}
         onOpenFlower={actions.openFlower}
         onOpenFile={actions.openFile}
+        onPointFile={(next) => pointAt(next, 'picture')}
       />
       <main
         id="main"
@@ -381,88 +481,35 @@ function Garden({
         className="bloom-panel"
         data-file={file === null ? undefined : ''}
       >
-        {onlyBack !== undefined ? (
-          <button
-            type="button"
-            className="bloom-link bloom-back -mb-4 self-start"
-            onClick={() => {
-              setText('');
-              go({ place: onlyBack.place, file: null });
-            }}
-          >
-            Back to {onlyBack.name ? <span translate="no">{onlyBack.text}</span> : onlyBack.text}
-          </button>
-        ) : trailSteps.length > 1 ? (
-          <nav aria-label="Trail" className="bloom-trail -mb-4">
-            <ol className="flex flex-wrap items-center gap-x-1.5">
-              {trailSteps.map((step, index) => (
-                <li
-                  key={step.place.trail.join('.') || 'root'}
-                  className="flex items-center gap-1.5"
-                >
-                  {index > 0 && (
-                    <span aria-hidden="true" className="opacity-65">
-                      ›
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="bloom-link bloom-back"
-                    onClick={() => {
-                      setText('');
-                      go({ place: step.place, file: null });
-                    }}
-                  >
-                    {step.name ? (
-                      <span translate="no">{step.text}</span>
-                    ) : index === 0 ? (
-                      `${step.text[0]?.toUpperCase() ?? ''}${step.text.slice(1)}`
-                    ) : (
-                      step.text
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </nav>
-        ) : null}
-        <BloomTitle bloom={bloom} place={place} file={file} view={view} headingRef={headingRef} />
-        <search>
-          <form className="bloom-field" onSubmit={openFirst}>
-            <label htmlFor="bloom-find" className="sr-only">
-              Find a file or folder
-            </label>
-            <input
-              ref={findRef}
-              id="bloom-find"
-              name="find"
-              type="search"
-              value={text}
-              placeholder="Find a file or folder…"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={(event) => setText(event.target.value)}
-            />
-            <button type="submit" className="bloom-button">
-              Go
-            </button>
-          </form>
-        </search>
+        {file === null ? (
+          <>
+            {trailRow}
+            {title}
+            {find}
+          </>
+        ) : (
+          <>
+            <div className="bloom-top">
+              {trailRow}
+              {find}
+            </div>
+            {title}
+          </>
+        )}
         {found !== null ? (
           <FoundPanel query={query} bloom={bloom} found={found} dark={dark} actions={actions} />
         ) : file !== null ? (
-          <Fragment key={spotKey}>
-            <CodeSection
-              bloom={bloom}
-              file={file}
-              line={line}
-              view={view}
-              address={address}
-              onOpenFile={actions.openFile}
-            />
-            <FilePanel bloom={bloom} file={file} dark={dark} actions={actions} />
-          </Fragment>
+          <FileSheet
+            key={spotKey}
+            bloom={bloom}
+            file={file}
+            line={line}
+            view={view}
+            address={address}
+            dark={dark}
+            pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
+            actions={actions}
+          />
         ) : (
           <PlacePanel
             key={spotKey}
@@ -473,20 +520,22 @@ function Garden({
             actions={actions}
           />
         )}
-        <p className="bloom-small">
-          <span translate="no">Bloom</span> is still being built. Summary and Ask are on{' '}
-          <button
-            type="button"
-            className="bloom-inline"
-            onClick={() => {
-              setBloom(false);
-              globalThis.location.reload();
-            }}
-          >
-            today’s site
-          </button>
-          .
-        </p>
+        {file === null && (
+          <p className="bloom-small">
+            <span translate="no">Bloom</span> is still being built. Summary and Ask are on{' '}
+            <button
+              type="button"
+              className="bloom-inline"
+              onClick={() => {
+                setBloom(false);
+                globalThis.location.reload();
+              }}
+            >
+              today’s site
+            </button>
+            .
+          </p>
+        )}
       </main>
     </>
   );

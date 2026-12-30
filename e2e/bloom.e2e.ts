@@ -154,7 +154,8 @@ test.describe('one flower', () => {
     await expect(title(page)).toHaveText('App.tsx');
     await expect(title(page)).toBeFocused();
     expect(nodeParam(page)).toBe('file:src/App.tsx');
-    const imports = page.getByRole('region', { name: /^It imports \d+ files?$/ });
+    await page.getByRole('tab', { name: /^Imports \d+$/ }).click();
+    const imports = page.getByRole('tabpanel', { name: /^Imports \d+$/ });
     await expect(imports.getByRole('button', { name: /^Button\.tsx/ })).toBeVisible();
 
     await page.reload();
@@ -233,9 +234,10 @@ test.describe('a garden', () => {
     await expect(title(page)).toHaveText('client/part-0.ts');
     await expect(picture(page)).toHaveAttribute('data-bloom-place', '0');
     await expect(page.getByRole('navigation', { name: 'Trail' })).toBeVisible();
-    await expect(page.getByRole('region', { name: '1 file imports it' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Imported by 1' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Imports 1' }).click();
     await page
-      .getByRole('region', { name: 'It imports 1 file' })
+      .getByRole('tabpanel', { name: 'Imports 1' })
       .getByRole('button', { name: /^shared\/part-0\.ts/ })
       .press('Enter');
     await expect(picture(page)).toHaveAttribute('data-bloom-place', '2');

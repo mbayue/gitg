@@ -1,4 +1,4 @@
-export { type ImportTarget, importLines } from './lib/import-lines';
+export { type ImportLine, type ImportTarget, importLines } from './lib/import-lines';
 
 /** A file, or one line of it, on GitHub at one commit. */
 export function githubFileUrl(

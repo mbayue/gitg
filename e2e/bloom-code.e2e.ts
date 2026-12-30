@@ -5,11 +5,24 @@ import { analyzeMockRepository, startAnalysis, waitForAnalysis } from './helpers
 /** A file's code beside its flower (Spec #87, ticket #94), from the real `mock/gitg` files. */
 
 const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
-const section = (page: Page): Locator => page.getByRole('region', { name: 'Code' });
+const section = (page: Page): Locator => page.getByRole('tabpanel', { name: 'Code' });
 const code = (page: Page, path: string): Locator =>
   page.getByRole('textbox', { name: `Code of ${path}` });
-const linkedLine = (page: Page): Locator => page.locator('.code-linked');
+const linkedLine = (page: Page): Locator => page.locator('.cm-line.code-linked');
+const toButton = '[title="src/components/Button.tsx"]';
+const imports = (page: Page): Locator => page.getByRole('tabpanel', { name: /^Imports/ });
 const lineField = (page: Page): Locator => section(page).getByLabel('Line', { exact: true });
+interface Probe {
+  readonly settled: boolean;
+  readonly petals: readonly { readonly file: number; readonly x: number; readonly y: number }[];
+  readonly lit: number | null;
+}
+const probe = (page: Page): Promise<Probe> =>
+  page
+    .locator('canvas')
+    .evaluate((canvas) =>
+      (canvas as HTMLCanvasElement & { __gitgBloom: { probe: () => Probe } }).__gitgBloom.probe(),
+    );
 const searchParam = (page: Page, name: string): string | null =>
   new URL(page.url()).searchParams.get(name);
 
@@ -87,8 +100,8 @@ test('a click on a line number puts the line in the address, and the copied link
   await expect(linkedLine(page)).toBeInViewport();
 
   // The line belongs to its file.
-  await page
-    .getByRole('region', { name: /^It imports/ })
+  await page.getByRole('tab', { name: 'Imports 2' }).click();
+  await imports(page)
     .getByRole('button', { name: /^Button\.tsx/ })
     .click();
   await expect(title(page)).toHaveText('Button.tsx');
@@ -161,13 +174,52 @@ test('searches inside the file and goes to a line with the keyboard alone', asyn
   expect(searchParam(page, 'line')).toBeNull();
 });
 
-test('a line that imports a file has a button that opens it', async ({ page, request }) => {
+test('an import in the code is a link to its file, and so is the petal beside it', async ({
+  page,
+  request,
+}) => {
   const analysis = await analyzeMockRepository(request);
   await openFile(page, analysis, 'src/App.tsx');
-  await code(page, 'src/App.tsx').getByRole('button', { name: 'Go to Button.tsx' }).click();
+  const link = code(page, 'src/App.tsx').getByRole('link').first();
+  await expect(link).toHaveText('@components/Button');
+  // The words are a real address, so they also open in a new tab.
+  await expect(link).toHaveAttribute('href', /node=file(:|%3A)src(\/|%2F)components/);
+  await link.press('Enter');
   await expect(title(page)).toHaveText('Button.tsx');
   await expect(title(page)).toBeFocused();
   await expect(code(page, 'src/components/Button.tsx')).toContainText('export interface');
+
+  await page.goBack();
+  await expect(title(page)).toHaveText('App.tsx');
+  await page.locator(`.code-petal${toButton}`).click();
+  await expect(title(page)).toHaveText('Button.tsx');
+});
+
+test('code and flower point at each other', async ({ page, request, isMobile }) => {
+  test.skip(isMobile, 'a finger does not point');
+  const analysis = await analyzeMockRepository(request);
+  await openFile(page, analysis, 'src/App.tsx');
+  const file = Number(await page.locator(`.code-link${toButton}`).getAttribute('data-file'));
+  await expect.poll(async () => (await probe(page)).settled).toBe(true);
+  const petal = (await probe(page)).petals.find((other) => other.file === file);
+  if (petal === undefined) throw new Error('The file has no petal.');
+  await expect(page.locator('.code-pointed')).toHaveCount(0);
+  await page.mouse.move(petal.x, petal.y);
+  await expect(page.locator('.code-pointed')).toContainText('@components/Button');
+
+  // Now the other way: the import, its petal beside the line, and its row.
+  await page.locator(`.code-link${toButton}`).hover();
+  await expect(page.locator('.code-pointed')).toHaveCount(0);
+  await expect.poll(async () => (await probe(page)).lit).toBe(file);
+  await title(page).hover();
+  await expect.poll(async () => (await probe(page)).lit).toBeNull();
+  await page.locator(`.code-petal${toButton}`).hover();
+  await expect.poll(async () => (await probe(page)).lit).toBe(file);
+  await page.getByRole('tab', { name: 'Imports 2' }).click();
+  await imports(page)
+    .getByRole('button', { name: /^Button\.tsx/ })
+    .hover();
+  await expect.poll(async () => (await probe(page)).lit).toBe(file);
 });
 
 test('says why a binary, a large and an empty file are not shown, and links to GitHub', async ({
@@ -212,7 +264,9 @@ test('offers another try when the code does not load, and keeps the rest of the 
   await openFile(page, analysis, 'src/App.tsx');
   await expect(section(page).getByRole('alert')).toHaveText('The code could not be loaded.');
   await expect(page.getByText('upstream text')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: /^It imports/ })).toBeVisible();
+  await page.getByRole('tab', { name: 'Imports 2' }).click();
+  await expect(imports(page).getByRole('button')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'Code' }).click();
   fails = false;
   await section(page).getByRole('button', { name: 'Try again' }).click();
   await expect(code(page, 'src/App.tsx')).toContainText('export function App()');

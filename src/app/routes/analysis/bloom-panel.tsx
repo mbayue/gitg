@@ -14,9 +14,7 @@ import {
   type FoundFiles,
   flowerColor,
   type GardenFlower,
-  isPetal,
   linkCount,
-  linksOf,
   type Neighbour,
   neighboursOf,
   type Place,
@@ -37,6 +35,8 @@ export interface BloomActions {
   readonly openFile: (file: number) => void;
   readonly openFlower: (garden: Place, flower: GardenFlower) => void;
   readonly openFolder: (path: string) => void;
+  /** Lights up a file's petal while its row or import has the pointer or the focus. */
+  readonly pointAt: (file: number | null) => void;
 }
 
 interface Row {
@@ -47,6 +47,7 @@ interface Row {
   readonly value?: string;
   readonly color: string | undefined;
   readonly onOpen: () => void;
+  readonly onPoint?: (isPointed: boolean) => void;
 }
 
 /** A list that starts short. Rows are only worked out when they are shown. */
@@ -54,12 +55,14 @@ function Rows<Item>({
   items,
   rowOf,
   moreLabel,
+  first = FIRST_ROWS,
 }: {
   readonly items: readonly Item[];
   readonly rowOf: (item: Item) => Row;
   readonly moreLabel: string;
+  readonly first?: number;
 }): ReactNode {
-  const [shown, setShown] = useState(FIRST_ROWS);
+  const [shown, setShown] = useState(first);
   return (
     <>
       <ul>
@@ -67,7 +70,16 @@ function Rows<Item>({
           const row = rowOf(item);
           return (
             <li key={row.key}>
-              <button type="button" className="bloom-row" title={row.path} onClick={row.onOpen}>
+              <button
+                type="button"
+                className="bloom-row"
+                title={row.path}
+                onClick={row.onOpen}
+                onPointerEnter={() => row.onPoint?.(true)}
+                onPointerLeave={() => row.onPoint?.(false)}
+                onFocus={() => row.onPoint?.(true)}
+                onBlur={() => row.onPoint?.(false)}
+              >
                 <span
                   aria-hidden="true"
                   className="bloom-petal"
@@ -87,7 +99,7 @@ function Rows<Item>({
           type="button"
           className="bloom-link"
           onClick={() =>
-            setShown((current) => (current === FIRST_ROWS ? MORE_ROWS : current + MORE_ROWS))
+            setShown((current) => (current < MORE_ROWS ? MORE_ROWS : current + MORE_ROWS))
           }
         >
           {items.length > MORE_ROWS
@@ -111,9 +123,11 @@ function FileRows({
   actions,
   files,
   moreLabel,
+  first,
 }: PanelProps & {
   readonly files: readonly number[];
   readonly moreLabel: string;
+  readonly first?: number;
 }): ReactNode {
   const rowOf = (file: number): Row => {
     const entry = bloom.files[file];
@@ -127,9 +141,10 @@ function FileRows({
       value: links === 0 ? 'seed' : count(links, 'import'),
       color: petal === undefined ? undefined : petalColor(flower, petal, dark),
       onOpen: () => actions.openFile(file),
+      onPoint: (isPointed) => actions.pointAt(isPointed ? file : null),
     };
   };
-  return <Rows items={files} rowOf={rowOf} moreLabel={moreLabel} />;
+  return <Rows items={files} rowOf={rowOf} moreLabel={moreLabel} {...(first && { first })} />;
 }
 
 /** A name or path that wraps after a slash, dot, dash or underscore, not inside a word. */
@@ -149,12 +164,14 @@ export function BloomTitle({
   place,
   file,
   view,
+  dark,
   headingRef,
 }: {
   readonly bloom: Bloom;
   readonly place: Place;
   readonly file: number | null;
   readonly view: AnalysisView;
+  readonly dark: boolean;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
 }): ReactNode {
   const entry = file === null ? undefined : bloom.files[file];
@@ -168,6 +185,32 @@ export function BloomTitle({
         ? null
         : place.title;
   const facts = entry === undefined ? '' : fileFacts(entry);
+  const words = <PathText text={title} />;
+  if (file !== null) {
+    const petal = bloom.flower(place).petalOf.get(file);
+    const color = petal && petalColor(bloom.flower(place), petal, dark);
+    return (
+      <div>
+        <h1 ref={headingRef} tabIndex={-1} translate="no" className="bloom-title">
+          <span
+            aria-hidden="true"
+            className="bloom-petal"
+            style={{ '--petal': color } as CSSProperties}
+          />
+          {words}
+        </h1>
+        <p className="bloom-small">
+          {under !== null && (
+            <span translate="no">
+              <PathText text={under} />
+            </span>
+          )}
+          {under !== null && facts !== '' && ' · '}
+          {facts}
+        </p>
+      </div>
+    );
+  }
   return (
     <div>
       <h1
@@ -177,14 +220,14 @@ export function BloomTitle({
         className="bloom-title"
         data-long={title.length > 16 ? '' : undefined}
       >
-        <PathText text={title} />
+        {words}
       </h1>
       {under !== null && (
         <p translate="no" className="bloom-small mt-1.5">
           <PathText text={under} />
         </p>
       )}
-      {place.parent === null && entry === undefined && (
+      {place.parent === null && (
         <p className="bloom-small mt-1.5">
           <span translate="no">{view.ref}</span> at commit{' '}
           <span translate="no" className="bloom-code">
@@ -192,7 +235,6 @@ export function BloomTitle({
           </span>
         </p>
       )}
-      {facts !== '' && <p className="bloom-small">{facts}</p>}
     </div>
   );
 }
@@ -355,75 +397,18 @@ export function PlacePanel({
   );
 }
 
-/** The open file: which files import it, and which it imports. */
-export function FilePanel({
-  bloom,
-  file,
-  dark,
-  actions,
-}: PanelProps & {
-  readonly file: number;
-}): ReactNode {
-  const links = useMemo(() => linksOf(bloom, file), [bloom, file]);
-  if (!isPetal(bloom, file)) {
-    return (
-      <p className="bloom-lead">
-        No file imports it and it imports no other file here, so it is a seed in the middle of its
-        flower.
-      </p>
-    );
-  }
-  return (
-    <>
-      <LinkSection
-        heading={
-          links.importedBy.length === 0
-            ? 'No file imports it'
-            : `${count(links.importedBy.length, 'file imports', 'files import')} it`
-        }
-        color="var(--bloom-in)"
-        {...{ bloom, dark, actions }}
-        files={links.importedBy}
-      />
-      <LinkSection
-        heading={
-          links.imports.length === 0
-            ? 'It imports no other file here'
-            : `It imports ${count(links.imports.length, 'file')}`
-        }
-        color="var(--bloom-out)"
-        {...{ bloom, dark, actions }}
-        files={links.imports}
-      />
-    </>
-  );
-}
-
-function LinkSection({
-  heading,
-  color,
+/** One tab of an open file: the files that import it, or the ones it imports. */
+export function FileLinks({
   files,
+  none,
   ...panel
 }: PanelProps & {
-  readonly heading: string;
-  /** The colour of these imports in the picture. */
-  readonly color: string;
   readonly files: readonly number[];
+  /** Said instead of an empty list. */
+  readonly none: string;
 }): ReactNode {
-  const id = useId();
-  return (
-    <section aria-labelledby={id}>
-      <h2 id={id} className="bloom-heading">
-        {files.length > 0 && (
-          <span aria-hidden="true" className="h-1 w-6 rounded-full" style={{ background: color }} />
-        )}
-        {heading}
-      </h2>
-      {files.length > 0 && (
-        <FileRows {...panel} files={files} moreLabel={`Show all ${files.length}`} />
-      )}
-    </section>
-  );
+  if (files.length === 0) return <p>{none}</p>;
+  return <FileRows {...panel} files={files} first={MORE_ROWS} moreLabel="Show more" />;
 }
 
 /** Files and folders that match the find box. */

@@ -39,8 +39,10 @@ export function BloomCanvas({
   label,
   compact,
   areaClassName,
+  marked,
   onOpenFlower,
   onOpenFile,
+  onPointFile,
 }: {
   readonly bloom: Bloom;
   readonly place: Place;
@@ -50,16 +52,20 @@ export function BloomCanvas({
   /** Fewer, smaller labels and no neighbouring flowers. */
   readonly compact: boolean;
   readonly areaClassName: string;
+  /** A file somebody points at next to the picture; its petal lights up. */
+  readonly marked: number | null;
   readonly onOpenFlower: (garden: Place, flower: GardenFlower) => void;
   readonly onOpenFile: (file: number) => void;
+  /** The petal under the mouse changed. */
+  readonly onPointFile: (file: number | null) => void;
 }): ReactNode {
   const theme = useThemeStore((state) => state.theme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const areaRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Stage | null>(null);
-  const events = useRef({ onOpenFlower, onOpenFile });
+  const events = useRef({ onOpenFlower, onOpenFile, onPointFile });
   useLayoutEffect(() => {
-    events.current = { onOpenFlower, onOpenFile };
+    events.current = { onOpenFlower, onOpenFile, onPointFile };
   });
 
   // The stage lives as long as the repository; everything else is told to it.
@@ -118,6 +124,11 @@ export function BloomCanvas({
     const canvas = canvasRef.current;
     if (canvas !== null) stageRef.current?.setTheme(readTheme(canvas, theme === 'dark'));
   }, [bloom, theme]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage has to be told again.
+  useEffect(() => {
+    stageRef.current?.setMarked(marked);
+  }, [bloom, marked]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage needs its first scene.
   useEffect(() => {

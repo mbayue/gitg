@@ -15,8 +15,14 @@ import {
   useState,
 } from 'react';
 import { createFindPanel } from './lib/find-panel';
-import { type ImportTarget, importLines } from './lib/import-lines';
-import { importButtons, linkedLineMarks, setLinkedLine } from './lib/marks';
+import { importLines } from './lib/import-lines';
+import {
+  importMarks,
+  linkedLineMarks,
+  type PetalTarget,
+  setLinkedLine,
+  setPointedFile,
+} from './lib/marks';
 
 const colours = HighlightStyle.define([
   {
@@ -44,36 +50,45 @@ function isInSight(view: EditorView, line: number): boolean {
 
 /**
  * One file's text, read-only (ADR 0006): line numbers that link, search inside
- * the file, and a button on each line that imports another file.
+ * the file, and a link on each import of another file.
  */
 export default function CodeView({
   text,
   path,
   line,
   targets,
+  pointed,
   onShown,
   onLine,
   onOpenFile,
+  onPointFile,
   onCopyLink,
+  children,
 }: {
   readonly text: string;
   readonly path: string;
   /** The line the address names. */
   readonly line: number | undefined;
   /** The files this one imports. Expected to stay the same while the text does. */
-  readonly targets: readonly ImportTarget[];
+  readonly targets: readonly PetalTarget[];
+  /** The imported file somebody points at in the picture. */
+  readonly pointed: number | null;
   /** The code is on the page for the first time. */
   readonly onShown: () => void;
   readonly onLine: (line: number | undefined) => void;
   readonly onOpenFile: (file: number) => void;
+  /** An import has the pointer or the focus; `null` when none has. */
+  readonly onPointFile: (file: number | null) => void;
   readonly onCopyLink: () => Promise<void>;
+  /** The last thing in the row of actions. */
+  readonly children: ReactNode;
 }): ReactNode {
   const holderRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineRef = useRef<HTMLInputElement | null>(null);
-  const events = useRef({ line, onLine, onOpenFile, onShown });
+  const events = useRef({ line, onLine, onOpenFile, onPointFile, onShown });
   useLayoutEffect(() => {
-    events.current = { line, onLine, onOpenFile, onShown };
+    events.current = { line, onLine, onOpenFile, onPointFile, onShown };
   });
 
   useLayoutEffect(() => {
@@ -101,9 +116,10 @@ export default function CodeView({
             },
           }),
           linkedLineMarks,
-          importButtons(importLines(text, path, targets), (file) =>
-            events.current.onOpenFile(file),
-          ),
+          importMarks(importLines(text, path, targets), {
+            open: (file) => events.current.onOpenFile(file),
+            point: (file) => events.current.onPointFile(file),
+          }),
           search({ top: true, createPanel: createFindPanel }),
           keymap.of(searchKeymap),
           syntaxHighlighting(colours),
@@ -150,6 +166,11 @@ export default function CodeView({
     });
   }, [line, text, path, targets]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new view has to be told again.
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: setPointedFile.of(pointed) });
+  }, [pointed, text, path, targets]);
+
   useEffect(() => events.current.onShown(), []);
 
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
@@ -176,15 +197,17 @@ export default function CodeView({
 
   return (
     <>
+      <div ref={holderRef} translate="no" className="code-holder" />
       <div className="code-bar">
         <button
           type="button"
+          aria-label="Find in file"
           className="bloom-link"
           onClick={() => {
             if (viewRef.current !== null) openSearchPanel(viewRef.current);
           }}
         >
-          Find in file
+          Find
         </button>
         <form onSubmit={goToLine} className="code-line-form">
           <label htmlFor={lineId}>Line</label>
@@ -203,7 +226,7 @@ export default function CodeView({
         </form>
         <button
           type="button"
-          className="bloom-link ml-auto"
+          className="bloom-link"
           onClick={() => {
             onCopyLink().then(
               () => setCopied('yes'),
@@ -211,13 +234,13 @@ export default function CodeView({
             );
           }}
         >
-          {copied === 'yes' ? 'Link copied' : copied === 'no' ? 'Copy failed' : 'Copy link'}
+          {copied === 'yes' ? 'Copied' : copied === 'no' ? 'Not copied' : 'Copy link'}
         </button>
         <span role="status" className="sr-only">
           {copied === 'yes' ? 'Link copied' : copied === 'no' ? 'The link was not copied' : ''}
         </span>
+        {children}
       </div>
-      <div ref={holderRef} translate="no" className="code-holder" />
     </>
   );
 }

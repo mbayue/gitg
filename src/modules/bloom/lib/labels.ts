@@ -16,9 +16,12 @@ export interface LabelStyle {
 /** `left` and `right` end at the point, `middle` is centred on it. */
 export type LabelSide = 'left' | 'right' | 'middle';
 
+/** Left, top, right, bottom. */
+type Box = readonly [number, number, number, number];
+
 /** Writes labels on the canvas, and skips the ones that would cover another. */
 export class LabelBoard {
-  readonly #taken: [number, number, number, number][] = [];
+  readonly #taken: Box[] = [];
 
   constructor(
     private readonly ctx: CanvasRenderingContext2D,
@@ -27,6 +30,12 @@ export class LabelBoard {
   ) {
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = 1;
+  }
+
+  #coveredBy(box: Box): Box | undefined {
+    return this.#taken.find(
+      (other) => box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1],
+    );
   }
 
   #setFont(style: LabelStyle): void {
@@ -58,17 +67,31 @@ export class LabelBoard {
     const width = ctx.measureText(text).width + padding * 2;
     const start = side === 'middle' ? x - width / 2 : side === 'left' ? x - width : x;
     const left = clamp(start, bounds.x, Math.max(bounds.x, bounds.x + bounds.width - width));
-    const middle = clamp(y, bounds.y + height / 2, bounds.y + bounds.height - height / 2);
-    const box: [number, number, number, number] = [
+    const top = bounds.y + height / 2;
+    const bottom = bounds.y + bounds.height - height / 2;
+    const boxAt = (at: number): Box => [
       left - 3,
-      middle - height / 2,
+      at - height / 2,
       left + width + 3,
-      middle + height / 2,
+      at + height / 2,
     ];
-    const covers = this.#taken.some(
-      (other) => box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1],
-    );
-    if (covers && !style.always) return;
+    let middle = clamp(y, top, bottom);
+    let covered = this.#coveredBy(boxAt(middle));
+    if (covered !== undefined && style.pill) {
+      // Two pills are both wanted, so the later one goes just above or below.
+      const above = covered[1] - height / 2 - 2;
+      const below = covered[3] + height / 2 + 2;
+      const [near, far] = middle - above < below - middle ? [above, below] : [below, above];
+      const free = [near, far].find(
+        (at) => at >= top && at <= bottom && this.#coveredBy(boxAt(at)) === undefined,
+      );
+      if (free !== undefined) {
+        middle = free;
+        covered = undefined;
+      }
+    }
+    const box = boxAt(middle);
+    if (covered !== undefined && !style.always) return;
     this.#taken.push(box);
     if (style.pill) {
       ctx.fillStyle = theme.ink;

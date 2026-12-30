@@ -8,7 +8,7 @@ const lines = (text: string, path: string, targets: readonly string[]): [number,
       path,
       targets.map((target, id) => ({ id, path: target })),
     ),
-  ].map(([line, target]) => [line, target.path]);
+  ].map(([line, { target }]) => [line, target.path]);
 
 describe('importLines', () => {
   it('finds relative, aliased and dynamic imports, also over several lines', () => {
@@ -60,6 +60,24 @@ describe('importLines', () => {
     expect(lines('pub mod engine;\nmod gone;', 'src/lib.rs', ['src/engine/mod.rs'])).toEqual([
       [1, 'src/engine/mod.rs'],
     ]);
+  });
+
+  it('says which words name the file', () => {
+    const words = (text: string, path: string, target: string): string[] => {
+      const all = text.split('\n');
+      return [...importLines(text, path, [{ id: 0, path: target }])].map(([line, { from, to }]) =>
+        (all[line - 1] ?? '').slice(from, to),
+      );
+    };
+    expect(
+      words("import x from 'x';\nimport api, { x } from './x.js';", 'src/a.ts', 'src/x.ts'),
+    ).toEqual(['x', './x.js']);
+    expect(words('from .models import models', 'api/main.py', 'api/models.py')).toEqual([
+      '.models',
+    ]);
+    expect(words('from b import b', 'api/main.py', 'api/b.py')).toEqual(['b']);
+    expect(words('from . import views', 'api/main.py', 'api/views.py')).toEqual(['views']);
+    expect(words('pub mod engine;', 'src/lib.rs', 'src/engine.rs')).toEqual(['engine']);
   });
 
   it('never guesses between two files, and points at nothing it does not know', () => {

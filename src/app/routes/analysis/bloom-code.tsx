@@ -1,3 +1,4 @@
+import { Tabs } from '@base-ui/react/tabs';
 import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, useNavigate, useRouter } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -8,14 +9,16 @@ import {
   workspaceLocation,
 } from '@/app/workspace-search';
 import { ApiError, getAnalysisFile } from '@/modules/api';
-import type { Bloom } from '@/modules/bloom';
+import { type Bloom, linksOf, petalColor } from '@/modules/bloom';
 import { githubFileUrl } from '@/modules/code';
 import { currentToken, useCredentialStore } from '@/modules/credential';
+import { type BloomActions, FileLinks } from './bloom-panel';
 
 // CodeMirror is only downloaded once somebody opens a file.
 const loadCodeView = () => import('@/modules/code/code-view');
 const CodeView = lazy(loadCodeView);
 
+const COUNT_FORMAT = new Intl.NumberFormat();
 const KILOBYTE = 1024;
 const SIZE_FORMAT = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
@@ -50,21 +53,90 @@ function whyFailed(error: Error): string {
     : 'The code could not be loaded.';
 }
 
-/** The open file's code at the analysed commit, beside its flower (Spec #87, ticket #94). */
-export function CodeSection({
+/**
+ * The open file beside its flower (Spec #87, ticket #94): its code at the
+ * analysed commit, the files that import it, and the files it imports.
+ */
+export function FileSheet({
   bloom,
   file,
-  line,
-  view,
-  address,
-  onOpenFile,
+  dark,
+  actions,
+  ...code
 }: {
   readonly bloom: Bloom;
   readonly file: number;
   readonly line: number | undefined;
   readonly view: AnalysisView;
   readonly address: RepositoryAddress | undefined;
-  readonly onOpenFile: (file: number) => void;
+  readonly dark: boolean;
+  /** The file whose petal is under the pointer in the picture. */
+  readonly pointed: number | null;
+  readonly actions: BloomActions;
+}): ReactNode {
+  const { importedBy, imports } = useMemo(() => linksOf(bloom, file), [bloom, file]);
+  return (
+    <Tabs.Root defaultValue="code" className="code-sheet">
+      <Tabs.List aria-label="About this file" className="code-tabs">
+        <Tabs.Tab value="code" className="code-tab">
+          Code
+        </Tabs.Tab>
+        <Tabs.Tab value="in" className="code-tab">
+          <LinkSwatch files={importedBy} color="var(--bloom-in)" />
+          Imported by {COUNT_FORMAT.format(importedBy.length)}
+        </Tabs.Tab>
+        <Tabs.Tab value="out" className="code-tab">
+          <LinkSwatch files={imports} color="var(--bloom-out)" />
+          Imports {COUNT_FORMAT.format(imports.length)}
+        </Tabs.Tab>
+      </Tabs.List>
+      {/* Kept, so the code is still at the same line after a look at the imports. */}
+      <Tabs.Panel value="code" keepMounted tabIndex={-1} className="code-box">
+        <Code bloom={bloom} file={file} actions={actions} {...code} />
+      </Tabs.Panel>
+      <Tabs.Panel value="in" className="code-links">
+        <FileLinks {...{ bloom, dark, actions }} files={importedBy} none="No file imports it." />
+      </Tabs.Panel>
+      <Tabs.Panel value="out" className="code-links">
+        <FileLinks
+          {...{ bloom, dark, actions }}
+          files={imports}
+          none="It imports no other file here."
+        />
+      </Tabs.Panel>
+    </Tabs.Root>
+  );
+}
+
+/** The colour these imports have in the picture. */
+function LinkSwatch({
+  files,
+  color,
+}: {
+  readonly files: readonly number[];
+  readonly color: string;
+}): ReactNode {
+  return files.length === 0 ? null : (
+    <span aria-hidden="true" className="code-swatch" style={{ background: color }} />
+  );
+}
+
+function Code({
+  bloom,
+  file,
+  line,
+  view,
+  address,
+  pointed,
+  actions,
+}: {
+  readonly bloom: Bloom;
+  readonly file: number;
+  readonly line: number | undefined;
+  readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  readonly pointed: number | null;
+  readonly actions: BloomActions;
 }): ReactNode {
   const path = bloom.files[file]?.path ?? '';
   const key = bloom.files[file]?.key;
@@ -78,11 +150,6 @@ export function CodeSection({
   });
   // Fetched next to the file, not after it. A failure is shown by the boundary below.
   useEffect(() => void loadCodeView().catch(() => undefined), []);
-
-  const targets = useMemo(
-    () => (bloom.imports[file] ?? []).map((id) => ({ id, path: bloom.files[id]?.path ?? '' })),
-    [bloom, file],
-  );
 
   const opened = query.data?.data.file;
   const reason = opened === undefined ? null : whyNoCode(opened);
@@ -98,6 +165,27 @@ export function CodeSection({
 
   const navigate = useNavigate();
   const router = useRouter();
+  const targets = useMemo(
+    () =>
+      (bloom.imports[file] ?? []).flatMap((id) => {
+        const target = bloom.files[id];
+        const flower = bloom.flower(bloom.placeOfFile(id));
+        const petal = flower.petalOf.get(id);
+        if (target === undefined || petal === undefined) return [];
+        const { href } = router.buildLocation(
+          workspaceLocation(view.id, address, 'graph', { node: target.key }),
+        );
+        return {
+          id,
+          path: target.path,
+          href,
+          day: petalColor(flower, petal, false),
+          night: petalColor(flower, petal, true),
+        };
+      }),
+    [bloom, file, router, view.id, address],
+  );
+
   function linkLine(next: number | undefined): void {
     void navigate({
       to: '.',
@@ -118,7 +206,7 @@ export function CodeSection({
 
   // On a small screen the code starts below the title and may not fit under it,
   // so a link to a line brings it up.
-  const boxRef = useRef<HTMLElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
   const linked = useRef(line !== undefined);
   const bringUp = useCallback((): void => {
     if (!linked.current) return;
@@ -127,61 +215,68 @@ export function CodeSection({
     if (bottom > globalThis.innerHeight) boxRef.current?.scrollIntoView({ block: 'start' });
   }, []);
 
-  const lines = bloom.files[file]?.lines ?? 0;
-  const waiting = (
-    <p role="status" className="code-note" style={{ minHeight: `${Math.min(lines, 12) * 22}px` }}>
-      Opening the code…
-    </p>
+  const gitHubLink = (
+    <a
+      href={githubFileUrl(
+        view.repository,
+        view.commitSha,
+        path,
+        reason === null ? shownLine : undefined,
+      )}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Open on GitHub"
+      translate="no"
+      className="bloom-link"
+    >
+      GitHub
+    </a>
   );
+  const withoutTools = (note: ReactNode): ReactNode => (
+    <>
+      <div className="code-note">{note}</div>
+      <div className="code-bar">{gitHubLink}</div>
+    </>
+  );
+  const waiting = withoutTools(<p role="status">Opening the code…</p>);
   return (
-    <section ref={boxRef} aria-label="Code" className="code-section">
-      <div className="code-box">
-        {opened === undefined ? (
-          query.isError ? (
-            <div className="code-note">
+    <div ref={boxRef} className="code-body">
+      {opened === undefined ? (
+        query.isError ? (
+          withoutTools(
+            <>
               <p role="alert">{whyFailed(query.error)}</p>
               <button type="button" className="bloom-link" onClick={() => void query.refetch()}>
                 Try again
               </button>
-            </div>
-          ) : (
-            waiting
+            </>,
           )
-        ) : reason !== null ? (
-          <p className="code-note">{reason}</p>
         ) : (
-          <CatchBoundary getResetKey={() => path} errorComponent={CodeViewError}>
-            <Suspense fallback={waiting}>
-              <CodeView
-                text={opened.content ?? ''}
-                path={path}
-                line={shownLine}
-                onShown={bringUp}
-                targets={targets}
-                onLine={linkLine}
-                onOpenFile={onOpenFile}
-                onCopyLink={copyLink}
-              />
-            </Suspense>
-          </CatchBoundary>
-        )}
-      </div>
-      <a
-        href={githubFileUrl(
-          view.repository,
-          view.commitSha,
-          path,
-          reason === null ? shownLine : undefined,
-        )}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="bloom-link"
-      >
-        <span>
-          Open on <span translate="no">GitHub</span>
-        </span>
-      </a>
-    </section>
+          waiting
+        )
+      ) : reason !== null ? (
+        withoutTools(<p>{reason}</p>)
+      ) : (
+        <CatchBoundary getResetKey={() => path} errorComponent={CodeViewError}>
+          <Suspense fallback={waiting}>
+            <CodeView
+              text={opened.content ?? ''}
+              path={path}
+              line={shownLine}
+              targets={targets}
+              pointed={pointed}
+              onShown={bringUp}
+              onLine={linkLine}
+              onOpenFile={actions.openFile}
+              onPointFile={actions.pointAt}
+              onCopyLink={copyLink}
+            >
+              {gitHubLink}
+            </CodeView>
+          </Suspense>
+        </CatchBoundary>
+      )}
+    </div>
   );
 }
 
