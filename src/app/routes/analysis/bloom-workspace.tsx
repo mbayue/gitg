@@ -1,6 +1,12 @@
 import '@/styles/bloom.css';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
+import {
+  type HistoryState,
+  Link,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from '@tanstack/react-router';
 import {
   type FormEvent,
   type ReactNode,
@@ -255,6 +261,7 @@ function Garden({
   const navigate = useNavigate();
   const { node, line } = useSearch({ strict: false });
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
+  const importTab = useLocation({ select: (location) => location.state.bloomImportTab });
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail);
   const { place, file } = spot;
 
@@ -279,7 +286,7 @@ function Garden({
   );
 
   const go = useCallback(
-    (next: Spot): void => {
+    (next: Spot, importTab?: HistoryState['bloomImportTab']): void => {
       setText('');
       const key =
         next.file !== null
@@ -302,7 +309,10 @@ function Garden({
           : { to: '/analyses/$analysisId' as const, params: { analysisId: view.id } }),
         search,
         // A file always leads to its own flower, so only a place needs its trail.
-        state: { bloomTrail: next.file === null ? next.place.trail : undefined },
+        state: {
+          bloomTrail: next.file === null ? next.place.trail : undefined,
+          bloomImportTab: importTab,
+        },
       });
     },
     [bloom, folderKeys, navigate, view.id, address, activeView],
@@ -322,7 +332,7 @@ function Garden({
 
   const actions = useMemo(
     (): BloomActions => ({
-      openFile: (next) => go({ place: bloom.placeOfFile(next), file: next }),
+      openFile: (next, importTab) => go({ place: bloom.placeOfFile(next), file: next }, importTab),
       openFlower: (garden, flower) => go({ place: bloom.inside(garden, flower), file: null }),
       openFolder: (path) => go({ place: bloom.placeOfFolder(path), file: null }),
       pointAt: (next) => pointAt(next, 'panel'),
@@ -507,6 +517,7 @@ function Garden({
             view={view}
             address={address}
             dark={dark}
+            importTab={line === undefined ? importTab : undefined}
             pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
             actions={actions}
           />

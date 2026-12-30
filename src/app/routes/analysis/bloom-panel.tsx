@@ -1,3 +1,4 @@
+import type { HistoryState } from '@tanstack/react-router';
 import {
   type CSSProperties,
   Fragment,
@@ -32,7 +33,7 @@ const count = (value: number, one: string, many = `${one}s`): string =>
   `${NUMBER_FORMAT.format(value)} ${value === 1 ? one : many}`;
 
 export interface BloomActions {
-  readonly openFile: (file: number) => void;
+  readonly openFile: (file: number, importTab?: HistoryState['bloomImportTab']) => void;
   readonly openFlower: (garden: Place, flower: GardenFlower) => void;
   readonly openFolder: (path: string) => void;
   /** Lights up a file's petal while its row or import has the pointer or the focus. */

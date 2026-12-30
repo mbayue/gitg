@@ -110,6 +110,8 @@ declare module '@tanstack/react-router' {
     afterAnalysis?: 'latest' | 'commit';
     /** The flowers a person went into in Bloom; some have no folder to name in the address. */
     bloomTrail?: readonly number[];
+    /** The import list used to open this file in Bloom. */
+    bloomImportTab?: 'in' | 'out';
   }
   interface Register {
     router: typeof router;

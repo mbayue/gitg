@@ -105,9 +105,16 @@ test('a click on a line number puts the line in the address, and the copied link
     .getByRole('button', { name: /^Button\.tsx/ })
     .click();
   await expect(title(page)).toHaveText('Button.tsx');
+  await expect(imports(page)).toBeVisible();
   expect(searchParam(page, 'line')).toBeNull();
   await page.goBack();
   await expect(linkedLine(page)).toHaveText('export function App() {');
+
+  await page.getByRole('tab', { name: /^Imported by/ }).click();
+  const importedBy = page.getByRole('tabpanel', { name: /^Imported by/ });
+  await importedBy.getByRole('button', { name: /^main\.tsx/ }).click();
+  await expect(title(page)).toHaveText('main.tsx');
+  await expect(importedBy).toBeVisible();
 });
 
 test('a link to a line far down brings that line into sight', async ({ page, request }) => {

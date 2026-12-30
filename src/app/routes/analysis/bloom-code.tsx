@@ -1,6 +1,6 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { useQuery } from '@tanstack/react-query';
-import { CatchBoundary, useNavigate, useRouter } from '@tanstack/react-router';
+import { CatchBoundary, type HistoryState, useNavigate, useRouter } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { AnalysisFile, AnalysisView } from '@/api/contracts';
 import {
@@ -62,6 +62,7 @@ export function FileSheet({
   file,
   dark,
   actions,
+  importTab,
   ...code
 }: {
   readonly bloom: Bloom;
@@ -70,13 +71,14 @@ export function FileSheet({
   readonly view: AnalysisView;
   readonly address: RepositoryAddress | undefined;
   readonly dark: boolean;
+  readonly importTab: HistoryState['bloomImportTab'];
   /** The file whose petal is under the pointer in the picture. */
   readonly pointed: number | null;
   readonly actions: BloomActions;
 }): ReactNode {
   const { importedBy, imports } = useMemo(() => linksOf(bloom, file), [bloom, file]);
   return (
-    <Tabs.Root defaultValue="code" className="code-sheet">
+    <Tabs.Root defaultValue={importTab ?? 'code'} className="code-sheet">
       <Tabs.List aria-label="About this file" className="code-tabs">
         <Tabs.Tab value="code" className="code-tab">
           Code
@@ -95,11 +97,19 @@ export function FileSheet({
         <Code bloom={bloom} file={file} actions={actions} {...code} />
       </Tabs.Panel>
       <Tabs.Panel value="in" className="code-links">
-        <FileLinks {...{ bloom, dark, actions }} files={importedBy} none="No file imports it." />
+        <FileLinks
+          bloom={bloom}
+          dark={dark}
+          actions={{ ...actions, openFile: (next) => actions.openFile(next, 'in') }}
+          files={importedBy}
+          none="No file imports it."
+        />
       </Tabs.Panel>
       <Tabs.Panel value="out" className="code-links">
         <FileLinks
-          {...{ bloom, dark, actions }}
+          bloom={bloom}
+          dark={dark}
+          actions={{ ...actions, openFile: (next) => actions.openFile(next, 'out') }}
           files={imports}
           none="It imports no other file here."
         />
