@@ -1076,7 +1076,7 @@
     /* Names need the width more: only the open file shows who imports it. */
     .files-here {
       padding: 1px 5px;
-      font-size: 12px;
+      font-size: 13px;
     }
     .files-tree {
       --files-indent: 10px;

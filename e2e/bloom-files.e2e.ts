@@ -294,7 +294,7 @@ test('a shared link opens the list at its file, and fits the screen', async ({ p
   const sizes = await page.evaluate(() => {
     const boxOf = (selector: string) => {
       const element = document.querySelector(selector);
-      if (!element) throw new Error('Missing ' + selector);
+      if (!element) throw new Error(`Missing ${selector}`);
       return element.getBoundingClientRect();
     };
     return {
