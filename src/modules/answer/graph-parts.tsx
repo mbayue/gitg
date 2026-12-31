@@ -469,18 +469,21 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
         facts.garden.rows({
           items: all,
           first: window.rows.length,
-          rowOf: (row) => ({
-            key: String(row.community),
-            name: communityName(facts.garden?.fileName(row.hubNodeId) ?? row.hubLabel),
-            under: `Mostly ${row.topFileClasses
+          rowOf: (row) => {
+            const kinds = row.topFileClasses
               .slice(0, 2)
               .map((kind) => formatFileClassLabel(kind).toLowerCase())
-              .join(' and ')}`,
-            value: plural(row.fileCount, 'file'),
-            petalOf: row.hubNodeId,
-            share: (100 * row.fileCount) / Math.max(1, all[0]?.fileCount ?? 1),
-            onUse: () => focusCommunityRow(facts, row),
-          }),
+              .join(' and ');
+            return {
+              key: String(row.community),
+              name: communityName(facts.garden?.fileName(row.hubNodeId) ?? row.hubLabel),
+              ...(kinds !== '' && { under: `Mostly ${kinds}` }),
+              value: plural(row.fileCount, 'file'),
+              petalOf: row.hubNodeId,
+              share: (100 * row.fileCount) / Math.max(1, all[0]?.fileCount ?? 1),
+              onUse: () => focusCommunityRow(facts, row),
+            };
+          },
         })
       ) : (
         <div className="min-w-0 overflow-x-auto">
@@ -678,6 +681,16 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
         : resolveFocusGraph(graph, direction, { diagnosticPaths }),
     [graph, direction, diagnosticPaths],
   );
+  const garden = facts?.garden;
+  const label = useMemo(
+    () =>
+      resolved === null
+        ? ''
+        : garden !== undefined && graph !== null && direction?.kind === 'community'
+          ? communityLabel(garden, graph, direction.community)
+          : resolved.label,
+    [garden, graph, direction, resolved],
+  );
   const hit = resolved !== null && resolved.ids.length > 0;
 
   if (facts === null) return <MissingAnalysis />;
@@ -697,15 +710,11 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
   // A surface with no graph to move offers no action, never a dead button.
   const focusGraph = facts.focusGraph;
   if (focusGraph === undefined) return null;
-  const label =
-    facts.garden !== undefined && direction.kind === 'community'
-      ? communityLabel(facts.garden, graph, direction.community)
-      : resolved.label;
   return (
     <button
       type="button"
       onClick={() => focusGraph({ direction })}
-      className="inline-flex min-h-11 items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
+      className="inline-flex min-h-11 max-w-full items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 py-1.5 text-left text-sm font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
     >
       {facts.garden !== undefined ? 'Light up' : 'Show on the graph'}: {label}
     </button>

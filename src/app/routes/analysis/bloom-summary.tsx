@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { communityName, formatDiagnosticTitle } from '@/modules/answer';
 import { useCredentialStore } from '@/modules/credential';
@@ -60,18 +60,17 @@ export function BloomSummary({
     return keys;
   }, [graph]);
   const isSampled = insights !== null && insights.candidatesChecked < insights.totalFiles;
+  const metaLine = [
+    completed === null ? null : `Completed ${completed}`,
+    model.alreadySaved && 'saved result',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <>
       <div className="-my-2 flex flex-wrap items-center gap-x-4">
-        <p className="bloom-small">
-          {[
-            completed === null ? null : `Completed ${completed}`,
-            model.alreadySaved && 'saved result',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
+        {metaLine !== '' && <p className="bloom-small">{metaLine}</p>}
         <CopyLink />
       </div>
       {model.truncated && (
@@ -96,7 +95,7 @@ export function BloomSummary({
         </dl>
         {isSampled && (
           <p className="bloom-small mt-2">
-            Blast radius sampled from {insights.candidatesChecked} of{' '}
+            Blast radius sampled from {insights.candidatesChecked.toLocaleString()} of{' '}
             {insights.totalFiles.toLocaleString()} files.
           </p>
         )}
@@ -264,8 +263,8 @@ function Communities({
       ) : (
         <>
           <p>
-            Files that import each other a lot, named after the busiest one. Choose a group to light
-            it up.
+            Files that import each other a lot, named after the busiest one. Choose a community to
+            light it up.
           </p>
           <Rows items={areas} rowOf={rowOf} moreLabel="Show more" first={areas.length} />
         </>
@@ -298,28 +297,30 @@ function LongestChain({
         <strong translate="no" title={target.attributes.path}>
           {target.attributes.label}
         </strong>
-        {sampled === null ? '.' : `, as far as the ${sampled} files checked show.`}
+        {sampled === null ? '.' : `, as far as the ${sampled.toLocaleString()} files checked show.`}
       </p>
       <ol aria-label="Files on the way" className="sum-chain">
         {steps.map((step, index) => (
-          <li key={step.key}>
+          <Fragment key={step.key}>
             {index === CHAIN_ENDS && hidden > 0 && (
-              <span className="sum-gap">… {hidden.toLocaleString()} more …</span>
-            )}{' '}
-            <button
-              type="button"
-              translate="no"
-              className="bloom-inline"
-              title={step.attributes.path}
-              onClick={() => actions.openNode(step.key)}
-              onPointerEnter={() => actions.pointAt(step.key)}
-              onPointerLeave={() => actions.pointAt(null)}
-              onFocus={() => actions.pointAt(step.key)}
-              onBlur={() => actions.pointAt(null)}
-            >
-              {step.attributes.label}
-            </button>
-          </li>
+              <li className="sum-gap">… {hidden.toLocaleString()} more …</li>
+            )}
+            <li>
+              <button
+                type="button"
+                translate="no"
+                className="bloom-inline"
+                title={step.attributes.path}
+                onClick={() => actions.openNode(step.key)}
+                onPointerEnter={() => actions.pointAt(step.key)}
+                onPointerLeave={() => actions.pointAt(null)}
+                onFocus={() => actions.pointAt(step.key)}
+                onBlur={() => actions.pointAt(null)}
+              >
+                {step.attributes.label}
+              </button>
+            </li>
+          </Fragment>
         ))}
       </ol>
       <button

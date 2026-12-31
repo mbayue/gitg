@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import type { AnalysisDiagnostic } from '@/api/contracts';
 import { limitRows, useAnswerFacts } from './facts';
 import { plural } from './garden';
@@ -60,6 +60,16 @@ export function DiagnosticGroupsView({
   readonly examplePaths?: boolean | null;
 }): ReactNode {
   const facts = useAnswerFacts();
+  const graph = facts?.graph ?? null;
+  const nodeByPath = useMemo(() => {
+    const byPath = new Map<string, NonNullable<typeof graph>['nodes'][number]>();
+    for (const node of graph?.nodes ?? []) {
+      if (node.attributes.path !== '' && !byPath.has(node.attributes.path)) {
+        byPath.set(node.attributes.path, node);
+      }
+    }
+    return byPath;
+  }, [graph]);
   if (facts === null) return <MissingAnalysis />;
 
   const { view } = facts;
@@ -88,9 +98,8 @@ export function DiagnosticGroupsView({
   const total = groups.reduce((sum, group) => sum + group.total, 0);
   const showExamples = examplePaths ?? true;
 
-  const { garden, graph } = facts;
+  const { garden } = facts;
   if (garden !== undefined) {
-    const nodeAt = (path: string) => graph?.nodes.find((node) => node.attributes.path === path);
     return (
       <section aria-label="Diagnostics" className="flex flex-col gap-4">
         {window.rows.map((group) => (
@@ -102,11 +111,12 @@ export function DiagnosticGroupsView({
               </span>
             </p>
             {showExamples &&
+              group.examples.length > 0 &&
               garden.rows({
                 items: group.examples,
                 first: EXAMPLE_PATHS_PER_GROUP,
                 rowOf: (path) => {
-                  const node = nodeAt(path);
+                  const node = nodeByPath.get(path);
                   const select = facts.selectGraphNode;
                   return {
                     key: path,
@@ -122,7 +132,8 @@ export function DiagnosticGroupsView({
         ))}
         {window.hidden > 0 && (
           <p className="text-sm">
-            Showing the {window.rows.length} most frequent of {window.total} codes.
+            Showing the {window.rows.length.toLocaleString()} most frequent of{' '}
+            {window.total.toLocaleString()} codes.
           </p>
         )}
         <TruncationNote view={view} />

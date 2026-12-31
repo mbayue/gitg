@@ -415,6 +415,17 @@ export function DependencyTableBody({
   );
   const window = limitRows(rows, limit);
   const filteredByName = (name ?? '').trim() !== '';
+  const packageLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const pkg of facts.view.packages ?? []) {
+      const key = `${pkg.ecosystem}\u0000${pkg.rootPath}`;
+      if (!labels.has(key)) labels.set(key, packageLabel(pkg));
+    }
+    return labels;
+  }, [facts.view.packages]);
+  const ownerOf = (dependency: AnalysisDependency): string =>
+    packageLabels.get(`${dependency.ecosystem}\u0000${dependency.packageRootPath}`) ??
+    (dependency.packageRootPath === '' ? dependency.manifestPath : dependency.packageRootPath);
   // The card is one column wide on a phone and a third of a desktop, so four
   // data columns would break words mid-word. The narrow layout merges Kind,
   // Ecosystem and (when it varies) the owning Package under the name; a wide
@@ -424,12 +435,20 @@ export function DependencyTableBody({
   // row taps inspect that package instead of looping on the same dependency.
   // In the garden the list can grow past the window, so every row counts there.
   const listed = facts.garden === undefined ? window.rows : rows;
-  const owners = new Set(listed.map((row) => owningPackageLabel(row, facts.view.packages)));
-  const showOwner = !filteredByName && (packageName ?? '') === '' && owners.size > 1;
+  const hasMultipleOwners = useMemo(() => {
+    let first: string | undefined;
+    for (const row of listed) {
+      const owner =
+        packageLabels.get(`${row.ecosystem}\u0000${row.packageRootPath}`) ??
+        (row.packageRootPath === '' ? row.manifestPath : row.packageRootPath);
+      if (first === undefined) first = owner;
+      else if (owner !== first) return true;
+    }
+    return false;
+  }, [listed, packageLabels]);
+  const showOwner = !filteredByName && (packageName ?? '') === '' && hasMultipleOwners;
   const questionOf = (dependency: AnalysisDependency): string =>
-    filteredByName
-      ? packageNameQuestion(owningPackageLabel(dependency, facts.view.packages))
-      : dependencyQuestion(dependency.name);
+    filteredByName ? packageNameQuestion(ownerOf(dependency)) : dependencyQuestion(dependency.name);
   const askRow = (dependency: AnalysisDependency): void => {
     if (facts.askTableRow === undefined) {
       facts.ask(questionOf(dependency));
@@ -439,7 +458,7 @@ export function DependencyTableBody({
       filteredByName
         ? {
             kind: 'package-dependencies',
-            packageName: owningPackageLabel(dependency, facts.view.packages),
+            packageName: ownerOf(dependency),
           }
         : { kind: 'dependency-dependents', dependencyName: dependency.name },
     );
@@ -461,7 +480,7 @@ export function DependencyTableBody({
           items: rows,
           first: window.rows.length,
           rowOf: (dependency) => {
-            const owner = owningPackageLabel(dependency, facts.view.packages);
+            const owner = ownerOf(dependency);
             const by = filteredByName ? dependency.manifestPath : showOwner ? owner : '';
             return {
               key: rowKey(dependency),

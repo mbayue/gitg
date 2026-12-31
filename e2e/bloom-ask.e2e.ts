@@ -62,13 +62,17 @@ test('the Summary has every stored fact, and leads into the flower', async ({ pa
     const term = facts.locator('dt', { hasText: new RegExp(`^${label}$`) });
     await expect(term.locator('xpath=following-sibling::dd[1]')).toHaveText(String(value));
   }
-  await expect(facts.getByText('Local imports')).toBeVisible();
-  await expect(facts.getByText('Largest blast radius')).toBeVisible();
+  for (const label of ['Local imports', 'Largest blast radius'] as const) {
+    const term = facts.locator('dt', { hasText: new RegExp(`^${label}$`) });
+    await expect(term.locator('xpath=following-sibling::dd[1]')).toHaveText(/^\d[\d,]*$/);
+  }
 
   const packages = page.getByRole('region', { name: 'Packages' });
-  for (const { name, manifestPath, ecosystem } of (analysis.packages ?? []).slice(0, 6)) {
-    await expect(packages).toContainText(name ?? manifestPath);
-    await expect(packages).toContainText(ecosystem);
+  const packageItems = packages.getByRole('listitem');
+  for (const { name, manifestPath, rootPath, ecosystem } of (analysis.packages ?? []).slice(0, 6)) {
+    const label = name ?? manifestPath;
+    const path = rootPath === '' ? 'Repository root' : rootPath;
+    await expect(packageItems.filter({ hasText: `${label}${path} · ${ecosystem}` })).toHaveCount(1);
   }
   const diagnostics = page.getByRole('region', { name: 'Diagnostics' });
   await expect(diagnostics).toContainText('Whole repository');

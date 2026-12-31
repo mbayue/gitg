@@ -612,6 +612,12 @@
     --text-sm: 0.9375rem;
     --text-body: 1.25rem;
   }
+  .bloom-panel:has(.bloom-ask:not([hidden])) {
+    scroll-padding-top: 68px;
+  }
+  .bloom-ask input::placeholder {
+    opacity: 0.72;
+  }
   .bloom-ask form {
     position: sticky;
     z-index: 1;
@@ -637,6 +643,7 @@
   .sum-heading {
     font-size: 21px;
     font-weight: 700;
+    text-wrap: balance;
   }
   .sum-choice {
     min-height: 44px;
@@ -645,6 +652,9 @@
     padding: 0 14px;
     font-size: 15px;
     font-weight: 700;
+  }
+  .sum-choice[aria-pressed="false"]:hover {
+    background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
   }
   .sum-choice[aria-pressed="true"] {
     background: var(--bloom-ink);
@@ -674,6 +684,7 @@
   .sum-chain {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 2px 8px;
     margin-top: 6px;
   }
@@ -682,7 +693,14 @@
     font-weight: 700;
   }
   .sum-chain .bloom-inline {
-    min-height: 32px;
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+  }
+  .sum-gap {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
   }
 
   /* Phones and small windows: the flowers on top, the words below. Keep this
@@ -734,9 +752,9 @@
     }
     .bloom-lit {
       top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 4px);
-      right: 12px;
+      right: max(12px, env(safe-area-inset-right));
       bottom: auto;
-      left: 12px;
+      left: max(12px, env(safe-area-inset-left));
       transform: translateY(-100%);
       font-size: 16px;
     }
@@ -797,6 +815,9 @@
     .code-links {
       overflow: visible;
     }
+    .bloom-panel:has(.code-sheet > .code-links) {
+      scroll-padding-top: 52px;
+    }
     .code-sheet:has(> .code-links) .code-tabs {
       position: sticky;
       z-index: 1;
@@ -826,13 +847,23 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .bloom-button:active {
+    transform: none;
+  }
+  .reach-bar {
+    transition: none;
+  }
+}
+
 /* What an answer brings its own utilities for, so these have to win from them. */
 @layer utilities {
-  .bloom-ask article > h3 {
+  .bloom-ask article > :is(h2, h3) {
     font:
       400 22px / 1.25 Caprasimo,
       Georgia,
       serif;
+    text-wrap: balance;
   }
   .bloom-ask :is(button, input).border {
     border-width: 2px;

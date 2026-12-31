@@ -527,9 +527,15 @@ export function AskRail({
             <p className="text-sm text-[var(--wb-muted)]">
               {entry.source === 'gitg' ? 'Instant answer' : 'AI answer'}
             </p>
-            <h3 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
-              {entry.question}
-            </h3>
+            {garden !== undefined ? (
+              <h2 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
+                {entry.question}
+              </h2>
+            ) : (
+              <h3 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
+                {entry.question}
+              </h3>
+            )}
             {entry.status === 'streaming' && (
               <p className="mt-1.5 flex items-center gap-2 text-sm text-[var(--wb-muted)]">
                 <span

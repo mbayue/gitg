@@ -30,6 +30,7 @@ import {
   type WorkspaceSearch,
   workspaceLocation,
 } from '@/app/workspace-search';
+import { shortSha } from '@/modules/analysis';
 import { type AnswerGarden, communityLabel } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
 import {
@@ -165,6 +166,11 @@ export function BloomWorkspace({
           <h1 translate="no" className="bloom-title">
             {view.repository.fullName}
           </h1>
+          {mode === 'summary' && (
+            <p className="bloom-small" translate="no">
+              {view.ref} at commit {shortSha(view.commitSha)}
+            </p>
+          )}
           {graphQuery.isError ? (
             <>
               <p role="alert" className="bloom-lead">
