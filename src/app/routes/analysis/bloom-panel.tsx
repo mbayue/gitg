@@ -43,21 +43,48 @@ export interface BloomActions {
   readonly pointAt: (file: number | null) => void;
 }
 
-interface Row {
+export interface Row {
   readonly key: string;
   readonly name: string;
   /** Shown as a tooltip. */
   readonly path?: string;
+  /** A second line under the name. */
+  readonly under?: string;
   readonly value?: string;
-  readonly color: string | undefined;
-  readonly onOpen: () => void;
+  /** The petal at the start; without this there is none. */
+  readonly color?: string | undefined;
+  /** A row without this is only read. */
+  readonly onOpen?: () => void;
   readonly onPoint?: (isPointed: boolean) => void;
   /** A second button at the end of the row. */
   readonly action?: { readonly text: string; readonly label: string; readonly onUse: () => void };
 }
 
+function RowWords({ row }: { readonly row: Row }): ReactNode {
+  return (
+    <>
+      {'color' in row && (
+        <span
+          aria-hidden="true"
+          className="bloom-petal"
+          style={{ '--petal': row.color } as CSSProperties}
+        />
+      )}
+      <span translate="no" className="bloom-row-name">
+        {row.name}
+        {row.under !== undefined && (
+          <span className="bloom-row-under">
+            <PathText text={row.under} />
+          </span>
+        )}
+      </span>
+      {row.value !== undefined && <span className="bloom-row-value">{row.value}</span>}
+    </>
+  );
+}
+
 /** A list that starts short. Rows are only worked out when they are shown. */
-function Rows<Item>({
+export function Rows<Item>({
   items,
   rowOf,
   moreLabel,
@@ -76,26 +103,24 @@ function Rows<Item>({
           const row = rowOf(item);
           return (
             <li key={row.key} className={row.action && 'flex items-center'}>
-              <button
-                type="button"
-                className="bloom-row"
-                title={row.path}
-                onClick={row.onOpen}
-                onPointerEnter={() => row.onPoint?.(true)}
-                onPointerLeave={() => row.onPoint?.(false)}
-                onFocus={() => row.onPoint?.(true)}
-                onBlur={() => row.onPoint?.(false)}
-              >
-                <span
-                  aria-hidden="true"
-                  className="bloom-petal"
-                  style={{ '--petal': row.color } as CSSProperties}
-                />
-                <span translate="no" className="bloom-row-name">
-                  {row.name}
-                </span>
-                {row.value !== undefined && <span className="bloom-row-value">{row.value}</span>}
-              </button>
+              {row.onOpen === undefined ? (
+                <div className="bloom-row" data-still="">
+                  <RowWords row={row} />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="bloom-row"
+                  title={row.path}
+                  onClick={row.onOpen}
+                  onPointerEnter={() => row.onPoint?.(true)}
+                  onPointerLeave={() => row.onPoint?.(false)}
+                  onFocus={() => row.onPoint?.(true)}
+                  onBlur={() => row.onPoint?.(false)}
+                >
+                  <RowWords row={row} />
+                </button>
+              )}
               {row.action !== undefined && (
                 <button
                   type="button"
@@ -152,7 +177,7 @@ export function PetalMark({
   );
 }
 
-function colorOf(bloom: Bloom, file: number, dark: boolean): string | undefined {
+export function colorOf(bloom: Bloom, file: number, dark: boolean): string | undefined {
   const flower = bloom.flower(bloom.placeOfFile(file));
   const petal = flower.petalOf.get(file);
   return petal === undefined ? undefined : petalColor(flower, petal, dark);

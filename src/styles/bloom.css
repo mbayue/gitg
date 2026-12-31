@@ -541,6 +541,146 @@
     font-weight: 500;
   }
 
+  /* The three views. A phone has room for them because the name also leads home. */
+  .bloom-nav {
+    display: flex;
+    gap: 22px;
+    margin-right: auto;
+  }
+  .bloom-brand:has(+ .bloom-nav) {
+    margin-right: 12px;
+  }
+  .bloom-nav [aria-current="page"] {
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 7px;
+  }
+
+  /* Ask and the Summary (Spec #87, ticket #96): wider words that start at the top. */
+  .bloom:has(.bloom-panel[data-wide]) {
+    --bloom-panel: clamp(400px, 39vw, 600px);
+  }
+  .bloom-panel[data-wide] {
+    justify-content: flex-start;
+  }
+  /* Says what is lit, under the flowers it is about. */
+  .bloom-lit {
+    position: absolute;
+    z-index: 2;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
+    right: calc(14px + env(safe-area-inset-right));
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    gap: 16px;
+    margin-inline: auto;
+    border-radius: 22px;
+    color: var(--bloom-bg);
+    overflow-wrap: anywhere;
+  }
+  .bloom-lit[data-on] {
+    background: var(--bloom-ink);
+    padding: 0 18px;
+  }
+  .lit-clear {
+    flex: none;
+  }
+  .lit-clear:focus-visible {
+    outline-color: var(--bloom-bg);
+    outline-offset: -4px;
+  }
+  /* Answers are built from today's tokens, which take Bloom's colours here. */
+  .bloom-ask {
+    --wb-ink: var(--bloom-ink);
+    --wb-muted: var(--bloom-ink);
+    --wb-line: color-mix(in srgb, var(--bloom-ink) 22%, transparent);
+    --wb-line-strong: var(--bloom-ink);
+    --wb-surface: transparent;
+    --wb-panel: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+    --wb-accent: var(--bloom-ink);
+    --wb-accent-ink: var(--bloom-bg);
+    --wb-accent-soft: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+    --warn: var(--bloom-ink);
+    --warn-soft: var(--bloom-sheet);
+    --danger: var(--bloom-ink);
+    --radius-sm: 22px;
+    --text-sm: 0.9375rem;
+    --text-body: 1.25rem;
+  }
+  .bloom-ask form {
+    position: sticky;
+    z-index: 1;
+    top: -6px;
+    background: var(--bloom-bg);
+    padding-block: 6px;
+  }
+  .bloom-ask article {
+    scroll-margin-top: 58px;
+  }
+
+  .sum-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 14px 20px;
+  }
+  .sum-number {
+    font:
+      400 36px / 1.1 Caprasimo,
+      Georgia,
+      serif;
+  }
+  .sum-heading {
+    font-size: 21px;
+    font-weight: 700;
+  }
+  .sum-choice {
+    min-height: 44px;
+    border: 2px solid var(--bloom-ink);
+    border-radius: 999px;
+    padding: 0 14px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .sum-choice[aria-pressed="true"] {
+    background: var(--bloom-ink);
+    color: var(--bloom-bg);
+  }
+  .bloom-row-under {
+    display: block;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .bloom-row[data-still]:hover {
+    background: none;
+  }
+  .sum-community {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+  .sum-track {
+    flex: 0 0 100%;
+  }
+  .sum-bar {
+    display: block;
+    height: 8px;
+    border-radius: 10px 2px;
+    background: var(--bloom-stem);
+  }
+  .sum-chain {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    margin-top: 6px;
+  }
+  .sum-chain li + li::before {
+    content: "› " / "";
+    font-weight: 700;
+  }
+  .sum-chain .bloom-inline {
+    min-height: 32px;
+  }
+
   /* Phones and small windows: the flowers on top, the words below. Keep this
      query identical to `COMPACT_QUERY` in `bloom-workspace.tsx`. A phone on
      its side is low but wide, so it keeps them next to each other. */
@@ -572,6 +712,32 @@
       justify-content: flex-start;
       padding: 8px max(20px, calc(50% - 300px)) calc(24px + env(safe-area-inset-bottom));
       background: var(--bloom-bg);
+    }
+    .bloom-head {
+      gap: 16px;
+    }
+    .bloom-new {
+      display: none;
+    }
+    .bloom-nav {
+      gap: 14px;
+    }
+    .bloom-brand:has(+ .bloom-nav) {
+      margin-right: 0;
+    }
+    .bloom:has(.bloom-panel[data-wide]) {
+      --bloom-stage: min(84vw, 36dvh);
+    }
+    .bloom-lit {
+      top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 4px);
+      right: 12px;
+      bottom: auto;
+      left: 12px;
+      transform: translateY(-100%);
+      font-size: 16px;
+    }
+    .bloom-ask form {
+      top: -8px;
     }
     .bloom:has(.bloom-panel[data-file]) {
       --bloom-stage: min(80vw, 28dvh);

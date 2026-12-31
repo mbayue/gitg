@@ -114,6 +114,8 @@ declare module '@tanstack/react-router' {
     bloomTab?: 'in' | 'out';
     /** The flower a person looks into while Bloom shows a `Blast radius`. */
     bloomLook?: readonly number[];
+    /** Ask is open in Bloom. It stays out of the address, like every `Question`. */
+    bloomAsk?: boolean;
   }
   interface Register {
     router: typeof router;

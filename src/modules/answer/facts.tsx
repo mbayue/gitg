@@ -63,7 +63,12 @@ export interface AnswerFacts {
    * offers one of these again.
    */
   readonly asked?: ReadonlySet<string>;
+  /** The picture an `Answer` stands beside, for the words of a `Stage direction`. */
+  readonly surface?: AnswerSurface;
 }
+
+/** Today's graph, or the flowers of Bloom (ADR 0013). */
+export type AnswerSurface = 'graph' | 'garden';
 
 const AnswerFactsContext = createContext<AnswerFacts | null>(null);
 
@@ -77,6 +82,7 @@ export function AnswerFactsProvider({
   selectGraphNode,
   openBlastView,
   asked,
+  surface,
   children,
 }: {
   readonly view: AnalysisView;
@@ -88,6 +94,7 @@ export function AnswerFactsProvider({
   readonly selectGraphNode?: (nodeId: string) => void;
   readonly openBlastView?: (nodeId: string) => void;
   readonly asked?: ReadonlySet<string>;
+  readonly surface?: AnswerSurface;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -102,6 +109,7 @@ export function AnswerFactsProvider({
         ...(selectGraphNode ? { selectGraphNode } : {}),
         ...(openBlastView ? { openBlastView } : {}),
         ...(asked !== undefined ? { asked } : {}),
+        ...(surface !== undefined ? { surface } : {}),
       }}
     >
       {children}

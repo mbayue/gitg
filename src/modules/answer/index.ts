@@ -13,6 +13,7 @@ export {
 export {
   type AnswerFacts,
   AnswerFactsProvider,
+  type AnswerSurface,
   DEFAULT_ROW_LIMIT,
   limitRows,
   MAX_ROW_LIMIT,

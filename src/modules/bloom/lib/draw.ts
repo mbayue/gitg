@@ -240,10 +240,12 @@ export function drawSeeds(
   view: SeedView,
   theme: BloomTheme,
   alpha: number,
+  /** Draws just these seeds, larger, over the ones that step back. */
+  isPicked?: (file: number) => boolean,
 ): void {
   const petals = flower.petals.length;
   const seeds = flower.seeds.length;
-  if (petals > 0 && petals < 14) {
+  if (isPicked === undefined && petals > 0 && petals < 14) {
     // So few petals would look loose without something to hold them.
     ctx.globalAlpha = alpha * 0.2;
     ctx.fillStyle = theme.ink;
@@ -253,12 +255,15 @@ export function drawSeeds(
   }
   if (seeds > 0) {
     const spread = seedSpread(flower, view.radius);
-    const size = clamp(
-      (spread / Math.sqrt(seeds + 1)) * 0.62,
-      0.7,
-      view.radius * (petals > 0 ? 0.012 : 0.05),
+    const size =
+      clamp(
+        (spread / Math.sqrt(seeds + 1)) * 0.62,
+        0.7,
+        view.radius * (petals > 0 ? 0.012 : 0.05),
+      ) * (isPicked === undefined ? 1 : 1.4);
+    const spots = flower.seeds.flatMap((file, index) =>
+      isPicked === undefined || isPicked(file) ? [seedSpot(view, index, seeds, spread)] : [],
     );
-    const spots = flower.seeds.map((_, index) => seedSpot(view, index, seeds, spread));
     if (petals === 0) {
       ctx.globalAlpha = alpha * 0.5;
       ctx.strokeStyle = theme.seed;

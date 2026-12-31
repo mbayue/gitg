@@ -579,7 +579,13 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return null;
   if (kind === 'fileClass' && (target ?? '').trim() === '') {
-    return <EmptyState>Choose a file class to show it on the graph.</EmptyState>;
+    return (
+      <EmptyState>
+        {facts.surface === 'garden'
+          ? 'Choose a file class to light it up.'
+          : 'Choose a file class to show it on the graph.'}
+      </EmptyState>
+    );
   }
   if (direction === null || !hit || resolved === null) {
     return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
@@ -593,7 +599,7 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
       onClick={() => focusGraph({ direction })}
       className="inline-flex min-h-11 items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
     >
-      Show on the graph: {resolved.label}
+      {facts.surface === 'garden' ? 'Light up' : 'Show on the graph'}: {resolved.label}
     </button>
   );
 }
