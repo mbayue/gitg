@@ -32,12 +32,14 @@ const probe = (page: Page): Promise<Probe> =>
 const FOLDERS = 60;
 const FILES = 120;
 
+const pathOf = (index: number): string => {
+  const folder = String(Math.floor(index / FILES)).padStart(2, '0');
+  return `packages/part-${folder}/file-${String(index % FILES).padStart(3, '0')}.ts`;
+};
+
 /** 7,200 files in 60 folders of one parent folder, so a few folders are many rows. */
 function largeGraph(analysis: AnalysisView): StoredGraphBody {
-  const paths = Array.from({ length: FOLDERS * FILES }, (_, index) => {
-    const folder = String(Math.floor(index / FILES)).padStart(2, '0');
-    return `packages/part-${folder}/file-${String(index % FILES).padStart(3, '0')}.ts`;
-  });
+  const paths = Array.from({ length: FOLDERS * FILES }, (_, index) => pathOf(index));
   return {
     analysisId: analysis.id,
     sha: analysis.commitSha,
@@ -149,7 +151,11 @@ test('opens the same petal as the list, and the other way round', async ({
   await expect(openRow(page)).toHaveAttribute('title', path ?? '');
   await expect(openRow(page)).toBeInViewport();
 
+  const ties = (await openRow(page).locator('.files-ties').textContent()) ?? '';
+  expect(ties).toMatch(/^import(ed by|s) \d+$/);
   await page.getByRole('button', { name: 'Read the code' }).click();
+  // The list says the same as the tabs of the file.
+  await expect(page.getByRole('tab', { name: new RegExp(`^${ties}$`, 'i') })).toBeVisible();
   await expect(page.getByText(/complexity/)).toBeVisible();
   expect(param(page, 'node')).toBe(`file:${path}`);
   await view(page, 'Files').click();
@@ -229,6 +235,37 @@ test('draws only the rows in sight of a large repository, and stays quick', asyn
   await page.keyboard.press('ArrowDown');
   await expect(row(page, 'packages/part-00')).toBeFocused();
   await expect(row(page, 'packages/part-00')).toBeInViewport();
+});
+
+test('the flower of an open file fills a phone’s picture, and its petals can be tapped', async ({
+  page,
+  request,
+  isMobile,
+}) => {
+  test.skip(!isMobile, 'On a wide screen the flower keeps its size');
+  const analysis = await analyzeMockRepository(request);
+  await openLarge(page, analysis, '&node=file:packages/part-30/file-060.ts');
+  const stage = await page.evaluate(() => ({
+    top: document.querySelector('.bloom-head')?.getBoundingClientRect().bottom ?? 0,
+    bottom: document.querySelector('.bloom-panel')?.getBoundingClientRect().top ?? 0,
+  }));
+  // Files without a tie to this one are folded in, and the flower grows to make up for it.
+  const spread = async (): Promise<number> => {
+    const ys = (await probe(page)).petals.map(({ y }) => y);
+    return (Math.max(...ys) - Math.min(...ys)) / (stage.bottom - stage.top);
+  };
+  await expect.poll(spread).toBeGreaterThan(0.5);
+  await page.waitForTimeout(1500);
+  const { petals } = await probe(page);
+  for (const { x, y } of petals) {
+    expect(x).toBeGreaterThan(0);
+    expect(x).toBeLessThan(page.viewportSize()?.width ?? 0);
+    expect(y).toBeGreaterThan(stage.top);
+    expect(y).toBeLessThan(stage.bottom);
+  }
+  const highest = petals.reduce((best, petal) => (petal.y < best.y ? petal : best));
+  await page.touchscreen.tap(highest.x, highest.y);
+  await expect(openRow(page)).toHaveAttribute('title', pathOf(highest.file));
 });
 
 test('a shared link opens the list at its file, and fits the screen', async ({ page, request }) => {

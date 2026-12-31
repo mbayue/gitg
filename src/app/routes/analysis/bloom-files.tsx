@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Bloom, linkCount, type Paint } from '@/modules/bloom';
+import type { Bloom, Paint } from '@/modules/bloom';
 import {
   ancestorFolderPaths,
   buildFileTree,
@@ -56,6 +56,14 @@ const nameOf = (row: FlatTreeRow): string =>
   row.kind === 'folder' ? row.folder.name : row.file.name;
 
 const rowOfFolder = (path: string): string => `dir:${path}`;
+
+/** How much a file matters, in the words of its tabs. A seed has no ties. */
+function tiesOf(bloom: Bloom, file: number): string | null {
+  const importers = bloom.importedBy[file]?.length ?? 0;
+  if (importers > 0) return `imported by ${NUMBER_FORMAT.format(importers)}`;
+  const imports = bloom.imports[file]?.length ?? 0;
+  return imports > 0 ? `imports ${NUMBER_FORMAT.format(imports)}` : null;
+}
 
 /**
  * Every folder and file as a list (Spec #87, ticket #93), tied to the picture:
@@ -333,7 +341,7 @@ export function FileList({
             const at = row.kind === 'file' ? bloom.fileByKey(row.file.key) : undefined;
             const isOpenFile = at !== undefined && at === file;
             const isAround = row.kind === 'folder' && !row.isOpen && around.has(row.folder.path);
-            const links = at === undefined ? 0 : linkCount(bloom, at);
+            const ties = at === undefined ? null : tiesOf(bloom, at);
             return (
               <div
                 key={row.key}
@@ -378,13 +386,10 @@ export function FileList({
                       {NUMBER_FORMAT.format(row.visibleCount)}
                       <span className="sr-only">{row.visibleCount === 1 ? ' file' : ' files'}</span>
                     </>
-                  ) : links === 0 ? (
+                  ) : ties === null ? (
                     'seed'
                   ) : (
-                    <>
-                      {NUMBER_FORMAT.format(links)}
-                      <span className="files-unit">{links === 1 ? ' import' : ' imports'}</span>
-                    </>
+                    <span className="files-ties">{ties}</span>
                   )}
                 </span>
               </div>

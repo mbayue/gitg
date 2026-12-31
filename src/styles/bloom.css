@@ -422,6 +422,10 @@
     background: var(--bloom-ink);
     color: var(--bloom-bg);
   }
+  /* Its petal keeps its colour, so it needs an edge on a row this strong. */
+  .files-row[aria-selected="true"] .bloom-petal {
+    box-shadow: 0 0 0 1.5px var(--bloom-bg);
+  }
   .files-row[aria-selected="true"]:focus-visible {
     outline-color: var(--bloom-bg);
     outline-offset: -4px;
@@ -1054,11 +1058,11 @@
       top: 0;
       background: var(--bloom-bg);
     }
-    /* Names need the width more: only the open file spells out what its number counts. */
+    /* Names need the width more: only the open file shows who imports it. */
     .files-tree {
       --files-indent: 12px;
     }
-    .files-row:not([aria-selected="true"]) .files-unit {
+    .files-row:not([aria-selected="true"]) .files-ties {
       position: absolute;
       overflow: hidden;
       width: 1px;
@@ -1105,6 +1109,19 @@
     }
     .bloom-head .bloom-action {
       font-size: 15px;
+    }
+    .files-top,
+    .files-line {
+      gap: 10px;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .files-top .bloom-title {
+      font-size: 24px;
+    }
+    .files-top .bloom-link,
+    .files-line .bloom-link {
+      font-size: 14px;
     }
     .code-bar {
       gap: 6px;
