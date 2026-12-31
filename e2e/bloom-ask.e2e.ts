@@ -104,6 +104,9 @@ test('a stage direction lights up its petals when applied, and says so', async (
 }) => {
   const analysis = await analyzeMockRepository(request);
   await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  // What is typed in the garden's find box must not decide what is lit in Ask.
+  await page.getByLabel('Find a file or folder').fill('App');
+  await expect(page.getByRole('region', { name: 'Matching files' })).toBeVisible();
   await view(page, 'Ask').click();
   await expect(title(page)).toHaveText('Ask gitg');
   await expect(title(page)).toBeFocused();
@@ -140,6 +143,7 @@ test('a stage direction lights up its petals when applied, and says so', async (
   await expect(picture(page)).toHaveAccessibleName(/^Most connected files: \d+ files lit up/);
 
   await page.getByRole('button', { name: 'Clear' }).click();
+  await expect(title(page)).toBeFocused();
   await expect.poll(() => litFiles(page)).toEqual([]);
   await expect(litUp(page)).toHaveText('');
 

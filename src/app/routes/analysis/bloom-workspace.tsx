@@ -502,7 +502,9 @@ function Garden({
     [bloom, look, widest],
   );
 
-  const [text, setText] = useState('');
+  const [typed, setText] = useState('');
+  // Only the garden has the find box; what was typed there says nothing about the other views.
+  const text = mode === 'garden' ? typed : '';
   const query = useDeferredValue(text);
   const found = useMemo(() => (isQuery(query) ? findFiles(bloom, query) : null), [bloom, query]);
   const foundFiles = useMemo(
@@ -891,7 +893,15 @@ function Garden({
             )}
           </p>
           {lit !== null && (
-            <button type="button" className="bloom-link bloom-back lit-clear" onClick={back}>
+            <button
+              type="button"
+              className="bloom-link bloom-back lit-clear"
+              onClick={() => {
+                back();
+                // This button may be gone afterwards.
+                headingRef.current?.focus({ preventScroll: true });
+              }}
+            >
               {lit.place === lit.widest ? 'Clear' : 'Show all'}
             </button>
           )}
