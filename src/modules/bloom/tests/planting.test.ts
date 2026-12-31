@@ -81,9 +81,9 @@ describe('planting', () => {
       '@mock/plugin',
       'Outside any package',
     ]);
-    expect(filesOf(bloom, '@mock/app').every((path) => path.startsWith('packages/app/src/'))).toBe(
-      true,
-    );
+    const appFiles = filesOf(bloom, '@mock/app');
+    expect(appFiles.length).toBeGreaterThan(0);
+    expect(appFiles.every((path) => path.startsWith('packages/app/src/'))).toBe(true);
     expect(filesOf(bloom, 'Outside any package')).toContain('packages/note.md');
   });
 

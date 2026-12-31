@@ -974,12 +974,6 @@ function Garden({
         onOpenFile={actions.openFile}
         onPointFile={(next) => pointAt(next, 'picture')}
       />
-      <PictureLegend
-        bloom={bloom}
-        paint={paint}
-        place={shownPlace}
-        isAlone={mode === 'garden' && file === null && found === null && openReach === null}
-      />
       {mode !== 'garden' && (
         <section aria-label="Lit up" className="bloom-lit" data-on={lit === null ? undefined : ''}>
           <p role="status">
@@ -1134,6 +1128,12 @@ function Garden({
           </p>
         )}
       </main>
+      <PictureLegend
+        bloom={bloom}
+        paint={paint}
+        place={shownPlace}
+        isAlone={mode === 'garden' && file === null && found === null && openReach === null}
+      />
     </>
   );
 }

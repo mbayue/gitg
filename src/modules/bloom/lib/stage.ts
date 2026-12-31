@@ -693,8 +693,9 @@ export class Stage {
         waiting = true;
         return;
       }
+      if (picture.stale) waiting = true;
       ctx.globalAlpha = standing.alpha;
-      this.#stamp(picture, standing, standing.sway * SWAY_TURN);
+      this.#stamp(picture.canvas, standing, standing.sway * SWAY_TURN);
     });
     ctx.globalAlpha = 1;
     return waiting;
@@ -1086,8 +1087,8 @@ export class Stage {
   }
 
   /**
-   * A garden flower, drawn once and then reused. Returns the picture it has when
-   * there is no time left to draw a better one, and `null` when it has none.
+   * A garden flower, drawn once and then reused. Returns a stale picture when
+   * there is no time left to draw a fresh one, and `null` when it has none.
    */
   #pictureOf(
     flower: GardenFlower,
@@ -1096,14 +1097,14 @@ export class Stage {
     mayDraw: boolean,
     cache: Map<GardenFlower, Picture> = this.#pictures,
     tint: Tint | null = null,
-  ): HTMLCanvasElement | null {
+  ): { readonly canvas: HTMLCanvasElement; readonly stale: boolean } | null {
     const ratio = this.#size?.ratio ?? 1;
     // Rounded, so a small change of size reuses the picture.
     const dye = this.#scene?.dye ?? null;
     const key = [theme.dark, dye?.key, Math.round((radius * ratio) / 12), tint?.key].join();
     const known = cache.get(flower);
-    if (known?.key === key) return known.canvas;
-    if (!mayDraw) return known?.canvas ?? null;
+    if (known?.key === key) return { canvas: known.canvas, stale: false };
+    if (!mayDraw) return known === undefined ? null : { canvas: known.canvas, stale: true };
     const side = Math.ceil(radius * PICTURE_MARGIN * 2 * ratio);
     if (side <= 0) return null;
     const canvas = document.createElement('canvas');
@@ -1135,7 +1136,7 @@ export class Stage {
     if (tint !== null) drawSeeds(ctx, drawn, view, theme, dye, 1, tint.isBright);
     drawPetals(ctx, drawn, view, petalFills(ctx, theme.dark), dye, ratio);
     cache.set(flower, { canvas, key });
-    return canvas;
+    return { canvas, stale: false };
   }
 
   #seedsOf(open: OpenFlower, theme: BloomTheme): HTMLCanvasElement | null {
@@ -1622,7 +1623,7 @@ export class Stage {
       const radius = door.radius * (door.neighbour === hot ? 1.12 : 1);
       if (picture !== null) {
         const sway = this.#still ? 0 : Math.sin((now / 1000) * 0.9 + index) * 0.06;
-        this.#stamp(picture, { ...door, radius }, sway);
+        this.#stamp(picture.canvas, { ...door, radius }, sway);
       }
       const style: LabelStyle = { size: 13, weight: 600, always: true };
       const count = door.neighbour.incoming + door.neighbour.outgoing;

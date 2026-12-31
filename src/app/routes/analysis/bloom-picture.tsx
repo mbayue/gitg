@@ -1,7 +1,8 @@
-import { type CSSProperties, type ReactNode, useId, useMemo } from 'react';
+import { type CSSProperties, type ReactNode, useId, useMemo, useState } from 'react';
 import {
   type Bloom,
   type Coloring,
+  type Dye,
   MAX_PETALS,
   neighboursOf,
   type Paint,
@@ -21,12 +22,34 @@ const COLORINGS: Readonly<Record<Coloring, string>> = {
   complexity: 'By complexity',
 };
 
+const LEGEND_HEADINGS: Readonly<
+  Record<
+    Dye['key'],
+    {
+      readonly label: string;
+      readonly title: string;
+      readonly scale?: string;
+      readonly showCounts: boolean;
+    }
+  >
+> = {
+  type: { label: 'File type', title: 'File type', showCounts: true },
+  complexity: {
+    label: 'Complexity, out of 100',
+    title: 'Complexity',
+    scale: ', out of 100',
+    showCounts: false,
+  },
+};
+
 function Choice<Value extends string>({
+  name,
   label,
   value,
   options,
   onChoose,
 }: {
+  readonly name: string;
   readonly label: string;
   readonly value: Value;
   readonly options: readonly (readonly [Value, string])[];
@@ -38,6 +61,7 @@ function Choice<Value extends string>({
       <label htmlFor={id}>{label}</label>
       <select
         id={id}
+        name={name}
         value={value}
         onChange={(event) => {
           const next = options.find(([option]) => option === event.target.value);
@@ -68,31 +92,47 @@ export function PictureChoices({
   readonly onPlant: (planting: Planting) => void;
   readonly onColor: (coloring: Coloring) => void;
 }): ReactNode {
+  const [announcement, setAnnouncement] = useState('');
   const nameOf = (planting: Planting): string =>
     planting === 'folder' && bloom.root.petals <= MAX_PETALS
       ? 'The repository'
       : PLANTINGS[planting];
   return (
-    <div className="bloom-choices">
-      {isRoot && bloom.plantings.length > 1 && (
+    <>
+      <div className="bloom-choices">
+        {isRoot && bloom.plantings.length > 1 && (
+          <Choice
+            name="plant"
+            label="Each flower is"
+            value={bloom.planting}
+            options={bloom.plantings.map((planting) => [planting, nameOf(planting)] as const)}
+            onChoose={(next) => {
+              const label =
+                next === 'folder' && bloom.root.petals <= MAX_PETALS ? 'repository' : next;
+              setAnnouncement(`Planted by ${label}.`);
+              onPlant(next);
+            }}
+          />
+        )}
         <Choice
-          label="Each flower is"
-          value={bloom.planting}
-          options={bloom.plantings.map((planting) => [planting, nameOf(planting)] as const)}
-          onChoose={onPlant}
+          name="colorBy"
+          label="Petal colours"
+          value={coloring}
+          options={[
+            ['flower', COLORINGS.flower],
+            ['type', COLORINGS.type],
+            ['complexity', COLORINGS.complexity],
+          ]}
+          onChoose={(next) => {
+            setAnnouncement(`Petal colours: ${COLORINGS[next].toLowerCase()}.`);
+            onColor(next);
+          }}
         />
-      )}
-      <Choice
-        label="Petal colours"
-        value={coloring}
-        options={[
-          ['flower', COLORINGS.flower],
-          ['type', COLORINGS.type],
-          ['complexity', COLORINGS.complexity],
-        ]}
-        onChoose={onColor}
-      />
-    </div>
+      </div>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+    </>
   );
 }
 
@@ -121,12 +161,12 @@ export function PictureLegend({
     return all.filter(({ files }, index) => files > 0 || (near[index]?.files ?? 0) > 0);
   }, [bloom, paint, place, isAlone]);
   if (paint.dye === null || entries.length === 0) return null;
-  const isType = paint.dye.key === 'type';
+  const heading = LEGEND_HEADINGS[paint.dye.key];
   return (
-    <section aria-label={isType ? 'File type' : 'Complexity, out of 100'} className="bloom-legend">
+    <section aria-label={heading.label} className="bloom-legend">
       <h2>
-        {isType ? 'File type' : 'Complexity'}
-        {!isType && <span className="bloom-legend-scale">, out of 100</span>}
+        {heading.title}
+        {heading.scale !== undefined && <span className="bloom-legend-scale">{heading.scale}</span>}
       </h2>
       <ul>
         {entries.map(({ key, label, color, files }) => (
@@ -138,7 +178,7 @@ export function PictureLegend({
             />
             {label}
             {/* Next to a range, a second number would only confuse. */}
-            {isType && files > 0 && (
+            {heading.showCounts && files > 0 && (
               <span className="bloom-legend-files">
                 {NUMBER_FORMAT.format(files)}
                 <span className="sr-only">{files === 1 ? ' file' : ' files'}</span>
