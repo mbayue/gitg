@@ -120,12 +120,14 @@ export function PictureLegend({
     const near = paint.legendOf(nextDoor);
     return all.filter(({ files }, index) => files > 0 || (near[index]?.files ?? 0) > 0);
   }, [bloom, paint, place, isAlone]);
-  const id = useId();
   if (paint.dye === null || entries.length === 0) return null;
   const isType = paint.dye.key === 'type';
   return (
-    <section aria-labelledby={id} className="bloom-legend">
-      <h2 id={id}>{isType ? 'File type' : 'Complexity, out of 100'}</h2>
+    <section aria-label={isType ? 'File type' : 'Complexity, out of 100'} className="bloom-legend">
+      <h2>
+        {isType ? 'File type' : 'Complexity'}
+        {!isType && <span className="bloom-legend-scale">, out of 100</span>}
+      </h2>
       <ul>
         {entries.map(({ key, label, color, files }) => (
           <li key={key}>

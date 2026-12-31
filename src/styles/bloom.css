@@ -858,6 +858,10 @@
     .bloom-legend-files {
       display: none;
     }
+    /* It would take the legend to a third line; the name of the region still says it. */
+    .bloom-legend-scale {
+      display: none;
+    }
     .bloom-ask form {
       top: -8px;
     }
