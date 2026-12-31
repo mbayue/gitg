@@ -5,7 +5,8 @@ import { z } from 'zod/v4-mini';
  * back to `undefined` so a malformed link still opens cleanly.
  */
 export const workspaceSearchSchema = z.object({
-  view: z.catch(z.optional(z.enum(['graph', 'summary'])), undefined),
+  /** `files` is Bloom's list; today's site shows its graph for it. */
+  view: z.catch(z.optional(z.enum(['graph', 'files', 'summary'])), undefined),
   node: z.catch(z.optional(z.string()), undefined),
   /** A line of the file in `node`, counted from 1. */
   line: z.catch(z.optional(z.int().check(z.positive())), undefined),
@@ -69,7 +70,7 @@ function nodePath(key: string | undefined): string | undefined {
 export function workspaceLocation(
   id: string,
   address: RepositoryAddress | undefined,
-  view: 'summary' | 'graph',
+  view: 'summary' | 'graph' | 'files',
   search: WorkspaceSearch,
 ) {
   if (!address)
@@ -79,10 +80,10 @@ export function workspaceLocation(
       search: { ...search, view },
     };
   return {
-    ...repositoryLocation(address, view),
+    ...repositoryLocation(address, view === 'files' ? 'graph' : view),
     search: {
       ...search,
-      view: undefined,
+      view: view === 'files' ? view : undefined,
       node: nodePath(search.node),
       trace: nodePath(search.trace),
     },

@@ -128,6 +128,12 @@ const PICTURE_MARGIN = 1.03;
 /** How far seeds reach, as a share of the radius. */
 const SEED_REACH = 0.78;
 const FULL_LENS = 4.5;
+/** How far a petal opens, as a share of its length. */
+const OPENNESS: Readonly<Record<PetalLight, number>> = { focus: 1.12, near: 1, dim: 0.42 };
+/** Room kept around the close-up of an open file: above, for its name below, and for names beside. */
+const CLOSE_UP_TOP = 8;
+const CLOSE_UP_NAME = 40;
+const CLOSE_UP_SIDE = 40;
 const FRAME_SAMPLES = 240;
 /** Dots on the lines inside one flower; more of them look like noise. */
 const MAX_DOTS = 48;
@@ -177,6 +183,13 @@ export class Stage {
   #destroyed = false;
   #frames = 0;
   #scene: Scene | null = null;
+  #closeUp: {
+    open: OpenFlower;
+    focus: Petal;
+    size: StageSize;
+    spread: Spread | null;
+    circle: Circle;
+  } | null = null;
   #size: StageSize | null = null;
   #theme: BloomTheme | null = null;
   #still = false;
@@ -334,7 +347,8 @@ export class Stage {
         ? []
         : open.flower.petals.map((petal) => {
             const { angle } = seenAngle(view, petal.angle);
-            const reach = view.radius * (HEART + 0.6 * petal.length * 0.6);
+            const isOpen = Math.max(OPENNESS.dim, Math.min(1, open?.openness[petal.index] ?? 1));
+            const reach = view.radius * (HEART + (1 - HEART) * petal.length * isOpen * 0.6);
             return {
               file: petal.file,
               x: view.x + Math.cos(angle) * reach,
@@ -449,6 +463,56 @@ export class Stage {
     };
   }
 
+  /**
+   * An open file folds the petals it is not tied to, so on a small screen the
+   * flower grows into the room they leave, down to the file's name.
+   */
+  #closeUpOf(open: OpenFlower, focus: Petal, light: ((petal: Petal) => PetalLight) | null): Circle {
+    const size = this.#size;
+    const usual = this.#circleFor(open.place);
+    const spread = this.#scene?.spread ?? null;
+    const cached = this.#closeUp;
+    if (
+      cached?.open === open &&
+      cached.focus === focus &&
+      cached.size === size &&
+      cached.spread === spread
+    )
+      return cached.circle;
+    if (size === null || light === null) return usual;
+    const { area } = size;
+    const view: FlowerView = {
+      ...this.#viewOf(open, 1, { x: 0, y: 0, radius: 1 }),
+      turn: Math.PI / 2 - focus.angle,
+      lens: lensOf(open.flower),
+      lensAngle: Math.PI / 2,
+    };
+    let up = HEART;
+    let down = HEART;
+    let aside = HEART;
+    for (const petal of open.flower.petals) {
+      const { angle } = seenAngle(view, petal.angle);
+      const tip = HEART + (1 - HEART) * petal.length * OPENNESS[light(petal)];
+      up = Math.max(up, -Math.sin(angle) * tip);
+      down = Math.max(down, Math.sin(angle) * tip);
+      aside = Math.max(aside, Math.abs(Math.cos(angle)) * tip);
+    }
+    const height = area.height - CLOSE_UP_TOP - CLOSE_UP_NAME;
+    const radius = clamp(
+      Math.min(height / (up + down), (area.width / 2 - CLOSE_UP_SIDE) / aside),
+      usual.radius * 0.8,
+      usual.radius * 2,
+    );
+    const spare = Math.max(0, height - radius * (up + down));
+    const circle = {
+      x: area.x + area.width / 2,
+      y: area.y + CLOSE_UP_TOP + spare / 2 + radius * up,
+      radius,
+    };
+    this.#closeUp = { open, focus, size, spread, circle };
+    return circle;
+  }
+
   #spotsOf(place: Place): readonly Spot[] {
     if (place.garden === null || this.#size === null) return [];
     const { area, compact } = this.#size;
@@ -531,6 +595,15 @@ export class Stage {
       );
     }
     return this.#still || performance.now() - open.bornAt > 1300;
+  }
+
+  #towards(from: Circle, to: Circle, elapsed: number): Circle {
+    const share = this.#ease(elapsed, 260);
+    return {
+      x: mix(from.x, to.x, share),
+      y: mix(from.y, to.y, share),
+      radius: mix(from.radius, to.radius, share),
+    };
   }
 
   #ease(elapsed: number, ms: number): number {
@@ -1245,9 +1318,13 @@ export class Stage {
   #drawOpen(open: OpenFlower, scene: Scene, theme: BloomTheme, now: number, elapsed: number): void {
     const size = this.#size;
     if (size === null) return;
-    const target = this.#circleFor(open.place);
-    open.circle ??= target;
     const focus = scene.file === null ? null : (open.flower.petalOf.get(scene.file) ?? null);
+    const light = this.#lightOf(open, focus);
+    const target =
+      size.compact && focus !== null && scene.spread?.route == null
+        ? this.#closeUpOf(open, focus, light)
+        : this.#circleFor(open.place);
+    open.circle = this.#towards(open.circle ?? target, target, elapsed);
     this.#aim(open, focus, elapsed);
 
     const door = this.#pointer === null ? null : this.#doorAt(this.#pointer);
@@ -1269,9 +1346,8 @@ export class Stage {
       drawStem(ctx, theme, size.height, { ...open.circle, bend: 1, alpha: 1, lean: 0 });
     }
     const view = this.#viewOf(open, 1);
-    const light = this.#lightOf(open, focus);
     this.#drawDoorLines(open, view, focus, theme, scene.file);
-    this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now });
+    this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now, light });
     this.#labelOpen(open, scene, focus, theme, now, hot, light);
   }
 
@@ -1291,14 +1367,12 @@ export class Stage {
     let wanted = 0;
     if (pointed !== null) {
       open.lensAngle = pointed;
-      wanted = FULL_LENS;
+      wanted = lensOf(open.flower);
     } else if (focus !== null) {
       open.lensAngle +=
         wrapAngle(focus.angle + open.turn - open.lensAngle) * this.#ease(elapsed, 140);
-      wanted = FULL_LENS;
+      wanted = lensOf(open.flower);
     }
-    // A few petals are wide enough already.
-    wanted *= Math.min(1, open.flower.petals.length / 90);
     open.lens += (wanted - open.lens) * this.#ease(elapsed, 130);
   }
 
@@ -1336,6 +1410,7 @@ export class Stage {
     circle: Circle,
     elapsed: number,
     detail?: {
+      readonly light: ((petal: Petal) => PetalLight) | null;
       readonly focus: Petal | null;
       readonly now: number;
     },
@@ -1347,12 +1422,14 @@ export class Stage {
     const age = now - open.bornAt;
     const focused = this.#scene?.file ?? null;
     const light =
-      detail === undefined && this.#scene?.spread == null && this.#scene?.picked == null
-        ? null
-        : this.#lightOf(open, focused === null ? null : (flower.petalOf.get(focused) ?? null));
+      detail !== undefined
+        ? detail.light
+        : this.#scene?.spread == null && this.#scene?.picked == null
+          ? null
+          : this.#lightOf(open, focused === null ? null : (flower.petalOf.get(focused) ?? null));
     for (const petal of flower.petals) {
       const level = light === null ? 'near' : light(petal);
-      let openness = level === 'focus' ? 1.12 : level === 'near' ? 1 : 0.42;
+      let openness = OPENNESS[level];
       let shown = level === 'dim' ? (this.#scene?.picked == null ? 0.3 : ghostOf(theme)) : 1;
       if (petal === this.#hovered) {
         openness = Math.max(openness, 0.7) * 1.12;
@@ -1598,6 +1675,22 @@ export class Stage {
     ctx.globalAlpha = 1;
   }
 
+  /** The name of the open file under the whole flower, where it covers no petal. */
+  #nameBelow(
+    board: LabelBoard,
+    { flower, openness }: OpenFlower,
+    view: FlowerView,
+    focus: Petal,
+    style: LabelStyle,
+  ): void {
+    const text = board.fit(this.bloom.files[focus.file]?.label ?? '', 260, style);
+    const lowest = flower.petals.reduce((low, petal) => {
+      const tip = HEART + (1 - HEART) * petal.length * (openness[petal.index] ?? 1);
+      return Math.max(low, Math.sin(seenAngle(view, petal.angle).angle) * tip);
+    }, HEART);
+    board.write(text, view.x, view.y + view.radius * lowest + 22, style);
+  }
+
   #labelOpen(
     open: OpenFlower,
     scene: Scene,
@@ -1667,7 +1760,10 @@ export class Stage {
     const pill: LabelStyle = { size: 16, weight: 700, pill: true, always: true };
     const route = scene.spread?.route ?? null;
     if (route !== null) this.#labelStops(board, route, open, view, theme);
-    if (focus !== null && route === null) labelPetal(focus, pill);
+    if (focus !== null && route === null) {
+      if (size.compact) this.#nameBelow(board, open, view, focus, pill);
+      else labelPetal(focus, pill);
+    }
     if (this.#hovered !== null && this.#hovered !== focus) labelPetal(this.#hovered, pill);
     if (route !== null) return;
 
@@ -1732,6 +1828,9 @@ function archOf(from: Point, to: Point): Curve {
   const b = near(to);
   return [from.x, from.y, a.x, a.y, b.x, b.y, to.x, to.y];
 }
+
+/** A few petals are wide enough already. */
+const lensOf = (flower: Flower): number => FULL_LENS * Math.min(1, flower.petals.length / 90);
 
 /** A garden flower and the same flower opened start out turned the same way. */
 const pictureTurn = (place: Pick<Place, 'species'>): number =>
