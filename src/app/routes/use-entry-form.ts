@@ -59,6 +59,7 @@ export interface EntryForm {
   readonly setRevision: (revision: string) => void;
   readonly setToken: (token: string) => void;
   readonly hasToken: boolean;
+  readonly forgetToken: () => void;
   readonly optionsOpen: boolean;
   readonly setOptionsOpen: (isOpen: boolean) => void;
   readonly pending: boolean;
@@ -97,6 +98,7 @@ export function useEntryForm(): EntryForm {
   const tokenRef = useRef<HTMLInputElement>(null);
   const hasToken = useCredentialStore((state) => state.hasToken);
   const setToken = useCredentialStore((state) => state.setToken);
+  const clearToken = useCredentialStore((state) => state.clearToken);
   const startAnalysis = useStartAnalysis();
   const parsed = parseRepositoryInput(value);
   const error = parsed.kind === 'invalid' ? parsed.message : null;
@@ -156,6 +158,14 @@ export function useEntryForm(): EntryForm {
     repositoryRef.current?.focus();
   }, []);
 
+  function forgetToken(): void {
+    clearToken();
+    // The field keeps its own text, so that the token is never in the page's state.
+    if (tokenRef.current === null) return;
+    tokenRef.current.value = '';
+    tokenRef.current.focus();
+  }
+
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (parsed.kind !== 'valid' || pending || retryRemaining > 0) return;
@@ -197,6 +207,7 @@ export function useEntryForm(): EntryForm {
     setRevision,
     setToken,
     hasToken,
+    forgetToken,
     optionsOpen,
     setOptionsOpen,
     pending,

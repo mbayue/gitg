@@ -217,7 +217,7 @@ export type StartFailure =
 
 /** The explanation shown when a repository is missing or private. */
 export const PRIVATE_ACCESS_MESSAGE =
-  'That repository was not found. Check the spelling, or add a GitHub token if it is private, then press Analyze again.';
+  'That repository was not found. Check the spelling, or add a GitHub token if it is private, then try again.';
 
 const GENERIC_START_FAILURE = 'That did not work. Try again in a moment.';
 const DEFAULT_RATE_LIMIT_SECONDS = 30;
@@ -261,6 +261,13 @@ export function startFailure(error: unknown): StartFailure {
   return { kind: 'other', message: error.message };
 }
 
+const TOKEN_UNREADABLE = 'ANALYSIS_TOKEN_UNREADABLE';
+
+/** Whether a stopped analysis can only go on once the person enters the token again. */
+export function wantsTokenAgain(errorCode: string | null): boolean {
+  return errorCode === TOKEN_UNREADABLE;
+}
+
 const FAILURE_EXPLANATIONS: Readonly<Record<string, string>> = {
   ANALYSIS_TIMEOUT:
     'The analysis took too long and was stopped. Nothing was saved. This is usually temporary.',
@@ -268,7 +275,7 @@ const FAILURE_EXPLANATIONS: Readonly<Record<string, string>> = {
     'The repository or revision could not be found when the analysis started. Nothing was saved.',
   GITHUB_UNAVAILABLE:
     'GitHub was unavailable while the repository was downloaded. Nothing was saved. This is usually temporary.',
-  ANALYSIS_TOKEN_UNREADABLE:
+  [TOKEN_UNREADABLE]:
     'The stored GitHub token could not be read. Enter the token again, then analyze again.',
   ANALYSIS_ENQUEUE_FAILED:
     'The analysis could not be queued. Nothing was saved. This is usually temporary.',

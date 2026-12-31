@@ -20,7 +20,6 @@ export interface Recent {
   /** What could not be read while older rows are still there. */
   readonly problem: string | null;
   readonly isBusy: boolean;
-  readonly isLoadingMore: boolean;
   /** Reads more, or again after a failure; `null` when this is everything. */
   readonly more: { readonly label: string; readonly run: () => void } | null;
   readonly retry: () => void;
@@ -58,7 +57,6 @@ export function useRecent(): Recent {
         ? 'Could not load more.'
         : 'Could not refresh.',
     isBusy: query.isFetching,
-    isLoadingMore: query.isFetchingNextPage,
     more:
       query.hasNextPage || query.isError
         ? {

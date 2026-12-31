@@ -11,6 +11,7 @@ import {
   reconnectMessage,
   repositoryLabel,
   shortSha,
+  wantsTokenAgain,
 } from '@/modules/analysis';
 import type { Mood } from '@/modules/bloom/bloom-canvas';
 import { useCredentialStore } from '@/modules/credential';
@@ -152,6 +153,8 @@ export function BloomStopped({
   readonly kind: 'failed' | 'cancelled';
 }): ReactNode {
   const { pending, message, analyzeAgain } = useAnalyzeAgain(view);
+  const hasToken = useCredentialStore((state) => state.hasToken);
+  const setToken = useCredentialStore((state) => state.setToken);
   return (
     <BloomMessage
       heading={kind === 'failed' ? 'This analysis failed' : 'This analysis was cancelled'}
@@ -165,6 +168,12 @@ export function BloomStopped({
       <p translate="no" className="bloom-small">
         {repositoryLabel(view)} · {view.ref} at commit {shortSha(view.commitSha)}
       </p>
+      {wantsTokenAgain(view.errorCode) && (
+        <TokenField
+          onUse={setToken}
+          note={hasToken ? `${TOKEN_NOTE} A token is set.` : TOKEN_NOTE}
+        />
+      )}
       <div className="home-actions">
         <button
           type="button"

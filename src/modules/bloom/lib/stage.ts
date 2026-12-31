@@ -112,6 +112,8 @@ interface OpenFlower {
   /** The flowers next door that a change reaches as well. */
   outside: { readonly of: Spread['route'] | Reach; readonly all: readonly Neighbour[] } | null;
   bornAt: number;
+  /** Every petal is as far open as it will be. */
+  isAtRest: boolean;
   turn: number;
   lens: number;
   lensAngle: number;
@@ -156,6 +158,9 @@ const TAG_GAP = 32;
 const MAX_TIES = 46;
 /** Radians a garden flower turns at the end of its sway. */
 const SWAY_TURN = 0.045;
+/** How long a flower takes to grow, and how close to its goal a petal counts as there. */
+const GROWN_MS = 1300;
+const AT_REST = 0.002;
 /** How strongly anything shows that a search or a change does not touch. */
 const GHOST = { dark: 0.28, light: 0.15 };
 const ghostOf = (theme: BloomTheme): number => (theme.dark ? GHOST.dark : GHOST.light);
@@ -306,7 +311,8 @@ export class Stage {
   }
 
   setPointer(point: Point | null): void {
-    if (this.#destroyed) return;
+    // Flowers that only set the mood do not answer: a petal that opens would tell the wrong progress.
+    if (this.#destroyed || this.#scene?.mood != null) return;
     this.#pointer = point;
     this.refresh();
   }
@@ -443,6 +449,7 @@ export class Stage {
       neighbours: new Map(),
       outside: null,
       bornAt: grown ? Number.NEGATIVE_INFINITY : now,
+      isAtRest: false,
       turn: pictureTurn(place),
       lens: 0,
       lensAngle: 0,
@@ -614,7 +621,7 @@ export class Stage {
         (flower) => this.#pictures.has(flower) || this.#spreadPictures.has(flower),
       );
     }
-    return this.#still || performance.now() - open.bornAt > 1300;
+    return this.#still || performance.now() - open.bornAt > GROWN_MS;
   }
 
   #towards(from: Circle, to: Circle, elapsed: number): Circle {
@@ -654,8 +661,12 @@ export class Stage {
     this.#frames += 1;
     this.#frameTimes.push(performance.now() - startedAt);
     if (this.#frameTimes.length > FRAME_SAMPLES) this.#frameTimes.shift();
-    // Standing still costs nothing: with reduced motion only a change draws again.
-    if (!this.#still || waiting) this.refresh();
+    // Standing still costs nothing: with reduced motion only a change draws again. The same
+    // goes for a flower that only sets the mood, once it has grown.
+    const isAtRest =
+      this.#still ||
+      (scene.mood !== null && this.#travel === null && this.#open?.isAtRest === true);
+    if (!isAtRest || waiting) this.refresh();
   }
 
   /** Between a garden and one of its flowers. Returns whether pictures are still missing. */
@@ -701,8 +712,7 @@ export class Stage {
 
   #drawPlace(place: Place, theme: BloomTheme, now: number): boolean {
     this.#hoveredFlower = this.#pointer === null ? null : this.#flowerAt(this.#pointer);
-    const isQuiet = this.#scene?.mood != null;
-    this.canvas.style.cursor = this.#hoveredFlower === null || isQuiet ? '' : 'pointer';
+    this.canvas.style.cursor = this.#hoveredFlower === null ? '' : 'pointer';
     const waiting = this.#drawGarden(place, theme, now, {
       scale: 1,
       x: 0,
@@ -710,7 +720,7 @@ export class Stage {
       others: 1,
       only: null,
     });
-    if (!isQuiet) this.#labelGarden(place, theme, now);
+    if (this.#scene?.mood == null) this.#labelGarden(place, theme, now);
     return waiting;
   }
 
@@ -1351,7 +1361,7 @@ export class Stage {
     const door = this.#pointer === null ? null : this.#doorAt(this.#pointer);
     const pointed = this.#pointer === null || door !== null ? null : this.#petalAt(this.#pointer);
     const isQuiet = scene.mood !== null;
-    this.canvas.style.cursor = !isQuiet && (pointed !== null || door !== null) ? 'pointer' : '';
+    this.canvas.style.cursor = pointed !== null || door !== null ? 'pointer' : '';
     this.#tellPointed(pointed?.file ?? null);
     const marked = this.#marked;
     this.#hovered = pointed ?? (marked === null ? null : (open.flower.petalOf.get(marked) ?? null));
@@ -1450,6 +1460,7 @@ export class Stage {
           ? null
           : this.#lightOf(open, focused === null ? null : (flower.petalOf.get(focused) ?? null));
     const mood = this.#scene?.mood ?? null;
+    let farthest = 0;
     for (const petal of flower.petals) {
       const level = light === null ? 'near' : light(petal);
       let openness =
@@ -1465,10 +1476,13 @@ export class Stage {
       const grown = this.#still ? 1 : clamp((age - (petal.angle / TAU) * 900) / 260, 0, 1);
       const isOpen = open.openness[petal.index] ?? 0;
       const isShown = open.alpha[petal.index] ?? 1;
-      open.openness[petal.index] =
+      const opened =
         isOpen + (openness * grown - isOpen) * this.#ease(elapsed, grown < 1 ? 90 : 150);
+      open.openness[petal.index] = opened;
+      farthest = Math.max(farthest, Math.abs(openness - opened));
       open.alpha[petal.index] = isShown + (shown - isShown) * this.#ease(elapsed, 130);
     }
+    open.isAtRest = age > GROWN_MS && farthest < AT_REST;
 
     const view = this.#viewOf(open, alpha, circle);
     if (open.place.parent !== null || this.#scene?.mood != null) {

@@ -59,7 +59,12 @@ export function BloomHome(): ReactNode {
           middle. A large repository opens as a garden.
         </p>
         <HomeForm form={form} />
-        <Examples examples={examples ?? []} shown={shown} onUse={form.fillExample} />
+        <Examples
+          examples={examples ?? []}
+          shown={shown}
+          disabled={form.pending}
+          onUse={form.fillExample}
+        />
         <p className="home-note">
           On a GitHub page? Change <strong translate="no">github.com</strong> to{' '}
           <strong translate="no">gitg.xyz</strong> in the address.
@@ -104,6 +109,8 @@ function HomeForm({ form }: { readonly form: EntryForm }): ReactNode {
           ref={form.repositoryRef}
           value={form.value}
           placeholder="owner/repo or a GitHub link"
+          // Not disabled, which would take the focus away.
+          readOnly={form.pending}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -136,6 +143,7 @@ function HomeForm({ form }: { readonly form: EntryForm }): ReactNode {
               {form.revision}
             </span>
           )}
+          {!form.optionsOpen && form.hasToken && <span className="home-branch">Token set</span>}
         </summary>
         <div className="bloom-field">
           <label className="sr-only" htmlFor="revision">
@@ -174,6 +182,16 @@ function HomeForm({ form }: { readonly form: EntryForm }): ReactNode {
           The token stays in this tab’s memory and is gone when you refresh. It is only sent along
           with your requests.{form.hasToken ? ' A token is set.' : ''}
         </p>
+        {form.hasToken && (
+          <button
+            type="button"
+            className="bloom-link"
+            disabled={form.pending}
+            onClick={form.forgetToken}
+          >
+            Forget the token
+          </button>
+        )}
       </details>
     </form>
   );
@@ -182,14 +200,16 @@ function HomeForm({ form }: { readonly form: EntryForm }): ReactNode {
 function Examples({
   examples,
   shown,
+  disabled,
   onUse,
 }: {
   readonly examples: readonly Example[];
   readonly shown: Example | undefined;
+  readonly disabled: boolean;
   readonly onUse: (name: string) => void;
 }): ReactNode {
   return (
-    <fieldset aria-label="Example repositories" className="home-examples">
+    <fieldset aria-label="Example repositories" disabled={disabled} className="home-examples">
       {examples.map((example) => (
         <button
           key={example.name}

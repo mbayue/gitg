@@ -68,6 +68,25 @@ async function openAnalysis(page: Page, changes: object): Promise<void> {
   await page.goto(`/analyses/${ID}?bloom=on`);
 }
 
+/** How many times the picture was drawn so far. */
+const framesOf = (page: Page): Promise<number> =>
+  picture(page).evaluate(
+    (canvas) =>
+      (
+        canvas as HTMLCanvasElement & { __gitgBloom: { probe: () => { frames: number } } }
+      ).__gitgBloom.probe().frames,
+  );
+
+/** Nothing draws any more. */
+const expectToRest = (page: Page): Promise<void> =>
+  expect
+    .poll(async () => {
+      const before = await framesOf(page);
+      await page.waitForTimeout(300);
+      return (await framesOf(page)) - before;
+    })
+    .toBe(0);
+
 /** Nothing sticks out sideways, and all words can be reached. */
 async function expectToFit(page: Page): Promise<void> {
   const over = await page.evaluate(() => {
@@ -143,6 +162,7 @@ test('a private repository asks for a token, which stays out of the address and 
   await send(page).click();
   const problem = page.locator('#repository-error');
   await expect(problem).toContainText('was not found');
+  await expect(problem).not.toContainText('Analyze');
   await expect(problem).not.toContainText(UPSTREAM_MARKER);
   await expect(tokenBox(page)).toBeFocused();
   await expectToFit(page);
@@ -156,6 +176,41 @@ test('a private repository asks for a token, which stays out of the address and 
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
   );
   expect(storage).not.toContain(TOKEN);
+
+  // It can be seen while its box is folded away, and forgotten again.
+  await expect(send(page)).toBeEnabled();
+  const options = page.getByText('Branch or private access');
+  await options.click();
+  await expect(options).toContainText('Token set');
+  await options.click();
+  await page.getByRole('button', { name: 'Forget the token' }).click();
+  await expect(tokenBox(page)).toHaveValue('');
+  await expect(tokenBox(page)).toBeFocused();
+  const asked = tokens.length;
+  await send(page).click();
+  await expect.poll(() => tokens.length).toBeGreaterThan(asked);
+  expect(tokens.at(-1)).toBeUndefined();
+});
+
+test('keeps the repository in the box while it is being checked', async ({ page }) => {
+  let answer = (): void => undefined;
+  const waiting = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/v1/repositories/mock/gitg/analyze', async (route) => {
+    await waiting;
+    await refuse(route, 'analysis-queue-full', 503);
+  });
+  await page.goto('/?bloom=on&repo=mock/gitg');
+  await field(page).press('Enter');
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible();
+  await expect(field(page)).not.toBeEditable();
+  await expect(field(page)).toBeFocused();
+  await expect(example(page, 'honojs/hono')).toBeDisabled();
+  answer();
+  await expect(page.locator('#repository-error')).toContainText('queue is full');
+  await expect(field(page)).toBeEditable();
+  await expect(example(page, 'honojs/hono')).toBeEnabled();
 });
 
 test('a limit counts down, and an example does not get around it', async ({ page }) => {
@@ -278,6 +333,42 @@ test('shows how far an analysis has come', async ({ page }) => {
   ]);
   await expect(picture(page)).toHaveAccessibleName('A flower, 46% open');
   await expectToFit(page);
+});
+
+test('a flower that has grown stops drawing, and does not answer the pointer', async ({ page }) => {
+  await openAnalysis(page, {});
+  await expect(picture(page)).toBeVisible();
+  await expectToRest(page);
+  const before = await framesOf(page);
+  expect(before).toBeGreaterThan(10);
+  await picture(page).hover({ position: { x: 200, y: 200 }, force: true });
+  await page.waitForTimeout(300);
+  expect(await framesOf(page)).toBe(before);
+  // It is only at rest: other colours are drawn at once.
+  await page.getByRole('button', { name: /colours/ }).click();
+  await expect.poll(() => framesOf(page)).toBeGreaterThan(before);
+  await expectToRest(page);
+});
+
+test('an analysis whose token was lost takes it again', async ({ page }) => {
+  const tokens: (string | undefined)[] = [];
+  await page.route('**/api/v1/repositories/mock/gitg/analyze', (route) => {
+    tokens.push(route.request().headers()['x-github-token']);
+    return refuse(route, 'analysis-queue-full', 503);
+  });
+  await openAnalysis(page, {
+    status: 'failed',
+    stage: 'analysis.failed',
+    errorCode: 'ANALYSIS_TOKEN_UNREADABLE',
+  });
+  await expect(page.getByRole('main')).toContainText('Enter the token again');
+  await expectToFit(page);
+  await tokenBox(page).fill(TOKEN);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toContainText('A token is set.');
+  await page.getByRole('button', { name: 'Analyze again' }).click();
+  await expect.poll(() => tokens).toEqual([TOKEN]);
+  expect(page.url()).not.toContain(TOKEN);
 });
 
 test('grows a repository from the form to its flowers', async ({ page }) => {

@@ -14,6 +14,7 @@ import {
   startOutcome,
   terminalStatusForStage,
   unreconciledTerminalStatus,
+  wantsTokenAgain,
 } from '@/modules/analysis';
 import { ApiError, NETWORK_PROBLEM } from '@/modules/api';
 
@@ -267,6 +268,13 @@ describe('failure and recovery copy', () => {
     expect(timeout).toContain('too long');
     expect(timeout).not.toContain('ANALYSIS_TIMEOUT');
     expect(failureExplanation('failed', 'SOMETHING_NEW')).toContain('stopped before it finished');
+  });
+
+  it('asks for the token again only when the stored one was lost', () => {
+    expect(wantsTokenAgain('ANALYSIS_TOKEN_UNREADABLE')).toBe(true);
+    expect(failureExplanation('failed', 'ANALYSIS_TOKEN_UNREADABLE')).toContain('token again');
+    expect(wantsTokenAgain('ANALYSIS_TIMEOUT')).toBe(false);
+    expect(wantsTokenAgain(null)).toBe(false);
   });
 
   it('reads a cancelled analysis as cancelled, not failed', () => {
