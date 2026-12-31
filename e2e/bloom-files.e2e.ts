@@ -162,6 +162,7 @@ test('opens the same petal as the list, and the other way round', async ({
   await expect(openRow(page)).toHaveAttribute('title', path ?? '');
   await page.getByRole('button', { name: 'Close file' }).click();
   await expect(openRow(page)).toHaveCount(0);
+  await expect(title(page)).toBeFocused();
   expect(param(page, 'node')).toBeNull();
 });
 
@@ -171,6 +172,7 @@ test('filters the list, and keeps the filter while files are opened', async ({ p
   await findBox(page).fill('src/lib');
   await expect(page.getByText(/^\d+ files? match(es)?$/)).toBeVisible();
   const files = tree(page).locator('[aria-selected]');
+  await expect(tree(page).locator('[aria-expanded]')).toHaveCount(0);
   const matches = await files.count();
   expect(matches).toBeGreaterThan(1);
   await files.last().click();
@@ -181,6 +183,8 @@ test('filters the list, and keeps the filter while files are opened', async ({ p
   await findBox(page).fill('nothing-like-this');
   await expect(page.getByText('No file or folder matches.')).toBeVisible();
   await expect(tree(page)).toBeHidden();
+  await findBox(page).press('ArrowDown');
+  await expect(findBox(page)).toBeFocused();
   await findBox(page).press('Escape');
   await expect(findBox(page)).toHaveValue('');
   await expect(openRow(page)).toBeInViewport();
@@ -209,7 +213,7 @@ test('draws only the rows in sight of a large repository, and stays quick', asyn
   expect(await rows.count()).toBeLessThan(80);
 
   // How long one step of the wheel keeps the page busy, all the way down.
-  const slowest = await tree(page).evaluate(async (box) => {
+  const percentile75 = await tree(page).evaluate(async (box) => {
     const times: number[] = [];
     for (let step = 1; step <= 40; step += 1) {
       const start = performance.now();
@@ -218,9 +222,9 @@ test('draws only the rows in sight of a large repository, and stays quick', asyn
       await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
       times.push(performance.now() - start);
     }
-    return times.sort((a, b) => a - b)[30] ?? 0;
+    return times.sort((a, b) => a - b)[30] ?? Number.POSITIVE_INFINITY;
   });
-  expect(slowest).toBeLessThan(100);
+  expect(percentile75).toBeLessThan(100);
   await expect(row(page, 'packages/part-59/file-119.ts')).toBeInViewport();
   expect(await rows.count()).toBeLessThan(80);
 
@@ -235,6 +239,12 @@ test('draws only the rows in sight of a large repository, and stays quick', asyn
   await page.keyboard.press('ArrowDown');
   await expect(row(page, 'packages/part-00')).toBeFocused();
   await expect(row(page, 'packages/part-00')).toBeInViewport();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(openRow(page)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(row(page, 'packages/part-59/file-119.ts')).toBeFocused();
+  await expect(row(page, 'packages/part-59/file-119.ts')).toBeInViewport({ ratio: 1 });
 });
 
 test('the flower of an open file fills a phone’s picture, and its petals can be tapped', async ({
@@ -245,10 +255,16 @@ test('the flower of an open file fills a phone’s picture, and its petals can b
   test.skip(!isMobile, 'On a wide screen the flower keeps its size');
   const analysis = await analyzeMockRepository(request);
   await openLarge(page, analysis, '&node=file:packages/part-30/file-060.ts');
-  const stage = await page.evaluate(() => ({
-    top: document.querySelector('.bloom-head')?.getBoundingClientRect().bottom ?? 0,
-    bottom: document.querySelector('.bloom-panel')?.getBoundingClientRect().top ?? 0,
-  }));
+  const stage = {
+    top: await page
+      .locator('.bloom-head')
+      .evaluate((element) => element.getBoundingClientRect().bottom),
+    bottom: await page
+      .locator('.bloom-panel')
+      .evaluate((element) => element.getBoundingClientRect().top),
+    width: await page.evaluate(() => innerWidth),
+  };
+  expect(stage.bottom).toBeGreaterThan(stage.top);
   // Files without a tie to this one are folded in, and the flower grows to make up for it.
   const spread = async (): Promise<number> => {
     const ys = (await probe(page)).petals.map(({ y }) => y);
@@ -259,7 +275,7 @@ test('the flower of an open file fills a phone’s picture, and its petals can b
   const { petals } = await probe(page);
   for (const { x, y } of petals) {
     expect(x).toBeGreaterThan(0);
-    expect(x).toBeLessThan(page.viewportSize()?.width ?? 0);
+    expect(x).toBeLessThan(stage.width);
     expect(y).toBeGreaterThan(stage.top);
     expect(y).toBeLessThan(stage.bottom);
   }
@@ -276,8 +292,11 @@ test('a shared link opens the list at its file, and fits the screen', async ({ p
   await expect(openRow(page)).toHaveAttribute('aria-posinset', '61');
   await expect(openRow(page)).toHaveAttribute('aria-setsize', '120');
   const sizes = await page.evaluate(() => {
-    const boxOf = (selector: string) =>
-      document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect();
+    const boxOf = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error('Missing ' + selector);
+      return element.getBoundingClientRect();
+    };
     return {
       wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       night: innerWidth - boxOf('.bloom-head > :last-child').right,

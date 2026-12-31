@@ -857,6 +857,10 @@ function Garden({
       />
     );
   const spotKey = `${place.trail.join('.')}/${file ?? ''}`;
+  function returnToPlace(destination: Place): void {
+    if (mode === 'files') headingRef.current?.focus({ preventScroll: true });
+    go({ place: destination, file: null });
+  }
   const trailRow =
     onlyBack !== undefined ? (
       <button
@@ -864,7 +868,7 @@ function Garden({
         className={`bloom-link bloom-back ${file === null ? '-mb-4 self-start' : ''}`}
         onClick={() => {
           setText('');
-          go({ place: onlyBack.place, file: null });
+          returnToPlace(onlyBack.place);
         }}
       >
         Back to {onlyBack.name ? <span translate="no">{onlyBack.text}</span> : onlyBack.text}
@@ -887,7 +891,7 @@ function Garden({
                 className="bloom-link bloom-back"
                 onClick={() => {
                   setText('');
-                  go({ place: step.place, file: null });
+                  returnToPlace(step.place);
                 }}
               >
                 {step.name ? (
@@ -965,8 +969,10 @@ function Garden({
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (mode !== 'files' || event.key !== 'ArrowDown') return;
+            const row = treeRef.current?.querySelector<HTMLElement>('[tabindex="0"]');
+            if (!row) return;
             event.preventDefault();
-            treeRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+            row.focus();
           }}
         />
         {mode === 'garden' && file === null && (
@@ -1064,7 +1070,7 @@ function Garden({
                   <button
                     type="button"
                     className="bloom-link bloom-back"
-                    onClick={() => go({ place, file: null })}
+                    onClick={() => returnToPlace(place)}
                   >
                     Close file
                   </button>

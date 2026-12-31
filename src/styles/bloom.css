@@ -364,6 +364,12 @@
     align-items: center;
     gap: 16px;
   }
+  .files-top,
+  .files-line {
+    min-width: 0;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
   .files-line {
     justify-content: space-between;
   }
@@ -379,7 +385,7 @@
     flex-direction: column;
   }
   .files-tree {
-    --files-indent: 18px;
+    --files-indent: 14px;
     position: relative;
     min-height: 0;
     flex: 1;
@@ -398,6 +404,7 @@
     position: relative;
   }
   .files-row {
+    touch-action: manipulation;
     position: absolute;
     right: 0;
     left: 0;
@@ -437,11 +444,19 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .files-row[aria-expanded] .files-name {
+  .files-row:not([aria-selected]) .files-name {
     font-weight: 700;
   }
+  .files-row .bloom-row-value,
   .files-here {
-    flex: none;
+    min-width: 0;
+    max-width: 45%;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .files-here {
     border-radius: 999px;
     background: var(--bloom-ink);
     padding: 1px 9px;
@@ -456,7 +471,7 @@
     background: currentColor;
     clip-path: polygon(36% 0, 72% 50%, 36% 100%);
   }
-  .files-row[aria-expanded="true"] .files-arrow {
+  .files-arrow[data-open] {
     clip-path: polygon(20% 15%, 80% 15%, 50% 95%);
   }
   .code-sheet {
@@ -1059,8 +1074,12 @@
       background: var(--bloom-bg);
     }
     /* Names need the width more: only the open file shows who imports it. */
+    .files-here {
+      padding: 1px 5px;
+      font-size: 12px;
+    }
     .files-tree {
-      --files-indent: 12px;
+      --files-indent: 10px;
     }
     .files-row:not([aria-selected="true"]) .files-ties {
       position: absolute;
@@ -1116,7 +1135,7 @@
       font-size: 14px;
       white-space: nowrap;
     }
-    .files-top .bloom-title {
+    .bloom-panel[data-list] .files-top .bloom-title {
       font-size: 24px;
     }
     .files-top .bloom-link,

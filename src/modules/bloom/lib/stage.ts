@@ -183,6 +183,13 @@ export class Stage {
   #destroyed = false;
   #frames = 0;
   #scene: Scene | null = null;
+  #closeUp: {
+    open: OpenFlower;
+    focus: Petal;
+    size: StageSize;
+    spread: Spread | null;
+    circle: Circle;
+  } | null = null;
   #size: StageSize | null = null;
   #theme: BloomTheme | null = null;
   #still = false;
@@ -460,10 +467,18 @@ export class Stage {
    * An open file folds the petals it is not tied to, so on a small screen the
    * flower grows into the room they leave, down to the file's name.
    */
-  #closeUpOf(open: OpenFlower, focus: Petal): Circle {
+  #closeUpOf(open: OpenFlower, focus: Petal, light: ((petal: Petal) => PetalLight) | null): Circle {
     const size = this.#size;
     const usual = this.#circleFor(open.place);
-    const light = this.#lightOf(open, focus);
+    const spread = this.#scene?.spread ?? null;
+    const cached = this.#closeUp;
+    if (
+      cached?.open === open &&
+      cached.focus === focus &&
+      cached.size === size &&
+      cached.spread === spread
+    )
+      return cached.circle;
     if (size === null || light === null) return usual;
     const { area } = size;
     const view: FlowerView = {
@@ -489,11 +504,13 @@ export class Stage {
       usual.radius * 2,
     );
     const spare = Math.max(0, height - radius * (up + down));
-    return {
+    const circle = {
       x: area.x + area.width / 2,
       y: area.y + CLOSE_UP_TOP + spare / 2 + radius * up,
       radius,
     };
+    this.#closeUp = { open, focus, size, spread, circle };
+    return circle;
   }
 
   #spotsOf(place: Place): readonly Spot[] {
@@ -1302,9 +1319,10 @@ export class Stage {
     const size = this.#size;
     if (size === null) return;
     const focus = scene.file === null ? null : (open.flower.petalOf.get(scene.file) ?? null);
+    const light = this.#lightOf(open, focus);
     const target =
       size.compact && focus !== null && scene.spread?.route == null
-        ? this.#closeUpOf(open, focus)
+        ? this.#closeUpOf(open, focus, light)
         : this.#circleFor(open.place);
     open.circle = this.#towards(open.circle ?? target, target, elapsed);
     this.#aim(open, focus, elapsed);
@@ -1328,9 +1346,8 @@ export class Stage {
       drawStem(ctx, theme, size.height, { ...open.circle, bend: 1, alpha: 1, lean: 0 });
     }
     const view = this.#viewOf(open, 1);
-    const light = this.#lightOf(open, focus);
     this.#drawDoorLines(open, view, focus, theme, scene.file);
-    this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now });
+    this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now, light });
     this.#labelOpen(open, scene, focus, theme, now, hot, light);
   }
 
@@ -1393,6 +1410,7 @@ export class Stage {
     circle: Circle,
     elapsed: number,
     detail?: {
+      readonly light: ((petal: Petal) => PetalLight) | null;
       readonly focus: Petal | null;
       readonly now: number;
     },
@@ -1404,9 +1422,11 @@ export class Stage {
     const age = now - open.bornAt;
     const focused = this.#scene?.file ?? null;
     const light =
-      detail === undefined && this.#scene?.spread == null && this.#scene?.picked == null
-        ? null
-        : this.#lightOf(open, focused === null ? null : (flower.petalOf.get(focused) ?? null));
+      detail !== undefined
+        ? detail.light
+        : this.#scene?.spread == null && this.#scene?.picked == null
+          ? null
+          : this.#lightOf(open, focused === null ? null : (flower.petalOf.get(focused) ?? null));
     for (const petal of flower.petals) {
       const level = light === null ? 'near' : light(petal);
       let openness = OPENNESS[level];

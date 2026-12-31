@@ -5,7 +5,6 @@ import {
   type RefObject,
   type SetStateAction,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -25,7 +24,7 @@ import { count, PetalMark } from './bloom-panel';
 /** Rows drawn above and below the ones in sight. */
 const SPARE_ROWS = 10;
 /** Deeper folders stop moving to the right, so their names keep room. */
-const MAX_INDENT = 8;
+const MAX_INDENT = 6;
 /** Letters typed quicker than this after each other are one name. */
 const TYPING_PAUSE = 600;
 
@@ -132,7 +131,6 @@ export function FileList({
     const box = treeRef.current;
     if (box === null) return;
     const measure = (): void => setRowsInSight(Math.ceil(box.clientHeight / rowHeight));
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     return () => observer.disconnect();
@@ -146,20 +144,21 @@ export function FileList({
     (index: number, isCentred: boolean): void => {
       const box = treeRef.current;
       if (box === null) return;
-      const top = index * rowHeight;
+      const top = 6 + index * rowHeight; // Match the tree padding.
       const isAbove = top < box.scrollTop;
       if (!isAbove && top + rowHeight <= box.scrollTop + box.clientHeight) return;
       if (isCentred) box.scrollTop = top - (box.clientHeight - rowHeight) / 2;
       else box.scrollTop = isAbove ? top : top + rowHeight - box.clientHeight;
+      setFirstRow(Math.floor(box.scrollTop / rowHeight));
     },
     [treeRef, rowHeight],
   );
 
   // What is opened anywhere else is shown here: its folders open, and its row in sight.
   const revealing = useRef<string | null>(null);
-  useEffect(() => {
-    if (openPath === null || openKey === null) return;
+  useLayoutEffect(() => {
     revealing.current = openKey;
+    if (openPath === null || openKey === null) return;
     setActiveKey(openKey);
     setOpenFolders((before) => {
       const missing = ancestorFolderPaths(openPath).filter((path) => !before.has(path));
@@ -172,14 +171,17 @@ export function FileList({
     if (index === undefined) return;
     revealing.current = null;
     scrollTo(index, true);
-  }, [indexOf, scrollTo, activeKey]);
+  }, [indexOf, scrollTo, openKey]);
 
   // New matches start at the first one, and without a filter the open file is back in sight.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another filter goes to the top.
   useLayoutEffect(() => {
     const index = query === '' ? indexOf.get(openKey ?? '') : undefined;
     if (index !== undefined) scrollTo(index, true);
-    else if (treeRef.current !== null) treeRef.current.scrollTop = 0;
+    else if (treeRef.current !== null) {
+      treeRef.current.scrollTop = 0;
+      setFirstRow(0);
+    }
   }, [query, treeRef]);
 
   // A folder near the end of the box comes up, so that what is in it can be seen.
@@ -220,9 +222,10 @@ export function FileList({
       return next;
     });
   }
-  function use(row: FlatTreeRow): void {
+  function activateRow(row: FlatTreeRow): void {
     setActiveKey(row.key);
     if (row.kind === 'folder') {
+      if (isFiltered) return;
       opening.current = row.key;
       setFolders([row.folder.path], !row.isOpen);
       return;
@@ -263,17 +266,17 @@ export function FileList({
       ArrowRight: () => {
         if (!isFolder) return;
         if (row.isOpen) moveTo(active + 1);
-        else use(row);
+        else activateRow(row);
       },
       ArrowLeft: () => {
-        if (isFolder && row.isOpen && !isFiltered) use(row);
+        if (isFolder && row.isOpen && !isFiltered) activateRow(row);
         else if (parent >= 0) moveTo(parent);
       },
       Enter: () => {
         if (file !== null && row.key === openFile?.key) onReadFile(file);
-        else use(row);
+        else activateRow(row);
       },
-      ' ': () => use(row),
+      ' ': () => activateRow(row),
       '*': () =>
         setFolders(
           rows.flatMap((other, index) =>
@@ -284,7 +287,7 @@ export function FileList({
           true,
         ),
     };
-    const move = moves[event.key];
+    const move = Object.hasOwn(moves, event.key) ? moves[event.key] : undefined;
     if (move !== undefined) {
       typed.current = { text: '', at: 0 };
       move();
@@ -300,8 +303,14 @@ export function FileList({
   else if (active >= to && active < rows.length) drawn.push(active);
 
   const folders = tree.allFolderPaths;
-  const isAllOpen = folders.length > 0 && folders.every((path) => openFolders.has(path));
-  const files = isFiltered ? rows.filter(({ kind }) => kind === 'file').length : tree.totalFiles;
+  const isAllOpen = useMemo(
+    () => folders.length > 0 && folders.every((path) => openFolders.has(path)),
+    [folders, openFolders],
+  );
+  const files = useMemo(
+    () => (isFiltered ? rows.filter(({ kind }) => kind === 'file').length : tree.totalFiles),
+    [isFiltered, rows, tree.totalFiles],
+  );
   return (
     <div className="files">
       <div className="files-line">
@@ -350,7 +359,7 @@ export function FileList({
                 aria-level={row.depth + 1}
                 aria-posinset={standing.position}
                 aria-setsize={standing.siblings}
-                aria-expanded={row.kind === 'folder' ? row.isOpen : undefined}
+                aria-expanded={!isFiltered && row.kind === 'folder' ? row.isOpen : undefined}
                 aria-selected={row.kind === 'file' ? isOpenFile : undefined}
                 title={row.kind === 'folder' ? row.folder.path : row.file.path}
                 className="files-row"
@@ -360,7 +369,7 @@ export function FileList({
                   height: rowHeight,
                   paddingLeft: `calc(10px + ${Math.min(row.depth, MAX_INDENT)} * var(--files-indent))`,
                 }}
-                onClick={() => use(row)}
+                onClick={() => activateRow(row)}
                 onKeyDown={onKeyDown}
                 onDoubleClick={() => isOpenFile && onReadFile(at)}
                 onFocus={() => {
@@ -372,7 +381,11 @@ export function FileList({
                 onPointerLeave={() => onPointFile(null)}
               >
                 {at === undefined ? (
-                  <span aria-hidden="true" className="files-arrow" />
+                  <span
+                    aria-hidden="true"
+                    className="files-arrow"
+                    data-open={row.kind === 'folder' && row.isOpen ? '' : undefined}
+                  />
                 ) : (
                   <PetalMark file={at} paint={paint} />
                 )}
