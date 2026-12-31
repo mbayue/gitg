@@ -90,7 +90,7 @@
     position: absolute;
     top: calc(var(--bloom-head) + env(safe-area-inset-top) + 4px);
     right: calc(14px + env(safe-area-inset-right));
-    bottom: calc(28px + env(safe-area-inset-bottom));
+    bottom: calc(28px + env(safe-area-inset-bottom) + var(--bloom-note, 0px));
     left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
   }
 
@@ -583,6 +583,10 @@
     background: var(--bloom-ink);
     padding: 0 18px;
   }
+  /* The flowers make room for the note. */
+  .bloom:has(.bloom-lit[data-on]) {
+    --bloom-note: 48px;
+  }
   .lit-clear {
     flex: none;
   }
@@ -701,7 +705,7 @@
       right: calc(4px + env(safe-area-inset-right));
       bottom: auto;
       left: calc(4px + env(safe-area-inset-left));
-      height: var(--bloom-stage);
+      height: calc(var(--bloom-stage) - var(--bloom-note, 0px));
     }
     .bloom-panel {
       top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 8px);
