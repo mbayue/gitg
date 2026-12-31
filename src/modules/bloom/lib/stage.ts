@@ -14,6 +14,7 @@ import {
   mix,
   petalFills,
   pointOnCurve,
+  seedPoint,
   seenAngle,
   smooth,
   traceCurve,
@@ -29,6 +30,7 @@ import {
   gardenReach,
   isLit,
   type Reach,
+  type ReachTie,
   type Spread,
 } from './reach';
 
@@ -150,6 +152,8 @@ export class Stage {
   /** Flowers with only the petals lit that a change has reached. */
   readonly #spreadPictures = new Map<GardenFlower, Picture>();
   #gardenReach: { place: Place; reach: Reach; seen: GardenReach } | null = null;
+  readonly #gardenSpreads = new WeakMap<Place, { spread: Spread; prepared: GardenSpread }>();
+  #routeSegments = 0;
   readonly #spots = new WeakMap<Place, { key: string; spots: readonly Spot[] }>();
   readonly #frameTimes: number[] = [];
   #litCache: {
@@ -307,6 +311,7 @@ export class Stage {
     readonly lit: number | null;
     /** Files here that stand out because a change reaches them, or because of a route. */
     readonly reached: readonly number[];
+    readonly routeSegments: number;
   } {
     const { place, spread } = this.#scene ?? {};
     const open = this.#open;
@@ -331,6 +336,7 @@ export class Stage {
       petals,
       lit: this.#hovered?.file ?? null,
       reached: spread == null ? [] : (place?.files.filter((file) => isLit(spread, file)) ?? []),
+      routeSegments: this.#routeSegments,
     };
   }
 
@@ -528,6 +534,7 @@ export class Stage {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
+    this.#routeSegments = 0;
 
     let waiting = false;
     if (this.#travel !== null) waiting = this.#drawTravel(this.#travel, theme, startedAt, elapsed);
@@ -615,7 +622,9 @@ export class Stage {
     const ctx = this.#ctx;
     const spots = this.#spotsOf(place);
     const seconds = this.#still ? 0 : now / 1000;
-    const lit = this.#litFlowers(place);
+    const spread = this.#scene?.spread ?? null;
+    const prepared = spread === null ? null : this.#gardenSpread(place, spread);
+    const lit = prepared?.lit ?? this.#litFlowers(place);
     this.#standing = garden.flowers.map((flower, index): StandingFlower => {
       const spot = spots[index] ?? { x: 0, y: 0, radius: 1 };
       const age =
@@ -644,10 +653,9 @@ export class Stage {
         lean: standing.sway * 0.05,
       });
     });
-    const spread = this.#scene?.spread ?? null;
     if (camera.only === null) {
       if (spread === null) this.#drawTies(garden.ties, theme, seconds, lit !== null);
-      else if (spread.route === null) this.#drawReachTies(place, spread, theme, seconds);
+      else if (prepared !== null) this.#drawReachTies(prepared.ties, theme, seconds);
     }
 
     let budget = PICTURE_BUDGET_MS;
@@ -657,7 +665,7 @@ export class Stage {
       const spot = spots[index];
       if (standing === undefined || spot === undefined || standing.alpha < 0.01) return;
       const before = performance.now();
-      const tint = spread !== null && lit?.has(index) ? this.#tintOf(place, flower, spread) : null;
+      const tint = prepared?.tints.get(index) ?? null;
       const picture =
         tint === null
           ? this.#pictureOf(flower, spot.radius, theme, budget > 0)
@@ -676,17 +684,8 @@ export class Stage {
 
   #litFlowers(place: Place): ReadonlySet<number> | null {
     const { garden } = place;
-    const { found = null, spread = null } = this.#scene ?? {};
+    const { found = null } = this.#scene ?? {};
     if (garden === null) return null;
-    if (spread !== null) {
-      if (spread.route !== null) {
-        return new Set(spread.route.files.map((file) => garden.flowerOf[file] ?? -1));
-      }
-      const { flowers } = this.#reachIn(place, spread.reach);
-      const isReached = (index: number): boolean =>
-        flowers[index]?.atStep.some((count, step) => count > 0 && step <= spread.upTo) === true;
-      return new Set(garden.flowers.map(({ index }) => index).filter(isReached));
-    }
     if (found === null) return null;
     if (this.#litCache?.place === place && this.#litCache.found === found) {
       return this.#litCache.lit;
@@ -705,26 +704,59 @@ export class Stage {
     return seen;
   }
 
-  /** Lights the reached petals of a garden flower. The key only changes when one more is lit. */
-  #tintOf(place: Place, flower: GardenFlower, spread: Spread): Tint {
+  /** Prepare membership, labels and visible ties once per change of route or step. */
+  #gardenSpread(place: Place, spread: Spread): GardenSpread {
+    const known = this.#gardenSpreads.get(place);
+    if (known?.spread === spread) return known.prepared;
     const { reach, upTo, route } = spread;
+    const garden = place.garden;
+    const lit = new Set<number>();
+    const tints = new Map<number, Tint>();
+    const counts = new Map<number, number>();
+    const ties: ReachTie[] = [];
     const isBright = (file: number): boolean => isLit(spread, file);
-    if (route !== null) {
-      return { key: route.files.filter((file) => flower.files.includes(file)).join('-'), isBright };
+    if (garden !== null && route !== null) {
+      const filesByFlower = new Map<number, number[]>();
+      for (const file of route.files) {
+        const index = garden.flowerOf[file] ?? -1;
+        if (index < 0) continue;
+        const files = filesByFlower.get(index);
+        if (files === undefined) filesByFlower.set(index, [file]);
+        else files.push(file);
+      }
+      for (const [index, files] of filesByFlower) {
+        lit.add(index);
+        tints.set(index, { key: `route ${files.join('-')}`, isBright });
+      }
+      const anchor = route.folder?.anchor;
+      if (anchor !== undefined) lit.add(garden.flowerOf[anchor] ?? -1);
+    } else if (garden !== null) {
+      const seen = this.#reachIn(place, reach);
+      for (const { index } of garden.flowers) {
+        const reached = seen.flowers[index]?.through(upTo);
+        if (reached === undefined) continue;
+        lit.add(index);
+        tints.set(index, { key: `${reach.origin} ${reached.step}`, isBright });
+        counts.set(index, reached.count);
+      }
+      for (const tie of seen.ties) {
+        if (tie.step > upTo) continue;
+        ties.push(tie);
+        if (ties.length === MAX_TIES) break;
+      }
     }
-    const steps = this.#reachIn(place, reach).flowers[flower.index]?.atStep ?? [];
-    const last = steps.findLastIndex((count, step) => count > 0 && step <= upTo);
-    return { key: `${reach.origin} ${last}`, isBright };
+    const prepared = { lit, tints, counts, ties };
+    this.#gardenSpreads.set(place, { spread, prepared });
+    return prepared;
   }
 
   /** The ways a change takes from flower to flower, each from the step it is first used in. */
-  #drawReachTies(place: Place, spread: Spread, theme: BloomTheme, seconds: number): void {
+  #drawReachTies(ties: readonly ReachTie[], theme: BloomTheme, seconds: number): void {
     const ctx = this.#ctx;
     const hovered = this.#hoveredFlower?.index ?? -1;
     ctx.strokeStyle = theme.incoming;
     ctx.fillStyle = theme.incoming;
-    const ties = this.#reachIn(place, spread.reach).ties.filter(({ step }) => step <= spread.upTo);
-    const shown = ties.slice(0, MAX_TIES).map((tie, rank) => ({
+    const shown = ties.map((tie, rank) => ({
       ...tie,
       isFaint: hovered < 0 ? rank >= BOLD_TIES : tie.from !== hovered && tie.to !== hovered,
     }));
@@ -754,15 +786,50 @@ export class Stage {
     const flower = place.garden?.flowers[index];
     const standing = this.#standing[index];
     if (flower === undefined || standing === undefined) return null;
-    const petal = this.bloom.flower(flower).petalOf.get(file);
-    if (petal === undefined) return { index, x: standing.x, y: standing.y };
-    const angle = petal.angle + pictureTurn(flower) + standing.sway * SWAY_TURN;
+    const drawn = this.bloom.flower(flower);
+    const turn = pictureTurn(flower) + standing.sway * SWAY_TURN;
+    const petal = drawn.petalOf.get(file);
+    if (petal === undefined) {
+      const point = seedPoint(drawn, { ...standing, turn }, file);
+      return point === null ? null : { ...point, index };
+    }
+    const angle = petal.angle + turn;
     const reach = standing.radius * (HEART + (1 - HEART) * petal.length * 0.7);
     return {
       index,
       x: standing.x + Math.cos(angle) * reach,
       y: standing.y + Math.sin(angle) * reach,
     };
+  }
+
+  #folderInGarden(
+    place: Place,
+    route: NonNullable<Spread['route']>,
+  ): (Point & { readonly index: number }) | null {
+    if (route.folder === undefined) return null;
+    const index = place.garden?.flowerOf[route.folder.anchor ?? route.files[0] ?? -1] ?? -1;
+    const standing = this.#standing[index];
+    return standing === undefined ? null : { index, x: standing.x, y: standing.y };
+  }
+
+  #routePoint(open: OpenFlower, view: FlowerView, file: number): Point | null {
+    const petal = open.flower.petalOf.get(file);
+    if (petal === undefined) return seedPoint(open.flower, view, file);
+    const { angle } = seenAngle(view, petal.angle);
+    const long = view.radius * (HEART + (1 - HEART) * petal.length * 0.75);
+    return { x: view.x + Math.cos(angle) * long, y: view.y + Math.sin(angle) * long };
+  }
+
+  #folderInFlower(
+    open: OpenFlower,
+    view: FlowerView,
+    route: NonNullable<Spread['route']>,
+  ): Point | null {
+    if (route.folder === undefined) return null;
+    const anchor = route.folder.anchor ?? route.files[0];
+    return anchor !== undefined && this.#routePoint(open, view, anchor) !== null
+      ? { x: view.x, y: view.y }
+      : null;
   }
 
   /** A route from petal to petal, over the flowers it crosses, with every file named. */
@@ -777,9 +844,10 @@ export class Stage {
     if (size === null) return;
     const { files, joined } = route;
     const points = files.map((file) => this.#petalInGarden(place, file));
+    const folder = this.#folderInGarden(place, route);
     if (joined) {
       const curves = points.flatMap((to, step) => {
-        const from = points[step - 1];
+        const from = step === 0 ? folder : points[step - 1];
         return from == null || to === null ? [] : [archOf(from, to)];
       });
       this.#drawRoute(curves, theme, seconds);
@@ -787,7 +855,13 @@ export class Stage {
     const { area } = size;
     // Names stand beside each flower, where there is more room.
     const byFlower = Map.groupBy(
-      points.flatMap((point, step) => (point === null ? [] : [{ ...point, step }])),
+      [
+        ...(folder === null ? [] : [{ ...folder, step: -1 }]),
+        ...routeLabelSteps(files.length, size.compact).flatMap((step) => {
+          const point = points[step];
+          return point == null ? [] : [{ ...point, step }];
+        }),
+      ],
       ({ index }) => index,
     );
     for (const [index, stops] of byFlower) {
@@ -803,6 +877,7 @@ export class Stage {
           this.#writeStop(board, route, stop, { x, y: top + row * TAG_GAP }, side, theme);
         });
     }
+    board.flush();
   }
 
   /** The files of a route inside one flower, with their names away from the petals. */
@@ -816,13 +891,12 @@ export class Stage {
     const size = this.#size;
     if (size === null) return;
     const { area, compact } = size;
-    const stops = route.files.flatMap((file, step) => {
-      const petal = open.flower.petalOf.get(file);
-      if (petal === undefined) return [];
-      const { angle } = seenAngle(view, petal.angle);
-      const long = view.radius * (HEART + (1 - HEART) * petal.length * 0.75);
-      return [{ step, x: view.x + Math.cos(angle) * long, y: view.y + Math.sin(angle) * long }];
+    const stops = routeLabelSteps(route.files.length, compact).flatMap((step) => {
+      const point = this.#routePoint(open, view, route.files[step] ?? -1);
+      return point === null ? [] : [{ ...point, step }];
     });
+    const folder = this.#folderInFlower(open, view, route);
+    if (folder !== null) stops.push({ ...folder, step: -1 });
     const { left = [], right = [] } = Object.groupBy(stops, ({ x }) =>
       x < view.x ? 'left' : 'right',
     );
@@ -854,22 +928,30 @@ export class Stage {
         );
       });
     }
+    board.flush();
   }
 
   /** The numbered name of one file of a route, tied to its petal by a thin line. */
   #writeStop(
     board: LabelBoard,
-    { files, joined }: NonNullable<Spread['route']>,
+    { files, joined, folder }: NonNullable<Spread['route']>,
     stop: Point & { readonly step: number },
     tag: Point,
     side: LabelSide,
     theme: BloomTheme,
   ): void {
     const compact = this.#size?.compact === true;
-    const style: LabelStyle = { size: compact ? 13 : 14, weight: 700, pill: true, always: true };
-    const name = this.bloom.files[files[stop.step] ?? -1]?.label ?? '';
-    const text = board.fit(joined ? `${stop.step + 1} ${name}` : name, compact ? 140 : 240, style);
-    const box = board.write(text, tag.x, tag.y, style, side);
+    const style: LabelStyle = { size: compact ? 13 : 14, weight: 700, pill: true };
+    const name =
+      stop.step < 0
+        ? `${folder?.path ?? ''}/`
+        : (this.bloom.files[files[stop.step] ?? -1]?.label ?? '');
+    const text = board.fit(
+      joined && stop.step >= 0 ? `${stop.step + 1} ${name}` : name,
+      compact ? 140 : 240,
+      style,
+    );
+    const box = board.write(text, tag.x, tag.y, style, side, true);
     const ctx = this.#ctx;
     if (box !== null) {
       const from = {
@@ -900,6 +982,7 @@ export class Stage {
 
   /** The line of a route, with one dot that runs along all of it. */
   #drawRoute(curves: readonly Curve[], theme: BloomTheme, seconds: number): void {
+    if (curves.length === 0) return;
     const ctx = this.#ctx;
     ctx.lineCap = 'round';
     for (const [color, width] of [
@@ -912,6 +995,7 @@ export class Stage {
       for (const curve of curves) traceCurve(ctx, curve);
       ctx.stroke();
     }
+    this.#routeSegments += curves.length;
     const along = this.#still ? -1 : (seconds / 1.1) % curves.length;
     const curve = curves[Math.floor(along)];
     if (curve === undefined) return;
@@ -1075,14 +1159,11 @@ export class Stage {
       const name = this.bloom.files[origin]?.label ?? '';
       board.write(name, start.x, start.y - 20, { size: 15, weight: 700, pill: true, always: true });
     }
-    const lit = spread === null ? null : this.#litFlowers(place);
-    const steps = spread === null || route !== null ? null : this.#reachIn(place, spread.reach);
+    const prepared = spread === null ? null : this.#gardenSpread(place, spread);
+    const lit = prepared?.lit ?? null;
     /** With a change spreading, how many files it has reached in the flower so far. */
     const countOf = ({ index }: GardenFlower): string => {
-      const reached = (steps?.flowers[index]?.atStep ?? []).reduce(
-        (sum, count, step) => sum + (step > 0 && step <= (spread?.upTo ?? 0) ? count : 0),
-        0,
-      );
+      const reached = prepared?.counts.get(index) ?? 0;
       return reached === 0 ? '' : ` ${NUMBER_FORMAT.format(reached)}`;
     };
     place.garden.flowers
@@ -1278,9 +1359,20 @@ export class Stage {
       from === undefined || to === undefined ? [] : [importCurve(open.flower, view, from, to)];
     if (route !== null) {
       if (!route.joined) return;
-      const curves = route.files.flatMap((file, step) =>
-        between(petalOf.get(route.files[step - 1] ?? -1), petalOf.get(file)),
-      );
+      let from = this.#folderInFlower(open, view, route);
+      let previous: Petal | undefined;
+      const curves: Curve[] = [];
+      for (const file of route.files) {
+        const petal = petalOf.get(file);
+        const to = this.#routePoint(open, view, file);
+        if (from !== null && to !== null) {
+          curves.push(
+            previous && petal ? importCurve(open.flower, view, previous, petal) : archOf(from, to),
+          );
+        }
+        from = to;
+        previous = petal;
+      }
       if (curves.length > 0) this.#drawRoute(curves, theme, now / 1000);
       return;
     }
@@ -1552,6 +1644,24 @@ export class Stage {
 interface Tint {
   readonly key: string;
   readonly isBright: (file: number) => boolean;
+}
+
+interface GardenSpread {
+  readonly lit: ReadonlySet<number>;
+  readonly tints: ReadonlyMap<number, Tint>;
+  readonly counts: ReadonlyMap<number, number>;
+  readonly ties: readonly ReachTie[];
+}
+
+/** Long routes keep the endpoints and sample intermediate labels to fit the picture. */
+function routeLabelSteps(length: number, compact: boolean): number[] {
+  if (length === 0) return [];
+  const maxLabels = compact ? 8 : 16;
+  const stride = Math.max(1, Math.ceil((length - 1) / (maxLabels - 1)));
+  const steps: number[] = [];
+  for (let step = 0; step < length - 1; step += stride) steps.push(step);
+  steps.push(length - 1);
+  return steps;
 }
 
 /** A curve between two points in a garden, bending up like the lines between flowers do. */

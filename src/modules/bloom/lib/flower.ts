@@ -32,6 +32,7 @@ export interface Flower {
   readonly drawOrder: readonly Petal[];
   /** Files without imports. */
   readonly seeds: readonly number[];
+  readonly seedOf: ReadonlyMap<number, number>;
   readonly groups: readonly PetalGroup[];
   readonly petalOf: ReadonlyMap<number, Petal>;
   /** Radians one petal takes. */
@@ -201,6 +202,7 @@ export function growFlower(
     petals,
     drawOrder: [...petals].sort((a, b) => b.length - a.length || a.index - b.index),
     seeds,
+    seedOf: new Map(seeds.map((file, index) => [file, index])),
     groups: petalGroups,
     petalOf,
     step,

@@ -17,9 +17,8 @@ import {
 } from '@/modules/bloom';
 import { type BloomActions, count, FileRows, MORE_ROWS, PathText, PetalMark } from './bloom-panel';
 
-/** A spread of a few steps takes its time; one of many keeps moving, then takes several at once. */
-const stepTime = (steps: number): number => Math.max(260, Math.min(700, 4_200 / steps));
-const stepsAtOnce = (steps: number): number => Math.ceil(steps / 24);
+/** Let short spreads take their time, without skipping steps in long ones. */
+const stepTime = (steps: number): number => Math.max(40, Math.min(700, 4_200 / steps));
 
 export interface Wave {
   /** Steps the change has taken so far. */
@@ -28,6 +27,8 @@ export interface Wave {
   /** The step whose files are listed. */
   readonly picked: number;
   readonly moveTo: (step: number) => void;
+  readonly pause: () => void;
+  readonly resume: () => void;
   readonly replay: () => void;
 }
 
@@ -47,7 +48,7 @@ export function useWave(reach: Reach | null, isStill: boolean): Wave {
       () =>
         setState({
           of: reach,
-          at: Math.min(steps, upTo + stepsAtOnce(steps)),
+          at: upTo + 1,
           isMoving: true,
           picked: known.picked,
         }),
@@ -60,6 +61,8 @@ export function useWave(reach: Reach | null, isStill: boolean): Wave {
     isMoving,
     picked: known.picked,
     moveTo: (step) => setState({ of: reach, at: step, isMoving: false, picked: step }),
+    pause: () => setState({ of: reach, at: upTo, isMoving: false, picked: known.picked }),
+    resume: () => setState({ of: reach, at: upTo, isMoving: true, picked: known.picked }),
     replay: () => setState({ of: reach, ...START, picked: known.picked }),
   };
 }
@@ -222,10 +225,19 @@ function Steps(props: Shared): ReactNode {
           <button
             type="button"
             className="bloom-link"
-            disabled={wave.isMoving}
-            onClick={wave.replay}
+            onClick={
+              wave.isMoving
+                ? wave.pause
+                : wave.upTo < reach.steps.length
+                  ? wave.resume
+                  : wave.replay
+            }
           >
-            {wave.isMoving ? 'Spreading…' : 'Play again'}
+            {wave.isMoving
+              ? 'Pause spread'
+              : wave.upTo < reach.steps.length
+                ? 'Resume spread'
+                : 'Play again'}
           </button>
         )}
       </div>
@@ -309,12 +321,12 @@ function RouteField(props: Shared): ReactNode {
         view.reach.count > 0 && <Steps {...props} />
       ) : (
         <>
-          <p role="status" className="sr-only">
-            {files.length === 0 ? '' : count(files.length, 'file matches', 'files match')}
+          <p role="status" className={files.length === 0 ? 'mt-2' : 'sr-only'}>
+            {files.length === 0
+              ? 'No other file matches.'
+              : count(files.length, 'file matches', 'files match')}
           </p>
-          {files.length === 0 ? (
-            <p className="mt-2">No other file matches.</p>
-          ) : (
+          {files.length > 0 && (
             <FileRows
               key={query}
               {...{ bloom, dark }}

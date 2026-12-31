@@ -207,11 +207,37 @@ export function drawImports(
   ctx.globalAlpha = 1;
 }
 
+type SeedView = Pick<FlowerView, 'x' | 'y' | 'radius' | 'turn'>;
+
+function seedSpread(flower: Flower, radius: number): number {
+  const seeds = flower.seeds.length;
+  return (
+    radius *
+    (flower.petals.length > 0
+      ? 0.15 + 0.13 * Math.min(1, seeds / 500)
+      : 0.5 + 0.2 * Math.min(1, seeds / 60))
+  );
+}
+
+function seedSpot(view: SeedView, index: number, seeds: number, spread: number) {
+  const angle = index * GOLDEN_ANGLE + view.turn;
+  const distance = spread * Math.sqrt((index + 0.5) / seeds);
+  return { x: view.x + Math.cos(angle) * distance, y: view.y + Math.sin(angle) * distance };
+}
+
+/** The same seed position used to paint the flower. */
+export function seedPoint(flower: Flower, view: SeedView, file: number) {
+  const index = flower.seedOf.get(file);
+  return index === undefined
+    ? null
+    : seedSpot(view, index, flower.seeds.length, seedSpread(flower, view.radius));
+}
+
 /** Files without imports, scattered in the heart. A flower of only seeds is a dandelion. */
 export function drawSeeds(
   ctx: CanvasRenderingContext2D,
   flower: Flower,
-  view: Pick<FlowerView, 'x' | 'y' | 'radius' | 'turn'>,
+  view: SeedView,
   theme: BloomTheme,
   alpha: number,
 ): void {
@@ -226,19 +252,13 @@ export function drawSeeds(
     ctx.fill();
   }
   if (seeds > 0) {
-    const spread =
-      view.radius *
-      (petals > 0 ? 0.15 + 0.13 * Math.min(1, seeds / 500) : 0.5 + 0.2 * Math.min(1, seeds / 60));
+    const spread = seedSpread(flower, view.radius);
     const size = clamp(
       (spread / Math.sqrt(seeds + 1)) * 0.62,
       0.7,
       view.radius * (petals > 0 ? 0.012 : 0.05),
     );
-    const spots = flower.seeds.map((_, index) => {
-      const angle = index * GOLDEN_ANGLE + view.turn;
-      const distance = spread * Math.sqrt((index + 0.5) / seeds);
-      return { x: view.x + Math.cos(angle) * distance, y: view.y + Math.sin(angle) * distance };
-    });
+    const spots = flower.seeds.map((_, index) => seedSpot(view, index, seeds, spread));
     if (petals === 0) {
       ctx.globalAlpha = alpha * 0.5;
       ctx.strokeStyle = theme.seed;

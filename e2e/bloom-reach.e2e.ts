@@ -11,6 +11,7 @@ interface Probe {
   readonly settled: boolean;
   readonly flowers: readonly { readonly x: number; readonly y: number }[];
   readonly reached: readonly number[];
+  readonly routeSegments: number;
 }
 
 const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
@@ -34,19 +35,15 @@ const reached = async (page: Page): Promise<number> => (await probe(page)).reach
 const PARTS = 250;
 const NEAR = 20;
 
-/**
- * `core/base.ts` is imported by 20 files of `lib`, the rest of `lib` imports
- * those, and each file of `app` imports one of `lib`. Nothing imports `core/alone.ts`.
- */
-function layeredGraph(analysis: AnalysisView): StoredGraphBody {
-  const lib = Array.from({ length: PARTS }, (_, index) => `lib/part-${index}.ts`);
-  const app = Array.from({ length: PARTS }, (_, index) => `app/page-${index}.ts`);
-  const paths = ['core/base.ts', 'core/alone.ts', ...lib, ...app];
-  const links = [
-    ...lib.map((path, index) => [path, index < NEAR ? 'core/base.ts' : lib[index % NEAR]]),
-    ...app.map((path, index) => [path, lib[index]]),
-    ['core/alone.ts', 'core/base.ts'],
-  ];
+type Edge = readonly [source: string, target: string];
+
+function graphWith(
+  analysis: AnalysisView,
+  paths: readonly string[],
+  folders: readonly string[],
+  imports: readonly Edge[],
+  contains: readonly Edge[],
+): StoredGraphBody {
   const fileNodes = paths.map((path): StoredGraphBody['graph']['nodes'][number] => ({
     key: `file:${path}`,
     attributes: {
@@ -65,23 +62,23 @@ function layeredGraph(analysis: AnalysisView): StoredGraphBody {
       options: {},
       attributes: {},
       nodes: [
-        ...['core', 'lib', 'app'].map((path) => ({
+        ...folders.map((path) => ({
           key: `folder:${path}`,
           attributes: { kind: 'folder' as const, path, label: path },
         })),
         ...fileNodes,
       ],
       edges: [
-        ...links.map(([from, to], index) => ({
+        ...imports.map(([source, target], index) => ({
           key: `i${index}`,
-          source: `file:${from}`,
-          target: `file:${to}`,
+          source,
+          target,
           attributes: { type: 'imports' as const },
         })),
-        ...paths.map((path) => ({
-          key: `c:${path}`,
-          source: `folder:${path.split('/')[0]}`,
-          target: `file:${path}`,
+        ...contains.map(([source, target]) => ({
+          key: `c:${target}`,
+          source,
+          target,
           attributes: { type: 'contains' as const },
         })),
       ],
@@ -89,9 +86,40 @@ function layeredGraph(analysis: AnalysisView): StoredGraphBody {
   };
 }
 
-async function openGarden(page: Page, analysis: AnalysisView, query: string): Promise<void> {
+/**
+ * `core/base.ts` is imported by 20 files of `lib`, the rest of `lib` imports
+ * those, and each file of `app` imports one of `lib`. Nothing imports `core/alone.ts`.
+ */
+function layeredGraph(analysis: AnalysisView): StoredGraphBody {
+  const lib = Array.from({ length: PARTS }, (_, index) => `lib/part-${index}.ts`);
+  const app = Array.from({ length: PARTS }, (_, index) => `app/page-${index}.ts`);
+  const paths = ['core/base.ts', 'core/alone.ts', ...lib, ...app];
+  return graphWith(
+    analysis,
+    paths,
+    ['core', 'lib', 'app'],
+    [
+      ...lib.map(
+        (path, index): Edge => [
+          `file:${path}`,
+          `file:${index < NEAR ? 'core/base.ts' : lib[index % NEAR]}`,
+        ],
+      ),
+      ...app.map((path, index): Edge => [`file:${path}`, `file:${lib[index]}`]),
+      ['file:core/alone.ts', 'file:core/base.ts'],
+    ],
+    paths.map((path) => [`folder:${path.split('/')[0]}`, `file:${path}`]),
+  );
+}
+
+async function openGarden(
+  page: Page,
+  analysis: AnalysisView,
+  query: string,
+  graph = layeredGraph(analysis),
+): Promise<void> {
   await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
-    route.fulfill({ json: layeredGraph(analysis) }),
+    route.fulfill({ json: graph }),
   );
   await page.goto(`/analyses/${analysis.id}?bloom=on${query}`);
   await expect(picture(page)).toBeVisible();
@@ -158,6 +186,7 @@ test('says and draws the route to a file, and says when there is none', async ({
     /page-45\.ts.*imports part-45\.ts/,
   ]);
   await expect.poll(() => reached(page)).toBe(4);
+  await expect.poll(async () => (await probe(page)).routeSegments).toBe(3);
   expect(param(page, 'trace')).toBe('file:app/page-45.ts');
 
   // A reload is what somebody else sees with the link.
@@ -178,6 +207,7 @@ test('says and draws the route to a file, and says when there is none', async ({
   await expect(panel(page)).toContainText('No route. A change to page-45.ts cannot reach base.ts');
   await expect(picture(page)).toHaveAccessibleName(/without a route between them/);
   await expect.poll(() => reached(page)).toBe(2);
+  await expect.poll(async () => (await probe(page)).routeSegments).toBe(0);
   await panel(page).getByRole('button', { name: 'Show that route' }).click();
   await expect(title(page)).toHaveText('base.ts');
   await expect(stops(page)).toHaveCount(4);
@@ -202,6 +232,56 @@ test('opens the route of a link shared before Bloom', async ({ page, request }) 
   const folder = page.getByRole('region', { name: 'Blast radius' });
   await expect(folder).toContainText('A change in src/lib/ reaches main.tsx in 2 steps.');
   await expect(folder.getByRole('list', { name: 'Route' }).getByRole('listitem')).toHaveCount(3);
+});
+
+test('paints routes from a seed and from an imported folder', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  const graph = graphWith(
+    analysis,
+    ['pkg/init.go', 'pkg/sub/x.go', 'app/main.go'],
+    ['pkg', 'pkg/sub'],
+    [['file:app/main.go', 'folder:pkg']],
+    [
+      ['folder:pkg', 'folder:pkg/sub'],
+      ['folder:pkg', 'file:pkg/init.go'],
+      ['folder:pkg/sub', 'file:pkg/sub/x.go'],
+    ],
+  );
+  await openGarden(page, analysis, '&node=file:pkg/sub/x.go&trace=file:app/main.go', graph);
+  await expect(stops(page)).toHaveText([/x\.go/, /main\.go.*imports the folder pkg/]);
+  await expect.poll(async () => (await probe(page)).routeSegments).toBe(1);
+
+  await page.goto(`/analyses/${analysis.id}?node=folder:pkg&trace=file:app/main.go`);
+  await expect(page.getByRole('region', { name: 'Blast radius' })).toContainText(
+    'A change in pkg/ reaches main.go in 1 step.',
+  );
+  await expect.poll(async () => (await probe(page)).routeSegments).toBe(1);
+});
+
+test('keeps each hop in a long spread and lets the user pause it', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  const files = Array.from({ length: 26 }, (_, index) => `chain/file-${index}.ts`);
+  const graph = graphWith(
+    analysis,
+    files,
+    [],
+    files.slice(1).map((file, index) => [`file:${file}`, `file:${files[index]}`]),
+    [],
+  );
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  await openGarden(page, analysis, '&node=file:chain/file-0.ts&scope=impact', graph);
+  await expect(step(page, '1 step away, 1 file')).toBeVisible();
+  await page.clock.runFor(175);
+  await expect(step(page, '1 step away, 1 file')).toHaveAttribute('data-reached', '');
+  await expect(step(page, '2 steps away, 1 file')).not.toHaveAttribute('data-reached');
+  await panel(page).getByRole('button', { name: 'Pause spread' }).click();
+  await page.clock.runFor(700);
+  await expect(step(page, '2 steps away, 1 file')).not.toHaveAttribute('data-reached');
+  await panel(page).getByRole('button', { name: 'Resume spread' }).click();
+  await page.clock.runFor(175);
+  await expect(step(page, '2 steps away, 1 file')).toHaveAttribute('data-reached', '');
+  await expect(step(page, '3 steps away, 1 file')).not.toHaveAttribute('data-reached');
 });
 
 test('shows the finished spread straight away with reduced motion', async ({ page, request }) => {

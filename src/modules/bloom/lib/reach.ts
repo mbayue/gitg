@@ -44,7 +44,12 @@ export interface Spread {
   /** Steps the change has taken so far. */
   readonly upTo: number;
   /** Two files and what lies between them, instead of everything in reach. */
-  readonly route: { readonly files: readonly number[]; readonly joined: boolean } | null;
+  readonly route: {
+    readonly files: readonly number[];
+    readonly joined: boolean;
+    /** A route can start at an imported folder before it reaches a file. */
+    readonly folder?: { readonly path: string; readonly anchor: number | undefined };
+  } | null;
 }
 
 export interface ReachFinder {
@@ -64,6 +69,7 @@ const MAX_ROUTES = 6;
 export function reachFinder(graph: ParsedGraph, bloom: Bloom): ReachFinder {
   const index = buildReverseImportIndex(graph);
   const analyses = new WeakMap<Reach, BlastRadiusAnalysis>();
+  const importers = new Map<string, ReadonlySet<string>>();
 
   const idsOf = (keys: Iterable<string>): number[] =>
     [...keys].flatMap((key) => {
@@ -75,8 +81,16 @@ export function reachFinder(graph: ParsedGraph, bloom: Bloom): ReachFinder {
   const folderBetween = (target: string, importer: string): string | null => {
     let current: string | undefined = target;
     while (current !== undefined) {
-      if (index.importers.get(current)?.includes(importer)) {
-        return current === target ? null : (index.byKey.get(current)?.attributes.path ?? null);
+      const sources = index.importers.get(current);
+      if (sources !== undefined) {
+        let members = importers.get(current);
+        if (members === undefined) {
+          members = new Set(sources);
+          importers.set(current, members);
+        }
+        if (members.has(importer)) {
+          return current === target ? null : (index.byKey.get(current)?.attributes.path ?? null);
+        }
       }
       current = index.containsParent.get(current);
     }
@@ -115,26 +129,41 @@ export function reachFinder(graph: ParsedGraph, bloom: Bloom): ReachFinder {
       const target = bloom.files[file]?.key;
       if (analysis === undefined || target === undefined) return [];
       return traceShortestPaths(graph, analysis, target, MAX_ROUTES, index.byKey).map((chain) => {
-        // A folder that is imported itself starts the chain without being a file.
-        const known = chain.filter((key) => bloom.fileByKey(key) !== undefined);
-        return {
-          files: idsOf(known),
-          folders: known.map((key) => {
-            const before = chain[chain.indexOf(key) - 1];
-            if (before === undefined) return null;
-            return bloom.fileByKey(before) === undefined
-              ? (index.byKey.get(before)?.attributes.path ?? null)
-              : folderBetween(before, key);
-          }),
-        };
+        const files: number[] = [];
+        const folders: (string | null)[] = [];
+        let before: string | undefined;
+        for (const key of chain) {
+          const file = bloom.fileByKey(key);
+          if (file !== undefined) {
+            files.push(file);
+            folders.push(
+              before === undefined
+                ? null
+                : bloom.fileByKey(before) === undefined
+                  ? (index.byKey.get(before)?.attributes.path ?? null)
+                  : folderBetween(before, key),
+            );
+          }
+          before = key;
+        }
+        return { files, folders };
       });
     },
   };
 }
 
+const routeMembers = new WeakMap<readonly number[], ReadonlySet<number>>();
+
 /** How brightly a file shows while a change spreads. */
 export function isLit({ reach, upTo, route }: Spread, file: number): boolean {
-  if (route !== null) return route.files.includes(file);
+  if (route !== null) {
+    let members = routeMembers.get(route.files);
+    if (members === undefined) {
+      members = new Set(route.files);
+      routeMembers.set(route.files, members);
+    }
+    return members.has(file);
+  }
   const step = reach.stepOf[file] ?? -1;
   return step >= 0 && step <= upTo;
 }
@@ -142,6 +171,8 @@ export function isLit({ reach, upTo, route }: Spread, file: number): boolean {
 export interface FlowerReach {
   /** Files reached after each number of steps, by step; what changes is at 0. */
   readonly atStep: readonly number[];
+  /** Latest occupied step and accumulated number of files reached by that step. */
+  readonly through: (step: number) => { readonly step: number; readonly count: number } | undefined;
 }
 
 export interface ReachTie {
@@ -182,7 +213,28 @@ export function gardenReach(place: Place, reach: Reach): GardenReach {
     }
   }
   return {
-    flowers,
+    flowers: flowers.map(({ atStep }) => {
+      const milestones: { step: number; count: number }[] = [];
+      let count = 0;
+      for (const [step, files] of atStep.entries()) {
+        if (files === 0) continue;
+        if (step > 0) count += files;
+        milestones.push({ step, count });
+      }
+      return {
+        atStep,
+        through: (step) => {
+          let low = 0;
+          let high = milestones.length;
+          while (low < high) {
+            const middle = (low + high) >>> 1;
+            if ((milestones[middle]?.step ?? Infinity) <= step) low = middle + 1;
+            else high = middle;
+          }
+          return milestones[low - 1];
+        },
+      };
+    }),
     ties: [...ties.values()].sort((a, b) => b.count - a.count || a.from - b.from || a.to - b.to),
   };
 }

@@ -322,24 +322,36 @@ function Garden({
   const spread = useMemo((): Spread | null => {
     if (openReach === null) return null;
     if (target === null) return { reach: openReach, upTo, route: null };
-    const files = routes[routeIndex]?.files;
+    const route = routes[routeIndex];
+    const folder = route?.folders[0];
     return {
       reach: openReach,
       upTo,
       route:
-        files === undefined
+        route === undefined
           ? { files: [...openReach.seeds.slice(0, 1), target], joined: false }
-          : { files, joined: true },
+          : {
+              files: route.files,
+              joined: true,
+              ...(folder != null && { folder: { path: folder, anchor: openReach.seeds[0] } }),
+            },
     };
   }, [openReach, target, upTo, routes, routeIndex]);
   // The smallest place that hides nothing of what is shown.
   const spreadFiles = spread?.route?.files ?? null;
+  const folderAnchor = spread?.route?.folder?.anchor;
   const widest = useMemo(
     () =>
       openReach === null
         ? null
-        : bloom.placeOfFiles(spreadFiles ?? [...openReach.seeds, ...openReach.steps.flat()]),
-    [bloom, openReach, spreadFiles],
+        : bloom.placeOfFiles(
+            spreadFiles === null
+              ? [...openReach.seeds, ...openReach.steps.flat()]
+              : folderAnchor === undefined
+                ? spreadFiles
+                : [folderAnchor, ...spreadFiles],
+          ),
+    [bloom, openReach, spreadFiles, folderAnchor],
   );
   const look = useLocation({ select: (location) => location.state.bloomLook });
   const looked = useMemo(

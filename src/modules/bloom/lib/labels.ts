@@ -29,6 +29,7 @@ type Box = readonly [number, number, number, number];
 /** Writes labels on the canvas, and skips the ones that would cover another. */
 export class LabelBoard {
   readonly #taken: Box[] = [];
+  readonly #deferred: (() => void)[] = [];
 
   constructor(
     private readonly ctx: CanvasRenderingContext2D,
@@ -73,8 +74,9 @@ export class LabelBoard {
     y: number,
     style: LabelStyle,
     side: LabelSide = 'middle',
+    defer = false,
   ): LabelPlace | null {
-    const { ctx, theme, bounds } = this;
+    const { ctx, bounds } = this;
     this.#setFont(style);
     const padding = style.pill ? 10 : 2;
     const height = style.pill ? style.size + 14 : style.size + 4;
@@ -113,22 +115,36 @@ export class LabelBoard {
       bottom: middle + height / 2,
     };
     this.#taken.push(box);
+    if (defer) this.#deferred.push(() => this.#paint(text, place, style));
+    else this.#paint(text, place, style);
+    return place;
+  }
+
+  /** Paint reserved labels above connector lines. */
+  flush(): void {
+    for (const paint of this.#deferred) paint();
+    this.#deferred.length = 0;
+  }
+
+  #paint(text: string, { left, right, top, bottom }: LabelPlace, style: LabelStyle): void {
+    const { ctx, theme } = this;
+    this.#setFont(style);
+    const middle = (top + bottom) / 2;
     if (style.pill) {
       ctx.fillStyle = theme.ink;
       ctx.beginPath();
-      ctx.roundRect(left, middle - height / 2, width, height, height / 2);
+      ctx.roundRect(left, top, right - left, bottom - top, (bottom - top) / 2);
       ctx.fill();
       ctx.fillStyle = theme.paper;
-      ctx.fillText(text, left + padding, middle + 1);
-      return place;
+      ctx.fillText(text, left + 10, middle + 1);
+      return;
     }
     // An outline in the paper colour keeps the text readable over petals.
     ctx.lineWidth = 5;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = theme.paper;
-    ctx.strokeText(text, left + padding, middle);
+    ctx.strokeText(text, left + 2, middle);
     ctx.fillStyle = theme.ink;
-    ctx.fillText(text, left + padding, middle);
-    return place;
+    ctx.fillText(text, left + 2, middle);
   }
 }
