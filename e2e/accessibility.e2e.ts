@@ -107,6 +107,7 @@ test.describe('keyboard and focus', () => {
   }) => {
     await stubAnalysis(page, runningAnalysis());
     await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+    await expect(page.getByText('Change token')).toBeVisible();
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('← New analysis');
@@ -128,6 +129,7 @@ test.describe('keyboard and focus', () => {
   test('the failed analysis reaches both next steps by keyboard', async ({ page }) => {
     await stubAnalysis(page, failedAnalysis());
     await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+    await expect(page.getByText('Change repository')).toBeVisible();
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('Analyze again');
@@ -140,6 +142,7 @@ test.describe('keyboard and focus', () => {
   }) => {
     await stubUnavailable(page);
     await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+    await expect(page.getByText('Back to search')).toBeVisible();
 
     const focused = await collectFocus(page, 10);
     expect(names(focused)).toContain('GitHub token');
