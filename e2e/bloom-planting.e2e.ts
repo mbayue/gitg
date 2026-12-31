@@ -106,6 +106,7 @@ test('plants by package or community, and the address keeps it', async ({ page, 
   await expect(planting(page)).toHaveValue('folder');
   await expect(page.getByRole('region', { name: 'Files' })).toBeVisible();
 
+  await planting(page).focus();
   await planting(page).selectOption('A package');
   await expect(page.getByText('Each flower is a package.')).toBeVisible();
   await expect(flowerRow(page, /@mock\/app 30 files/)).toBeVisible();
@@ -113,6 +114,7 @@ test('plants by package or community, and the address keeps it', async ({ page, 
   await expect(flowerRow(page, /Outside any package 1 file/)).toBeVisible();
   expect(param(page, 'plant')).toBe('package');
   await expect.poll(async () => (await probe(page)).flowers.length).toBe(3);
+  await expect(planting(page)).toBeFocused();
 
   await flowerRow(page, /@mock\/app/).click();
   await expect(title(page)).toHaveText('@mock/app');
@@ -142,6 +144,11 @@ test('colours by type or complexity, says what the colours mean, and says both i
   await colours(page).selectOption('By file type');
   const types = legend(page, 'File type').getByRole('listitem');
   await expect(types).toHaveText([/^Source/, /^Test/, /^Doc/]);
+  await page.goto(page.url().replace('colorBy=type', 'colorBy=type&plant=package'));
+  await flowerRow(page, /@mock\/core/).click();
+  // No document is in sight there, not even next door.
+  await expect(types).toHaveText([/^Source/, /^Test/]);
+  await page.getByRole('button', { name: 'Back to the garden' }).click();
   expect(param(page, 'colorBy')).toBe('type');
   const testColor = await markColor(types.nth(1));
   expect(await markColor(types.nth(0))).not.toBe(testColor);
@@ -160,6 +167,8 @@ test('colours by type or complexity, says what the colours mean, and says both i
 
   await colours(page).selectOption('By complexity');
   const steps = legend(page, 'Complexity, out of 100').getByRole('listitem');
+  await expect(steps).toHaveText(['0 to 2', '35 or more']);
+  await page.getByRole('button', { name: 'Back to the garden' }).click();
   await expect(steps).toHaveText(['0 to 2', '35 or more', 'Not measured']);
   await page.getByLabel('Find a file or folder').fill('README');
   await page.keyboard.press('Enter');

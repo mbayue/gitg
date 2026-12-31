@@ -440,6 +440,7 @@ export function PlacePanel({
   }
   return (
     <>
+      {choices}
       <p className="bloom-lead">
         {placeSentence(bloom, place, view.packages?.length ?? 0)}
         {root && busiest !== null && (
@@ -459,7 +460,6 @@ export function PlacePanel({
         )}
       </p>
       <p>{legend(place, seeds)}</p>
-      {choices}
       {reachCount !== null && (
         <button type="button" className="bloom-link -my-3 self-start" onClick={onOpenReach}>
           Blast radius: {count(reachCount, 'other file')}

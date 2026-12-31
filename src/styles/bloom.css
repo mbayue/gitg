@@ -637,7 +637,7 @@
   .bloom-legend-files {
     font-weight: 700;
   }
-  .bloom:has(.bloom-panel[data-file]) .bloom-legend-files {
+  .bloom:has(.bloom-panel:is([data-file], [data-wide])) .bloom-legend-files {
     display: none;
   }
   .bloom-choices {

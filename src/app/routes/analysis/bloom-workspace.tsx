@@ -774,16 +774,19 @@ function Garden({
   // the focus and a screen reader hears where it is.
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
-  const shownSpot = useRef({ ...spot, mode });
+  const { planting } = bloom;
+  const shownSpot = useRef({ ...spot, mode, planting });
   useEffect(() => {
     const before = shownSpot.current;
     if (before.place === spot.place && before.file === spot.file && before.mode === mode) return;
-    shownSpot.current = { ...spot, mode };
+    shownSpot.current = { ...spot, mode, planting };
+    // The menu that planted this garden anew is still there, and keeps the focus.
+    if (before.planting !== planting && before.mode === mode && spot.place.parent === null) return;
     // An answer stays where it is while the picture beside it changes.
     if (mode === 'ask' && before.mode === 'ask') return;
     if (panelRef.current !== null) panelRef.current.scrollTop = 0;
     headingRef.current?.focus({ preventScroll: true });
-  }, [spot, mode]);
+  }, [spot, mode, planting]);
 
   function openFirst(event: FormEvent): void {
     event.preventDefault();
@@ -971,7 +974,12 @@ function Garden({
         onOpenFile={actions.openFile}
         onPointFile={(next) => pointAt(next, 'picture')}
       />
-      <PictureLegend paint={paint} place={shownPlace} />
+      <PictureLegend
+        bloom={bloom}
+        paint={paint}
+        place={shownPlace}
+        isAlone={mode === 'garden' && file === null && found === null && openReach === null}
+      />
       {mode !== 'garden' && (
         <section aria-label="Lit up" className="bloom-lit" data-on={lit === null ? undefined : ''}>
           <p role="status">

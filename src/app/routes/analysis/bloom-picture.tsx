@@ -3,6 +3,7 @@ import {
   type Bloom,
   type Coloring,
   MAX_PETALS,
+  neighboursOf,
   type Paint,
   type Place,
   type Planting,
@@ -97,13 +98,28 @@ export function PictureChoices({
 
 /** Says what the colours mean, under the flowers, in every view that shows them. */
 export function PictureLegend({
+  bloom,
   paint,
   place,
+  isAlone,
 }: {
+  readonly bloom: Bloom;
   readonly paint: Paint;
   readonly place: Place;
+  /** Nothing beside the picture names files from anywhere else. */
+  readonly isAlone: boolean;
 }): ReactNode {
-  const entries = useMemo(() => paint.legendOf(place.files), [paint, place]);
+  const entries = useMemo(() => {
+    const all = paint.legendOf(place.files);
+    if (!isAlone || all.length === 0) return all;
+    // The flowers next door are in the picture too.
+    const nextDoor =
+      place.garden === null && place.parent !== null
+        ? neighboursOf(bloom, place, null).flatMap(({ flower }) => flower.files)
+        : [];
+    const near = paint.legendOf(nextDoor);
+    return all.filter(({ files }, index) => files > 0 || (near[index]?.files ?? 0) > 0);
+  }, [bloom, paint, place, isAlone]);
   const id = useId();
   if (paint.dye === null || entries.length === 0) return null;
   const isType = paint.dye.key === 'type';
@@ -120,7 +136,7 @@ export function PictureLegend({
             />
             {label}
             {/* Next to a range, a second number would only confuse. */}
-            {isType && (
+            {isType && files > 0 && (
               <span className="bloom-legend-files">
                 {NUMBER_FORMAT.format(files)}
                 <span className="sr-only">{files === 1 ? ' file' : ' files'}</span>
