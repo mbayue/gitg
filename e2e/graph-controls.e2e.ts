@@ -199,7 +199,8 @@ test.describe('graph controls', () => {
     const apiKey = nodeKey(nodes, 'api.ts');
     const askHits: string[] = [];
     page.on('request', (req) => {
-      if (req.url().includes('/ask')) askHits.push(req.url());
+      // Only a question sent to the server: the script of the Ask rail has "ask" in its name too.
+      if (new URL(req.url()).pathname.endsWith('/ask')) askHits.push(req.url());
     });
     const surface = page.locator('[data-graph-nodes]');
 
