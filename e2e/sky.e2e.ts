@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
-import { analyzeMockRepository } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * The animated sky behind the app shell: decoration that runs at a coarse pixel

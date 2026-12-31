@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, router } from '@/app/router';
-import { takeBloomSetting } from '@/modules/bloom/setting';
+import { isBloomOn, takeBloomSetting } from '@/modules/bloom/setting';
 import { watchSystemTheme } from '@/modules/theme';
 import '@/styles/tokens.css';
 
@@ -11,6 +11,9 @@ if (container === null) throw new Error('Missing #root element');
 // Sync both window.location and the router's history before mounting, so the setting never stays.
 const address = takeBloomSetting(window.location.href);
 if (address !== null) router.history.replace(address, window.history.state);
+
+// Behind the design before Bloom, the page keeps its own colour.
+if (!isBloomOn()) document.body.style.background = 'var(--bg)';
 
 watchSystemTheme();
 

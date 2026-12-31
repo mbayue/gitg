@@ -2,6 +2,9 @@ import { createHmac } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { Client } from 'pg';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
+import { BEFORE_BLOOM } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * Recovery, errors and private access, end to end against the real API.

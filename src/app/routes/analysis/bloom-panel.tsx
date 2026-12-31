@@ -467,7 +467,6 @@ export function PlacePanel({
         {root && busiest !== null && (
           <>
             {' '}
-            The busiest file is{' '}
             <button
               type="button"
               translate="no"
@@ -475,8 +474,8 @@ export function PlacePanel({
               onClick={() => actions.openFile(busiest)}
             >
               {bloom.files[busiest]?.label}
-            </button>
-            .
+            </button>{' '}
+            is the busiest file.
           </>
         )}
       </p>

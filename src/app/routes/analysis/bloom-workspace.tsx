@@ -46,7 +46,6 @@ import {
   type Spread,
 } from '@/modules/bloom';
 import { BloomCanvas } from '@/modules/bloom/bloom-canvas';
-import { setBloom } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import {
   type FocusGraphDirection,
@@ -1175,22 +1174,6 @@ function Garden({
               />
             )}
           </>
-        )}
-        {!isFile && (mode === 'garden' || mode === 'summary') && (
-          <p className="bloom-small">
-            <span translate="no">Bloom</span> is still being built. You can go back to{' '}
-            <button
-              type="button"
-              className="bloom-inline"
-              onClick={() => {
-                setBloom(false);
-                globalThis.location.reload();
-              }}
-            >
-              today’s site
-            </button>
-            .
-          </p>
         )}
       </main>
       <PictureLegend

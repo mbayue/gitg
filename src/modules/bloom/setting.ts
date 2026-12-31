@@ -1,9 +1,10 @@
 /**
- * The hidden setting that opens Bloom while it is being built (Spec #87).
+ * The way back to the design before Bloom, for as long as its code is here
+ * (Spec #87, ticket #97). Everyone gets Bloom.
  *
- * `?bloom=on` and `?bloom=off` in any address switch it for this browser. This
+ * `?bloom=off` and `?bloom=on` in any address switch it for this browser. This
  * file is its own small entry point: the screens that read the setting must not
- * pull the drawing code into the bundle everyone downloads.
+ * pull the drawing code into the first download.
  */
 
 const STORAGE_KEY = 'gitg-bloom';
@@ -14,9 +15,9 @@ let current: boolean | null = null;
 
 function readStored(): boolean {
   try {
-    return globalThis.localStorage?.getItem(STORAGE_KEY) === 'on';
+    return globalThis.localStorage?.getItem(STORAGE_KEY) !== 'off';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -28,8 +29,8 @@ export function isBloomOn(): boolean {
 export function setBloom(on: boolean): void {
   current = on;
   try {
-    if (on) globalThis.localStorage?.setItem(STORAGE_KEY, 'on');
-    else globalThis.localStorage?.removeItem(STORAGE_KEY);
+    if (on) globalThis.localStorage?.removeItem(STORAGE_KEY);
+    else globalThis.localStorage?.setItem(STORAGE_KEY, 'off');
   } catch {
     // A blocked storage backend only means the choice ends with this page.
   }

@@ -65,7 +65,7 @@ async function openAnalysis(page: Page, changes: object): Promise<void> {
   await page.route(`**/api/v1/analyses/${ID}`, (route) =>
     route.fulfill({ json: analysis(changes) }),
   );
-  await page.goto(`/analyses/${ID}?bloom=on`);
+  await page.goto(`/analyses/${ID}`);
 }
 
 /** How many times the picture was drawn so far. */
@@ -105,7 +105,7 @@ test('an example fills the box and shows its flowers, and starts nothing', async
   page.on('request', (request) => {
     if (request.method() === 'POST') starts.push(request.url());
   });
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await expect(title(page)).toHaveText('See your repository in bloom');
   await expect(send(page)).toBeDisabled();
   await expect(picture(page)).toHaveAccessibleName(/^facebook\/react as a garden of \d+ flowers$/);
@@ -126,7 +126,7 @@ test('an example fills the box and shows its flowers, and starts nothing', async
 });
 
 test('says how to write a repository, and / goes to the box', async ({ page }) => {
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await expect(title(page)).toBeVisible();
   await page.keyboard.press('/');
   await expect(field(page)).toBeFocused();
@@ -138,7 +138,7 @@ test('says how to write a repository, and / goes to the box', async ({ page }) =
 });
 
 test('a link fills the form, and one press grows the repository', async ({ page }) => {
-  await page.goto('/?bloom=on&repo=mock/gitg&ref=main');
+  await page.goto('/?repo=mock/gitg&ref=main');
   await expect(field(page)).toHaveValue('mock/gitg');
   // The branch can be seen while its box is folded away.
   const options = page.getByText('Branch or private access');
@@ -157,7 +157,7 @@ test('a private repository asks for a token, which stays out of the address and 
     tokens.push(route.request().headers()['x-github-token']);
     return refuse(route, 'repository-not-found', 404);
   });
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await field(page).fill('mock/secret');
   await send(page).click();
   const problem = page.locator('#repository-error');
@@ -201,7 +201,7 @@ test('keeps the repository in the box while it is being checked', async ({ page 
     await waiting;
     await refuse(route, 'analysis-queue-full', 503);
   });
-  await page.goto('/?bloom=on&repo=mock/gitg');
+  await page.goto('/?repo=mock/gitg');
   await field(page).press('Enter');
   await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible();
   await expect(field(page)).not.toBeEditable();
@@ -217,7 +217,7 @@ test('a limit counts down, and an example does not get around it', async ({ page
   await page.route('**/api/v1/repositories/mock/gitg/analyze', (route) =>
     refuse(route, 'analyze-quota-exceeded', 429, { 'retry-after': '3' }),
   );
-  await page.goto('/?bloom=on&repo=mock/gitg');
+  await page.goto('/?repo=mock/gitg');
   await send(page).click();
   const problem = page.locator('#repository-error');
   await expect(problem).toContainText(/Try again in \d seconds?/);
@@ -253,7 +253,7 @@ test('lists recent analyses, or says what to do without them', async ({ page }) 
           },
         }),
   );
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   const recent = page.getByRole('region', { name: 'Recently analyzed' });
   await expect(recent.getByRole('alert')).toHaveText('Recent analyses could not be loaded.');
   isBroken = false;
@@ -289,7 +289,7 @@ test('has the whole home page in sight on a laptop, and each message has its own
       },
     }),
   );
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await expect(page.getByRole('link', { name: /repository-5/ })).toBeVisible();
   await expect(picture(page)).toBeVisible();
   const hidden = await page
@@ -316,7 +316,7 @@ test('has the whole home page in sight on a laptop, and each message has its own
 
 test('still has flowers and a form when the examples cannot be downloaded', async ({ page }) => {
   await page.route('**/assets/examples-*.js', (route) => route.abort());
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await expect(picture(page)).toHaveAccessibleName('A flower');
   await field(page).fill('mock/gitg');
   await expect(send(page)).toBeEnabled();
@@ -373,7 +373,7 @@ test('an analysis whose token was lost takes it again', async ({ page }) => {
 
 test('grows a repository from the form to its flowers', async ({ page }) => {
   await forgetSlowRepository();
-  await page.goto('/?bloom=on&repo=mock/gitg-slow&ref=v0.9.0');
+  await page.goto('/?repo=mock/gitg-slow&ref=v0.9.0');
   await send(page).click();
   await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]+$/);
   await expect(title(page)).toHaveText(/^(Growing )?(mock\/)?gitg-slow$/);
@@ -433,7 +433,7 @@ test('a missing result takes a token, and says when that did not help', async ({
     tokens.push(route.request().headers()['x-github-token']);
     return refuse(route, 'analysis-not-found', 404);
   });
-  await page.goto(`/analyses/${ID}?bloom=on`);
+  await page.goto(`/analyses/${ID}`);
   await expect(title(page)).toHaveText('This result isn’t available');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expectToFit(page);
@@ -449,7 +449,7 @@ test('a repository that cannot be opened, and an address that is nothing', async
   await page.route('**/api/v1/repositories/mock/secret**', (route) =>
     refuse(route, 'repository-not-found', 404),
   );
-  await page.goto('/mock/secret?bloom=on');
+  await page.goto('/mock/secret');
   await expect(title(page)).toHaveText('gitg can’t open this repository');
   await expect(tokenBox(page)).toBeVisible();
   await expectToFit(page);
@@ -468,7 +468,7 @@ test('without a connection it says so, and tries again', async ({ page }) => {
   await page.route(`**/api/v1/analyses/${ID}`, (route) =>
     isOffline ? route.abort('internetdisconnected') : route.fulfill({ json: analysis() }),
   );
-  await page.goto(`/analyses/${ID}?bloom=on`);
+  await page.goto(`/analyses/${ID}`);
   await expect(title(page)).toHaveText('gitg can’t be reached');
   await expect(page.getByRole('main')).toContainText('Check your connection');
   isOffline = false;
@@ -509,7 +509,7 @@ test('a repository that nobody grew yet starts from its own address', async ({ p
       },
     });
   });
-  await page.goto('/mock/fresh?bloom=on');
+  await page.goto('/mock/fresh');
   await expect(title(page)).toHaveText('mock/fresh');
   await expect(page.getByRole('main')).toContainText('1 star');
   expect(starts).toBe(0);
@@ -521,19 +521,7 @@ test('a repository that nobody grew yet starts from its own address', async ({ p
 
 test('today’s words take over when the new screens cannot be downloaded', async ({ page }) => {
   await page.route('**/assets/screens-*.js', (route) => route.abort());
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await expect(field(page)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Analyze' })).toBeVisible();
-});
-
-test('visitors without the setting download nothing of this', async ({ page }) => {
-  const files: string[] = [];
-  page.on('request', (request) => files.push(new URL(request.url()).pathname));
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Analyze' })).toBeVisible();
-  await page.goto('/no/such/page/at/all');
-  await expect(title(page)).toBeVisible();
-  expect(files.filter((path) => /screens-|examples-|bloom|caprasimo|figtree/.test(path))).toEqual(
-    [],
-  );
 });

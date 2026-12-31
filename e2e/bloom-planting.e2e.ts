@@ -96,7 +96,7 @@ async function open(page: Page, analysis: AnalysisView, query = ''): Promise<voi
   await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
     route.fulfill({ json: monorepo(analysis) }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on${query}`);
+  await page.goto(`/analyses/${analysis.id}?${query}`);
   await expect(picture(page)).toBeVisible();
 }
 

@@ -5,8 +5,8 @@ export type Theme = 'light' | 'dark';
 const STORAGE_KEY = 'gitg-theme';
 
 const THEME_COLORS: Record<Theme, string> = {
-  light: '#e9f4ee',
-  dark: '#040d14',
+  light: '#ffc9dc',
+  dark: '#07261d',
 };
 
 /**

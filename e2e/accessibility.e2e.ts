@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { analyzeMockRepository } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
 import {
   completedAnalysis,
   FIXTURE_ANALYSIS_ID,
@@ -8,6 +8,8 @@ import {
   stubAnalysis,
   stubUnavailable,
 } from './view-fixtures';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * Accessibility and layout checks that need no eyes: focus order and visible

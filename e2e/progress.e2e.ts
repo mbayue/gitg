@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
-import { forgetSlowRepository } from './helpers';
+import { BEFORE_BLOOM, forgetSlowRepository } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * Live progress: starting through the form, watching the server's stages, and

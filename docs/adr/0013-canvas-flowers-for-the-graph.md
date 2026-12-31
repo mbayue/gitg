@@ -22,4 +22,4 @@ With facebook/react (7,353 files) the prototype spent about 0.7 ms of script on 
 
 - A canvas says nothing to a screen reader and cannot be reached with a keyboard. Everything a petal does must also be possible from a list, a button or the find box.
 - Hit testing, labels and motion are our code, covered by tests through the module's entry points.
-- Until the switch over, a hidden setting (`?bloom=on`) opens Bloom and everyone else keeps today's site. Bloom's code and fonts are only downloaded when it is on.
+- Bloom is the site for everyone (#97). Until the code of the design before it is removed, `?bloom=off` brings that design back for one browser and `?bloom=on` leaves it again. Its code is only downloaded when it is asked for.

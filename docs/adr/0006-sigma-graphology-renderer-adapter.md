@@ -1,6 +1,6 @@
 # Graphology, Sigma.js v3 WebGL renderer adapter, and CodeMirror 6 inspector
 
-Status: accepted, renderer superseded by [ADR 0013](./0013-canvas-flowers-for-the-graph.md). The CodeMirror 6 and state decisions stand. Sigma.js stays in use until Bloom replaces today's graph.
+Status: accepted, renderer superseded by [ADR 0013](./0013-canvas-flowers-for-the-graph.md). The CodeMirror 6 and state decisions stand. Bloom has replaced the Sigma.js graph; its code stays behind `?bloom=off` until #97 removes it.
 
 We decouple graph algorithms from React by using **`graphology`** for traversal, blast radius, degree, and Louvain clustering, rendered through a renderer adapter backed by **Sigma.js v3 (WebGL)** (with `@sigma/node-border` / `@sigma/node-piechart` for overlays and `d3-hierarchy` coordinates for Hierarchy Network layout). Code inspection uses **CodeMirror 6** in read-only mode, paired with **React 19, Vite, TanStack Router, TanStack Query, Tailwind CSS 4, shadcn/ui (Base UI), `react-resizable-panels`, `@tanstack/react-virtual`, and isolated Zustand stores**.
 

@@ -2,7 +2,9 @@ import type { Locator } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { Client } from 'pg';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
-import { startAnalysis, waitForAnalysis } from './helpers';
+import { BEFORE_BLOOM, startAnalysis, waitForAnalysis } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * The recent list on the entry screen. Data states (newest first, opening a

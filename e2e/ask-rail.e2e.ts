@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { analyzeMockRepository } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 // The lazy workspace chunk (Sigma) parses slowly on first load under
 // SwiftShader, so the wait for the workspace after each `page.goto` uses this

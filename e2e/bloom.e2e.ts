@@ -95,42 +95,45 @@ async function openGarden(page: Page, analysis: AnalysisView, query = ''): Promi
   await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
     route.fulfill({ json: largeGraph(analysis) }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on${query}`);
+  await page.goto(`/analyses/${analysis.id}?${query}`);
   await expect(picture(page)).toBeVisible();
 }
 
 const nodeParam = (page: Page): string | null => new URL(page.url()).searchParams.get('node');
 
-test.describe('the hidden setting', () => {
-  test('leaves today’s site alone, and downloads nothing of Bloom, until it is on', async ({
-    page,
-    request,
-  }) => {
+test.describe('the design before Bloom', () => {
+  test('is gone for everyone, who download nothing of it', async ({ page, request }) => {
     const analysis = await analyzeMockRepository(request);
     const requested: string[] = [];
     page.on('request', (sent) => requested.push(new URL(sent.url()).pathname));
+    await page.goto('/');
+    await expect(title(page)).toHaveText(/in bloom/);
     await page.goto(`/analyses/${analysis.id}?view=graph`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
-    await expect(picture(page)).toHaveCount(0);
-    expect(requested.some((path) => path.startsWith('/assets/graph-workspace-'))).toBe(true);
-    expect(requested.filter((path) => /bloom|caprasimo|figtree|red-hat/.test(path))).toEqual([]);
+    await expect(picture(page)).toBeVisible();
+    await expect(page.getByRole('main')).not.toContainText('today’s site');
+    expect(requested.filter((path) => /graph-workspace|\/inter-/.test(path))).toEqual([]);
   });
 
-  test('is turned on by the address, remembered, and turned off again from the page', async ({
+  test('is still behind the address, for this browser only, until its code goes', async ({
     page,
     request,
   }) => {
     const analysis = await analyzeMockRepository(request);
-    await page.goto(`/analyses/${analysis.id}?bloom=on`);
-    await expect(picture(page)).toBeVisible();
-    expect(new URL(page.url()).searchParams.has('bloom')).toBe(false);
-
-    await page.goto(`/analyses/${analysis.id}`);
-    await expect(picture(page)).toBeVisible();
-
-    await page.getByRole('button', { name: 'today’s site' }).click();
+    await page.goto(`/analyses/${analysis.id}?bloom=off`);
     await expect(page.getByText('Files indexed')).toBeVisible();
     await expect(picture(page)).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.has('bloom')).toBe(false);
+    await page.goto('/');
+    await expect(title(page)).not.toHaveText(/in bloom/);
+
+    // It has no file list, so it shows its graph for a link to one.
+    await page.goto(`/analyses/${analysis.id}?view=files`);
+    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
+
+    await page.goto(`/analyses/${analysis.id}?bloom=on`);
+    await expect(picture(page)).toBeVisible();
+    await page.goto('/');
+    await expect(title(page)).toHaveText(/in bloom/);
   });
 });
 
@@ -140,7 +143,7 @@ test.describe('one flower', () => {
     request,
   }) => {
     const analysis = await analyzeMockRepository(request);
-    await page.goto(`/analyses/${analysis.id}?bloom=on`);
+    await page.goto(`/analyses/${analysis.id}`);
     await expect(title(page)).toHaveText('mock/gitg');
     await expect(picture(page)).toHaveAttribute('data-bloom-flowers', '1');
 
@@ -167,7 +170,7 @@ test.describe('one flower', () => {
 
   test('opens the file of the petal that is clicked', async ({ page, request }) => {
     const analysis = await analyzeMockRepository(request);
-    await page.goto(`/analyses/${analysis.id}?bloom=on`);
+    await page.goto(`/analyses/${analysis.id}`);
     await expect(picture(page)).toBeVisible();
     const { petals } = await settled(page);
     expect(petals.length).toBeGreaterThan(2);
@@ -191,7 +194,7 @@ test.describe('one flower', () => {
     request,
   }) => {
     await analyzeMockRepository(request);
-    await page.goto('/?bloom=on');
+    await page.goto('/');
     await page.goto('/mock/gitg/graph?node=src/lib/api.ts&scope=impact&classes=all');
     await expect(title(page)).toHaveText('api.ts');
     await expect(picture(page)).toHaveAccessibleName(/^The blast radius of src\/lib\/api\.ts/);
@@ -328,7 +331,7 @@ test('offers another try when the graph does not load', async ({ page, request }
   await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
     fail ? route.fulfill({ status: 503, json: {} }) : route.fallback(),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await page.goto(`/analyses/${analysis.id}`);
   await expect(page.getByRole('alert')).toHaveText('The garden could not be loaded.');
   fail = false;
   await page.getByRole('button', { name: 'Try again' }).click();

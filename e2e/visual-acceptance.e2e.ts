@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { BEFORE_BLOOM } from './helpers';
 import {
   completedAnalysis,
   failedAnalysis,
@@ -9,6 +10,8 @@ import {
   stubAnalysis,
   stubUnavailable,
 } from './view-fixtures';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * Records the final visual states for review, outside the repository:

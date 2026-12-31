@@ -1,9 +1,7 @@
 /*
- * Bloom (ADR 0013). Imported by the Bloom chunk only, so its fonts are never
- * downloaded for today's site. Colours are the `--bloom-*` tokens.
+ * Bloom (ADR 0013). Imported by the screens, after the first download. Colours
+ * are the `--bloom-*` tokens; `tokens.css` has the fonts of the first words.
  */
-@import "@fontsource/caprasimo";
-@import "@fontsource-variable/figtree";
 @import "@fontsource-variable/red-hat-mono";
 
 @layer components {
