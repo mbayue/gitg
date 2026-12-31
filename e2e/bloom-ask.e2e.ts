@@ -214,7 +214,7 @@ test('has no Ask while a GitHub token is in use', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Repository' }).fill('mock/gitg');
   await page.getByText('Branch or private access').click();
   await page.getByRole('textbox', { name: 'GitHub token' }).fill('ghp_ask_hidden_token');
-  await page.getByRole('button', { name: /^(Analyze|Checking…)$/ }).click();
+  await page.getByRole('button', { name: /^(Grow it|Checking…)$/ }).click();
   await expect(picture(page)).toBeVisible({ timeout: 45_000 });
   await view(page, 'Ask').click();
   await expect(rail(page)).toContainText(

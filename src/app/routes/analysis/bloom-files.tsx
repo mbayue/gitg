@@ -157,11 +157,17 @@ export function FileList({
     [treeRef, rowHeight],
   );
 
+  const focusing = useRef(false);
   // What is opened anywhere else is shown here: its folders open, and its row in sight.
   const revealing = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: moving to another row reveals nothing.
   useLayoutEffect(() => {
     revealing.current = openKey;
     if (openPath === null || openKey === null) return;
+    // The row with the focus may not be drawn after the scroll, so the focus goes along.
+    if (openKey !== activeKey && treeRef.current?.contains(document.activeElement)) {
+      focusing.current = true;
+    }
     setActiveKey(openKey);
     setOpenFolders((before) => {
       const missing = ancestorFolderPaths(openPath).filter((path) => !before.has(path));
@@ -198,13 +204,12 @@ export function FileList({
     scrollTo(index + Math.min(inside, Math.floor(rowsInSight / 2)), false);
   }, [indexOf, rows, rowsInSight, scrollTo]);
 
-  const focusing = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the row to focus is drawn by then.
   useLayoutEffect(() => {
     if (!focusing.current) return;
     focusing.current = false;
     treeRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
-  }, [active, rows, treeRef]);
+  }, [activeKey, active, rows, treeRef]);
 
   function moveTo(index: number): void {
     const next = Math.max(0, Math.min(rows.length - 1, index));

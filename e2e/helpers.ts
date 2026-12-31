@@ -1,5 +1,7 @@
 import { type APIRequestContext, expect } from '@playwright/test';
+import { Client } from 'pg';
 import type { AnalysisView } from '@/api/contracts';
+import { resolveTestDatabaseUrl } from '../server/test-helpers';
 
 /**
  * Shared browser-suite helpers. Every later M5 ticket reuses these instead of
@@ -82,4 +84,28 @@ export async function analyzeMockRepository(request: APIRequestContext): Promise
   const analysis = await waitForAnalysis(request, analysisId);
   expect(analysis.status).toBe('completed');
   return analysis;
+}
+
+/**
+ * A finished analysis is served from cache, for every project that shares the
+ * database. Clearing only `mock/gitg-slow` makes the next one start afresh without
+ * touching rows other suites or a live analysis rely on.
+ */
+export async function forgetSlowRepository(): Promise<void> {
+  const client = new Client({ connectionString: resolveTestDatabaseUrl() });
+  try {
+    await client.connect();
+    await client.query(
+      `DELETE FROM analyses
+       WHERE status IN ('completed', 'failed', 'cancelled')
+         AND repository_id IN (
+           SELECT id FROM repositories WHERE owner = 'mock' AND name = 'gitg-slow'
+         )`,
+    );
+  } catch {
+    // A missing database is the harness's problem; the test then reports the
+    // cache hit through its own assertions.
+  } finally {
+    await client.end().catch(() => undefined);
+  }
 }

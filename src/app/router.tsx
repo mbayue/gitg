@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { z } from 'zod/v4-mini';
 import { useCredentialStore } from '@/modules/credential';
 import { SkyCanvas } from '@/modules/sky';
+import { inBloom } from './bloom-screens';
 import { EntryScreen } from './routes/entry-screen';
 import { NotFoundScreen } from './routes/not-found-screen';
 import { ShellModeProvider, useShellModeValue } from './shell-mode';
@@ -62,7 +63,7 @@ const entryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: entrySearchSchema,
-  component: EntryScreen,
+  component: inBloom(EntryScreen, (screens) => screens.BloomHome),
 });
 
 const analysisRoute = createRoute({
@@ -86,7 +87,7 @@ const commitGraphRoute = createRoute({ getParentRoute: () => commitRoute, path: 
 const notFoundRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$',
-  component: NotFoundScreen,
+  component: inBloom(NotFoundScreen, (screens) => screens.BloomNotFound),
 });
 
 const routeTree = rootRoute.addChildren([

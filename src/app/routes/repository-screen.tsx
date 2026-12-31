@@ -1,18 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useMatch, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { type ReactNode, useMemo, useState } from 'react';
-import type { RepositoryDetail } from '@/api/contracts';
+import { Link, useMatch, useParams } from '@tanstack/react-router';
+import { type ReactNode, useMemo } from 'react';
+import { BloomWait, inBloom } from '@/app/bloom-screens';
 import { Card, Screen } from '@/app/screen';
-import { useDocumentSeo } from '@/app/use-document-seo';
 import type { RepositoryAddress } from '@/app/workspace-search';
 import { Button } from '@/components/ui/button';
-import { startFailure, useStartAnalysis } from '@/modules/analysis';
 import { ApiError, getSavedRepository } from '@/modules/api';
+import { isBloomOn } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { parseRepositoryInput } from '@/modules/repository-input';
-import { UnavailableView } from './analysis/unavailable-view';
+import { UnavailableView as TodayUnavailable } from './analysis/unavailable-view';
 import { AnalysisResult } from './analysis-screen';
-import { NotFoundScreen } from './not-found-screen';
+import { NotFoundScreen as TodayNotFound } from './not-found-screen';
+import { type NewRepositoryProps, useNewRepository } from './use-new-repository';
+
+const NotFoundScreen = inBloom(TodayNotFound, (screens) => screens.BloomNotFound);
+const UnavailableView = inBloom(TodayUnavailable, (screens) => screens.BloomUnavailable);
+const NewRepository = inBloom(TodayNewRepository, (screens) => screens.BloomNewRepository);
 
 export function RepositoryScreen(): ReactNode {
   const { owner, repo } = useParams({ from: '/$owner/$repo' });
@@ -50,7 +54,9 @@ function RepositoryLookup({
     gcTime: 0,
   });
   if (result.isPending)
-    return (
+    return isBloomOn() ? (
+      <BloomWait>Loading the repository…</BloomWait>
+    ) : (
       <Screen heading="Loading repository">
         <Card>
           <p role="status">Loading repository…</p>
@@ -85,58 +91,10 @@ function RepositoryLookup({
   );
 }
 
-function NewRepository({
-  address,
-  repository,
-  graph,
-}: {
-  address: RepositoryAddress;
-  repository: RepositoryDetail['repository'];
-  graph: boolean;
-}): ReactNode {
-  const start = useStartAnalysis();
-  const navigate = useNavigate();
-  const search = useSearch({ from: '/$owner/$repo' });
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const isAuthUnavailable = error instanceof ApiError && [401, 403].includes(error.status);
-  useDocumentSeo(
-    isAuthUnavailable
-      ? null
-      : {
-          title: `${repository.fullName} — gitg`,
-          description: repository.private ? null : repository.description,
-          robots: repository.private ? 'noindex, nofollow' : 'noindex, follow',
-          canonicalPath: repository.private
-            ? '/'
-            : `/${address.owner.toLowerCase()}/${address.repo.toLowerCase()}`,
-        },
-  );
-  async function analyze(): Promise<void> {
-    if (pending) return;
-    setPending(true);
-    setError(null);
-    try {
-      const outcome = await start({
-        owner: address.owner,
-        repo: address.repo,
-        ...(address.sha ? { ref: address.sha } : {}),
-      });
-      await navigate({
-        to: '/analyses/$analysisId',
-        params: { analysisId: outcome.analysisId },
-        search: { ...search, view: graph ? 'graph' : 'summary' },
-        state: { afterAnalysis: address.sha ? 'commit' : 'latest' },
-        replace: true,
-      });
-    } catch (cause) {
-      setError(cause);
-    } finally {
-      setPending(false);
-    }
-  }
-  if (error instanceof ApiError && [401, 403].includes(error.status))
-    return <UnavailableView error={error} repository />;
+function TodayNewRepository(props: NewRepositoryProps): ReactNode {
+  const { address, repository } = props;
+  const { pending, analyze, message, refusal } = useNewRepository(props);
+  if (refusal !== null) return <UnavailableView error={refusal} repository />;
   return (
     <Screen heading="Repository">
       <Card>
@@ -158,9 +116,9 @@ function NewRepository({
           No saved analysis for{' '}
           <code translate="no">{address.sha ?? repository.defaultBranch}</code> yet.
         </p>
-        {error !== null && (
+        {message !== null && (
           <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
-            {startFailure(error).message}
+            {message}
           </p>
         )}
         <Button

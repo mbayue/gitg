@@ -2,6 +2,7 @@ import { buildRepositorySeo, DEFAULT_SEO_TITLE } from '@shared/seo';
 import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
+import { BloomWait, inBloom } from '@/app/bloom-screens';
 import { Card, Screen } from '@/app/screen';
 import { type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
 import {
@@ -15,10 +16,13 @@ import { ApiError, getAnalysis } from '@/modules/api';
 import { isBloomOn } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import type { WorkspaceView } from './analysis/graph-workspace';
-import { ProgressView } from './analysis/progress-view';
-import { StoppedView } from './analysis/stopped-view';
+import { ProgressView as TodayProgress } from './analysis/progress-view';
+import { StoppedView as TodayStopped } from './analysis/stopped-view';
+import { UnavailableView as TodayUnavailable } from './analysis/unavailable-view';
 
-import { UnavailableView } from './analysis/unavailable-view';
+const ProgressView = inBloom(TodayProgress, (screens) => screens.BloomProgress);
+const StoppedView = inBloom(TodayStopped, (screens) => screens.BloomStopped);
+const UnavailableView = inBloom(TodayUnavailable, (screens) => screens.BloomUnavailable);
 
 // Sigma ships in the workspace chunk only: the entry page never downloads it.
 const GraphWorkspace = lazy(() =>
@@ -37,7 +41,7 @@ const BloomWorkspace = lazy(() =>
  * because it covers every case. `lazy` caches a failed import, so only a full
  * reload can fetch the chunk again.
  */
-function WorkspaceLoadError(): ReactNode {
+function TodayLoadError(): ReactNode {
   return (
     <Screen width="mid" heading="Workspace unavailable">
       <Card>
@@ -56,6 +60,8 @@ function WorkspaceLoadError(): ReactNode {
     </Screen>
   );
 }
+
+const WorkspaceLoadError = inBloom(TodayLoadError, (screens) => screens.BloomLoadError);
 
 /** Shared graph links with graph-only params open Graph; bare URLs default to Summary. */
 function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
@@ -187,7 +193,9 @@ export function AnalysisResult({
   useDocumentSeo(seo);
 
   if (analysis.isPending) {
-    return (
+    return isBloomOn() ? (
+      <BloomWait>Loading the analysis…</BloomWait>
+    ) : (
       <Screen width="mid" heading="Loading analysis">
         <Card>
           <p className="text-[var(--card-muted)]">Loading analysis…</p>
@@ -218,14 +226,18 @@ export function AnalysisResult({
   if (kind === 'summary') {
     const Workspace = isBloomOn() ? BloomWorkspace : GraphWorkspace;
     return (
-      <CatchBoundary getResetKey={() => view.id} errorComponent={WorkspaceLoadError}>
+      <CatchBoundary getResetKey={() => view.id} errorComponent={() => <WorkspaceLoadError />}>
         <Suspense
           fallback={
-            <Screen width="mid" heading="Loading workspace">
-              <Card>
-                <p className="text-[var(--card-muted)]">Loading workspace…</p>
-              </Card>
-            </Screen>
+            isBloomOn() ? (
+              <BloomWait>Loading the garden…</BloomWait>
+            ) : (
+              <Screen width="mid" heading="Loading workspace">
+                <Card>
+                  <p className="text-[var(--card-muted)]">Loading workspace…</p>
+                </Card>
+              </Screen>
+            )
           }
         >
           <Workspace key={view.id} view={view} activeView={activeView} address={address} />

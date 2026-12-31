@@ -1,11 +1,12 @@
-import { Link, useNavigate } from '@tanstack/react-router';
-import { type ReactNode, useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { Card, Screen } from '@/app/screen';
 import { Button } from '@/components/ui/button';
-import { failureExplanation, startFailure, useStartAnalysis } from '@/modules/analysis';
+import { failureExplanation } from '@/modules/analysis';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
+import { useAnalyzeAgain } from './use-analyze-again';
 
 /**
  * A stopped analysis. Failed and cancelled are different outcomes and say so:
@@ -20,33 +21,8 @@ export function StoppedView({
   readonly view: AnalysisView;
   readonly kind: 'failed' | 'cancelled';
 }): ReactNode {
-  const navigate = useNavigate();
-  const startAnalysis = useStartAnalysis();
+  const { pending, message, analyzeAgain } = useAnalyzeAgain(view);
   useSkyLift(DEFAULT_SKY_LIFT);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  async function analyzeAgain(): Promise<void> {
-    if (pending) return;
-    setPending(true);
-    setMessage(null);
-    try {
-      const outcome = await startAnalysis({
-        owner: view.repository.owner,
-        repo: view.repository.repo,
-        ref: view.ref,
-      });
-      await navigate({
-        to: '/analyses/$analysisId',
-        params: { analysisId: outcome.analysisId },
-        state: { afterAnalysis: 'commit' },
-      });
-    } catch (error) {
-      setMessage(startFailure(error).message);
-    } finally {
-      setPending(false);
-    }
-  }
 
   return (
     <Screen width="mid" heading="Analysis stopped">

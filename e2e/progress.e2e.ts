@@ -1,6 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { Client } from 'pg';
-import { resolveTestDatabaseUrl } from '../server/test-helpers';
+import { forgetSlowRepository } from './helpers';
 
 /**
  * Live progress: starting through the form, watching the server's stages, and
@@ -19,32 +18,8 @@ declare global {
   }
 }
 
-/**
- * A finished analysis is served from cache, so a rerun would open the summary
- * instead of a fresh progress screen. Clearing only this file's own scenario
- * repository (`mock/gitg-slow`) keeps a rerun deterministic without touching
- * rows other suites or a live analysis rely on.
- */
-test.beforeAll(async () => {
-  const client = new Client({
-    connectionString: resolveTestDatabaseUrl(),
-  });
-  try {
-    await client.connect();
-    await client.query(
-      `DELETE FROM analyses
-       WHERE status IN ('completed', 'failed', 'cancelled')
-         AND repository_id IN (
-           SELECT id FROM repositories WHERE owner = 'mock' AND name = 'gitg-slow'
-         )`,
-    );
-  } catch {
-    // A missing database is the harness's problem; the test then reports the
-    // cache hit through its own assertions.
-  } finally {
-    await client.end().catch(() => undefined);
-  }
-});
+// A rerun would open the summary instead of a fresh progress screen.
+test.beforeAll(forgetSlowRepository);
 
 /** Records every distinct live-region label the screen shows. */
 async function recordStageChanges(page: Page): Promise<void> {

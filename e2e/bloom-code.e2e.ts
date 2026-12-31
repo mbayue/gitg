@@ -305,7 +305,7 @@ test('sends the token as a header only, and never puts it in an address', async 
   await page.getByRole('textbox', { name: 'Repository' }).fill('mock/gitg');
   await page.getByText('Branch or private access').click();
   await page.getByRole('textbox', { name: 'GitHub token' }).fill(token);
-  await page.getByRole('button', { name: /^(Analyze|Checking…)$/ }).click();
+  await page.getByRole('button', { name: /^(Grow it|Checking…)$/ }).click();
   await expect(title(page)).toHaveText('mock/gitg');
   await page.getByLabel('Find a file or folder').fill('src/App.tsx');
   const read = page.waitForRequest((req) =>

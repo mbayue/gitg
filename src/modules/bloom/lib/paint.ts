@@ -15,11 +15,19 @@ import type { GardenFlower } from './places';
 export type Coloring = 'flower' | 'type' | 'complexity';
 
 /** Gives every file a colour of its own, whatever flower it is in. */
-export interface Dye {
-  readonly key: Exclude<Coloring, 'flower'>;
+export interface PetalDye {
+  readonly key: string;
   /** Which colour of the palette a file has. */
   readonly indexOf: (file: number) => number;
 }
+
+/** A dye that says something about a file. */
+export interface Dye extends PetalDye {
+  readonly key: Exclude<Coloring, 'flower'>;
+}
+
+/** Takes the colour out of a flower. */
+export const FADED: PetalDye = { key: 'faded', indexOf: () => UNKNOWN_COLOR };
 
 /** One colour on screen, and what it says. */
 export interface LegendEntry {
