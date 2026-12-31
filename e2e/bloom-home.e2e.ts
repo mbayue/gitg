@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
+import { forgetSlowRepository } from './helpers';
 
 /**
  * The home page, a running analysis and every message in Bloom (Spec #87,
@@ -280,6 +281,7 @@ test('shows how far an analysis has come', async ({ page }) => {
 });
 
 test('grows a repository from the form to its flowers', async ({ page }) => {
+  await forgetSlowRepository();
   await page.goto('/?bloom=on&repo=mock/gitg-slow&ref=v0.9.0');
   await send(page).click();
   await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]+$/);
