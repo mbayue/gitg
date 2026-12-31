@@ -40,6 +40,8 @@ export interface Scene {
   readonly file: number | null;
   /** Files found by a search; everything else steps back. */
   readonly found: ReadonlySet<number> | null;
+  /** Files that a person chose to light up, petal by petal and also in a garden. */
+  readonly picked: ReadonlySet<number> | null;
   /** What a change to the open file reaches, instead of its own imports. */
   readonly spread: Spread | null;
 }
@@ -135,7 +137,8 @@ const MAX_TIES = 46;
 /** Radians a garden flower turns at the end of its sway. */
 const SWAY_TURN = 0.045;
 /** How strongly anything shows that a search or a change does not touch. */
-const GHOST = 0.28;
+const GHOST = { dark: 0.28, light: 0.15 };
+const ghostOf = (theme: BloomTheme): number => (theme.dark ? GHOST.dark : GHOST.light);
 
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -149,9 +152,16 @@ export class Stage {
   readonly #fills: readonly CanvasGradient[];
   readonly #pictures = new Map<GardenFlower, Picture>();
   readonly #doorPictures = new Map<GardenFlower, Picture>();
-  /** Flowers with only the petals lit that a change has reached. */
+  /** Flowers with only some petals lit: what a change has reached, or what was picked. */
   readonly #spreadPictures = new Map<GardenFlower, Picture>();
   #gardenReach: { place: Place; reach: Reach; seen: GardenReach } | null = null;
+  #gardenPick: {
+    readonly place: Place;
+    readonly picked: ReadonlySet<number>;
+    readonly prepared: GardenSpread;
+  } | null = null;
+  /** Counts the picks, so that two of them never share a picture. */
+  #picks = 0;
   readonly #gardenSpreads = new WeakMap<Place, { spread: Spread; prepared: GardenSpread }>();
   #routeSegments = 0;
   readonly #spots = new WeakMap<Place, { key: string; spots: readonly Spot[] }>();
@@ -309,11 +319,11 @@ export class Stage {
     readonly petals: readonly (Point & { readonly file: number })[];
     /** The file whose petal is lit up. */
     readonly lit: number | null;
-    /** Files here that stand out because a change reaches them, or because of a route. */
+    /** Files here that stand out: a change reaches them, or they are on a route, or picked. */
     readonly reached: readonly number[];
     readonly routeSegments: number;
   } {
-    const { place, spread } = this.#scene ?? {};
+    const { place, spread, picked } = this.#scene ?? {};
     const open = this.#open;
     const view = open?.circle == null ? null : this.#viewOf(open, 1);
     const petals =
@@ -335,7 +345,10 @@ export class Stage {
       flowers: this.#standing.map(({ x, y }) => ({ x, y })),
       petals,
       lit: this.#hovered?.file ?? null,
-      reached: spread == null ? [] : (place?.files.filter((file) => isLit(spread, file)) ?? []),
+      reached:
+        place?.files.filter((file) =>
+          spread == null ? (picked?.has(file) ?? false) : isLit(spread, file),
+        ) ?? [],
       routeSegments: this.#routeSegments,
     };
   }
@@ -624,7 +637,7 @@ export class Stage {
     const spots = this.#spotsOf(place);
     const seconds = this.#still ? 0 : now / 1000;
     const spread = this.#scene?.spread ?? null;
-    const prepared = spread === null ? null : this.#gardenSpread(place, spread);
+    const prepared = this.#litIn(place);
     const lit = prepared?.lit ?? this.#litFlowers(place);
     this.#standing = garden.flowers.map((flower, index): StandingFlower => {
       const spot = spots[index] ?? { x: 0, y: 0, radius: 1 };
@@ -643,7 +656,8 @@ export class Stage {
         radius: spot.radius * camera.scale * (0.12 + 0.88 * grown) * (1 + 0.05 * lift),
         sway,
         grown,
-        alpha: shown * Math.min(1, grown * 2) * (lit === null || lit.has(index) ? 1 : GHOST),
+        alpha:
+          shown * Math.min(1, grown * 2) * (lit === null || lit.has(index) ? 1 : ghostOf(theme)),
       };
     });
     this.#standing.forEach((standing, index) => {
@@ -703,6 +717,27 @@ export class Stage {
     const seen = gardenReach(place, reach);
     this.#gardenReach = { place, reach, seen };
     return seen;
+  }
+
+  /** Which petals of a garden are lit, when not all of them are. */
+  #litIn(place: Place): GardenSpread | null {
+    const { spread = null, picked = null } = this.#scene ?? {};
+    if (spread !== null) return this.#gardenSpread(place, spread);
+    if (picked === null) return null;
+    const known = this.#gardenPick;
+    if (known?.place === place && known.picked === picked) return known.prepared;
+    const counts = new Map<number, number>();
+    for (const file of picked) {
+      const index = place.garden?.flowerOf[file] ?? -1;
+      if (index >= 0) counts.set(index, (counts.get(index) ?? 0) + 1);
+    }
+    this.#picks += 1;
+    const tint: Tint = { key: `pick ${this.#picks}`, isBright: (file) => picked.has(file) };
+    const lit = new Set(counts.keys());
+    const tints = new Map([...lit].map((index) => [index, tint]));
+    const prepared = { lit, tints, counts, ties: [] };
+    this.#gardenPick = { place, picked, prepared };
+    return prepared;
   }
 
   /** Prepare membership, labels and visible ties once per change of route or step. */
@@ -1082,7 +1117,7 @@ export class Stage {
       lens: 0,
       lensAngle: 0,
       openness: () => 1,
-      alpha: (petal) => (tint === null || tint.isBright(petal.file) ? 1 : GHOST),
+      alpha: (petal) => (tint === null || tint.isBright(petal.file) ? 1 : ghostOf(theme)),
     };
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (drawn.petals.length > 0) {
@@ -1092,7 +1127,8 @@ export class Stage {
       ctx.fill();
       drawImports(ctx, drawn, view, theme, tint === null ? 0.34 : 0.1);
     }
-    drawSeeds(ctx, drawn, view, theme, tint === null ? 1 : GHOST);
+    drawSeeds(ctx, drawn, view, theme, tint === null ? 1 : ghostOf(theme));
+    if (tint !== null) drawSeeds(ctx, drawn, view, theme, 1, tint.isBright);
     drawPetals(ctx, drawn, view, petalFills(ctx), ratio);
     cache.set(flower, { canvas, key });
     return canvas;
@@ -1160,9 +1196,9 @@ export class Stage {
       const name = this.bloom.files[origin]?.label ?? '';
       board.write(name, start.x, start.y - 20, { size: 15, weight: 700, pill: true, always: true });
     }
-    const prepared = spread === null ? null : this.#gardenSpread(place, spread);
+    const prepared = this.#litIn(place);
     const lit = prepared?.lit ?? null;
-    /** With a change spreading, how many files it has reached in the flower so far. */
+    /** How many files of the flower are picked, or reached by a change so far. */
     const countOf = ({ index }: GardenFlower): string => {
       const reached = prepared?.counts.get(index) ?? 0;
       return reached === 0 ? '' : ` ${NUMBER_FORMAT.format(reached)}`;
@@ -1281,7 +1317,8 @@ export class Stage {
       ]);
       return (petal) => (petal === focus ? 'focus' : near.has(petal.file) ? 'near' : 'dim');
     }
-    const { found } = scene;
+    const { found, picked } = scene;
+    if (picked !== null) return (petal) => (picked.has(petal.file) ? 'near' : 'dim');
     if (found === null || !open.flower.petals.some((petal) => found.has(petal.file))) return null;
     return (petal) => (found.has(petal.file) ? 'near' : 'dim');
   }
@@ -1303,13 +1340,13 @@ export class Stage {
     const age = now - open.bornAt;
     const focused = this.#scene?.file ?? null;
     const light =
-      detail === undefined && this.#scene?.spread == null
+      detail === undefined && this.#scene?.spread == null && this.#scene?.picked == null
         ? null
         : this.#lightOf(open, focused === null ? null : (flower.petalOf.get(focused) ?? null));
     for (const petal of flower.petals) {
       const level = light === null ? 'near' : light(petal);
       let openness = level === 'focus' ? 1.12 : level === 'near' ? 1 : 0.42;
-      let shown = level === 'dim' ? 0.3 : 1;
+      let shown = level === 'dim' ? (this.#scene?.picked == null ? 0.3 : ghostOf(theme)) : 1;
       if (petal === this.#hovered) {
         openness = Math.max(openness, 0.7) * 1.12;
         shown = 1;
@@ -1339,6 +1376,10 @@ export class Stage {
     const seeds = this.#seedsOf(open, theme);
     if (seeds !== null) this.#stamp(seeds, circle, open.turn, SEED_REACH);
     ctx.globalAlpha = 1;
+    const picked = this.#scene?.picked ?? null;
+    if (picked !== null) {
+      drawSeeds(ctx, flower, view, theme, alpha * scattered, (file) => picked.has(file));
+    }
     const spread = this.#scene?.spread ?? null;
     if (spread !== null) this.#drawSpread(open, view, spread, theme, alpha, now);
     else if (detail !== undefined) this.#drawStrongImports(open, view, detail.focus, theme, now);

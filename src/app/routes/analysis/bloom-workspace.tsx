@@ -3,13 +3,17 @@ import { useQuery } from '@tanstack/react-query';
 import {
   type HistoryState,
   Link,
+  type LinkProps,
+  useLinkProps,
   useLocation,
   useNavigate,
   useSearch,
 } from '@tanstack/react-router';
 import {
   type FormEvent,
+  lazy,
   type ReactNode,
+  Suspense,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -26,6 +30,8 @@ import {
   type WorkspaceSearch,
   workspaceLocation,
 } from '@/app/workspace-search';
+import { shortSha } from '@/modules/analysis';
+import { type AnswerGarden, communityLabel } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
 import {
   type Bloom,
@@ -40,18 +46,29 @@ import {
 import { BloomCanvas } from '@/modules/bloom/bloom-canvas';
 import { setBloom } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
-import { type ParsedGraph, parseGraphBody } from '@/modules/graph';
+import {
+  type FocusGraphDirection,
+  type ParsedGraph,
+  parseGraphBody,
+  resolveFocusGraph,
+} from '@/modules/graph';
 import { useThemeStore } from '@/modules/theme';
 import { FileSheet } from './bloom-code';
 import {
   type BloomActions,
   type BloomTab,
   BloomTitle,
+  colorOf,
+  count,
   FoundPanel,
   PlacePanel,
+  Rows,
 } from './bloom-panel';
 import { ReachPanel, useWave } from './bloom-reach';
-import type { WorkspaceView } from './graph-workspace';
+import { BloomSummary, type SummaryActions } from './bloom-summary';
+
+// Ask brings its own renderer, so it is only downloaded by who opens it.
+const AskRail = lazy(() => import('./ask-rail').then((module) => ({ default: module.AskRail })));
 
 /** The flowers move above the words here; `styles/bloom.css` has the same limit. */
 const COMPACT_QUERY = '(max-width: 719px), (max-width: 999px) and (min-height: 521px)';
@@ -87,6 +104,21 @@ function useThemeColor(): void {
   }, [theme]);
 }
 
+type Mode = 'garden' | 'ask' | 'summary';
+
+/** An address without a view opens the garden; a link to a file or flower always shows that. */
+function useMode(): Mode {
+  const { view, node } = useSearch({ strict: false });
+  return useLocation({
+    select: ({ state }) =>
+      state.bloomAsk === true
+        ? 'ask'
+        : view === 'summary' && node === undefined && state.bloomTrail === undefined
+          ? 'summary'
+          : 'garden',
+  });
+}
+
 /**
  * The Bloom view of a completed analysis (Spec #87): a repository as a flower
  * or a garden, and the open file beside its flower. It is shown instead of the
@@ -94,15 +126,14 @@ function useThemeColor(): void {
  */
 export function BloomWorkspace({
   view,
-  activeView,
   address,
 }: {
   readonly view: AnalysisView;
-  readonly activeView: WorkspaceView;
   readonly address?: RepositoryAddress | undefined;
 }): ReactNode {
   useShellMode('workbench');
   useThemeColor();
+  const mode = useMode();
   const epoch = useCredentialStore((state) => state.epoch);
   const graphQuery = useQuery({
     queryKey: ['analysis-graph', view.id, epoch],
@@ -123,14 +154,23 @@ export function BloomWorkspace({
       <a href="#main" className="bloom-skip">
         Skip to content
       </a>
-      <BloomHeader />
+      <BloomHeader view={view} address={address} mode={mode} />
       {graph !== null && bloom !== null ? (
-        <Garden graph={graph} bloom={bloom} view={view} activeView={activeView} address={address} />
+        <Garden graph={graph} bloom={bloom} view={view} mode={mode} address={address} />
       ) : (
-        <main id="main" className="bloom-panel">
+        <main
+          id="main"
+          className="bloom-panel"
+          data-wide={mode === 'summary' && graphQuery.isError ? '' : undefined}
+        >
           <h1 translate="no" className="bloom-title">
             {view.repository.fullName}
           </h1>
+          {mode === 'summary' && (
+            <p className="bloom-small" translate="no">
+              {view.ref} at commit {shortSha(view.commitSha)}
+            </p>
+          )}
           {graphQuery.isError ? (
             <>
               <p role="alert" className="bloom-lead">
@@ -143,6 +183,15 @@ export function BloomWorkspace({
               >
                 Try again
               </button>
+              {mode === 'summary' && (
+                <BloomSummary
+                  view={view}
+                  graph={null}
+                  fileName={() => undefined}
+                  colorOf={() => undefined}
+                  actions={NO_SUMMARY_ACTIONS}
+                />
+              )}
             </>
           ) : (
             <p role="status" className="bloom-lead">
@@ -155,7 +204,79 @@ export function BloomWorkspace({
   );
 }
 
-function BloomHeader(): ReactNode {
+/** Without a graph nothing in the Summary can be opened, and it offers nothing to open. */
+const NO_SUMMARY_ACTIONS: SummaryActions = {
+  openNode: () => undefined,
+  openRoute: () => undefined,
+  lightCommunity: () => undefined,
+  pointAt: () => undefined,
+};
+
+function BloomNav({
+  view,
+  address,
+  mode,
+}: {
+  readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  readonly mode: Mode;
+}): ReactNode {
+  const search = useSearch({ strict: false });
+  const state = useLocation({ select: (location) => location.state });
+  const { bloomTrail, bloomTab, bloomLook } = state;
+  // Ask is about what is open, so going there and back again keeps it open.
+  const here: HistoryState = {
+    ...(bloomTrail && { bloomTrail }),
+    ...(bloomTab && { bloomTab }),
+    ...(bloomLook && { bloomLook }),
+  };
+  const spot = mode === 'summary' ? {} : search;
+  const place = workspaceLocation(view.id, address, 'graph', spot);
+  const root = workspaceLocation(view.id, address, 'graph', {});
+  const summary = {
+    ...workspaceLocation(view.id, address, 'summary', {}),
+    search: { view: 'summary' as const },
+  };
+  return (
+    <nav aria-label="Views" className="bloom-nav">
+      <ViewLink
+        text="Garden"
+        isCurrent={mode === 'garden'}
+        to={mode === 'ask' ? { ...place, state: here } : { ...root, state: {} }}
+      />
+      <ViewLink
+        text="Ask"
+        isCurrent={mode === 'ask'}
+        to={{ ...place, state: { ...here, bloomAsk: true } }}
+      />
+      <ViewLink text="Summary" isCurrent={mode === 'summary'} to={{ ...summary, state: {} }} />
+    </nav>
+  );
+}
+
+/** Two views can share an address, so which one is current is not left to the router. */
+function ViewLink({
+  text,
+  isCurrent,
+  to,
+}: {
+  readonly text: string;
+  readonly isCurrent: boolean;
+  readonly to: Omit<LinkProps, 'children'>;
+}): ReactNode {
+  const props = useLinkProps(to);
+  return (
+    <a {...props} aria-current={isCurrent ? 'page' : undefined} className="bloom-action">
+      {text}
+    </a>
+  );
+}
+
+function BloomHeader(props: {
+  readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  readonly mode: Mode;
+}): ReactNode {
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
   return (
@@ -163,7 +284,8 @@ function BloomHeader(): ReactNode {
       <Link to="/" aria-label="gitg home" translate="no" className="bloom-brand">
         gitg
       </Link>
-      <Link to="/" className="bloom-action">
+      <BloomNav {...props} />
+      <Link to="/" className="bloom-action bloom-new">
         New repository
       </Link>
       <button type="button" className="bloom-action" onClick={toggleTheme}>
@@ -203,6 +325,33 @@ interface Pointed {
   readonly file: number | null;
   readonly on: 'panel' | 'picture';
 }
+
+/** Files lit up from an `Answer` or the Summary, for as long as a person stays there. */
+interface Lit {
+  readonly spot: Spot;
+  readonly mode: Mode;
+  readonly label: string;
+  readonly files: ReadonlySet<number>;
+  /** The smallest place that shows all of them. */
+  readonly widest: Place;
+  /** The flower that is looked into, or `widest`. */
+  readonly place: Place;
+}
+
+/** Says what is lit, so that nobody needs to see the picture for it. */
+function litWords({ files, place, widest }: Lit): string {
+  const lit = `${count(files.size, 'file')} lit up`;
+  if (place !== widest) {
+    const here = place.files.filter((file) => files.has(file)).length;
+    return `${NUMBER_FORMAT.format(here)} of ${lit} here in ${place.name}`;
+  }
+  const { garden } = place;
+  if (garden === null) return place.parent === null ? lit : `${lit}, all in ${place.name}`;
+  const flowers = new Set([...files].map((file) => garden.flowerOf[file]));
+  return `${lit}, in ${count(flowers.size, 'flower')}`;
+}
+
+const NUMBER_FORMAT = new Intl.NumberFormat();
 
 interface TrailStep {
   readonly place: Place;
@@ -265,6 +414,9 @@ function spreadLabel({ reach, route }: Spread, bloom: Bloom, folder: string | nu
     : `${from} and ${to}, without a route between them.`;
 }
 
+/** The id of the question box in `ask-rail.tsx`. */
+const ASK_BOX = 'ask-question';
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLInputElement ||
@@ -278,13 +430,13 @@ function Garden({
   graph,
   bloom,
   view,
-  activeView,
+  mode,
   address,
 }: {
   readonly graph: ParsedGraph;
   readonly bloom: Bloom;
   readonly view: AnalysisView;
-  readonly activeView: WorkspaceView;
+  readonly mode: Mode;
   readonly address: RepositoryAddress | undefined;
 }): ReactNode {
   const compact = useMediaQuery(COMPACT_QUERY);
@@ -359,7 +511,9 @@ function Garden({
     [bloom, look, widest],
   );
 
-  const [text, setText] = useState('');
+  const [typed, setText] = useState('');
+  // Only the garden has the find box; what was typed there says nothing about the other views.
+  const text = mode === 'garden' ? typed : '';
   const query = useDeferredValue(text);
   const found = useMemo(() => (isQuery(query) ? findFiles(bloom, query) : null), [bloom, query]);
   const foundFiles = useMemo(
@@ -387,21 +541,21 @@ function Garden({
     ): void => {
       setText('');
       const search = (previous: WorkspaceSearch): WorkspaceSearch =>
-        workspaceLocation(view.id, address, activeView, {
+        workspaceLocation(view.id, address, 'graph', {
           ...previous,
           layout: undefined,
           ...change,
         }).search;
       void navigate({
         ...(address
-          ? repositoryLocation(address, activeView)
+          ? repositoryLocation(address, 'graph')
           : { to: '/analyses/$analysisId' as const, params: { analysisId: view.id } }),
         search,
         state,
         replace,
       });
     },
-    [navigate, view.id, address, activeView],
+    [navigate, view.id, address],
   );
 
   const go = useCallback(
@@ -462,6 +616,97 @@ function Garden({
     [spot],
   );
 
+  const [litNow, setLit] = useState<Lit | null>(null);
+  const lit = litNow?.spot === spot && litNow.mode === mode ? litNow : null;
+  const diagnosticPaths = useMemo(
+    () => new Set((view.diagnostics ?? []).flatMap(({ path }) => (path === null ? [] : [path]))),
+    [view.diagnostics],
+  );
+  const fileName = useCallback(
+    (key: string): string | undefined => {
+      const at = bloom.fileByKey(key);
+      return at === undefined ? undefined : bloom.files[at]?.label;
+    },
+    [bloom],
+  );
+  const lightUp = useCallback(
+    (direction: FocusGraphDirection, name?: string): void => {
+      const resolved = resolveFocusGraph(graph, direction, { diagnosticPaths });
+      const { ids } = resolved;
+      const label =
+        name ??
+        (direction.kind === 'community'
+          ? communityLabel({ fileName }, graph, direction.community)
+          : resolved.label);
+      const files = ids.flatMap((id) => bloom.fileByKey(id) ?? []);
+      if (files.length === 0) return;
+      const widest = bloom.placeOfFiles(files);
+      setLit({ spot, mode, label, files: new Set(files), widest, place: widest });
+    },
+    [graph, bloom, fileName, diagnosticPaths, spot, mode],
+  );
+  /** Opens anything the graph names; in Ask it stays beside the `Answer`. */
+  const openNode = useCallback(
+    (key: string, how: 'open' | 'ask' | 'reach' = 'open'): void => {
+      if (!graph.nodes.some((candidate) => candidate.key === key)) return;
+      visit(
+        {
+          node: key,
+          line: undefined,
+          scope: how === 'reach' ? 'impact' : undefined,
+          trace: undefined,
+        },
+        how === 'ask' ? { bloomAsk: true } : {},
+      );
+    },
+    [graph, visit],
+  );
+  const summaryActions = useMemo(
+    (): SummaryActions => ({
+      openNode,
+      openRoute: (from, to) =>
+        visit({ node: from, line: undefined, scope: 'impact', trace: to }, {}),
+      lightCommunity: (community, name) => lightUp({ kind: 'community', community }, name),
+      pointAt: (key) => pointAt(key === null ? null : (bloom.fileByKey(key) ?? null), 'panel'),
+    }),
+    [openNode, visit, lightUp, bloom, pointAt],
+  );
+  const petalColorOf = useCallback(
+    (key: string): string | undefined => {
+      const at = bloom.fileByKey(key);
+      return at === undefined ? undefined : colorOf(bloom, at, dark);
+    },
+    [bloom, dark],
+  );
+  const pointAtNode = summaryActions.pointAt;
+  const answerGarden = useMemo(
+    (): AnswerGarden => ({
+      fileName,
+      rows: ({ items, rowOf, first }) => (
+        <Rows
+          items={items}
+          first={first}
+          moreLabel={`Show all ${NUMBER_FORMAT.format(items.length)}`}
+          rowOf={(item) => {
+            const { nodeId, petalOf = nodeId, onUse, ...row } = rowOf(item);
+            return {
+              ...row,
+              ...(onUse !== undefined && { onOpen: onUse }),
+              ...(petalOf !== undefined && { color: petalColorOf(petalOf) }),
+              ...(nodeId !== undefined && {
+                onPoint: (isPointed) => pointAtNode(isPointed ? nodeId : null),
+              }),
+            };
+          }}
+        />
+      ),
+    }),
+    [fileName, petalColorOf, pointAtNode],
+  );
+  // Stays there once opened, so a stream and the answers so far survive a look at the garden.
+  const [hasAsked, setHasAsked] = useState(false);
+  if (mode === 'ask' && !hasAsked) setHasAsked(true);
+
   const actions = useMemo(
     (): BloomActions => ({
       openFile: (next, tab) => go({ place: bloom.placeOfFile(next), file: next }, tab),
@@ -472,15 +717,28 @@ function Garden({
     [bloom, go, pointAt],
   );
 
+  const closeAsk = useCallback(
+    (): void =>
+      visit(
+        { node: origin === '' ? undefined : origin, line, scope, trace },
+        file === null ? { bloomTrail: place.trail } : {},
+      ),
+    [visit, origin, line, scope, trace, file, place],
+  );
+
   const back = useCallback((): void => {
     if (text !== '') setText('');
+    else if (lit !== null) setLit(lit.place === lit.widest ? null : { ...lit, place: lit.widest });
+    else if (mode === 'ask') {
+      closeAsk();
+    } else if (mode === 'summary') go({ place, file: null });
     else if (openReach !== null && looked !== widest) {
       showReach(target === null ? {} : { to: target });
     } else if (target !== null) showReach({});
     else if (openReach !== null) showReach({ isOpen: false });
     else if (file !== null) go({ place, file: null });
     else if (place.parent !== null) go({ place: place.parent, file: null });
-  }, [text, file, place, go, openReach, looked, widest, target, showReach]);
+  }, [text, lit, mode, closeAsk, file, place, go, openReach, looked, widest, target, showReach]);
 
   const findRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
@@ -494,26 +752,32 @@ function Garden({
       ) {
         return;
       }
-      if (event.key === 'Escape') back();
+      const isAskBox = event.target instanceof HTMLInputElement && event.target.id === ASK_BOX;
+      if (event.key === 'Escape' && !isAskBox) back();
       if (event.key !== '/' || isEditableTarget(event.target)) return;
+      const box = mode === 'ask' ? document.getElementById(ASK_BOX) : findRef.current;
+      if (box === null) return;
       event.preventDefault();
-      findRef.current?.focus();
+      box.focus();
     };
     globalThis.addEventListener('keydown', onKey);
     return () => globalThis.removeEventListener('keydown', onKey);
-  }, [back]);
+  }, [back, mode]);
 
   // The row or button that was used is gone afterwards, so the new title takes
   // the focus and a screen reader hears where it is.
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
-  const shownSpot = useRef(spot);
+  const shownSpot = useRef({ ...spot, mode });
   useEffect(() => {
-    if (shownSpot.current.place === spot.place && shownSpot.current.file === spot.file) return;
-    shownSpot.current = spot;
+    const before = shownSpot.current;
+    if (before.place === spot.place && before.file === spot.file && before.mode === mode) return;
+    shownSpot.current = { ...spot, mode };
+    // An answer stays where it is while the picture beside it changes.
+    if (mode === 'ask' && before.mode === 'ask') return;
     if (panelRef.current !== null) panelRef.current.scrollTop = 0;
     headingRef.current?.focus({ preventScroll: true });
-  }, [spot]);
+  }, [spot, mode]);
 
   function openFirst(event: FormEvent): void {
     event.preventDefault();
@@ -524,6 +788,7 @@ function Garden({
     else if (folder !== undefined) actions.openFolder(folder.path);
   }
 
+  const isFile = mode === 'garden' && file !== null;
   const trailSteps = trailOf(spot);
   const onlyBack = trailSteps.length === 1 ? trailSteps[0] : undefined;
   const folder = file === null ? origin.replace(/^\w+:/, '') : null;
@@ -641,17 +906,25 @@ function Garden({
     <>
       <BloomCanvas
         bloom={bloom}
-        place={foundFiles === null ? (looked ?? place) : place}
-        file={foundFiles === null ? file : null}
+        place={foundFiles !== null ? place : (lit?.place ?? looked ?? place)}
+        file={foundFiles === null && lit === null ? file : null}
         found={foundFiles}
-        spread={foundFiles === null ? spread : null}
-        label={spread === null ? pictureLabel(spot, bloom) : spreadLabel(spread, bloom, folder)}
+        picked={foundFiles === null ? (lit?.files ?? null) : null}
+        spread={foundFiles === null && lit === null ? spread : null}
+        label={
+          lit !== null
+            ? `${lit.label}: ${litWords(lit)}.`
+            : spread === null
+              ? pictureLabel(spot, bloom)
+              : spreadLabel(spread, bloom, folder)
+        }
         compact={compact}
         areaClassName="bloom-area"
         marked={pointedNow?.on === 'panel' ? pointedNow.file : null}
         onOpenFlower={(garden, flower) => {
-          // While a change is shown, another flower is only looked into: the file stays open.
-          if (openReach === null || foundFiles !== null) actions.openFlower(garden, flower);
+          // While something is lit, another flower is only looked into: the panel stays.
+          if (lit !== null) setLit({ ...lit, place: bloom.inside(garden, flower) });
+          else if (openReach === null || foundFiles !== null) actions.openFlower(garden, flower);
           else {
             const inside = bloom.inside(garden, flower);
             showReach({ look: inside, ...(target !== null && { to: target }) });
@@ -660,71 +933,139 @@ function Garden({
         onOpenFile={actions.openFile}
         onPointFile={(next) => pointAt(next, 'picture')}
       />
+      {mode !== 'garden' && (
+        <section aria-label="Lit up" className="bloom-lit" data-on={lit === null ? undefined : ''}>
+          <p role="status">
+            {lit !== null && (
+              <>
+                <strong>{lit.label}</strong>: {litWords(lit)}.
+              </>
+            )}
+          </p>
+          {lit !== null && (
+            <button
+              type="button"
+              className="bloom-link bloom-back lit-clear"
+              onClick={() => {
+                back();
+                // This button may be gone afterwards.
+                headingRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              {lit.place === lit.widest ? 'Clear' : 'Show all'}
+            </button>
+          )}
+        </section>
+      )}
       <main
         id="main"
         ref={panelRef}
+        data-rail-scroller={mode === 'ask' ? '' : undefined}
         className="bloom-panel"
-        data-file={file === null ? undefined : ''}
+        data-file={isFile ? '' : undefined}
+        data-wide={mode === 'garden' ? undefined : ''}
       >
-        {file === null ? (
-          <>
-            {trailRow}
-            {title}
-            {find}
-          </>
-        ) : (
-          <>
-            <div className="bloom-top">
-              {trailRow}
-              {find}
-            </div>
-            {title}
-          </>
+        {mode === 'ask' && (
+          <div className="bloom-top">
+            <h1 ref={headingRef} tabIndex={-1} className="bloom-title">
+              Ask <span translate="no">gitg</span>
+            </h1>
+            {(file !== null || place.parent !== null) && (
+              <button type="button" className="bloom-link bloom-back" onClick={closeAsk}>
+                Open{' '}
+                <span translate="no">{file === null ? place.name : bloom.files[file]?.label}</span>
+              </button>
+            )}
+          </div>
         )}
-        {found !== null ? (
-          <FoundPanel query={query} bloom={bloom} found={found} dark={dark} actions={actions} />
-        ) : file !== null ? (
-          <FileSheet
-            key={spotKey}
-            bloom={bloom}
-            file={file}
-            line={line}
+        {mode === 'summary' && title}
+        {mode === 'summary' && (
+          <BloomSummary
             view={view}
-            address={address}
-            dark={dark}
-            importTab={line === undefined ? importTab : undefined}
-            reach={reachPanel}
-            reachCount={reach?.count ?? 0}
-            onReach={(isOpen) => showReach({ isOpen }, true)}
-            pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
-            actions={actions}
-          />
-        ) : reachPanel !== null ? (
-          <section aria-label="Blast radius">
-            {reachPanel}
-            <button
-              type="button"
-              className="bloom-link bloom-back"
-              onClick={() => showReach({ isOpen: false })}
-            >
-              Back to the files
-            </button>
-          </section>
-        ) : (
-          <PlacePanel
-            key={spotKey}
-            bloom={bloom}
-            place={place}
-            view={view}
-            dark={dark}
-            actions={actions}
-            reachCount={place.parent === null || reach === null ? null : reach.count}
-            onOpenReach={() => showReach({})}
+            graph={graph}
+            fileName={fileName}
+            colorOf={petalColorOf}
+            actions={summaryActions}
           />
         )}
-        {file === null && (
+        {hasAsked && (
+          <div hidden={mode !== 'ask'} className="bloom-ask">
+            <Suspense fallback={<p role="status">Loading Ask…</p>}>
+              <AskRail
+                view={view}
+                graph={graph}
+                garden={answerGarden}
+                selectedNodeId={origin === '' ? null : origin}
+                onFocusGraph={({ direction }) => lightUp(direction)}
+                onSelectNode={(key) => openNode(key, 'ask')}
+                onOpenBlastView={(key) => openNode(key, 'reach')}
+              />
+            </Suspense>
+          </div>
+        )}
+        {mode === 'garden' && (
+          <>
+            {file === null ? (
+              <>
+                {trailRow}
+                {title}
+                {find}
+              </>
+            ) : (
+              <>
+                <div className="bloom-top">
+                  {trailRow}
+                  {find}
+                </div>
+                {title}
+              </>
+            )}
+            {found !== null ? (
+              <FoundPanel query={query} bloom={bloom} found={found} dark={dark} actions={actions} />
+            ) : file !== null ? (
+              <FileSheet
+                key={spotKey}
+                bloom={bloom}
+                file={file}
+                line={line}
+                view={view}
+                address={address}
+                dark={dark}
+                importTab={line === undefined ? importTab : undefined}
+                reach={reachPanel}
+                reachCount={reach?.count ?? 0}
+                onReach={(isOpen) => showReach({ isOpen }, true)}
+                pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
+                actions={actions}
+              />
+            ) : reachPanel !== null ? (
+              <section aria-label="Blast radius">
+                {reachPanel}
+                <button
+                  type="button"
+                  className="bloom-link bloom-back"
+                  onClick={() => showReach({ isOpen: false })}
+                >
+                  Back to the files
+                </button>
+              </section>
+            ) : (
+              <PlacePanel
+                key={spotKey}
+                bloom={bloom}
+                place={place}
+                view={view}
+                dark={dark}
+                actions={actions}
+                reachCount={place.parent === null || reach === null ? null : reach.count}
+                onOpenReach={() => showReach({})}
+              />
+            )}
+          </>
+        )}
+        {!isFile && mode !== 'ask' && (
           <p className="bloom-small">
-            <span translate="no">Bloom</span> is still being built. Summary and Ask are on{' '}
+            <span translate="no">Bloom</span> is still being built. You can go back to{' '}
             <button
               type="button"
               className="bloom-inline"

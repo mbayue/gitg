@@ -104,7 +104,13 @@ export const Stat = defineComponent({
     if (facts === null) return <MissingAnalysis />;
     const value = statValue(facts.view, props.metric);
     return (
-      <div className="rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3">
+      <div
+        className={
+          facts.garden === undefined
+            ? 'rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3'
+            : undefined
+        }
+      >
         <p className="text-[var(--wb-muted)] text-sm">{statLabel(props.metric)}</p>
         <p className="text-display font-semibold leading-tight tracking-[-0.02em]">
           {value === null ? (
@@ -128,7 +134,8 @@ export const Heading = defineComponent({
   props: z.object({ text: headingLabel }),
   component: ({ props }) => {
     const text = readLabel(headingLabel, props.text);
-    if (text === null) return null;
+    const isTitled = useAnswerFacts()?.garden?.isTitled === true;
+    if (text === null || isTitled) return null;
     return (
       <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
         {text}
@@ -180,23 +187,34 @@ export const FollowUps = defineComponent({
     const asked = facts?.asked;
     const questions = asked === undefined ? resolved : resolved.filter((q) => !asked.has(q.label));
     if (questions.length === 0) return null;
+    const askNext = ({ kind, target, label }: (typeof questions)[number]): void => {
+      if (facts?.askTemplate === undefined) facts?.ask(label);
+      else facts.askTemplate({ kind, ...(target !== undefined ? { target } : {}) });
+    };
+    if (facts?.garden !== undefined) {
+      return (
+        <section aria-label="Ask next">
+          <p>Ask next</p>
+          {facts.garden.rows({
+            items: questions,
+            first: questions.length,
+            rowOf: (question) => ({
+              key: questionKey(question),
+              name: question.label,
+              onUse: () => askNext(question),
+            }),
+          })}
+        </section>
+      );
+    }
     return (
       <ul className="flex flex-wrap gap-2">
         {questions.map((question) => (
           <li key={questionKey(question)}>
             <button
               type="button"
-              onClick={() => {
-                if (facts?.askTemplate !== undefined) {
-                  facts.askTemplate({
-                    kind: question.kind,
-                    ...(question.target !== undefined ? { target: question.target } : {}),
-                  });
-                  return;
-                }
-                facts?.ask(question.label);
-              }}
-              className="inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 text-[var(--wb-ink)] text-sm transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
+              onClick={() => askNext(question)}
+              className="inline-flex min-h-11 max-w-full items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-[var(--wb-ink)] text-sm [overflow-wrap:anywhere] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
             >
               {question.label}
             </button>

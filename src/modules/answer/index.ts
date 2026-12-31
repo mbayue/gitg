@@ -32,6 +32,7 @@ export {
   filterOptions,
   matchFilterOption,
 } from './filter';
+export { type AnswerGarden, type AnswerRow, type AnswerRowList, communityName } from './garden';
 export {
   type BlastRadiusResult,
   type BlastRadiusRow,
@@ -54,6 +55,7 @@ export {
 } from './graph-facts';
 export {
   buildFocusDirection,
+  communityLabel,
   type FocusGraphKind,
   type FocusGraphViewProps,
   focusBlastRow,

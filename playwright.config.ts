@@ -33,6 +33,7 @@ const DARK_JOURNEYS = [
   'graph-controls.e2e.ts',
   'inspector.e2e.ts',
   'ask-rail.e2e.ts',
+  'bloom-ask.e2e.ts',
   'bloom.e2e.ts',
   'bloom-code.e2e.ts',
   'bloom-reach.e2e.ts',

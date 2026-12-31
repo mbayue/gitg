@@ -185,7 +185,9 @@ export function drawImports(
 ): void {
   if (alpha <= 0) return;
   ctx.lineCap = 'round';
-  ctx.lineWidth = Math.max(0.5, view.radius * 0.0022);
+  // Browsers paint a line of one screen pixel on top of itself where it crosses, so faint
+  // lines in a small flower would add up to strong ones.
+  ctx.lineWidth = Math.max(alpha > 0.1 ? 0.5 : 0.7, view.radius * 0.0022);
   ctx.globalAlpha = alpha;
   const paths = flower.groups.map(() => new Path2D());
   let drawn = 0;
@@ -240,10 +242,12 @@ export function drawSeeds(
   view: SeedView,
   theme: BloomTheme,
   alpha: number,
+  /** Draws just these seeds, larger, over the ones that step back. */
+  isPicked?: (file: number) => boolean,
 ): void {
   const petals = flower.petals.length;
   const seeds = flower.seeds.length;
-  if (petals > 0 && petals < 14) {
+  if (isPicked === undefined && petals > 0 && petals < 14) {
     // So few petals would look loose without something to hold them.
     ctx.globalAlpha = alpha * 0.2;
     ctx.fillStyle = theme.ink;
@@ -253,12 +257,15 @@ export function drawSeeds(
   }
   if (seeds > 0) {
     const spread = seedSpread(flower, view.radius);
-    const size = clamp(
-      (spread / Math.sqrt(seeds + 1)) * 0.62,
-      0.7,
-      view.radius * (petals > 0 ? 0.012 : 0.05),
+    const size =
+      clamp(
+        (spread / Math.sqrt(seeds + 1)) * 0.62,
+        0.7,
+        view.radius * (petals > 0 ? 0.012 : 0.05),
+      ) * (isPicked === undefined ? 1 : 1.4);
+    const spots = flower.seeds.flatMap((file, index) =>
+      isPicked === undefined || isPicked(file) ? [seedSpot(view, index, seeds, spread)] : [],
     );
-    const spots = flower.seeds.map((_, index) => seedSpot(view, index, seeds, spread));
     if (petals === 0) {
       ctx.globalAlpha = alpha * 0.5;
       ctx.strokeStyle = theme.seed;

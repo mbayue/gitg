@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import type { ParsedGraph } from '@/modules/graph';
 import type { GraphFocusRequest } from './extensions';
+import type { AnswerGarden } from './garden';
 import type { QuestionRequest } from './question-template';
 
 /**
@@ -63,6 +64,8 @@ export interface AnswerFacts {
    * offers one of these again.
    */
   readonly asked?: ReadonlySet<string>;
+  /** Given when an `Answer` stands beside flowers instead of the graph. */
+  readonly garden?: AnswerGarden;
 }
 
 const AnswerFactsContext = createContext<AnswerFacts | null>(null);
@@ -77,6 +80,7 @@ export function AnswerFactsProvider({
   selectGraphNode,
   openBlastView,
   asked,
+  garden,
   children,
 }: {
   readonly view: AnalysisView;
@@ -88,6 +92,7 @@ export function AnswerFactsProvider({
   readonly selectGraphNode?: (nodeId: string) => void;
   readonly openBlastView?: (nodeId: string) => void;
   readonly asked?: ReadonlySet<string>;
+  readonly garden?: AnswerGarden;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -102,6 +107,7 @@ export function AnswerFactsProvider({
         ...(selectGraphNode ? { selectGraphNode } : {}),
         ...(openBlastView ? { openBlastView } : {}),
         ...(asked !== undefined ? { asked } : {}),
+        ...(garden !== undefined ? { garden } : {}),
       }}
     >
       {children}

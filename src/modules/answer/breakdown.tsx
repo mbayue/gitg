@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AnalysisDependency } from '@/api/contracts';
 import { useAnswerFacts } from './facts';
+import { plural } from './garden';
 import { EmptyState, formatDependencyKind, MissingAnalysis, TruncationNote } from './parts';
 
 /**
@@ -59,6 +60,28 @@ export function DependencyBreakdownView({ by }: { readonly by: 'ecosystem' | 'ki
   const axis = by === 'ecosystem' ? 'ecosystem' : 'dependency kind';
   const formatGroupLabel = (label: string): string =>
     by === 'kind' ? formatDependencyKind(label) : label;
+
+  if (facts.garden !== undefined) {
+    return (
+      <section aria-label={`Dependencies by ${axis}`} className="flex flex-col gap-2">
+        <p>
+          <strong>{plural(total, 'declared dependency', 'declared dependencies')}</strong>, by{' '}
+          {axis}.
+        </p>
+        {facts.garden.rows({
+          items: groups,
+          first: MAX_BREAKDOWN_GROUPS,
+          rowOf: (row) => ({
+            key: row.label,
+            name: formatGroupLabel(row.label),
+            value: `${row.count.toLocaleString()}, ${row.share}%`,
+            share: row.share,
+          }),
+        })}
+        <TruncationNote view={view} />
+      </section>
+    );
+  }
 
   return (
     <figure

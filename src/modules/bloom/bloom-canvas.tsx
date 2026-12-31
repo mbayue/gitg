@@ -37,6 +37,7 @@ export function BloomCanvas({
   place,
   file,
   found,
+  picked,
   spread,
   label,
   compact,
@@ -50,6 +51,8 @@ export function BloomCanvas({
   readonly place: Place;
   readonly file: number | null;
   readonly found: ReadonlySet<number> | null;
+  /** Files a person chose to light up, such as from an `Answer`. */
+  readonly picked: ReadonlySet<number> | null;
   /** What a change to the open file reaches, instead of its own imports. */
   readonly spread: Spread | null;
   readonly label: string;
@@ -136,8 +139,8 @@ export function BloomCanvas({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage needs its first scene.
   useEffect(() => {
-    stageRef.current?.show({ place, file, found, spread });
-  }, [bloom, place, file, found, spread]);
+    stageRef.current?.show({ place, file, found, picked, spread });
+  }, [bloom, place, file, found, picked, spread]);
 
   const pointOf = (event: {
     target: EventTarget | null;
