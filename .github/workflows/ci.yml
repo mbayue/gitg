@@ -97,13 +97,13 @@ jobs:
         run: bun test
 
   e2e:
-    name: Playwright e2e (desktop + mobile, ${{ matrix.shard }} of 2)
+    name: Playwright e2e (desktop + mobile, ${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -141,7 +141,7 @@ jobs:
 
       # The e2e server applies migrations to gitg_test itself before serving.
       - name: Run Playwright suite
-        run: bun run test:e2e --shard=${{ matrix.shard }}/2
+        run: bun run test:e2e --shard=${{ matrix.shard }}/4
 
       - name: Upload Playwright traces on failure
         if: failure()
