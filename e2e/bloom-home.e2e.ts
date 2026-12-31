@@ -398,7 +398,8 @@ test('a repository that nobody grew yet starts from its own address', async ({ p
             repo: 'fresh',
             fullName: 'mock/fresh',
             url: 'https://github.com/mock/fresh',
-            description: 'A new repository',
+            // One long word must wrap instead of pushing the page sideways.
+            description: `A new repository ${'x'.repeat(90)}`,
             defaultBranch: 'main',
             private: false,
             stars: 1,

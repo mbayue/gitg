@@ -284,6 +284,31 @@ test('the flower of an open file fills a phone’s picture, and its petals can b
   await expect(openRow(page)).toHaveAttribute('title', pathOf(highest.file));
 });
 
+test('the focus stays in the list when a file is closed, or Back opens another', async ({
+  page,
+  request,
+}) => {
+  // A folder with a flower of its own, and a file too far down it to be drawn together with its row.
+  await openLarge(
+    page,
+    await analyzeMockRepository(request),
+    '&node=file:packages/part-03/file-100.ts',
+  );
+  await row(page, 'packages/part-03/file-100.ts').focus();
+  await page.keyboard.press('Escape');
+  await expect(openRow(page)).toHaveCount(0);
+  await expect(row(page, 'packages/part-03')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(row(page, 'packages/part-03/file-000.ts')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(openRow(page)).toHaveAttribute('title', 'packages/part-03/file-000.ts');
+
+  await page.goBack();
+  await page.goBack();
+  await expect(openRow(page)).toHaveAttribute('title', 'packages/part-03/file-100.ts');
+  await expect(openRow(page)).toBeFocused();
+});
+
 test('a shared link opens the list at its file, and fits the screen', async ({ page, request }) => {
   const analysis = await analyzeMockRepository(request);
   await openLarge(page, analysis, '&node=file:packages/part-30/file-060.ts&colorBy=type');

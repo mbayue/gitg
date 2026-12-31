@@ -947,6 +947,7 @@
   }
   .bloom-panel:is([data-home], [data-message]) > :is(.bloom-lead, p) {
     max-width: 34em;
+    overflow-wrap: anywhere;
     text-wrap: balance;
   }
   .bloom-panel[data-home] .bloom-title {
