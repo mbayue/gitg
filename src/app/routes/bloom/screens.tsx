@@ -229,7 +229,7 @@ export function BloomUnavailable({
               ? 'This repository didn’t load'
               : 'This analysis didn’t load'
       }
-      mood="closed"
+      mood={ambiguous ? 'closed' : 'apart'}
     >
       <p className="bloom-lead">
         {unreachable
@@ -311,7 +311,7 @@ export function BloomNewRepository(props: NewRepositoryProps): ReactNode {
 /** The part of the site that shows a `Repository` could not be downloaded, or broke. */
 export function BloomLoadError(): ReactNode {
   return (
-    <BloomMessage heading="The garden didn’t load" mood="closed">
+    <BloomMessage heading="The garden didn’t load" mood="apart">
       <p className="bloom-lead">
         Part of the site could not be loaded. Reload the page to try again.
       </p>

@@ -47,9 +47,19 @@ export function Scenery({
 
 /** What a flower looks like when something is wrong, or has yet to begin. */
 export const MOODS = {
-  bud: { open: () => 0.2, isFaded: false },
+  // The first petals are on their way.
+  bud: {
+    open: (around) => Math.max(0.2, 0.95 - Math.min(around, 1 - around) * 5),
+    isFaded: false,
+  },
   closed: { open: () => 0.32, isFaded: false },
-  stopped: { open: (around) => (around < 0.46 ? 1 : 0.12), isFaded: false },
+  // Two sides that do not reach each other.
+  apart: {
+    open: (around) => (Math.abs((around % 0.5) - 0.25) < 0.13 ? 1 : 0.08),
+    isFaded: false,
+  },
+  // As far as it came, but without the colours of one that is still growing.
+  stopped: { open: (around) => (around < 0.46 ? 1 : 0.12), isFaded: true },
   wilted: { open: (_around, index) => 0.42 + 0.2 * Math.sin(index * 2.3), isFaded: true },
   faded: { open: () => 0.9, isFaded: true },
   bare: { open: (_around, index) => (index % 23 === 4 ? 1 : 0), isFaded: false },
@@ -58,7 +68,8 @@ export const MOODS = {
 const FLOWER_WORDS: Readonly<Record<keyof typeof MOODS, string>> = {
   bud: 'A flower in bud',
   closed: 'A closed flower',
-  stopped: 'A flower that is half open',
+  apart: 'A flower open on two sides only',
+  stopped: 'A faded flower that is half open',
   wilted: 'A wilted flower',
   faded: 'A faded flower',
   bare: 'A flower with a few petals left',

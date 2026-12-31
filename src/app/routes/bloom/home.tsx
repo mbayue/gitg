@@ -60,11 +60,11 @@ export function BloomHome(): ReactNode {
         </p>
         <HomeForm form={form} />
         <Examples examples={examples ?? []} shown={shown} onUse={form.fillExample} />
-        <RecentGardens />
         <p className="home-note">
           On a GitHub page? Change <strong translate="no">github.com</strong> to{' '}
           <strong translate="no">gitg.xyz</strong> in the address.
         </p>
+        <RecentGardens />
       </main>
     </BloomFrame>
   );
@@ -219,9 +219,16 @@ function RecentGardens(): ReactNode {
   const { rows, state, problem, isBusy, more, retry } = useRecent();
   return (
     <section aria-labelledby="recent-heading">
-      <h2 id="recent-heading" className="bloom-heading">
-        Recently analyzed
-      </h2>
+      <div className="recent-top">
+        <h2 id="recent-heading" className="bloom-heading">
+          Recently analyzed
+        </h2>
+        {state === 'ready' && more !== null && (
+          <button type="button" className="bloom-link" disabled={isBusy} onClick={more.run}>
+            {more.label}
+          </button>
+        )}
+      </div>
       {state === 'loading' ? (
         <p aria-busy="true">Loading recent analyses…</p>
       ) : state === 'failed' ? (
@@ -235,7 +242,7 @@ function RecentGardens(): ReactNode {
         <p>No public repository has a saved result yet. Yours can be the first.</p>
       ) : (
         <>
-          <ul>
+          <ul className="recent-list">
             {rows.map((row) => {
               const [owner = '', repo = ''] = row.fullName.split('/');
               return (
@@ -256,11 +263,6 @@ function RecentGardens(): ReactNode {
             })}
           </ul>
           {problem !== null && <p role="alert">{problem}</p>}
-          {more !== null && (
-            <button type="button" className="bloom-link" disabled={isBusy} onClick={more.run}>
-              {more.label}
-            </button>
-          )}
         </>
       )}
       <p className="home-note">

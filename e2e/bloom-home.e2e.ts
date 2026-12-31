@@ -208,6 +208,56 @@ test('lists recent analyses, or says what to do without them', async ({ page }) 
   );
 });
 
+test('has the whole home page in sight on a laptop, and each message has its own flower', async ({
+  page,
+}, { project }) => {
+  test.skip(!project.name.startsWith('desktop'), 'a phone scrolls');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/v1/repositories?**', (route) =>
+    route.fulfill({
+      json: {
+        data: Array.from({ length: 6 }, (_, index) => ({
+          owner: 'mock',
+          name: `repository-${index}`,
+          description: null,
+          language: null,
+          stars: 0,
+          latestAnalysis: {
+            id: ID,
+            ref: 'main',
+            commitSha: SHA,
+            completedAt: new Date().toISOString(),
+          },
+        })),
+        meta: { requestId: 'r', nextCursor: 'more' },
+      },
+    }),
+  );
+  await page.goto('/?bloom=on');
+  await expect(page.getByRole('link', { name: /repository-5/ })).toBeVisible();
+  await expect(picture(page)).toBeVisible();
+  const hidden = await page
+    .getByRole('main')
+    .evaluate((panel) => panel.scrollHeight - panel.clientHeight);
+  expect(hidden).toBe(0);
+
+  const flowers: (string | null)[] = [];
+  await page.route('**/api/v1/repositories/mock/secret**', (route) =>
+    refuse(route, 'repository-not-found', 404),
+  );
+  await page.route(`**/api/v1/analyses/${ID}`, (route) => route.abort('internetdisconnected'));
+  for (const [path, heading] of [
+    ['/mock/secret', 'gitg can’t open this repository'],
+    [`/analyses/${ID}`, 'gitg can’t be reached'],
+    ['/no/such/page/at/all', 'Nothing grows here'],
+  ] as const) {
+    await page.goto(path);
+    await expect(title(page)).toHaveText(heading);
+    flowers.push(await picture(page).getAttribute('aria-label'));
+  }
+  expect(new Set(flowers).size).toBe(3);
+});
+
 test('still has flowers and a form when the examples cannot be downloaded', async ({ page }) => {
   await page.route('**/assets/examples-*.js', (route) => route.abort());
   await page.goto('/?bloom=on');
