@@ -30,6 +30,8 @@ export interface Bloom {
   readonly follow: (trail: readonly number[]) => Place;
   /** The one flower a file is a petal or a seed of. */
   readonly placeOfFile: (file: number) => Place;
+  /** The deepest place that still holds all of these files. */
+  readonly placeOfFiles: (files: readonly number[]) => Place;
   /** The deepest place that still holds everything in a folder; the root for an unknown one. */
   readonly placeOfFolder: (path: string) => Place;
 }
@@ -86,6 +88,7 @@ export function growBloom(graph: ParsedGraph, name: string): Bloom {
       return place;
     },
     placeOfFile: (file) => placeOfAll([file]),
+    placeOfFiles: placeOfAll,
     placeOfFolder: (path) => {
       const normalized = path.replace(/\/+$/, '');
       if (normalized === '') return root;

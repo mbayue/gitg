@@ -27,18 +27,36 @@ import {
   workspaceLocation,
 } from '@/app/workspace-search';
 import { getAnalysisGraph } from '@/modules/api';
-import { type Bloom, findFiles, growBloom, isPetal, isQuery, type Place } from '@/modules/bloom';
+import {
+  type Bloom,
+  findFiles,
+  growBloom,
+  isPetal,
+  isQuery,
+  type Place,
+  reachFinder,
+  type Spread,
+} from '@/modules/bloom';
 import { BloomCanvas } from '@/modules/bloom/bloom-canvas';
 import { setBloom } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { type ParsedGraph, parseGraphBody } from '@/modules/graph';
 import { useThemeStore } from '@/modules/theme';
 import { FileSheet } from './bloom-code';
-import { type BloomActions, BloomTitle, FoundPanel, PlacePanel } from './bloom-panel';
+import {
+  type BloomActions,
+  type BloomTab,
+  BloomTitle,
+  FoundPanel,
+  PlacePanel,
+} from './bloom-panel';
+import { ReachPanel, useWave } from './bloom-reach';
 import type { WorkspaceView } from './graph-workspace';
 
 /** The flowers move above the words here; `styles/bloom.css` has the same limit. */
 const COMPACT_QUERY = '(max-width: 719px), (max-width: 999px) and (min-height: 521px)';
+
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 function useMediaQuery(queryString: string): boolean {
   const [matches, setMatches] = useState(() => globalThis.matchMedia(queryString).matches);
@@ -234,6 +252,19 @@ function pictureLabel({ place, file }: Spot, bloom: Bloom): string {
   return `${place.name} as a garden of ${flowers} ${flowers === 1 ? 'flower' : 'flowers'}.`;
 }
 
+function spreadLabel({ reach, route }: Spread, bloom: Bloom, folder: string | null): string {
+  const nameOf = (file: number | undefined): string => bloom.files[file ?? -1]?.path ?? '';
+  const from = folder ?? nameOf(reach.seeds[0]);
+  if (route === null) {
+    const files = reach.count === 1 ? '1 other file' : `${reach.count} other files`;
+    return `The blast radius of ${from}: ${files}, spreading out in ${reach.steps.length} steps.`;
+  }
+  const to = nameOf(route.files.at(-1));
+  return route.joined
+    ? `The route of a change from ${from} to ${to}, through ${route.files.length} files.`
+    : `${from} and ${to}, without a route between them.`;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLInputElement ||
@@ -259,11 +290,74 @@ function Garden({
   const compact = useMediaQuery(COMPACT_QUERY);
   const dark = useThemeStore((state) => state.theme) === 'dark';
   const navigate = useNavigate();
-  const { node, line } = useSearch({ strict: false });
+  const { node, line, scope, trace } = useSearch({ strict: false });
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
-  const importTab = useLocation({ select: (location) => location.state.bloomImportTab });
+  const importTab = useLocation({ select: (location) => location.state.bloomTab });
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail);
   const { place, file } = spot;
+
+  const finder = useMemo(() => reachFinder(graph, bloom), [graph, bloom]);
+  const origin = (address ? nodeKey(node) : node) ?? '';
+  const reach = useMemo(
+    () => (/^(file|folder|package):/.test(origin) ? finder.reachOf(origin) : null),
+    [finder, origin],
+  );
+  const targetKey = address ? nodeKey(trace) : trace;
+  const linkedTarget = targetKey === undefined ? undefined : bloom.fileByKey(targetKey);
+  // Old links name a route by its two ends alone.
+  const target =
+    linkedTarget === undefined || reach === null || reach.stepOf[linkedTarget] === 0
+      ? null
+      : linkedTarget;
+  const openReach = scope === 'impact' || target !== null ? reach : null;
+  const routes = useMemo(
+    () => (reach === null || target === null ? [] : finder.routesTo(reach, target)),
+    [finder, reach, target],
+  );
+  const [picked, setPicked] = useState({ routes, index: 0 });
+  const routeIndex = picked.routes === routes ? picked.index : 0;
+  const isStill = useMediaQuery(REDUCED_MOTION);
+  const wave = useWave(target === null ? openReach : null, isStill);
+  const { upTo } = wave;
+  const spread = useMemo((): Spread | null => {
+    if (openReach === null) return null;
+    if (target === null) return { reach: openReach, upTo, route: null };
+    const route = routes[routeIndex];
+    const folder = route?.folders[0];
+    return {
+      reach: openReach,
+      upTo,
+      route:
+        route === undefined
+          ? { files: [...openReach.seeds.slice(0, 1), target], joined: false }
+          : {
+              files: route.files,
+              joined: true,
+              ...(folder != null && { folder: { path: folder, anchor: openReach.seeds[0] } }),
+            },
+    };
+  }, [openReach, target, upTo, routes, routeIndex]);
+  // The smallest place that hides nothing of what is shown.
+  const spreadFiles = spread?.route?.files ?? null;
+  const folderAnchor = spread?.route?.folder?.anchor;
+  const widest = useMemo(
+    () =>
+      openReach === null
+        ? null
+        : bloom.placeOfFiles(
+            spreadFiles === null
+              ? [...openReach.seeds, ...openReach.steps.flat()]
+              : folderAnchor === undefined
+                ? spreadFiles
+                : [folderAnchor, ...spreadFiles],
+          ),
+    [bloom, openReach, spreadFiles, folderAnchor],
+  );
+  const look = useLocation({ select: (location) => location.state.bloomLook });
+  const looked = useMemo(
+    () => (Array.isArray(look) && widest !== null ? bloom.follow(look) : widest),
+    [bloom, look, widest],
+  );
 
   const [text, setText] = useState('');
   const query = useDeferredValue(text);
@@ -285,37 +379,75 @@ function Garden({
     [graph],
   );
 
-  const go = useCallback(
-    (next: Spot, importTab?: HistoryState['bloomImportTab']): void => {
+  const visit = useCallback(
+    (
+      change: Pick<WorkspaceSearch, 'node' | 'line' | 'scope' | 'trace'>,
+      state: HistoryState,
+      replace = false,
+    ): void => {
       setText('');
-      const key =
-        next.file !== null
-          ? bloom.files[next.file]?.key
-          : next.place.parent !== null && next.place.folderPath !== null
-            ? folderKeys.get(next.place.folderPath)
-            : undefined;
       const search = (previous: WorkspaceSearch): WorkspaceSearch =>
         workspaceLocation(view.id, address, activeView, {
           ...previous,
-          node: key,
-          line: undefined,
-          scope: undefined,
-          trace: undefined,
           layout: undefined,
+          ...change,
         }).search;
       void navigate({
         ...(address
           ? repositoryLocation(address, activeView)
           : { to: '/analyses/$analysisId' as const, params: { analysisId: view.id } }),
         search,
-        // A file always leads to its own flower, so only a place needs its trail.
-        state: {
-          bloomTrail: next.file === null ? next.place.trail : undefined,
-          bloomImportTab: importTab,
-        },
+        state,
+        replace,
       });
     },
-    [bloom, folderKeys, navigate, view.id, address, activeView],
+    [navigate, view.id, address, activeView],
+  );
+
+  const go = useCallback(
+    (next: Spot, tab?: BloomTab): void => {
+      const key =
+        next.file !== null
+          ? bloom.files[next.file]?.key
+          : next.place.parent !== null && next.place.folderPath !== null
+            ? folderKeys.get(next.place.folderPath)
+            : undefined;
+      visit(
+        {
+          node: key,
+          line: undefined,
+          scope: tab === 'reach' ? 'impact' : undefined,
+          trace: undefined,
+        },
+        {
+          // A file always leads to its own flower, so only a place needs its trail.
+          ...(next.file === null && { bloomTrail: next.place.trail }),
+          ...(tab !== undefined && tab !== 'reach' && { bloomTab: tab }),
+        },
+      );
+    },
+    [bloom, folderKeys, visit],
+  );
+
+  const showReach = useCallback(
+    (
+      change: { from?: number; to?: number; look?: Place | undefined; isOpen?: boolean },
+      replace = false,
+    ): void =>
+      visit(
+        {
+          node: change.from === undefined ? origin : bloom.files[change.from]?.key,
+          line: change.from === undefined ? line : undefined,
+          scope: change.isOpen === false ? undefined : 'impact',
+          trace: change.to === undefined ? undefined : bloom.files[change.to]?.key,
+        },
+        {
+          ...(file === null && { bloomTrail: place.trail }),
+          ...(change.look && { bloomLook: change.look.trail }),
+        },
+        replace,
+      ),
+    [visit, bloom, origin, line, file, place],
   );
 
   // Pointing belongs to the spot it happened in: what was pointed at is gone after it.
@@ -332,7 +464,7 @@ function Garden({
 
   const actions = useMemo(
     (): BloomActions => ({
-      openFile: (next, importTab) => go({ place: bloom.placeOfFile(next), file: next }, importTab),
+      openFile: (next, tab) => go({ place: bloom.placeOfFile(next), file: next }, tab),
       openFlower: (garden, flower) => go({ place: bloom.inside(garden, flower), file: null }),
       openFolder: (path) => go({ place: bloom.placeOfFolder(path), file: null }),
       pointAt: (next) => pointAt(next, 'panel'),
@@ -342,9 +474,13 @@ function Garden({
 
   const back = useCallback((): void => {
     if (text !== '') setText('');
+    else if (openReach !== null && looked !== widest) {
+      showReach(target === null ? {} : { to: target });
+    } else if (target !== null) showReach({});
+    else if (openReach !== null) showReach({ isOpen: false });
     else if (file !== null) go({ place, file: null });
     else if (place.parent !== null) go({ place: place.parent, file: null });
-  }, [text, file, place, go]);
+  }, [text, file, place, go, openReach, looked, widest, target, showReach]);
 
   const findRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
@@ -390,6 +526,34 @@ function Garden({
 
   const trailSteps = trailOf(spot);
   const onlyBack = trailSteps.length === 1 ? trailSteps[0] : undefined;
+  const folder = file === null ? origin.replace(/^\w+:/, '') : null;
+  const reachPanel =
+    openReach === null ? null : (
+      <ReachPanel
+        key={origin}
+        bloom={bloom}
+        dark={dark}
+        folder={folder}
+        actions={{ ...actions, openFile: (next) => actions.openFile(next, 'reach') }}
+        view={{
+          reach: openReach,
+          finder,
+          wave,
+          isStill,
+          target,
+          routes,
+          routeIndex,
+          showRoute: (index) => setPicked({ routes, index }),
+          actions: {
+            openRoute: (to) => showReach({ to }),
+            openReverse: (from) => showReach({ from, ...(file !== null && { to: file }) }),
+            closeRoute: () => showReach({}),
+            seeAll:
+              looked === widest ? null : () => showReach(target === null ? {} : { to: target }),
+          },
+        }}
+      />
+    );
   const spotKey = `${place.trail.join('.')}/${file ?? ''}`;
   const trailRow =
     onlyBack !== undefined ? (
@@ -405,9 +569,12 @@ function Garden({
       </button>
     ) : trailSteps.length > 1 ? (
       <nav aria-label="Trail" className={`bloom-trail ${file === null ? '-mb-4' : ''}`}>
-        <ol className="flex flex-wrap items-center gap-x-1.5">
+        <ol>
           {trailSteps.map((step, index) => (
-            <li key={step.place.trail.join('.') || 'root'} className="flex items-center gap-1.5">
+            <li
+              key={step.place.trail.join('.') || 'root'}
+              className="flex min-w-0 items-center gap-1.5"
+            >
               {index > 0 && (
                 <span aria-hidden="true" className="opacity-65">
                   ›
@@ -474,14 +641,22 @@ function Garden({
     <>
       <BloomCanvas
         bloom={bloom}
-        place={place}
+        place={foundFiles === null ? (looked ?? place) : place}
         file={foundFiles === null ? file : null}
         found={foundFiles}
-        label={pictureLabel(spot, bloom)}
+        spread={foundFiles === null ? spread : null}
+        label={spread === null ? pictureLabel(spot, bloom) : spreadLabel(spread, bloom, folder)}
         compact={compact}
         areaClassName="bloom-area"
         marked={pointedNow?.on === 'panel' ? pointedNow.file : null}
-        onOpenFlower={actions.openFlower}
+        onOpenFlower={(garden, flower) => {
+          // While a change is shown, another flower is only looked into: the file stays open.
+          if (openReach === null || foundFiles !== null) actions.openFlower(garden, flower);
+          else {
+            const inside = bloom.inside(garden, flower);
+            showReach({ look: inside, ...(target !== null && { to: target }) });
+          }
+        }}
         onOpenFile={actions.openFile}
         onPointFile={(next) => pointAt(next, 'picture')}
       />
@@ -518,9 +693,23 @@ function Garden({
             address={address}
             dark={dark}
             importTab={line === undefined ? importTab : undefined}
+            reach={reachPanel}
+            reachCount={reach?.count ?? 0}
+            onReach={(isOpen) => showReach({ isOpen }, true)}
             pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
             actions={actions}
           />
+        ) : reachPanel !== null ? (
+          <section aria-label="Blast radius">
+            {reachPanel}
+            <button
+              type="button"
+              className="bloom-link bloom-back"
+              onClick={() => showReach({ isOpen: false })}
+            >
+              Back to the files
+            </button>
+          </section>
         ) : (
           <PlacePanel
             key={spotKey}
@@ -529,6 +718,8 @@ function Garden({
             view={view}
             dark={dark}
             actions={actions}
+            reachCount={place.parent === null || reach === null ? null : reach.count}
+            onOpenReach={() => showReach({})}
           />
         )}
         {file === null && (

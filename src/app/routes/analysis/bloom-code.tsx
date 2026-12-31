@@ -1,7 +1,16 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, type HistoryState, useNavigate, useRouter } from '@tanstack/react-router';
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { AnalysisFile, AnalysisView } from '@/api/contracts';
 import {
   type RepositoryAddress,
@@ -63,6 +72,9 @@ export function FileSheet({
   dark,
   actions,
   importTab,
+  reach,
+  reachCount,
+  onReach,
   ...code
 }: {
   readonly bloom: Bloom;
@@ -71,14 +83,27 @@ export function FileSheet({
   readonly view: AnalysisView;
   readonly address: RepositoryAddress | undefined;
   readonly dark: boolean;
-  readonly importTab: HistoryState['bloomImportTab'];
+  readonly importTab: HistoryState['bloomTab'];
+  /** What the `Blast radius` tab shows; `null` while another tab is open. */
+  readonly reach: ReactNode;
+  readonly reachCount: number;
+  /** The address says whether the `Blast radius` is open, so a shared link opens it. */
+  readonly onReach: (isOpen: boolean) => void;
   /** The file whose petal is under the pointer in the picture. */
   readonly pointed: number | null;
   readonly actions: BloomActions;
 }): ReactNode {
   const { importedBy, imports } = useMemo(() => linksOf(bloom, file), [bloom, file]);
+  const [tab, setTab] = useState<string>(importTab ?? 'code');
   return (
-    <Tabs.Root defaultValue={importTab ?? 'code'} className="code-sheet">
+    <Tabs.Root
+      value={reach === null ? tab : 'reach'}
+      onValueChange={(next: string) => {
+        if (next !== 'reach') setTab(next);
+        if ((next === 'reach') !== (reach !== null)) onReach(next === 'reach');
+      }}
+      className="code-sheet"
+    >
       <Tabs.List aria-label="About this file" className="code-tabs">
         <Tabs.Tab value="code" className="code-tab">
           Code
@@ -90,6 +115,9 @@ export function FileSheet({
         <Tabs.Tab value="out" className="code-tab">
           <LinkSwatch files={imports} color="var(--bloom-out)" />
           Imports {COUNT_FORMAT.format(imports.length)}
+        </Tabs.Tab>
+        <Tabs.Tab value="reach" className="code-tab">
+          Blast radius <span className="code-tab-extra">{COUNT_FORMAT.format(reachCount)}</span>
         </Tabs.Tab>
       </Tabs.List>
       {/* Kept, so the code is still at the same line after a look at the imports. */}
@@ -113,6 +141,9 @@ export function FileSheet({
           files={imports}
           none="It imports no other file here."
         />
+      </Tabs.Panel>
+      <Tabs.Panel value="reach" className="code-links">
+        {reach}
       </Tabs.Panel>
     </Tabs.Root>
   );

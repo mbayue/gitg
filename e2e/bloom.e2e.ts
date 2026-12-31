@@ -186,12 +186,15 @@ test.describe('one flower', () => {
     expect(nodeParam(page)).toBe(`file:${paths[petal.file]}`);
   });
 
-  test('opens the same file from a link shared before Bloom', async ({ page, request }) => {
+  test('opens the same file and blast radius from a link shared before Bloom', async ({
+    page,
+    request,
+  }) => {
     await analyzeMockRepository(request);
     await page.goto('/?bloom=on');
     await page.goto('/mock/gitg/graph?node=src/lib/api.ts&scope=impact&classes=all');
     await expect(title(page)).toHaveText('api.ts');
-    await expect(picture(page)).toHaveAccessibleName(/^src\/lib\/api\.ts as a petal/);
+    await expect(picture(page)).toHaveAccessibleName(/^The blast radius of src\/lib\/api\.ts/);
     expect(new URL(page.url()).pathname).toBe('/mock/gitg/graph');
   });
 });

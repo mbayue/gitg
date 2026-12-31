@@ -25,15 +25,18 @@ import { formatFileClassLabel, isGraphFileClass } from '@/modules/graph';
 
 /** Rows a list starts with, and how many more each tap adds. */
 const FIRST_ROWS = 5;
-const MORE_ROWS = 100;
+export const MORE_ROWS = 100;
 
 const NUMBER_FORMAT = new Intl.NumberFormat();
 
-const count = (value: number, one: string, many = `${one}s`): string =>
+export const count = (value: number, one: string, many = `${one}s`): string =>
   `${NUMBER_FORMAT.format(value)} ${value === 1 ? one : many}`;
 
+/** The list of an open file that stays open on the way to the next file. */
+export type BloomTab = NonNullable<HistoryState['bloomTab']> | 'reach';
+
 export interface BloomActions {
-  readonly openFile: (file: number, importTab?: HistoryState['bloomImportTab']) => void;
+  readonly openFile: (file: number, tab?: BloomTab) => void;
   readonly openFlower: (garden: Place, flower: GardenFlower) => void;
   readonly openFolder: (path: string) => void;
   /** Lights up a file's petal while its row or import has the pointer or the focus. */
@@ -49,6 +52,8 @@ interface Row {
   readonly color: string | undefined;
   readonly onOpen: () => void;
   readonly onPoint?: (isPointed: boolean) => void;
+  /** A second button at the end of the row. */
+  readonly action?: { readonly text: string; readonly label: string; readonly onUse: () => void };
 }
 
 /** A list that starts short. Rows are only worked out when they are shown. */
@@ -70,7 +75,7 @@ function Rows<Item>({
         {items.slice(0, shown).map((item) => {
           const row = rowOf(item);
           return (
-            <li key={row.key}>
+            <li key={row.key} className={row.action && 'flex items-center'}>
               <button
                 type="button"
                 className="bloom-row"
@@ -91,6 +96,16 @@ function Rows<Item>({
                 </span>
                 {row.value !== undefined && <span className="bloom-row-value">{row.value}</span>}
               </button>
+              {row.action !== undefined && (
+                <button
+                  type="button"
+                  className="bloom-link bloom-row-action"
+                  aria-label={row.action.label}
+                  onClick={row.action.onUse}
+                >
+                  {row.action.text}
+                </button>
+              )}
             </li>
           );
         })}
@@ -118,29 +133,71 @@ interface PanelProps {
   readonly actions: BloomActions;
 }
 
-function FileRows({
+/** A file's petal, in the colour it has in the picture. */
+export function PetalMark({
+  bloom,
+  file,
+  dark,
+}: {
+  readonly bloom: Bloom;
+  readonly file: number;
+  readonly dark: boolean;
+}): ReactNode {
+  return (
+    <span
+      aria-hidden="true"
+      className="bloom-petal"
+      style={{ '--petal': colorOf(bloom, file, dark) } as CSSProperties}
+    />
+  );
+}
+
+function colorOf(bloom: Bloom, file: number, dark: boolean): string | undefined {
+  const flower = bloom.flower(bloom.placeOfFile(file));
+  const petal = flower.petalOf.get(file);
+  return petal === undefined ? undefined : petalColor(flower, petal, dark);
+}
+
+export function FileRows({
   bloom,
   dark,
   actions,
   files,
   moreLabel,
   first,
+  endOf,
+  action,
 }: PanelProps & {
   readonly files: readonly number[];
   readonly moreLabel: string;
   readonly first?: number;
+  /** What a row says at its end, when it is not the number of imports. */
+  readonly endOf?: (file: number) => string;
+  /** A second button on every row, in place of what it says at its end. */
+  readonly action?: {
+    readonly text: string;
+    readonly label: (name: string) => string;
+    readonly onUse: (file: number) => void;
+  };
 }): ReactNode {
   const rowOf = (file: number): Row => {
     const entry = bloom.files[file];
-    const flower = bloom.flower(bloom.placeOfFile(file));
-    const petal = flower.petalOf.get(file);
     const links = linkCount(bloom, file);
+    const name = entry?.label ?? '';
     return {
       key: entry?.key ?? String(file),
-      name: entry?.label ?? '',
+      name,
       path: entry?.path ?? '',
-      value: links === 0 ? 'seed' : count(links, 'import'),
-      color: petal === undefined ? undefined : petalColor(flower, petal, dark),
+      ...(action === undefined
+        ? { value: endOf?.(file) ?? (links === 0 ? 'seed' : count(links, 'import')) }
+        : {
+            action: {
+              text: action.text,
+              label: action.label(name),
+              onUse: () => action.onUse(file),
+            },
+          }),
+      color: colorOf(bloom, file, dark),
       onOpen: () => actions.openFile(file),
       onPoint: (isPointed) => actions.pointAt(isPointed ? file : null),
     };
@@ -149,7 +206,7 @@ function FileRows({
 }
 
 /** A name or path that wraps after a slash, dot, dash or underscore, not inside a word. */
-function PathText({ text }: { readonly text: string }): ReactNode {
+export function PathText({ text }: { readonly text: string }): ReactNode {
   const pieces = text.split(/(?<=[/._-])/);
   return pieces.map((piece, index) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one path repeat and never reorder.
@@ -200,14 +257,16 @@ export function BloomTitle({
           />
           {words}
         </h1>
-        <p className="bloom-small">
+        <p className="bloom-small bloom-path" title={entry?.path}>
           {under !== null && (
             <span translate="no">
               <PathText text={under} />
             </span>
           )}
-          {under !== null && facts !== '' && ' · '}
-          {facts}
+          <span>
+            {under !== null && facts !== '' && ' · '}
+            {facts}
+          </span>
         </p>
       </div>
     );
@@ -291,9 +350,14 @@ export function PlacePanel({
   view,
   dark,
   actions,
+  reachCount,
+  onOpenReach,
 }: PanelProps & {
   readonly place: Place;
   readonly view: AnalysisView;
+  /** Files a change in this folder can reach; `null` when the place is no single folder. */
+  readonly reachCount: number | null;
+  readonly onOpenReach: () => void;
 }): ReactNode {
   const root = place.parent === null;
   const sorted = useMemo(
@@ -364,6 +428,11 @@ export function PlacePanel({
         )}
       </p>
       <p>{legend(place, seeds)}</p>
+      {reachCount !== null && (
+        <button type="button" className="bloom-link -my-3 self-start" onClick={onOpenReach}>
+          Blast radius: {count(reachCount, 'other file')}
+        </button>
+      )}
       {root && view.truncated && (
         <p>This repository is over the limit for one analysis, so some files are missing here.</p>
       )}
