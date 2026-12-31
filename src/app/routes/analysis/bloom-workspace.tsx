@@ -1,4 +1,3 @@
-import '@/styles/bloom.css';
 import { useQuery } from '@tanstack/react-query';
 import {
   type HistoryState,
@@ -22,7 +21,7 @@ import {
   useState,
 } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import { useShellMode } from '@/app/shell-mode';
+import { BloomFrame, COMPACT_QUERY, REDUCED_MOTION, useMediaQuery } from '@/app/bloom-frame';
 import {
   nodeKey,
   pictureSearch,
@@ -73,40 +72,6 @@ import { BloomSummary, type SummaryActions } from './bloom-summary';
 // Ask brings its own renderer, so it is only downloaded by who opens it.
 const AskRail = lazy(() => import('./ask-rail').then((module) => ({ default: module.AskRail })));
 
-/** The flowers move above the words here; `styles/bloom.css` has the same limit. */
-const COMPACT_QUERY = '(max-width: 719px), (max-width: 999px) and (min-height: 521px)';
-
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-
-function useMediaQuery(queryString: string): boolean {
-  const [matches, setMatches] = useState(() => globalThis.matchMedia(queryString).matches);
-  useEffect(() => {
-    const query = globalThis.matchMedia(queryString);
-    const onChange = (): void => setMatches(query.matches);
-    onChange();
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, [queryString]);
-  return matches;
-}
-
-/** The browser's own bars take the page colour, and get today's back afterwards. */
-function useThemeColor(): void {
-  const theme = useThemeStore((state) => state.theme);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the token changes with the theme.
-  useEffect(() => {
-    const meta = document.querySelector('meta[name="theme-color"]');
-    const read = (token: string): string =>
-      getComputedStyle(document.documentElement).getPropertyValue(token).trim();
-    const color = read('--bloom-bg');
-    if (color !== '') meta?.setAttribute('content', color);
-    return () => {
-      const siteColor = read('--bg');
-      if (siteColor !== '') meta?.setAttribute('content', siteColor);
-    };
-  }, [theme]);
-}
-
 type Mode = 'garden' | 'files' | 'ask' | 'summary';
 
 /** An address without a view opens the garden; a link to a file or flower always shows that. */
@@ -136,8 +101,6 @@ export function BloomWorkspace({
   readonly view: AnalysisView;
   readonly address?: RepositoryAddress | undefined;
 }): ReactNode {
-  useShellMode('workbench');
-  useThemeColor();
   const mode = useMode();
   const { plant } = useSearch({ strict: false });
   const epoch = useCredentialStore((state) => state.epoch);
@@ -156,11 +119,16 @@ export function BloomWorkspace({
     [graph, view.repository.fullName, plant],
   );
   return (
-    <div className="bloom">
-      <a href="#main" className="bloom-skip">
-        Skip to content
-      </a>
-      <BloomHeader view={view} address={address} mode={mode} />
+    <BloomFrame
+      head={
+        <>
+          <BloomNav view={view} address={address} mode={mode} />
+          <Link to="/" className="bloom-action bloom-new">
+            New repository
+          </Link>
+        </>
+      }
+    >
       {graph !== null && bloom !== null ? (
         <Garden graph={graph} bloom={bloom} view={view} mode={mode} address={address} />
       ) : (
@@ -206,7 +174,7 @@ export function BloomWorkspace({
           )}
         </main>
       )}
-    </div>
+    </BloomFrame>
   );
 }
 
@@ -284,30 +252,6 @@ function ViewLink({
     <a {...props} aria-current={isCurrent ? 'page' : undefined} className="bloom-action">
       {text}
     </a>
-  );
-}
-
-function BloomHeader(props: {
-  readonly view: AnalysisView;
-  readonly address: RepositoryAddress | undefined;
-  readonly mode: Mode;
-}): ReactNode {
-  const theme = useThemeStore((state) => state.theme);
-  const toggleTheme = useThemeStore((state) => state.toggleTheme);
-  return (
-    <header className="bloom-head">
-      <Link to="/" aria-label="gitg home" translate="no" className="bloom-brand">
-        gitg
-      </Link>
-      <BloomNav {...props} />
-      <Link to="/" className="bloom-action bloom-new">
-        New repository
-      </Link>
-      <button type="button" className="bloom-action" onClick={toggleTheme}>
-        {theme === 'dark' ? 'Day' : 'Night'}
-        <span className="sr-only"> colours</span>
-      </button>
-    </header>
   );
 }
 

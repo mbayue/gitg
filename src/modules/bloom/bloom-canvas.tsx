@@ -1,30 +1,17 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { useThemeStore } from '@/modules/theme';
 import type { Bloom } from './lib/bloom';
-import type { BloomTheme } from './lib/draw';
 import type { Dye } from './lib/paint';
 import type { GardenFlower, Place } from './lib/places';
 import type { Spread } from './lib/reach';
-import { type Point, Stage } from './lib/stage';
+import { type Mood, type Point, Stage } from './lib/stage';
+import { readTheme } from './lib/theme';
+
+export type { Mood };
 
 /** Sharper than this costs time and cannot be seen. */
 const MAX_RATIO = 2;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-
-function readTheme(element: HTMLElement, dark: boolean): BloomTheme {
-  const styles = getComputedStyle(element);
-  const token = (name: string): string => styles.getPropertyValue(`--bloom-${name}`).trim();
-  return {
-    dark,
-    paper: token('bg'),
-    ink: token('ink'),
-    seed: token('seed'),
-    incoming: token('in'),
-    outgoing: token('out'),
-    stem: token('stem'),
-    leaf: token('leaf'),
-  };
-}
 
 /**
  * The drawing. It fills its container; the flowers keep to the part given by
@@ -41,6 +28,7 @@ export function BloomCanvas({
   picked,
   spread,
   dye,
+  mood = null,
   label,
   compact,
   areaClassName,
@@ -59,6 +47,8 @@ export function BloomCanvas({
   readonly spread: Spread | null;
   /** `null` gives petals the colours of their flower. */
   readonly dye: Dye | null;
+  /** For flowers that are only there to look at. */
+  readonly mood?: Mood | null;
   readonly label: string;
   /** Fewer, smaller labels and no neighbouring flowers. */
   readonly compact: boolean;
@@ -143,8 +133,8 @@ export function BloomCanvas({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage needs its first scene.
   useEffect(() => {
-    stageRef.current?.show({ place, file, found, picked, spread, dye });
-  }, [bloom, place, file, found, picked, spread, dye]);
+    stageRef.current?.show({ place, file, found, picked, spread, dye, mood });
+  }, [bloom, place, file, found, picked, spread, dye, mood]);
 
   const pointOf = (event: {
     target: EventTarget | null;

@@ -37,6 +37,7 @@ const DARK_JOURNEYS = [
   'bloom.e2e.ts',
   'bloom-code.e2e.ts',
   'bloom-files.e2e.ts',
+  'bloom-home.e2e.ts',
   'bloom-planting.e2e.ts',
   'bloom-reach.e2e.ts',
 ].map((file) => `**/${file}`);

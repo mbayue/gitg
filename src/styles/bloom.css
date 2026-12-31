@@ -253,7 +253,8 @@
     flex: none;
     border-radius: 10px 2px;
     background: var(--petal, var(--bloom-seed));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bloom-ink) 30%, transparent);
+    box-shadow: inset 0 0 0 1px
+      var(--petal-edge, color-mix(in srgb, var(--bloom-ink) 30%, transparent));
   }
 
   .bloom-field {
@@ -261,6 +262,16 @@
     border: 2px solid var(--bloom-ink);
     border-radius: 999px;
     padding: 4px;
+  }
+  .home-branch {
+    overflow: hidden;
+    max-width: 10em;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .home-options .bloom-field {
+    margin-top: 8px;
   }
   .bloom-top .bloom-field {
     padding: 0;
@@ -924,8 +935,229 @@
     align-items: center;
   }
 
+  /*
+   * The home page, a running analysis and every message (ticket #95): words on
+   * the left, and flowers in the same mood.
+   */
+  .bloom:has(.bloom-panel[data-home]) {
+    --bloom-panel: clamp(400px, 38vw, 580px);
+  }
+  .bloom-panel[data-home] {
+    gap: 20px;
+  }
+  .bloom-panel:is([data-home], [data-message]) > :is(.bloom-lead, p) {
+    max-width: 34em;
+    text-wrap: balance;
+  }
+  .bloom-panel[data-home] .bloom-title {
+    font-size: clamp(40px, min(5.2vw, 8.4dvh), 78px);
+    line-height: 1.02;
+  }
+  .bloom-panel[data-message] .bloom-title {
+    font-size: clamp(34px, 4vw, 58px);
+  }
+  .home-field {
+    display: flex;
+    border-radius: 999px;
+    background: var(--home-field, var(--bloom-ink));
+    padding: 6px;
+    color: var(--home-field-ink, var(--bloom-bg));
+  }
+  .home-field:has(input:focus-visible) {
+    outline: 3px solid var(--bloom-ink);
+    outline-offset: 3px;
+  }
+  .home-input {
+    min-width: 0;
+    height: 52px;
+    flex: 1;
+    background: transparent;
+    padding: 0 10px 0 22px;
+    font-size: 19px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+  }
+  .home-input:focus-visible {
+    outline: none;
+  }
+  .home-input::placeholder {
+    color: inherit;
+    opacity: 0.78;
+  }
+  .home-send,
+  .home-go {
+    display: inline-flex;
+    min-height: 52px;
+    flex: none;
+    align-items: center;
+    border-radius: 999px;
+    background: var(--bloom-pop);
+    padding: 0 26px;
+    color: var(--bloom-pop-ink);
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .home-send:hover,
+  .home-go:hover {
+    box-shadow: 0 0 0 2px var(--bloom-pop);
+  }
+  .home-send:disabled,
+  .home-go:disabled {
+    box-shadow: none;
+    cursor: default;
+  }
+  .home-other {
+    display: inline-flex;
+    min-height: 52px;
+    align-items: center;
+    border: 2px solid var(--bloom-ink);
+    border-radius: 999px;
+    padding: 0 24px;
+    font-size: 18px;
+    font-weight: 700;
+  }
+  .home-other:hover {
+    background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+  }
+  .home-send:active,
+  .home-go:active,
+  .home-other:active {
+    transform: scale(0.97);
+  }
+  .home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  /* The line is always there for a screen reader, but only takes room with words in it. */
+  .home-problem:not(:empty) {
+    padding: 10px 0 0 24px;
+    font-weight: 600;
+    text-wrap: pretty;
+  }
+  .home-actions + .home-problem:not(:empty) {
+    padding: 0;
+  }
+  .home-problem:is(.home-actions + *):empty {
+    display: none;
+  }
+  .home-note {
+    font-size: 15px;
+    text-wrap: pretty;
+  }
+  .bloom-field + .home-note {
+    padding: 8px 20px 0;
+  }
+  .home-options > summary {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 9px;
+    border-radius: 6px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+  }
+  .home-options > summary::-webkit-details-marker {
+    display: none;
+  }
+  .home-options > summary::before {
+    width: 8px;
+    height: 8px;
+    border: solid currentcolor;
+    border-width: 0 2px 2px 0;
+    content: "";
+    transform: rotate(-45deg);
+  }
+  .home-options[open] > summary::before {
+    transform: translateY(-2px) rotate(45deg);
+  }
+  .home-options > summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  form > .home-options {
+    margin-top: 4px;
+    margin-left: 24px;
+  }
+  form > .home-options .bloom-field,
+  form > .home-options .bloom-field + .home-note {
+    margin-left: -24px;
+  }
+  .home-options .bloom-field + .bloom-field {
+    margin-top: 10px;
+  }
+  .home-examples {
+    display: grid;
+    min-width: 0;
+    min-height: 100px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin-inline: -8px;
+  }
+  .home-example {
+    display: grid;
+    justify-items: center;
+    align-content: end;
+    border-radius: 14px;
+    padding: 6px 2px 8px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .home-example:hover {
+    background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+  }
+  .home-example:active {
+    background: color-mix(in srgb, var(--bloom-ink) 15%, transparent);
+  }
+  .home-example[data-shown] {
+    text-decoration: underline;
+    text-decoration-color: var(--bloom-pop);
+    text-decoration-thickness: 4px;
+    text-underline-offset: 6px;
+  }
+
+  .grow-bar {
+    height: 18px;
+    border: 2px solid var(--bloom-ink);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .grow-bar > div {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--bloom-pop);
+    transition: width 400ms ease-out;
+  }
+  .grow-stage {
+    --petal: var(--bloom-pop);
+    display: flex;
+    min-height: 40px;
+    align-items: center;
+    gap: 12px;
+  }
+  .grow-stage[data-state="next"] {
+    --petal: transparent;
+    --petal-edge: var(--bloom-ink);
+  }
+  .grow-stage[data-state="now"] {
+    font-weight: 700;
+  }
+
+  /* A phone on its side: the box to type in has to be in sight. */
+  @media (max-height: 520px) {
+    .bloom-panel:is([data-home], [data-message]) {
+      gap: 12px;
+    }
+    .bloom-panel:is([data-home], [data-message]) .bloom-title {
+      font-size: 30px;
+    }
+    .bloom-panel:is([data-home], [data-message]) .bloom-lead {
+      font-size: 17px;
+    }
+  }
+
   /* Phones and small windows: the flowers on top, the words below. Keep this
-     query identical to `COMPACT_QUERY` in `bloom-workspace.tsx`. A phone on
+     query identical to `COMPACT_QUERY` in `bloom-frame.tsx`. A phone on
      its side is low but wide, so it keeps them next to each other. */
   @media (max-width: 719px), (max-width: 999px) and (min-height: 521px) {
     .bloom {
@@ -1099,6 +1331,37 @@
     .bloom-title[data-long] {
       font-size: 27px;
     }
+    .bloom:has(.bloom-panel:is([data-home], [data-message])) {
+      --bloom-stage: min(84vw, 36dvh);
+    }
+    .bloom-panel[data-home] {
+      gap: 16px;
+    }
+    .bloom-panel[data-home] .bloom-title {
+      font-size: 38px;
+    }
+    .bloom-panel[data-message] .bloom-title {
+      font-size: 34px;
+    }
+    .bloom-panel:is([data-home], [data-message]) .bloom-lead {
+      font-size: 18px;
+    }
+    .home-input {
+      padding: 0 2px 0 16px;
+      font-size: 17px;
+    }
+    .home-send {
+      padding: 0 18px;
+      font-size: 17px;
+    }
+  }
+  @media (max-width: 719px) and (max-height: 640px) {
+    .bloom:has(.bloom-panel:is([data-home], [data-message])) {
+      --bloom-stage: 26dvh;
+    }
+    .bloom-panel:is([data-home], [data-message]) .bloom-title {
+      font-size: 30px;
+    }
   }
   /* The four views and the theme on one line. */
   @media (max-width: 419px) {
@@ -1116,6 +1379,14 @@
     }
   }
   @media (max-width: 379px) {
+    .home-input {
+      padding: 0 6px 0 14px;
+      font-size: 16px;
+    }
+    .home-send {
+      padding: 0 16px;
+      font-size: 16px;
+    }
     .bloom-head {
       gap: 8px;
     }
@@ -1152,10 +1423,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bloom-button:active {
+  .bloom-button:active,
+  .home-send:active,
+  .home-go:active,
+  .home-other:active {
     transform: none;
   }
-  .reach-bar {
+  .reach-bar,
+  .grow-bar > div {
     transition: none;
   }
 }

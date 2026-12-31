@@ -23,7 +23,7 @@ import {
 import { type Flower, type Petal, TAU } from './flower';
 import { LabelBoard, type LabelSide, type LabelStyle } from './labels';
 import { type Neighbour, neighboursOf } from './neighbours';
-import type { Dye } from './paint';
+import { FADED, type PetalDye } from './paint';
 import type { GardenFlower, Place } from './places';
 import {
   flowersOutside,
@@ -34,6 +34,16 @@ import {
   type ReachTie,
   type Spread,
 } from './reach';
+
+/**
+ * Flowers that only set the mood for the words beside them: they have no names,
+ * and nothing in them can be opened.
+ */
+export interface Mood {
+  /** How far a petal is open. `around` goes from 0 to 1, clockwise from the top. */
+  readonly open: (around: number, index: number) => number;
+  readonly isFaded: boolean;
+}
 
 /** What the stage shows. It works out by itself how to get there from what it showed before. */
 export interface Scene {
@@ -46,7 +56,8 @@ export interface Scene {
   /** What a change to the open file reaches, instead of its own imports. */
   readonly spread: Spread | null;
   /** `null` gives petals the colours of their flower. */
-  readonly dye: Dye | null;
+  readonly dye: PetalDye | null;
+  readonly mood: Mood | null;
 }
 
 /** A name cut shorter than this says too little to show. */
@@ -276,7 +287,7 @@ export class Stage {
   show(scene: Scene): void {
     if (this.#destroyed) return;
     const before = this.#scene;
-    this.#scene = scene;
+    this.#scene = scene.mood?.isFaded === true ? { ...scene, dye: FADED } : scene;
     if (before?.place !== scene.place) this.#go(before?.place ?? null, scene.place);
     // The flower turns under a pointer that has not moved, which is not pointing.
     if (before?.file !== scene.file) this.#pointer = null;
@@ -310,7 +321,7 @@ export class Stage {
   /** Opens whatever is under the point. */
   tap(point: Point): void {
     const scene = this.#scene;
-    if (scene === null || this.#travel !== null) return;
+    if (scene === null || scene.mood !== null || this.#travel !== null) return;
     if (scene.place.garden !== null) {
       const flower = this.#flowerAt(point);
       if (flower !== null) this.events().onOpenFlower(scene.place, flower);
@@ -446,6 +457,15 @@ export class Stage {
     const size = this.#size;
     if (size === null) return { x: 0, y: 0, radius: 1 };
     const { area, compact } = size;
+    if (this.#scene?.mood != null) {
+      // The petals keep clear of the edges, and the stem has something to stand on.
+      const radius = Math.min(area.width / 2 - 12, area.height * (compact ? 0.42 : 0.4));
+      return {
+        x: area.x + area.width / 2,
+        y: area.y + area.height * (compact ? 0.45 : 0.46),
+        radius: Math.max(40, radius),
+      };
+    }
     if (compact) {
       return {
         x: area.x + area.width / 2,
@@ -681,7 +701,8 @@ export class Stage {
 
   #drawPlace(place: Place, theme: BloomTheme, now: number): boolean {
     this.#hoveredFlower = this.#pointer === null ? null : this.#flowerAt(this.#pointer);
-    this.canvas.style.cursor = this.#hoveredFlower === null ? '' : 'pointer';
+    const isQuiet = this.#scene?.mood != null;
+    this.canvas.style.cursor = this.#hoveredFlower === null || isQuiet ? '' : 'pointer';
     const waiting = this.#drawGarden(place, theme, now, {
       scale: 1,
       x: 0,
@@ -689,7 +710,7 @@ export class Stage {
       others: 1,
       only: null,
     });
-    this.#labelGarden(place, theme, now);
+    if (!isQuiet) this.#labelGarden(place, theme, now);
     return waiting;
   }
 
@@ -1329,7 +1350,8 @@ export class Stage {
 
     const door = this.#pointer === null ? null : this.#doorAt(this.#pointer);
     const pointed = this.#pointer === null || door !== null ? null : this.#petalAt(this.#pointer);
-    this.canvas.style.cursor = pointed !== null || door !== null ? 'pointer' : '';
+    const isQuiet = scene.mood !== null;
+    this.canvas.style.cursor = !isQuiet && (pointed !== null || door !== null) ? 'pointer' : '';
     this.#tellPointed(pointed?.file ?? null);
     const marked = this.#marked;
     this.#hovered = pointed ?? (marked === null ? null : (open.flower.petalOf.get(marked) ?? null));
@@ -1342,13 +1364,13 @@ export class Stage {
           )?.neighbour ?? null));
 
     const ctx = this.#ctx;
-    if (open.place.parent !== null) {
+    if (open.place.parent !== null || isQuiet) {
       drawStem(ctx, theme, size.height, { ...open.circle, bend: 1, alpha: 1, lean: 0 });
     }
     const view = this.#viewOf(open, 1);
     this.#drawDoorLines(open, view, focus, theme, scene.file);
     this.#drawPetalsOf(open, theme, 1, open.circle, elapsed, { focus, now, light });
-    this.#labelOpen(open, scene, focus, theme, now, hot, light);
+    if (!isQuiet) this.#labelOpen(open, scene, focus, theme, now, hot, light);
   }
 
   #tellPointed(file: number | null): void {
@@ -1427,9 +1449,13 @@ export class Stage {
         : this.#scene?.spread == null && this.#scene?.picked == null
           ? null
           : this.#lightOf(open, focused === null ? null : (flower.petalOf.get(focused) ?? null));
+    const mood = this.#scene?.mood ?? null;
     for (const petal of flower.petals) {
       const level = light === null ? 'near' : light(petal);
-      let openness = OPENNESS[level];
+      let openness =
+        mood === null
+          ? OPENNESS[level]
+          : mood.open(aroundFromTop(petal.angle + open.turn), petal.index);
       let shown = level === 'dim' ? (this.#scene?.picked == null ? 0.3 : ghostOf(theme)) : 1;
       if (petal === this.#hovered) {
         openness = Math.max(openness, 0.7) * 1.12;
@@ -1445,7 +1471,7 @@ export class Stage {
     }
 
     const view = this.#viewOf(open, alpha, circle);
-    if (open.place.parent !== null) {
+    if (open.place.parent !== null || this.#scene?.mood != null) {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = theme.paper;
       ctx.beginPath();
@@ -1829,9 +1855,12 @@ function archOf(from: Point, to: Point): Curve {
   return [from.x, from.y, a.x, a.y, b.x, b.y, to.x, to.y];
 }
 
+/** Which part of a full turn from the top an angle is at. */
+const aroundFromTop = (angle: number): number => (wrapAngle(angle - Math.PI / 2) + Math.PI) / TAU;
+
 /** A few petals are wide enough already. */
 const lensOf = (flower: Flower): number => FULL_LENS * Math.min(1, flower.petals.length / 90);
 
 /** A garden flower and the same flower opened start out turned the same way. */
-const pictureTurn = (place: Pick<Place, 'species'>): number =>
+export const pictureTurn = (place: Pick<Place, 'species'>): number =>
   place.species < 0 ? -0.4 : -0.4 + place.species * 0.7;

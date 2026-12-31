@@ -1,20 +1,9 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Card } from '@/app/screen';
 import { Button } from '@/components/ui/button';
-import { listRepositories } from '@/modules/api';
-import { RECENT_PAGE_SIZE, type RecentRow, toRecentRows } from './format';
-
-/** The current time, refreshed once a minute, for relative "time ago" labels. */
-function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
+import type { RecentRow } from './format';
+import { useRecent } from './use-recent';
 
 /**
  * The entry screen's recent list: the first page of public repositories with a
@@ -23,27 +12,7 @@ function useMinuteClock(): number {
  * analysis, so selecting one opens the saved result and never starts work.
  */
 export function RecentList(): ReactNode {
-  const query = useInfiniteQuery({
-    queryKey: ['recent-repositories'],
-    queryFn: ({ pageParam, signal }) =>
-      listRepositories({
-        limit: RECENT_PAGE_SIZE,
-        signal,
-        ...(pageParam === undefined ? {} : { cursor: pageParam }),
-      }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.meta.nextCursor ?? undefined,
-    // A failed read is recoverable by hand, so the error state is immediate and
-    // "Try again" is the only retry: no silent second request.
-    retry: false,
-    staleTime: 30_000,
-  });
-
-  const pages = query.data?.pages;
-  // "5 min ago" keeps moving while the page stays open.
-  const now = useMinuteClock();
-  const rows = useMemo(() => (pages === undefined ? [] : toRecentRows(pages, now)), [pages, now]);
-
+  const { rows, state, problem, isBusy, more, retry } = useRecent();
   return (
     <section aria-labelledby="recent-heading" className="mt-7 text-left">
       <Card padded={false}>
@@ -53,19 +22,14 @@ export function RecentList(): ReactNode {
         >
           Recently analyzed
         </h2>
-        {query.isPending ? (
+        {state === 'loading' ? (
           <RecentPlaceholder />
-        ) : query.isError && pages === undefined ? (
+        ) : state === 'failed' ? (
           <div className="pb-3">
             <p role="alert" className="px-1 pb-1 text-[var(--card-ink)]">
               Recent analyses could not be loaded.
             </p>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void query.refetch()}
-              disabled={query.isFetching}
-            >
+            <Button type="button" variant="outline" onClick={retry} disabled={isBusy}>
               Try again
             </Button>
           </div>
@@ -80,28 +44,15 @@ export function RecentList(): ReactNode {
                 <RecentRowLink key={row.analysisId} row={row} />
               ))}
             </ul>
-            {query.hasNextPage || query.isError ? (
+            {more !== null ? (
               <div className="border-[var(--card-line)] border-t px-1 py-2">
-                {query.isError ? (
+                {problem !== null ? (
                   <p role="alert" className="pb-1 text-[var(--card-ink)]">
-                    {query.isFetchNextPageError ? 'Could not load more.' : 'Could not refresh.'}
+                    {problem}
                   </p>
                 ) : null}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() =>
-                    void (query.isError && !query.isFetchNextPageError
-                      ? query.refetch()
-                      : query.fetchNextPage())
-                  }
-                  disabled={query.isFetchingNextPage || query.isFetching}
-                >
-                  {query.isFetchingNextPage
-                    ? 'Loading more…'
-                    : query.isError && !query.isFetchNextPageError
-                      ? 'Try again'
-                      : 'Show more'}
+                <Button type="button" variant="ghost" onClick={more.run} disabled={isBusy}>
+                  {more.label}
                 </Button>
               </div>
             ) : null}

@@ -2,8 +2,9 @@
  * Public entry point of Bloom: a `Repository` as a flower, a file as a petal
  * (Spec #87, ADR 0013). Everything here is pure and runs without a browser.
  *
- * Two sibling entry points keep the bundles apart: `setting.ts` is all that
- * today's site loads, and `bloom-canvas.tsx` draws.
+ * Sibling entry points keep the bundles apart: `setting.ts` is all that today's
+ * site loads, `bloom-canvas.tsx` and `flower-portrait.tsx` draw, and
+ * `examples.ts` has the gardens of the home page.
  */
 export { type Area, arrangeGarden, type Spot } from './lib/arrange';
 export {
@@ -34,6 +35,7 @@ export {
   type Planting,
   type Tie,
 } from './lib/places';
+export { growPlainFlower } from './lib/plain';
 export {
   flowersOutside,
   type GardenReach,

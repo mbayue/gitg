@@ -5,3 +5,4 @@
  */
 export { formatRelativeTime, RECENT_PAGE_SIZE, type RecentRow, toRecentRows } from './lib/format';
 export { RecentList } from './lib/recent-list';
+export { type Recent, useRecent } from './lib/use-recent';

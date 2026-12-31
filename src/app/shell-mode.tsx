@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { isBloomOn } from '@/modules/bloom/setting';
 
 /** The entry and analysis states use the site shell. Completed analyses use the workbench. */
 export type ShellMode = 'sky' | 'workbench';
@@ -18,7 +19,7 @@ interface ShellModeContextValue {
 const ShellModeContext = createContext<ShellModeContextValue | null>(null);
 
 export function ShellModeProvider({ children }: { readonly children: ReactNode }): ReactNode {
-  const [mode, setMode] = useState<ShellMode>('sky');
+  const [mode, setMode] = useState<ShellMode>(isBloomOn() ? 'workbench' : 'sky');
   const value = useMemo(() => ({ mode, setMode }), [mode]);
   return <ShellModeContext.Provider value={value}>{children}</ShellModeContext.Provider>;
 }

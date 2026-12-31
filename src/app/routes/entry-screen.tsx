@@ -1,33 +1,10 @@
-import { DEFAULT_SEO_TITLE } from '@shared/seo';
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  type FormEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import type { ReactNode } from 'react';
 import { Card, Screen } from '@/app/screen';
-import { useDocumentSeo } from '@/app/use-document-seo';
 import { Button } from '@/components/ui/button';
-import {
-  type StartFailure,
-  type StartRequest,
-  startFailure,
-  useStartAnalysis,
-} from '@/modules/analysis';
-import { useCredentialStore } from '@/modules/credential';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
-import {
-  createSubmitOnce,
-  parseRepositoryInput,
-  prefillRepository,
-  toStartRequest,
-} from '@/modules/repository-input';
 import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
 import { RecentSlot } from './recent-slot';
+import { useEntryForm } from './use-entry-form';
 
 /**
  * The entry screen: the working tool itself, not a landing page. One repository
@@ -41,140 +18,10 @@ import { RecentSlot } from './recent-slot';
 
 const EXAMPLES = ['honojs/hono', 'colinhacks/zod', 'elysiajs/elysia'] as const;
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
-}
-
-/** The entry-line sentence for a start failure, with a live rate-limit countdown. */
-function failureMessageFor(failure: StartFailure, retryRemaining: number): string {
-  switch (failure.kind) {
-    case 'private-access':
-    case 'queue-full':
-    case 'other':
-      return failure.message;
-    case 'rate-limit': {
-      if (retryRemaining === 0) return 'The wait is over. Try again.';
-      const wait = `in ${retryRemaining} ${retryRemaining === 1 ? 'second' : 'seconds'}`;
-      return failure.source === 'quota'
-        ? `Too many analyses from this network right now. Try again ${wait}.`
-        : `GitHub is rate limiting requests. Try again ${wait}.`;
-    }
-  }
-}
-
 export function EntryScreen(): ReactNode {
-  useDocumentSeo({
-    title: DEFAULT_SEO_TITLE,
-    robots: 'index, follow',
-    canonicalPath: '/',
-  });
-  const search = useSearch({ from: '/' });
-  const navigate = useNavigate();
-  // Search parameters only seed the fields; they never start anything.
-  const [value, setValue] = useState(() => prefillRepository(search)?.repository ?? '');
-  const [revision, setRevision] = useState(() => prefillRepository(search)?.ref ?? '');
-  const [failure, setFailure] = useState<StartFailure | null>(null);
-  const [retryUntil, setRetryUntil] = useState<number | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const [pending, setPending] = useState(false);
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  const repositoryRef = useRef<HTMLInputElement>(null);
-  const tokenRef = useRef<HTMLInputElement>(null);
-  const hasToken = useCredentialStore((state) => state.hasToken);
-  const setToken = useCredentialStore((state) => state.setToken);
-  const startAnalysis = useStartAnalysis();
+  const form = useEntryForm();
   // The entry screen rests the sun or moon at the design reference's middle height.
   useSkyLift(DEFAULT_SKY_LIFT);
-  const parsed = parseRepositoryInput(value);
-  const error = parsed.kind === 'invalid' ? parsed.message : null;
-  const retryRemaining =
-    retryUntil === null ? 0 : Math.max(0, Math.ceil((retryUntil - nowMs) / 1000));
-  const failureMessage = failure === null ? null : failureMessageFor(failure, retryRemaining);
-  // The guard is created once, so it survives re-renders, and always calls the
-  // current start action through a ref rather than capturing the first one.
-  const startRef = useRef(startAnalysis);
-  useEffect(() => {
-    startRef.current = startAnalysis;
-  }, [startAnalysis]);
-  const submitOnce = useMemo(
-    () => createSubmitOnce((request: StartRequest) => startRef.current(request)),
-    [],
-  );
-  const canSubmit = parsed.kind === 'valid' && !pending && retryRemaining === 0;
-
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (isTypingTarget(event.target)) return;
-      event.preventDefault();
-      repositoryRef.current?.focus();
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  // A rate limit counts down visibly until the server's Retry-After elapses.
-  useEffect(() => {
-    if (retryUntil === null) return;
-    const timer = setInterval(() => {
-      const now = Date.now();
-      setNowMs(now);
-      if (now >= retryUntil) clearInterval(timer);
-    }, 500);
-    return () => clearInterval(timer);
-  }, [retryUntil]);
-
-  // A missing or private repository opens the disclosure and puts the cursor
-  // in the token field, so the next step is obvious without a wall of text.
-  useEffect(() => {
-    if (failure?.kind !== 'private-access') return;
-    setOptionsOpen(true);
-    const timer = setTimeout(() => tokenRef.current?.focus(), 50);
-    return () => clearTimeout(timer);
-  }, [failure]);
-
-  const fillExample = useCallback((example: string) => {
-    setValue(example);
-    // A branch from an earlier link belongs to that repository, not the example.
-    setRevision('');
-    // A rate limit is per network, not per repository: keep its countdown.
-    setFailure((current) => (current?.kind === 'rate-limit' ? current : null));
-    setRetryUntil((until) => (until !== null && until > Date.now() ? until : null));
-    repositoryRef.current?.focus();
-  }, []);
-
-  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (parsed.kind !== 'valid' || pending || retryRemaining > 0) return;
-
-    setFailure(null);
-    setRetryUntil(null);
-    const input = toStartRequest(parsed, revision);
-    const request = submitOnce(input);
-    if (request === null) return;
-
-    setPending(true);
-    try {
-      const outcome = await request;
-      await navigate({
-        to: '/analyses/$analysisId',
-        params: { analysisId: outcome.analysisId },
-        state: { afterAnalysis: input.ref ? 'commit' : 'latest' },
-      });
-    } catch (cause) {
-      const problem = startFailure(cause);
-      setFailure(problem);
-      if (problem.kind === 'rate-limit') {
-        const now = Date.now();
-        setNowMs(now);
-        setRetryUntil(now + problem.retryAfterSeconds * 1000);
-      }
-    } finally {
-      setPending(false);
-    }
-  }
 
   return (
     <Screen heading="Analyze a repository" align="top">
@@ -189,7 +36,7 @@ export function EntryScreen(): ReactNode {
         </div>
 
         <MotionReveal>
-          <form onSubmit={onSubmit} noValidate>
+          <form onSubmit={form.onSubmit} noValidate>
             <Card padded={false}>
               <div className="flex flex-wrap items-center gap-2">
                 <label className="sr-only" htmlFor="repository">
@@ -198,39 +45,39 @@ export function EntryScreen(): ReactNode {
                 <input
                   id="repository"
                   name="repository"
-                  ref={repositoryRef}
-                  value={value}
-                  onChange={(event) => setValue(event.target.value)}
+                  ref={form.repositoryRef}
+                  value={form.value}
+                  onChange={(event) => form.setValue(event.target.value)}
                   placeholder="owner/repo or github.com/owner/repo…"
                   autoComplete="off"
                   autoCapitalize="off"
                   spellCheck={false}
-                  aria-invalid={error !== null}
+                  aria-invalid={form.isInvalid}
                   aria-describedby="repository-error"
                   className="h-[52px] min-w-0 flex-1 rounded-[var(--radius-sm)] bg-transparent px-3.5 text-[1.0625rem] text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
                 />
                 <Button
                   type="submit"
                   size="lg"
-                  disabled={!canSubmit}
+                  disabled={!form.canSubmit}
                   className="h-12 w-full flex-none px-5 font-semibold transition-[background-color,opacity,transform] duration-[140ms] ease-[var(--ease)] disabled:bg-[var(--disabled)] disabled:text-[var(--card-muted)] disabled:opacity-100 sm:w-auto"
                 >
-                  {pending ? 'Checking…' : 'Analyze'}
+                  {form.pending ? 'Checking…' : 'Analyze'}
                 </Button>
               </div>
 
               <p
                 id="repository-error"
-                role={failure?.kind === 'rate-limit' ? 'status' : 'alert'}
-                aria-live={failure?.kind === 'rate-limit' ? 'polite' : undefined}
+                role={form.isRateLimited ? 'status' : 'alert'}
+                aria-live={form.isRateLimited ? 'polite' : undefined}
                 className="min-h-6 px-3.5 pt-1 text-left text-[var(--danger)] text-sm"
               >
-                {error ?? failureMessage}
+                {form.message}
               </p>
 
               <details
-                open={optionsOpen}
-                onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
+                open={form.optionsOpen}
+                onToggle={(event) => form.setOptionsOpen(event.currentTarget.open)}
                 className="group"
               >
                 <summary className="flex min-h-11 cursor-pointer list-none items-center px-3.5 text-[var(--card-muted)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:text-[var(--card-ink)]">
@@ -243,9 +90,9 @@ export function EntryScreen(): ReactNode {
                   <input
                     id="revision"
                     name="revision"
-                    value={revision}
-                    onChange={(event) => setRevision(event.target.value)}
-                    disabled={pending}
+                    value={form.revision}
+                    onChange={(event) => form.setRevision(event.target.value)}
+                    disabled={form.pending}
                     placeholder="Branch, tag or commit (optional)…"
                     autoComplete="off"
                     spellCheck={false}
@@ -257,21 +104,21 @@ export function EntryScreen(): ReactNode {
                   <input
                     id="token"
                     name="token"
-                    ref={tokenRef}
+                    ref={form.tokenRef}
                     type="password"
-                    onChange={(event) => setToken(event.target.value)}
-                    disabled={pending}
+                    onChange={(event) => form.setToken(event.target.value)}
+                    disabled={form.pending}
                     placeholder="GitHub token, private repos only…"
                     autoComplete="off"
                     spellCheck={false}
-                    aria-invalid={failure?.kind === 'private-access' && !hasToken}
+                    aria-invalid={form.needsToken}
                     aria-describedby="token-note"
                     className="h-11 rounded-[var(--radius-sm)] bg-[var(--field)] px-3.5 text-body text-[var(--card-ink)] placeholder:text-[var(--card-muted)]"
                   />
                 </div>
                 <p id="token-note" className="px-3.5 pb-2.5 text-[var(--card-muted)] text-sm">
                   The token stays in this tab's memory and is sent only as a request header.
-                  Refreshing clears it.{hasToken ? ' A token is set.' : ''}
+                  Refreshing clears it.{form.hasToken ? ' A token is set.' : ''}
                 </p>
               </details>
             </Card>
@@ -288,7 +135,7 @@ export function EntryScreen(): ReactNode {
                 key={example}
                 type="button"
                 translate="no"
-                onClick={() => fillExample(example)}
+                onClick={() => form.fillExample(example)}
                 className="min-h-11 sm:h-10 sm:min-h-0 rounded-full border border-[var(--pill-line)] bg-[var(--pill)] px-4 text-[var(--fg)] text-sm transition-colors duration-[140ms] ease-[var(--ease)] hover:bg-[var(--pill-hover)]"
               >
                 {example}

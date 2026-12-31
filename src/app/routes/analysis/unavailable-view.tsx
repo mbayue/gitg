@@ -1,13 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Card, Screen } from '@/app/screen';
-import { useDocumentSeo } from '@/app/use-document-seo';
 import { Button } from '@/components/ui/button';
-import { ApiError, problemKind } from '@/modules/api';
-import { useCredentialStore } from '@/modules/credential';
 import { MotionEntrance, MotionReveal } from '@/modules/motion';
 import { DEFAULT_SKY_LIFT, useSkyLift } from '@/modules/sky';
+import { useUnavailable } from './use-unavailable';
 
 /**
  * The neutral stop for an unknown, expired or inaccessible analysis. The same
@@ -24,48 +21,17 @@ export function UnavailableView({
   readonly error: unknown;
   readonly repository?: boolean;
 }): ReactNode {
-  const queryClient = useQueryClient();
-  const setToken = useCredentialStore((state) => state.setToken);
-  useDocumentSeo({
-    title: 'Unavailable — gitg',
-    robots: 'noindex, nofollow',
-    canonicalPath: '/',
-  });
+  const { heading, unavailable, ambiguous, message, retrying, tryAgain, applyToken } =
+    useUnavailable(error, repository);
   useSkyLift(DEFAULT_SKY_LIFT);
   const [value, setValue] = useState('');
-  const ambiguous =
-    repository &&
-    error instanceof ApiError &&
-    problemKind(error.code, error.status) === 'commit-prefix-ambiguous';
-  const unavailable =
-    error instanceof ApiError &&
-    (error.status === 404 || (repository && [401, 403].includes(error.status)));
-  const heading = unavailable
-    ? repository
-      ? 'Repository unavailable'
-      : 'Analysis unavailable'
-    : repository
-      ? 'Could not load this repository'
-      : 'Could not load this analysis';
 
-  async function applyToken(event: FormEvent<HTMLFormElement>): Promise<void> {
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const token = value.trim();
     if (token.length === 0) return;
     setValue('');
-    setToken(token);
-    await queryClient.invalidateQueries({ queryKey: [repository ? 'repository' : 'analysis'] });
-  }
-
-  const [retrying, setRetrying] = useState(false);
-
-  async function tryAgain(): Promise<void> {
-    setRetrying(true);
-    try {
-      await queryClient.invalidateQueries({ queryKey: [repository ? 'repository' : 'analysis'] });
-    } finally {
-      setRetrying(false);
-    }
+    await applyToken(token);
   }
 
   return (
@@ -78,12 +44,10 @@ export function UnavailableView({
               {repository && unavailable
                 ? 'Check the owner and repository name, or enter a GitHub token with access to this repository.'
                 : ambiguous
-                  ? error.message
+                  ? message
                   : unavailable
                     ? 'It may have expired, or it belongs to a private repository. Private results disappear one hour after they finish, and a refresh clears your token. Enter the repository again to start a new analysis.'
-                    : error instanceof ApiError
-                      ? error.message
-                      : 'Try again in a moment.'}
+                    : (message ?? 'Try again in a moment.')}
             </p>
 
             {unavailable ? (
@@ -94,7 +58,7 @@ export function UnavailableView({
                     ? 'Use the same token to reopen a private result. Refreshing clears the token from this tab.'
                     : "Enter the GitHub token this result was analyzed with. It stays in this tab's memory and a refresh clears it, so you will be asked again."}
                 </p>
-                <form onSubmit={(event) => void applyToken(event)} className="flex flex-wrap gap-2">
+                <form onSubmit={(event) => void onSubmit(event)} className="flex flex-wrap gap-2">
                   <label className="sr-only" htmlFor="unavailable-token">
                     GitHub token
                   </label>

@@ -1,5 +1,5 @@
 import { type Flower, type Petal, TAU } from './flower';
-import type { Dye } from './paint';
+import type { PetalDye } from './paint';
 import { colorIndex, petalColors, swatch } from './palette';
 
 /** The `--bloom-*` tokens the canvas draws with. */
@@ -68,7 +68,7 @@ function getShapes(): Shapes {
 }
 
 /** Which colour a petal has: of its file, or of its place in the flower. */
-const indexOf = (flower: Flower, petal: Petal, dye: Dye | null): number =>
+const indexOf = (flower: Flower, petal: Petal, dye: PetalDye | null): number =>
   dye === null ? colorIndex(flower.species, petal.group) : dye.indexOf(petal.file);
 
 export function petalFills(
@@ -103,7 +103,7 @@ export function drawPetals(
   flower: Flower,
   view: FlowerView,
   fills: readonly CanvasGradient[],
-  dye: Dye | null,
+  dye: PetalDye | null,
   ratio: number,
 ): void {
   const { petals: outlines, rib } = getShapes();
@@ -190,7 +190,7 @@ export function drawImports(
   flower: Flower,
   view: FlowerView,
   theme: BloomTheme,
-  dye: Dye | null,
+  dye: PetalDye | null,
   alpha: number,
 ): void {
   if (alpha <= 0) return;
@@ -251,7 +251,7 @@ export function drawSeeds(
   flower: Flower,
   view: SeedView,
   theme: BloomTheme,
-  dye: Dye | null,
+  dye: PetalDye | null,
   alpha: number,
   /** Draws just these seeds, larger, over the ones that step back. */
   isPicked?: (file: number) => boolean,
