@@ -1,7 +1,7 @@
 import { type StateField, useIsStreaming, useStateField } from '@openuidev/react-lang';
 import { type ReactNode, useEffect, useId } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import type { ParsedGraph } from '@/modules/graph';
+import { formatFileClassLabel, type ParsedGraph } from '@/modules/graph';
 import { useAnswerFacts } from './facts';
 import { selectFileKindBreakdown } from './graph-facts';
 import { formatDependencyKind } from './parts';
@@ -121,7 +121,9 @@ export function FilterView({
                   : 'border-[var(--wb-line-strong)] bg-[var(--wb-surface)] text-[var(--wb-ink)] hover:bg-[var(--wb-panel)]'
               }`}
             >
-              {choice.label}
+              {by === 'file-class' && facts?.garden !== undefined
+                ? formatFileClassLabel(choice.label)
+                : choice.label}
             </button>
           );
         })}

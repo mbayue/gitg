@@ -12,7 +12,7 @@ import {
 import type { AnalysisView } from '@/api/contracts';
 import {
   AnswerFactsProvider,
-  type AnswerSurface,
+  type AnswerGarden,
   answerLibrary,
   answerProgram,
   checkAnswer,
@@ -99,7 +99,7 @@ function rateLimitedMessage(retryAfterSeconds: number | null): string {
 }
 
 /** The rail-level notice for a failed Ask call, or `null` to show it on the entry. */
-function globalNotice(error: ApiError, surface: AnswerSurface): string | null {
+function globalNotice(error: ApiError, surface: 'graph' | 'garden'): string | null {
   const kind = problemKind(error.code, error.status);
   if (kind === 'rate-limit') return rateLimitedMessage(error.retryAfterSeconds);
   if (kind === 'ask-unavailable') {
@@ -116,7 +116,7 @@ export function AskRail({
   onSelectNode,
   onOpenBlastView,
   onActivity,
-  surface = 'graph',
+  garden,
 }: {
   readonly view: AnalysisView;
   readonly graph?: ParsedGraph | null;
@@ -130,10 +130,11 @@ export function AskRail({
    */
   readonly onOpenBlastView?: (nodeId: string) => void;
   readonly onActivity?: () => void;
-  /** The picture beside the rail; it only changes a few words. */
-  readonly surface?: AnswerSurface;
+  /** Given when the rail stands beside flowers instead of the graph. */
+  readonly garden?: AnswerGarden;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
+  const surface = garden === undefined ? 'graph' : 'garden';
   const [entries, setEntries] = useState<readonly RailAnswer[]>([]);
   const [question, setQuestion] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -569,7 +570,7 @@ export function AskRail({
                   askTemplate={askTemplate}
                   askTableRow={askTableRow}
                   asked={askedQuestions}
-                  surface={surface}
+                  {...(garden ? { garden: { ...garden, isTitled: entry.source === 'gitg' } } : {})}
                   {...(onFocusGraph ? { focusGraph: onFocusGraph } : {})}
                   selectGraphNode={onSelectNode}
                   {...(onOpenBlastView ? { openBlastView: onOpenBlastView } : {})}

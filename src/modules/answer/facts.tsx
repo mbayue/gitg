@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useContext } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import type { ParsedGraph } from '@/modules/graph';
 import type { GraphFocusRequest } from './extensions';
+import type { AnswerGarden } from './garden';
 import type { QuestionRequest } from './question-template';
 
 /**
@@ -63,12 +64,9 @@ export interface AnswerFacts {
    * offers one of these again.
    */
   readonly asked?: ReadonlySet<string>;
-  /** The picture an `Answer` stands beside, for the words of a `Stage direction`. */
-  readonly surface?: AnswerSurface;
+  /** Given when an `Answer` stands beside flowers instead of the graph. */
+  readonly garden?: AnswerGarden;
 }
-
-/** Today's graph, or the flowers of Bloom (ADR 0013). */
-export type AnswerSurface = 'graph' | 'garden';
 
 const AnswerFactsContext = createContext<AnswerFacts | null>(null);
 
@@ -82,7 +80,7 @@ export function AnswerFactsProvider({
   selectGraphNode,
   openBlastView,
   asked,
-  surface,
+  garden,
   children,
 }: {
   readonly view: AnalysisView;
@@ -94,7 +92,7 @@ export function AnswerFactsProvider({
   readonly selectGraphNode?: (nodeId: string) => void;
   readonly openBlastView?: (nodeId: string) => void;
   readonly asked?: ReadonlySet<string>;
-  readonly surface?: AnswerSurface;
+  readonly garden?: AnswerGarden;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -109,7 +107,7 @@ export function AnswerFactsProvider({
         ...(selectGraphNode ? { selectGraphNode } : {}),
         ...(openBlastView ? { openBlastView } : {}),
         ...(asked !== undefined ? { asked } : {}),
-        ...(surface !== undefined ? { surface } : {}),
+        ...(garden !== undefined ? { garden } : {}),
       }}
     >
       {children}

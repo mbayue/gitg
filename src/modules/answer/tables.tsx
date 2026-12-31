@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo } from 'react';
 import type { AnalysisDependency, AnalysisPackage } from '@/api/contracts';
-import { type AnswerFacts, limitRows, truncationNotice } from './facts';
+import { type AnswerFacts, limitRows, truncationNotice, useAnswerFacts } from './facts';
+import { plural } from './garden';
 import { packageLabel } from './package-label';
 import { EmptyState, formatDependencyKind } from './parts';
 
@@ -187,7 +188,9 @@ export function CountNote({
   readonly noun: string;
   readonly singular: string;
 }): ReactNode {
-  if (total === 0) return null;
+  const garden = useAnswerFacts()?.garden;
+  // In the garden the button under a list says how many more there are.
+  if (total === 0 || (garden !== undefined && shown < total)) return null;
   const label = total === 1 ? singular : noun;
   if (shown < total) {
     return (
@@ -303,6 +306,15 @@ export function PackageTableBody({
     [facts.view.packages, ecosystem, nameContains],
   );
   const window = limitRows(rows, limit);
+  const askPackage = (pkg: AnalysisPackage): void => {
+    const label = packageLabel(pkg);
+    facts.focusGraph?.({ direction: { kind: 'package', name: label } });
+    if (facts.askTableRow !== undefined) {
+      facts.askTableRow({ kind: 'package-dependencies', packageName: label });
+      return;
+    }
+    facts.ask(packageNameQuestion(label));
+  };
 
   return (
     <section aria-label="Packages" className="flex flex-col gap-2">
@@ -315,6 +327,17 @@ export function PackageTableBody({
       />
       {window.total === 0 ? (
         <EmptyState>No packages match this filter.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: rows,
+          first: window.rows.length,
+          rowOf: (pkg) => ({
+            key: `${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`,
+            name: packageLabel(pkg),
+            under: `${pkg.manifestPath} · ${pkg.ecosystem}`,
+            onUse: () => askPackage(pkg),
+          }),
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -333,14 +356,7 @@ export function PackageTableBody({
                   <AskRow
                     key={`${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`}
                     question={question}
-                    onAsk={() => {
-                      facts.focusGraph?.({ direction: { kind: 'package', name: label } });
-                      if (facts.askTableRow !== undefined) {
-                        facts.askTableRow({ kind: 'package-dependencies', packageName: label });
-                        return;
-                      }
-                      facts.ask(question);
-                    }}
+                    onAsk={() => askPackage(pkg)}
                   >
                     <Cell strong>
                       <span translate="no">{label}</span>
@@ -367,6 +383,15 @@ export function PackageTableBody({
     </section>
   );
 }
+
+const rowKey = (dependency: AnalysisDependency): string =>
+  [
+    dependency.ecosystem,
+    dependency.packageRootPath,
+    dependency.manifestPath,
+    dependency.name,
+    dependency.kind,
+  ].join('\u0000');
 
 export interface DependencyTableProps extends DependencyFilter {
   readonly limit?: number | undefined;
@@ -399,6 +424,24 @@ export function DependencyTableBody({
   // row taps inspect that package instead of looping on the same dependency.
   const owners = new Set(window.rows.map((row) => owningPackageLabel(row, facts.view.packages)));
   const showOwner = !filteredByName && (packageName ?? '') === '' && owners.size > 1;
+  const questionOf = (dependency: AnalysisDependency): string =>
+    filteredByName
+      ? packageNameQuestion(owningPackageLabel(dependency, facts.view.packages))
+      : dependencyQuestion(dependency.name);
+  const askRow = (dependency: AnalysisDependency): void => {
+    if (facts.askTableRow === undefined) {
+      facts.ask(questionOf(dependency));
+      return;
+    }
+    facts.askTableRow(
+      filteredByName
+        ? {
+            kind: 'package-dependencies',
+            packageName: owningPackageLabel(dependency, facts.view.packages),
+          }
+        : { kind: 'dependency-dependents', dependencyName: dependency.name },
+    );
+  };
 
   return (
     <section aria-label="Dependencies" className="flex flex-col gap-2">
@@ -411,6 +454,22 @@ export function DependencyTableBody({
       />
       {window.total === 0 ? (
         <EmptyState>No dependencies match this filter.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: rows,
+          first: window.rows.length,
+          rowOf: (dependency) => {
+            const owner = owningPackageLabel(dependency, facts.view.packages);
+            const by = filteredByName ? dependency.manifestPath : showOwner ? owner : '';
+            return {
+              key: rowKey(dependency),
+              name: filteredByName ? owner : dependency.name,
+              under: by === '' ? dependency.ecosystem : `${by} · ${dependency.ecosystem}`,
+              value: formatDependencyKind(dependency.kind),
+              onUse: () => askRow(dependency),
+            };
+          },
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -426,25 +485,12 @@ export function DependencyTableBody({
             <tbody>
               {window.rows.map((dependency) => {
                 const owner = owningPackageLabel(dependency, facts.view.packages);
-                const question = filteredByName
-                  ? packageNameQuestion(owner)
-                  : dependencyQuestion(dependency.name);
-                const onAsk = (): void => {
-                  if (facts.askTableRow !== undefined) {
-                    facts.askTableRow(
-                      filteredByName
-                        ? { kind: 'package-dependencies', packageName: owner }
-                        : { kind: 'dependency-dependents', dependencyName: dependency.name },
-                    );
-                    return;
-                  }
-                  facts.ask(question);
-                };
+                const question = questionOf(dependency);
                 return (
                   <AskRow
-                    key={`${dependency.ecosystem}\u0000${dependency.packageRootPath}\u0000${dependency.manifestPath}\u0000${dependency.name}\u0000${dependency.kind}`}
+                    key={rowKey(dependency)}
                     question={question}
-                    onAsk={onAsk}
+                    onAsk={() => askRow(dependency)}
                   >
                     <Cell strong>
                       <span translate="no">{filteredByName ? owner : dependency.name}</span>
@@ -497,6 +543,10 @@ export function TopDependenciesBody({
     [facts.view.dependencies],
   );
   const window = limitRows(rows, limit);
+  const askDependents = (name: string): void => {
+    if (facts.askTableRow === undefined) facts.ask(dependencyQuestion(name));
+    else facts.askTableRow({ kind: 'dependency-dependents', dependencyName: name });
+  };
 
   return (
     <section aria-label="Dependencies shared by the most packages" className="flex flex-col gap-2">
@@ -509,6 +559,18 @@ export function TopDependenciesBody({
       />
       {window.total === 0 ? (
         <EmptyState>No dependencies were recorded in this analysis.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: rows,
+          first: window.rows.length,
+          rowOf: (row) => ({
+            key: `${row.ecosystem}\u0000${normalizeDependencyName(row.ecosystem, row.name)}`,
+            name: row.name,
+            under: row.ecosystem,
+            value: plural(row.packages, 'package'),
+            onUse: () => askDependents(row.name),
+          }),
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -526,14 +588,7 @@ export function TopDependenciesBody({
                   <AskRow
                     key={`${row.ecosystem}\u0000${normalizeDependencyName(row.ecosystem, row.name)}`}
                     question={question}
-                    onAsk={() =>
-                      facts.askTableRow !== undefined
-                        ? facts.askTableRow({
-                            kind: 'dependency-dependents',
-                            dependencyName: row.name,
-                          })
-                        : facts.ask(question)
-                    }
+                    onAsk={() => askDependents(row.name)}
                   >
                     <Cell strong>
                       <span translate="no">{row.name}</span>

@@ -137,7 +137,8 @@ const MAX_TIES = 46;
 /** Radians a garden flower turns at the end of its sway. */
 const SWAY_TURN = 0.045;
 /** How strongly anything shows that a search or a change does not touch. */
-const GHOST = 0.28;
+const GHOST = { dark: 0.28, light: 0.15 };
+const ghostOf = (theme: BloomTheme): number => (theme.dark ? GHOST.dark : GHOST.light);
 
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -655,7 +656,8 @@ export class Stage {
         radius: spot.radius * camera.scale * (0.12 + 0.88 * grown) * (1 + 0.05 * lift),
         sway,
         grown,
-        alpha: shown * Math.min(1, grown * 2) * (lit === null || lit.has(index) ? 1 : GHOST),
+        alpha:
+          shown * Math.min(1, grown * 2) * (lit === null || lit.has(index) ? 1 : ghostOf(theme)),
       };
     });
     this.#standing.forEach((standing, index) => {
@@ -1115,7 +1117,7 @@ export class Stage {
       lens: 0,
       lensAngle: 0,
       openness: () => 1,
-      alpha: (petal) => (tint === null || tint.isBright(petal.file) ? 1 : GHOST),
+      alpha: (petal) => (tint === null || tint.isBright(petal.file) ? 1 : ghostOf(theme)),
     };
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (drawn.petals.length > 0) {
@@ -1125,7 +1127,7 @@ export class Stage {
       ctx.fill();
       drawImports(ctx, drawn, view, theme, tint === null ? 0.34 : 0.1);
     }
-    drawSeeds(ctx, drawn, view, theme, tint === null ? 1 : GHOST);
+    drawSeeds(ctx, drawn, view, theme, tint === null ? 1 : ghostOf(theme));
     if (tint !== null) drawSeeds(ctx, drawn, view, theme, 1, tint.isBright);
     drawPetals(ctx, drawn, view, petalFills(ctx), ratio);
     cache.set(flower, { canvas, key });
@@ -1344,7 +1346,7 @@ export class Stage {
     for (const petal of flower.petals) {
       const level = light === null ? 'near' : light(petal);
       let openness = level === 'focus' ? 1.12 : level === 'near' ? 1 : 0.42;
-      let shown = level === 'dim' ? 0.3 : 1;
+      let shown = level === 'dim' ? (this.#scene?.picked == null ? 0.3 : ghostOf(theme)) : 1;
       if (petal === this.#hovered) {
         openness = Math.max(openness, 0.7) * 1.12;
         shown = 1;

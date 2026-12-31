@@ -658,18 +658,18 @@
   .bloom-row[data-still]:hover {
     background: none;
   }
-  .sum-community {
+  .bloom-row:has(.bloom-row-track) {
     flex-wrap: wrap;
-    gap: 2px 10px;
+    row-gap: 2px;
   }
-  .sum-track {
+  .bloom-row-track {
     flex: 0 0 100%;
   }
-  .sum-bar {
+  .bloom-row-track > span {
     display: block;
     height: 8px;
     border-radius: 10px 2px;
-    background: var(--bloom-stem);
+    background: var(--petal, var(--bloom-stem));
   }
   .sum-chain {
     display: flex;
@@ -823,5 +823,23 @@
     .code-line-input {
       width: 46px;
     }
+  }
+}
+
+/* What an answer brings its own utilities for, so these have to win from them. */
+@layer utilities {
+  .bloom-ask article > h3 {
+    font:
+      400 22px / 1.25 Caprasimo,
+      Georgia,
+      serif;
+  }
+  .bloom-ask :is(button, input).border {
+    border-width: 2px;
+    font-weight: 600;
+  }
+  .bloom-ask button[aria-pressed="true"] {
+    background: var(--bloom-ink);
+    color: var(--bloom-bg);
   }
 }

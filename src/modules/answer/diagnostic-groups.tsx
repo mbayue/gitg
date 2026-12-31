@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { AnalysisDiagnostic } from '@/api/contracts';
 import { limitRows, useAnswerFacts } from './facts';
+import { plural } from './garden';
 import { EmptyState, formatDiagnosticTitle, MissingAnalysis, TruncationNote } from './parts';
 
 /**
@@ -86,6 +87,48 @@ export function DiagnosticGroupsView({
   const window = limitRows(groups, limit ?? undefined);
   const total = groups.reduce((sum, group) => sum + group.total, 0);
   const showExamples = examplePaths ?? true;
+
+  const { garden, graph } = facts;
+  if (garden !== undefined) {
+    const nodeAt = (path: string) => graph?.nodes.find((node) => node.attributes.path === path);
+    return (
+      <section aria-label="Diagnostics" className="flex flex-col gap-4">
+        {window.rows.map((group) => (
+          <div key={group.code}>
+            <p className="[overflow-wrap:anywhere]">
+              <strong>{formatDiagnosticTitle(group.code)}</strong>, {plural(group.total, 'time')}
+              <span className="block text-sm" translate="no">
+                {group.code}
+              </span>
+            </p>
+            {showExamples &&
+              garden.rows({
+                items: group.examples,
+                first: EXAMPLE_PATHS_PER_GROUP,
+                rowOf: (path) => {
+                  const node = nodeAt(path);
+                  const select = facts.selectGraphNode;
+                  return {
+                    key: path,
+                    name: path,
+                    ...(node !== undefined && {
+                      nodeId: node.key,
+                      ...(select !== undefined && { onUse: () => select(node.key) }),
+                    }),
+                  };
+                },
+              })}
+          </div>
+        ))}
+        {window.hidden > 0 && (
+          <p className="text-sm">
+            Showing the {window.rows.length} most frequent of {window.total} codes.
+          </p>
+        )}
+        <TruncationNote view={view} />
+      </section>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3">

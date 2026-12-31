@@ -51,6 +51,8 @@ export interface Row {
   /** A second line under the name. */
   readonly under?: string;
   readonly value?: string;
+  /** How long the bar under the row is, in percent; without this there is none. */
+  readonly share?: number | undefined;
   /** The petal at the start; without this there is none. */
   readonly color?: string | undefined;
   /** A row without this is only read. */
@@ -79,6 +81,11 @@ function RowWords({ row }: { readonly row: Row }): ReactNode {
         )}
       </span>
       {row.value !== undefined && <span className="bloom-row-value">{row.value}</span>}
+      {row.share !== undefined && (
+        <span aria-hidden="true" className="bloom-row-track">
+          <span style={{ width: `${Math.max(2, row.share)}%` }} />
+        </span>
+      )}
     </>
   );
 }

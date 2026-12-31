@@ -1,6 +1,12 @@
 import { type ReactNode, useMemo } from 'react';
-import { type FocusGraphDirection, resolveFocusGraph } from '@/modules/graph';
+import {
+  type FocusGraphDirection,
+  formatFileClassLabel,
+  type ParsedGraph,
+  resolveFocusGraph,
+} from '@/modules/graph';
 import { type AnswerFacts, limitRows, useAnswerFacts } from './facts';
+import { type AnswerGarden, type AnswerRow, communityName, plural } from './garden';
 import {
   type BlastRadiusResult,
   type BlastRadiusRow,
@@ -60,6 +66,18 @@ function GraphRow({
     </tr>
   );
 }
+
+/** A file in the garden: its petal, its own name there, and its path where that says more. */
+function fileRow(
+  facts: AnswerFacts,
+  { nodeId, label, path }: Pick<HubFileRow, 'nodeId' | 'label' | 'path'>,
+): Pick<AnswerRow, 'key' | 'name' | 'under' | 'nodeId'> {
+  const name = facts.garden?.fileName(nodeId) ?? label;
+  return { key: nodeId, name, nodeId, ...(path !== name && { under: path }) };
+}
+
+const noMatch = (facts: AnswerFacts): string =>
+  facts.garden === undefined ? NO_MATCHING_NODES : 'Nothing in this repository matches that.';
 
 /** A hub row tap: select the file on the graph. Zero Ask calls. */
 export function focusHubRow(facts: AnswerFacts, row: HubFileRow): void {
@@ -134,6 +152,16 @@ export function HubFilesTableView({
       <CountNote shown={window.rows.length} total={window.total} noun="files" singular="file" />
       {window.total === 0 ? (
         <EmptyState>No files match this filter.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: all,
+          first: window.rows.length,
+          rowOf: (row) => ({
+            ...fileRow(facts, row),
+            value: plural(row.importsIn + row.importsOut, 'import'),
+            onUse: () => focusHubRow(facts, row),
+          }),
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -206,41 +234,62 @@ export function BlastRadiusTableView({
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
   if (result.missingTarget || result.seed === null) {
-    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
+    return <EmptyState>{noMatch(facts)}</EmptyState>;
   }
   const window = limitRows(result.rows, limit ?? undefined);
   const direct = result.rows.reduce((count, row) => (row.hop === 1 ? count + 1 : count), 0);
   const transitive = result.total - direct;
+  const seedName = fileRow(facts, result.seed).name;
 
   return (
     <section aria-label={`Blast radius of ${result.seed.label}`} className="flex flex-col gap-2">
       <TruncationNote view={facts.view} />
-      <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
-        Impacted by{' '}
-        <span translate="no" className="font-mono">
-          {result.seed.path}
-        </span>
-      </p>
-      <p className="text-sm text-[var(--wb-muted)]">
-        {direct.toLocaleString()} direct · {transitive.toLocaleString()} transitive
-      </p>
-      <CountNote
-        shown={window.rows.length}
-        total={result.total}
-        noun="impacted files"
-        singular="impacted file"
-      />
+      {facts.garden !== undefined ? (
+        <p className="[overflow-wrap:anywhere]">
+          A change to <strong translate="no">{seedName}</strong> can reach{' '}
+          <strong>{plural(result.total, 'other file')}</strong>
+          {result.total === 0 ? '.' : `, ${direct.toLocaleString()} of them directly.`}
+        </p>
+      ) : (
+        <>
+          <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
+            Impacted by{' '}
+            <span translate="no" className="font-mono">
+              {result.seed.path}
+            </span>
+          </p>
+          <p className="text-sm text-[var(--wb-muted)]">
+            {direct.toLocaleString()} direct · {transitive.toLocaleString()} transitive
+          </p>
+          <CountNote
+            shown={window.rows.length}
+            total={result.total}
+            noun="impacted files"
+            singular="impacted file"
+          />
+        </>
+      )}
       {facts.openBlastView !== undefined && (
         <button
           type="button"
           onClick={() => openBlastView(facts, result)}
           className="inline-flex min-h-11 items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
         >
-          Open blast radius view
+          {facts.garden === undefined ? 'Open blast radius view' : 'Watch it spread'}
         </button>
       )}
       {result.total === 0 ? (
         <EmptyState>No other files import it, even indirectly.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: result.rows,
+          first: window.rows.length,
+          rowOf: (row) => ({
+            ...fileRow(facts, row),
+            value: plural(row.hop, 'step'),
+            onUse: () => focusBlastRow(facts, row),
+          }),
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -314,22 +363,38 @@ export function ImportersTableView({
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
   if (result.missingTarget || result.seed === null) {
-    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
+    return <EmptyState>{noMatch(facts)}</EmptyState>;
   }
   const window = limitRows(result.rows, limit ?? undefined);
 
   return (
     <section aria-label={`Files that import ${result.seed.label}`} className="flex flex-col gap-2">
       <TruncationNote view={facts.view} />
-      <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
-        Files that import{' '}
-        <span translate="no" className="font-mono">
-          {result.seed.path}
-        </span>
-      </p>
-      <CountNote shown={window.rows.length} total={window.total} noun="files" singular="file" />
+      {facts.garden !== undefined ? (
+        <p className="[overflow-wrap:anywhere]">
+          <strong>{plural(result.total, 'file')}</strong>{' '}
+          {result.total === 1 ? 'imports' : 'import'}{' '}
+          <strong translate="no">{fileRow(facts, result.seed).name}</strong>.
+        </p>
+      ) : (
+        <>
+          <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
+            Files that import{' '}
+            <span translate="no" className="font-mono">
+              {result.seed.path}
+            </span>
+          </p>
+          <CountNote shown={window.rows.length} total={window.total} noun="files" singular="file" />
+        </>
+      )}
       {window.total === 0 ? (
         <EmptyState>No other files import it directly.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: result.rows,
+          first: window.rows.length,
+          rowOf: (row) => ({ ...fileRow(facts, row), onUse: () => focusImporterRow(facts, row) }),
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -400,6 +465,23 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
       />
       {window.total === 0 ? (
         <EmptyState>No communities were recorded in this graph.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: all,
+          first: window.rows.length,
+          rowOf: (row) => ({
+            key: String(row.community),
+            name: communityName(facts.garden?.fileName(row.hubNodeId) ?? row.hubLabel),
+            under: `Mostly ${row.topFileClasses
+              .slice(0, 2)
+              .map((kind) => formatFileClassLabel(kind).toLowerCase())
+              .join(' and ')}`,
+            value: plural(row.fileCount, 'file'),
+            nodeId: row.hubNodeId,
+            share: (100 * row.fileCount) / Math.max(1, all[0]?.fileCount ?? 1),
+            onUse: () => focusCommunityRow(facts, row),
+          }),
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -447,6 +529,18 @@ export function FileKindBreakdownView(): ReactNode {
       <TruncationNote view={facts.view} />
       {rows.length === 0 ? (
         <EmptyState>No files were recorded in this graph.</EmptyState>
+      ) : facts.garden !== undefined ? (
+        facts.garden.rows({
+          items: rows,
+          first: rows.length,
+          rowOf: (row) => ({
+            key: row.fileClass,
+            name: formatFileClassLabel(row.fileClass),
+            value: `${plural(row.count, 'file')}, ${row.share}%`,
+            share: row.share,
+            onUse: () => focusFileKindRow(facts, row),
+          }),
+        })
       ) : (
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full border-collapse text-left">
@@ -487,6 +581,16 @@ export function FileKindBreakdownView(): ReactNode {
       )}
     </section>
   );
+}
+
+/** The name a `Community` goes by in the garden. */
+export function communityLabel(
+  garden: Pick<AnswerGarden, 'fileName'>,
+  graph: ParsedGraph,
+  community: number,
+): string {
+  const row = selectCommunityRows(graph).find((candidate) => candidate.community === community);
+  return communityName(garden.fileName(row?.hubNodeId ?? '') ?? row?.hubLabel ?? 'other files');
 }
 
 export type FocusGraphKind =
@@ -581,25 +685,29 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
   if (kind === 'fileClass' && (target ?? '').trim() === '') {
     return (
       <EmptyState>
-        {facts.surface === 'garden'
+        {facts.garden !== undefined
           ? 'Choose a file class to light it up.'
           : 'Choose a file class to show it on the graph.'}
       </EmptyState>
     );
   }
   if (direction === null || !hit || resolved === null) {
-    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
+    return <EmptyState>{noMatch(facts)}</EmptyState>;
   }
   // A surface with no graph to move offers no action, never a dead button.
   const focusGraph = facts.focusGraph;
   if (focusGraph === undefined) return null;
+  const label =
+    facts.garden !== undefined && direction.kind === 'community'
+      ? communityLabel(facts.garden, graph, direction.community)
+      : resolved.label;
   return (
     <button
       type="button"
       onClick={() => focusGraph({ direction })}
       className="inline-flex min-h-11 items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
     >
-      {facts.surface === 'garden' ? 'Light up' : 'Show on the graph'}: {resolved.label}
+      {facts.garden !== undefined ? 'Light up' : 'Show on the graph'}: {label}
     </button>
   );
 }

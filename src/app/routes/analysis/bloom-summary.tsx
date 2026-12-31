@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import { formatDiagnosticTitle } from '@/modules/answer';
+import { communityName, formatDiagnosticTitle } from '@/modules/answer';
 import { useCredentialStore } from '@/modules/credential';
 import { computeGraphInsights, type GraphInsights, type ParsedGraph } from '@/modules/graph';
 import {
@@ -35,11 +35,14 @@ export interface SummaryActions {
 export function BloomSummary({
   view,
   graph,
+  fileName,
   colorOf,
   actions,
 }: {
   readonly view: AnalysisView;
   readonly graph: ParsedGraph | null;
+  /** A file's name in the garden, unlike that of any other file. */
+  readonly fileName: (key: string) => string | undefined;
   /** The colour a file's petal has in the picture. */
   readonly colorOf: (key: string) => string | undefined;
   readonly actions: SummaryActions;
@@ -100,8 +103,13 @@ export function BloomSummary({
       </section>
       {insights !== null && (
         <>
-          <KeyFiles insights={insights} colorOf={colorOf} actions={actions} />
-          <Communities insights={insights} onLight={actions.lightCommunity} />
+          <KeyFiles insights={insights} fileName={fileName} colorOf={colorOf} actions={actions} />
+          <Communities
+            insights={insights}
+            fileName={fileName}
+            colorOf={colorOf}
+            actions={actions}
+          />
           {insights.longestChain !== null && (
             <LongestChain
               chain={insights.longestChain}
@@ -176,10 +184,12 @@ function CopyLink(): ReactNode {
 
 function KeyFiles({
   insights,
+  fileName,
   colorOf,
   actions,
 }: {
   readonly insights: GraphInsights;
+  readonly fileName: (key: string) => string | undefined;
   readonly colorOf: (key: string) => string | undefined;
   readonly actions: SummaryActions;
 }): ReactNode {
@@ -188,9 +198,8 @@ function KeyFiles({
   const files = isBlast ? insights.largestBlastRadius : insights.mostConnected;
   const rowOf = (file: (typeof files)[number]): Row => ({
     key: file.nodeId,
-    name: file.label,
-    path: file.path,
-    ...(file.path !== file.label && { under: file.path }),
+    name: fileName(file.nodeId) ?? file.label,
+    ...(file.path !== (fileName(file.nodeId) ?? file.label) && { under: file.path }),
     value: isBlast ? `reaches ${count(file.blastCount, 'file')}` : count(file.degree, 'import'),
     color: colorOf(file.nodeId),
     onOpen: () => actions.openNode(file.nodeId, isBlast ? 'reach' : undefined),
@@ -225,13 +234,28 @@ function KeyFiles({
 
 function Communities({
   insights,
-  onLight,
+  fileName,
+  colorOf,
+  actions,
 }: {
   readonly insights: GraphInsights;
-  readonly onLight: SummaryActions['lightCommunity'];
+  readonly fileName: (key: string) => string | undefined;
+  readonly colorOf: (key: string) => string | undefined;
+  readonly actions: SummaryActions;
 }): ReactNode {
   const areas = insights.areas.slice(0, MAX_COMMUNITIES);
   const largest = Math.max(1, ...areas.map((area) => area.fileCount));
+  const rowOf = (area: (typeof areas)[number]): Row => {
+    const name = communityName(fileName(area.hubNodeId) ?? area.hubLabel);
+    return {
+      key: String(area.community),
+      name,
+      value: count(area.fileCount, 'file'),
+      share: (100 * area.fileCount) / largest,
+      color: colorOf(area.hubNodeId),
+      onOpen: () => actions.lightCommunity(area.community, name),
+    };
+  };
   return (
     <section aria-label="Communities">
       <h2 className="sum-heading">Communities</h2>
@@ -239,29 +263,11 @@ function Communities({
         <p>No communities recorded for this repository.</p>
       ) : (
         <>
-          <p>Files that import each other a lot. Choose one to light it up.</p>
-          <ul>
-            {areas.map((area) => (
-              <li key={area.community}>
-                <button
-                  type="button"
-                  className="bloom-row sum-community"
-                  onClick={() => onLight(area.community, area.label)}
-                >
-                  <span translate="no" className="bloom-row-name">
-                    {area.label}
-                  </span>
-                  <span className="bloom-row-value">{count(area.fileCount, 'file')}</span>
-                  <span aria-hidden="true" className="sum-track">
-                    <span
-                      className="sum-bar"
-                      style={{ width: `${Math.max(3, (100 * area.fileCount) / largest)}%` }}
-                    />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <p>
+            Files that import each other a lot, named after the busiest one. Choose a group to light
+            it up.
+          </p>
+          <Rows items={areas} rowOf={rowOf} moreLabel="Show more" first={areas.length} />
         </>
       )}
     </section>

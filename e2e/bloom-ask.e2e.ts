@@ -81,7 +81,7 @@ test('the Summary has every stored fact, and leads into the flower', async ({ pa
     .first()
     .getByRole('button')
     .click();
-  await expect(litUp(page)).toHaveText(/: \d+ files? lit up\.$/);
+  await expect(litUp(page)).toHaveText(/^Around .+: \d+ files? lit up\.$/);
   await page.keyboard.press('Escape');
   await expect(litUp(page)).toHaveText('');
 
@@ -149,9 +149,15 @@ test('a stage direction lights up its petals when applied, and says so', async (
 
   // A row shows its file beside the answer, and the answer is still there after a look at it.
   const row = rail(page)
-    .getByRole('row', { name: /^Select / })
-    .first();
-  const path = (await row.getAttribute('aria-label'))?.replace('Select ', '') ?? '';
+    .getByRole('region', { name: 'Most connected files' })
+    .getByRole('listitem')
+    .first()
+    .getByRole('button');
+  await expect(row).toHaveText(/\d+ imports$/);
+  const path = await row.locator('.bloom-row-name').evaluate((name) => {
+    const under = name.querySelector('.bloom-row-under')?.textContent;
+    return under ?? name.textContent ?? '';
+  });
   await row.click();
   await expect(picture(page)).toHaveAccessibleName(new RegExp(`^${path} as a `));
   await expect(title(page)).toHaveText('Ask gitg');
@@ -176,7 +182,9 @@ test('a question stays out of the address, and takes no file with it', async ({
     .getByRole('list', { name: 'Suggested questions' })
     .getByRole('button', { name: /^What imports / })
     .click();
-  await expect(rail(page).getByRole('heading', { name: 'Direct importers' })).toBeVisible();
+  await expect(rail(page).getByRole('region', { name: /^Files that import / })).toContainText(
+    /\d+ files? imports? .*App\.tsx\./,
+  );
   const before = page.url();
 
   const question = 'Show the blast radius of the biggest hub';
@@ -190,7 +198,7 @@ test('a question stays out of the address, and takes no file with it', async ({
   await expect(litUp(page)).toHaveText(/^Blast radius of .+: \d+ files? lit up\.$/);
   expect(page.url()).toBe(before);
 
-  await rail(page).getByRole('button', { name: 'Open blast radius view' }).click();
+  await rail(page).getByRole('button', { name: 'Watch it spread' }).click();
   await expect(page.getByRole('tab', { name: /^Blast radius/ })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -209,4 +217,44 @@ test('has no Ask while a GitHub token is in use', async ({ page }) => {
     'Ask gitg is public-only, so it is hidden while a GitHub token is in use. The garden still works.',
   );
   await expect(page.getByLabel('Ask a question about this analysis')).toHaveCount(0);
+});
+
+test('every list in an answer is made of rows that lead on', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  await page.route(ASK_PATH, (route) =>
+    route.fulfill({
+      contentType: 'text/plain; charset=utf-8',
+      body: [
+        'root = Stack([a, b, c, d, e, f])',
+        'a = CommunityTable()',
+        'b = FileKindBreakdown()',
+        'c = PackageTable()',
+        'd = TopDependencies()',
+        'e = DependencyBreakdown("kind")',
+        'f = FollowUps([{kind: "hubs"}])',
+      ].join('\n'),
+    }),
+  );
+  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await view(page, 'Ask').click();
+  await page.getByLabel('Ask a question about this analysis').fill('What is in here?');
+  await rail(page).getByRole('button', { name: 'Ask', exact: true }).click();
+
+  const rowsOf = (name: string): Locator =>
+    rail(page).getByRole('region', { name, exact: true }).getByRole('button');
+  await rowsOf('Communities').first().click();
+  await expect(litUp(page)).toHaveText(/^Around .+: \d+ files? lit up\.$/);
+  await rowsOf('Files by kind').first().click();
+  await expect(litUp(page)).toHaveText(/^[A-Z]\w+: \d+ files? lit up\.$/);
+  await expect(
+    rail(page).getByRole('region', { name: 'Dependencies by dependency kind' }),
+  ).toContainText(/\d+, \d+%/);
+  await expect(rail(page).getByRole('table')).toHaveCount(0);
+
+  await rowsOf('Ask next').click();
+  await expect(rail(page).getByRole('region', { name: 'Most connected files' })).toBeVisible();
+  await rowsOf('Packages').first().click();
+  await expect(
+    rail(page).getByRole('heading', { name: /^What does .+ depend on\?$/ }),
+  ).toBeVisible();
 });

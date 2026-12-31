@@ -30,6 +30,7 @@ import {
   type WorkspaceSearch,
   workspaceLocation,
 } from '@/app/workspace-search';
+import { type AnswerGarden, communityLabel } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
 import {
   type Bloom,
@@ -60,6 +61,7 @@ import {
   count,
   FoundPanel,
   PlacePanel,
+  Rows,
 } from './bloom-panel';
 import { ReachPanel, useWave } from './bloom-reach';
 import { BloomSummary, type SummaryActions } from './bloom-summary';
@@ -179,6 +181,7 @@ export function BloomWorkspace({
                 <BloomSummary
                   view={view}
                   graph={null}
+                  fileName={() => undefined}
                   colorOf={() => undefined}
                   actions={NO_SUMMARY_ACTIONS}
                 />
@@ -613,15 +616,28 @@ function Garden({
     () => new Set((view.diagnostics ?? []).flatMap(({ path }) => (path === null ? [] : [path]))),
     [view.diagnostics],
   );
+  const fileName = useCallback(
+    (key: string): string | undefined => {
+      const at = bloom.fileByKey(key);
+      return at === undefined ? undefined : bloom.files[at]?.label;
+    },
+    [bloom],
+  );
   const lightUp = useCallback(
     (direction: FocusGraphDirection, name?: string): void => {
-      const { ids, label } = resolveFocusGraph(graph, direction, { diagnosticPaths });
+      const resolved = resolveFocusGraph(graph, direction, { diagnosticPaths });
+      const { ids } = resolved;
+      const label =
+        name ??
+        (direction.kind === 'community'
+          ? communityLabel({ fileName }, graph, direction.community)
+          : resolved.label);
       const files = ids.flatMap((id) => bloom.fileByKey(id) ?? []);
       if (files.length === 0) return;
       const widest = bloom.placeOfFiles(files);
-      setLit({ spot, mode, label: name ?? label, files: new Set(files), widest, place: widest });
+      setLit({ spot, mode, label, files: new Set(files), widest, place: widest });
     },
-    [graph, bloom, diagnosticPaths, spot, mode],
+    [graph, bloom, fileName, diagnosticPaths, spot, mode],
   );
   /** Opens anything the graph names; in Ask it stays beside the `Answer`. */
   const openNode = useCallback(
@@ -648,6 +664,38 @@ function Garden({
       pointAt: (key) => pointAt(key === null ? null : (bloom.fileByKey(key) ?? null), 'panel'),
     }),
     [openNode, visit, lightUp, bloom, pointAt],
+  );
+  const petalColorOf = useCallback(
+    (key: string): string | undefined => {
+      const at = bloom.fileByKey(key);
+      return at === undefined ? undefined : colorOf(bloom, at, dark);
+    },
+    [bloom, dark],
+  );
+  const pointAtNode = summaryActions.pointAt;
+  const answerGarden = useMemo(
+    (): AnswerGarden => ({
+      fileName,
+      rows: ({ items, rowOf, first }) => (
+        <Rows
+          items={items}
+          first={first}
+          moreLabel={`Show all ${NUMBER_FORMAT.format(items.length)}`}
+          rowOf={(item) => {
+            const { nodeId, onUse, ...row } = rowOf(item);
+            return {
+              ...row,
+              ...(onUse !== undefined && { onOpen: onUse }),
+              ...(nodeId !== undefined && {
+                color: petalColorOf(nodeId),
+                onPoint: (isPointed) => pointAtNode(isPointed ? nodeId : null),
+              }),
+            };
+          }}
+        />
+      ),
+    }),
+    [fileName, petalColorOf, pointAtNode],
   );
   // Stays there once opened, so a stream and the answers so far survive a look at the garden.
   const [hasAsked, setHasAsked] = useState(false);
@@ -735,10 +783,6 @@ function Garden({
   }
 
   const isFile = mode === 'garden' && file !== null;
-  const petalColorOf = (key: string): string | undefined => {
-    const at = bloom.fileByKey(key);
-    return at === undefined ? undefined : colorOf(bloom, at, dark);
-  };
   const trailSteps = trailOf(spot);
   const onlyBack = trailSteps.length === 1 ? trailSteps[0] : undefined;
   const folder = file === null ? origin.replace(/^\w+:/, '') : null;
@@ -930,7 +974,13 @@ function Garden({
         )}
         {mode === 'summary' && title}
         {mode === 'summary' && (
-          <BloomSummary view={view} graph={graph} colorOf={petalColorOf} actions={summaryActions} />
+          <BloomSummary
+            view={view}
+            graph={graph}
+            fileName={fileName}
+            colorOf={petalColorOf}
+            actions={summaryActions}
+          />
         )}
         {hasAsked && (
           <div hidden={mode !== 'ask'} className="bloom-ask">
@@ -938,7 +988,7 @@ function Garden({
               <AskRail
                 view={view}
                 graph={graph}
-                surface="garden"
+                garden={answerGarden}
                 selectedNodeId={origin === '' ? null : origin}
                 onFocusGraph={({ direction }) => lightUp(direction)}
                 onSelectNode={(key) => openNode(key, 'ask')}

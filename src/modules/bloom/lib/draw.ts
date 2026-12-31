@@ -185,7 +185,9 @@ export function drawImports(
 ): void {
   if (alpha <= 0) return;
   ctx.lineCap = 'round';
-  ctx.lineWidth = Math.max(0.5, view.radius * 0.0022);
+  // Browsers paint a line of one screen pixel on top of itself where it crosses, so faint
+  // lines in a small flower would add up to strong ones.
+  ctx.lineWidth = Math.max(alpha > 0.1 ? 0.5 : 0.7, view.radius * 0.0022);
   ctx.globalAlpha = alpha;
   const paths = flower.groups.map(() => new Path2D());
   let drawn = 0;
