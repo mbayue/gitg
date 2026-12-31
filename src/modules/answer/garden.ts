@@ -38,8 +38,5 @@ export interface AnswerGarden {
   readonly fileName: (nodeId: string) => string | undefined;
 }
 
-/** A `Community` has only a number, so in the garden it goes by its busiest file. */
-export const communityName = (busiestFile: string): string => `Around ${busiestFile}`;
-
 export const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;

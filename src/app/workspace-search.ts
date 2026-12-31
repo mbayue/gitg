@@ -11,7 +11,9 @@ export const workspaceSearchSchema = z.object({
   line: z.catch(z.optional(z.int().check(z.positive())), undefined),
   kinds: z.catch(z.optional(z.string()), undefined),
   classes: z.catch(z.optional(z.string()), undefined),
-  colorBy: z.catch(z.optional(z.enum(['community', 'complexity'])), undefined),
+  colorBy: z.catch(z.optional(z.enum(['community', 'complexity', 'type'])), undefined),
+  /** What each flower is in Bloom; a folder when this is absent. */
+  plant: z.catch(z.optional(z.enum(['package', 'community'])), undefined),
   sizeBy: z.catch(z.optional(z.enum(['imports', 'complexity'])), undefined),
   scope: z.catch(z.optional(z.enum(['all', 'near', 'impact'])), undefined),
   trace: z.catch(z.optional(z.string()), undefined),
@@ -19,6 +21,15 @@ export const workspaceSearchSchema = z.object({
 });
 
 export type WorkspaceSearch = z.infer<typeof workspaceSearchSchema>;
+
+/** How Bloom's picture looks, which stays the same on the way to another view, file or commit. */
+export const pictureSearch = ({
+  plant,
+  colorBy,
+}: WorkspaceSearch): Pick<WorkspaceSearch, 'plant' | 'colorBy'> => ({
+  ...(plant && { plant }),
+  ...(colorBy && { colorBy }),
+});
 
 export interface RepositoryAddress {
   readonly owner: string;

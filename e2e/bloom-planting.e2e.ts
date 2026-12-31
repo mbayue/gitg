@@ -1,0 +1,222 @@
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type { AnalysisView, StoredGraphBody } from '@/api/contracts';
+import { analyzeMockRepository } from './helpers';
+
+/**
+ * What each flower is, and what the colours of its petals mean (Spec #87,
+ * ticket #92), in a stubbed monorepo of two packages.
+ */
+
+interface Probe {
+  readonly settled: boolean;
+  readonly flowers: readonly { readonly x: number; readonly y: number }[];
+}
+
+const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
+const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
+const planting = (page: Page): Locator => page.getByLabel('Each flower is');
+const colours = (page: Page): Locator => page.getByLabel('Petal colours');
+const legend = (page: Page, name: string): Locator => page.getByRole('region', { name });
+const flowerRow = (page: Page, name: RegExp): Locator =>
+  page.getByRole('region', { name: 'Flowers' }).getByRole('button', { name });
+const view = (page: Page, name: string): Locator =>
+  page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name });
+const param = (page: Page, name: string): string | null =>
+  new URL(page.url()).searchParams.get(name);
+const markColor = (mark: Locator): Promise<string> =>
+  mark.locator('.bloom-petal').evaluate((element) => getComputedStyle(element).backgroundColor);
+
+const probe = (page: Page): Promise<Probe> =>
+  picture(page).evaluate((canvas) =>
+    (canvas as HTMLCanvasElement & { __gitgBloom: { probe: () => Probe } }).__gitgBloom.probe(),
+  );
+
+const SIZE = 30;
+
+/** In each package every file imports the one before it, and every third file is a test. */
+function monorepo(analysis: AnalysisView): StoredGraphBody {
+  const packages = ['packages/app', 'packages/core'];
+  const pathOf = (folder: string, index: number): string =>
+    `${folder}/${index % 3 === 2 ? `part-${index}.test.ts` : `part-${index}.ts`}`;
+  const files = packages.flatMap((folder, community) =>
+    Array.from({ length: SIZE }, (_, index) => {
+      const path = pathOf(folder, index);
+      return {
+        key: `file:${path}`,
+        attributes: {
+          kind: 'file' as const,
+          path,
+          label: path.split('/').at(-1) ?? path,
+          fileClass: index % 3 === 2 ? 'test' : 'source',
+          // Half of each package is in each `Community`.
+          community: (community + (index < SIZE / 2 ? 0 : 1)) % 2,
+          metrics: {
+            path,
+            loc: 20 + index * 9,
+            importCount: 1,
+            exportCount: 1,
+            complexityScore: index === 0 ? 0.42 : 0.01,
+          },
+        },
+      };
+    }),
+  );
+  const readme = {
+    key: 'file:README.md',
+    attributes: { kind: 'file' as const, path: 'README.md', label: 'README.md', fileClass: 'doc' },
+  };
+  return {
+    analysisId: analysis.id,
+    sha: analysis.commitSha,
+    truncated: false,
+    graph: {
+      options: {},
+      attributes: {},
+      nodes: [
+        ...packages.map((path) => ({
+          key: `package:${path}`,
+          attributes: { kind: 'package' as const, path, label: `@mock/${path.split('/')[1]}` },
+        })),
+        ...files,
+        readme,
+      ],
+      edges: packages.flatMap((folder) =>
+        Array.from({ length: SIZE - 1 }, (_, index) => ({
+          key: `${folder}:${index}`,
+          source: `file:${pathOf(folder, index + 1)}`,
+          target: `file:${pathOf(folder, index)}`,
+          attributes: { type: 'imports' as const },
+        })),
+      ),
+    },
+  };
+}
+
+async function open(page: Page, analysis: AnalysisView, query = ''): Promise<void> {
+  await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
+    route.fulfill({ json: monorepo(analysis) }),
+  );
+  await page.goto(`/analyses/${analysis.id}?bloom=on${query}`);
+  await expect(picture(page)).toBeVisible();
+}
+
+test('plants by package or community, and the address keeps it', async ({ page, request }) => {
+  await open(page, await analyzeMockRepository(request));
+  // Small enough for one flower until a person wants a garden.
+  await expect(planting(page)).toHaveValue('folder');
+  await expect(page.getByRole('region', { name: 'Files' })).toBeVisible();
+
+  await planting(page).selectOption('A package');
+  await expect(page.getByText('Each flower is a package.')).toBeVisible();
+  await expect(flowerRow(page, /@mock\/app 30 files/)).toBeVisible();
+  await expect(flowerRow(page, /@mock\/core 30 files/)).toBeVisible();
+  await expect(flowerRow(page, /Outside any package 1 file/)).toBeVisible();
+  expect(param(page, 'plant')).toBe('package');
+  await expect.poll(async () => (await probe(page)).flowers.length).toBe(3);
+
+  await flowerRow(page, /@mock\/app/).click();
+  await expect(title(page)).toHaveText('@mock/app');
+  await page.reload();
+  await expect(title(page)).toHaveText('@mock/app');
+  await page.getByRole('button', { name: 'Back to the garden' }).click();
+
+  await planting(page).selectOption('A community');
+  await expect(page.getByText(/^61 files.*Each flower is a community/)).toBeVisible();
+  await expect(flowerRow(page, /^Around .* 30 files/)).toHaveCount(2);
+  expect(param(page, 'plant')).toBe('community');
+
+  await page.goBack();
+  await expect(planting(page)).toHaveValue('package');
+  await planting(page).selectOption('The repository');
+  await expect(page.getByRole('region', { name: 'Files' })).toBeVisible();
+  expect(param(page, 'plant')).toBeNull();
+});
+
+test('colours by type or complexity, says what the colours mean, and says both in words', async ({
+  page,
+  request,
+}) => {
+  await open(page, await analyzeMockRepository(request));
+  await expect(legend(page, 'File type')).toHaveCount(0);
+
+  await colours(page).selectOption('By file type');
+  const types = legend(page, 'File type').getByRole('listitem');
+  await expect(types).toHaveText([/^Source/, /^Test/, /^Doc/]);
+  expect(param(page, 'colorBy')).toBe('type');
+  const testColor = await markColor(types.nth(1));
+  expect(await markColor(types.nth(0))).not.toBe(testColor);
+
+  await page.getByLabel('Find a file or folder').fill('app/part-2.test');
+  await page.keyboard.press('Enter');
+  await expect(title(page)).toHaveText('app/part-2.test.ts');
+  await expect(page.getByText('38 lines · Test · complexity 1 of 100')).toBeVisible();
+  expect(await markColor(title(page))).toBe(testColor);
+  await expect(types).toHaveCount(3);
+
+  await page.reload();
+  await expect(title(page)).toHaveText('app/part-2.test.ts');
+  await expect(types).toHaveCount(3);
+  await page.keyboard.press('Escape');
+
+  await colours(page).selectOption('By complexity');
+  const steps = legend(page, 'Complexity, out of 100').getByRole('listitem');
+  await expect(steps).toHaveText(['0 to 2', '35 or more', 'Not measured']);
+  await page.getByLabel('Find a file or folder').fill('README');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Doc · complexity not measured')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await colours(page).selectOption('By flower');
+  await expect(steps).toHaveCount(0);
+  expect(param(page, 'colorBy')).toBeNull();
+});
+
+test('keeps planting and colours in every view, and in a shared link', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  await open(page, analysis, '&plant=community&colorBy=complexity');
+  await expect(planting(page)).toHaveValue('community');
+  await expect(colours(page)).toHaveValue('complexity');
+  const steps = legend(page, 'Complexity, out of 100');
+  for (const name of ['Summary', 'Ask', 'Garden']) {
+    await view(page, name).click();
+    await expect(view(page, name)).toHaveAttribute('aria-current', 'page');
+    await expect(steps).toBeVisible();
+    expect(param(page, 'plant')).toBe('community');
+    expect(param(page, 'colorBy')).toBe('complexity');
+  }
+  await expect(planting(page)).toHaveValue('community');
+});
+
+test('opens the colours of a link shared before Bloom', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  await open(page, analysis, '&colorBy=complexity&sizeBy=complexity');
+  await expect(colours(page)).toHaveValue('complexity');
+  await open(page, analysis, '&colorBy=community&plant=nonsense');
+  await expect(colours(page)).toHaveValue('flower');
+  await expect(planting(page)).toHaveValue('folder');
+});
+
+test('leaves room for the legend on every screen', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  for (const query of ['', '&view=summary', '&node=file:README.md']) {
+    await open(page, analysis, `&plant=package&colorBy=type${query}`);
+    await expect.poll(async () => (await probe(page)).settled).toBe(true);
+    const boxOf = async (selector: string) => {
+      const box = await page.locator(selector).boundingBox();
+      if (box === null) throw new Error(`${selector} is not on the page`);
+      return { ...box, right: box.x + box.width, bottom: box.y + box.height };
+    };
+    const [area, words, panel] = await Promise.all(
+      ['.bloom-area', '.bloom-legend', '.bloom-panel'].map(boxOf),
+    );
+    if (!area || !words || !panel) throw new Error('expected three boxes');
+    expect(area.bottom).toBeLessThanOrEqual(words.y + 1);
+    expect(words.y >= panel.bottom || words.bottom <= panel.y + 1 || words.x >= panel.right).toBe(
+      true,
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  }
+});

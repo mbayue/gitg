@@ -1,5 +1,6 @@
 import { type Flower, type Petal, TAU } from './flower';
-import { colorIndex, PETAL_COLORS } from './palette';
+import type { Dye } from './paint';
+import { colorIndex, petalColors, swatch } from './palette';
 
 /** The `--bloom-*` tokens the canvas draws with. */
 export interface BloomTheme {
@@ -66,8 +67,15 @@ function getShapes(): Shapes {
   return shapes;
 }
 
-export function petalFills(ctx: CanvasRenderingContext2D): readonly CanvasGradient[] {
-  return PETAL_COLORS.map(([base, tip]) => {
+/** Which colour a petal has: of its file, or of its place in the flower. */
+const indexOf = (flower: Flower, petal: Petal, dye: Dye | null): number =>
+  dye === null ? colorIndex(flower.species, petal.group) : dye.indexOf(petal.file);
+
+export function petalFills(
+  ctx: CanvasRenderingContext2D,
+  dark: boolean,
+): readonly CanvasGradient[] {
+  return petalColors(dark).map(([base, tip]) => {
     const gradient = ctx.createLinearGradient(0, 0, 1, 0);
     gradient.addColorStop(0, base);
     gradient.addColorStop(0.45, base);
@@ -95,6 +103,7 @@ export function drawPetals(
   flower: Flower,
   view: FlowerView,
   fills: readonly CanvasGradient[],
+  dye: Dye | null,
   ratio: number,
 ): void {
   const { petals: outlines, rib } = getShapes();
@@ -124,7 +133,7 @@ export function drawPetals(
       ratio * (view.x + cos * start),
       ratio * (view.y + sin * start),
     );
-    ctx.fillStyle = fills[colorIndex(flower.species, petal.group)] ?? '';
+    ctx.fillStyle = fills[indexOf(flower, petal, dye)] ?? '';
     ctx.fill(outline);
     if (view.radius > 60) {
       ctx.fillStyle = 'rgba(40, 0, 25, 0.28)';
@@ -175,12 +184,13 @@ export function pointOnCurve(curve: Curve, share: number): { x: number; y: numbe
 /** Caps background import curves drawn per frame so dense graphs stay responsive. */
 const MAX_DRAWN_IMPORTS = 4_000;
 
-/** Every import of the flower, faint, in the colour of the group it starts from. */
+/** Every import of the flower, faint, in the colour of the petal it starts from. */
 export function drawImports(
   ctx: CanvasRenderingContext2D,
   flower: Flower,
   view: FlowerView,
   theme: BloomTheme,
+  dye: Dye | null,
   alpha: number,
 ): void {
   if (alpha <= 0) return;
@@ -189,23 +199,23 @@ export function drawImports(
   // lines in a small flower would add up to strong ones.
   ctx.lineWidth = Math.max(alpha > 0.1 ? 0.5 : 0.7, view.radius * 0.0022);
   ctx.globalAlpha = alpha;
-  const paths = flower.groups.map(() => new Path2D());
+  const paths = new Map<number, Path2D>();
   let drawn = 0;
   for (const petal of flower.petals) {
     if (drawn >= MAX_DRAWN_IMPORTS) break;
-    const path = paths[petal.group];
-    if (path === undefined) continue;
+    const color = indexOf(flower, petal, dye);
+    const path = paths.get(color) ?? new Path2D();
+    paths.set(color, path);
     for (const target of petal.imports) {
       if (drawn >= MAX_DRAWN_IMPORTS) break;
       traceCurve(path, importCurve(flower, view, petal, target));
       drawn += 1;
     }
   }
-  paths.forEach((path, group) => {
-    ctx.strokeStyle =
-      PETAL_COLORS[colorIndex(flower.species, group)]?.[theme.dark ? 1 : 0] ?? theme.ink;
+  for (const [color, path] of paths) {
+    ctx.strokeStyle = swatch(color, theme.dark);
     ctx.stroke(path);
-  });
+  }
   ctx.globalAlpha = 1;
 }
 
@@ -241,6 +251,7 @@ export function drawSeeds(
   flower: Flower,
   view: SeedView,
   theme: BloomTheme,
+  dye: Dye | null,
   alpha: number,
   /** Draws just these seeds, larger, over the ones that step back. */
   isPicked?: (file: number) => boolean,
@@ -263,28 +274,35 @@ export function drawSeeds(
         0.7,
         view.radius * (petals > 0 ? 0.012 : 0.05),
       ) * (isPicked === undefined ? 1 : 1.4);
-    const spots = flower.seeds.flatMap((file, index) =>
-      isPicked === undefined || isPicked(file) ? [seedSpot(view, index, seeds, spread)] : [],
-    );
-    if (petals === 0) {
-      ctx.globalAlpha = alpha * 0.5;
-      ctx.strokeStyle = theme.seed;
-      ctx.lineWidth = Math.max(0.5, view.radius * 0.008);
+    const colors = new Map<string, { x: number; y: number }[]>();
+    flower.seeds.forEach((file, index) => {
+      if (isPicked?.(file) === false) return;
+      const color = dye === null ? theme.seed : swatch(dye.indexOf(file), theme.dark);
+      const spots = colors.get(color) ?? [];
+      spots.push(seedSpot(view, index, seeds, spread));
+      colors.set(color, spots);
+    });
+    for (const [color, spots] of colors) {
+      if (petals === 0) {
+        ctx.globalAlpha = alpha * 0.5;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(0.5, view.radius * 0.008);
+        ctx.beginPath();
+        for (const spot of spots) {
+          ctx.moveTo(view.x, view.y);
+          ctx.lineTo(spot.x, spot.y);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
       ctx.beginPath();
       for (const spot of spots) {
-        ctx.moveTo(view.x, view.y);
-        ctx.lineTo(spot.x, spot.y);
+        ctx.moveTo(spot.x + size, spot.y);
+        ctx.arc(spot.x, spot.y, size, 0, TAU);
       }
-      ctx.stroke();
+      ctx.fill();
     }
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = theme.seed;
-    ctx.beginPath();
-    for (const spot of spots) {
-      ctx.moveTo(spot.x + size, spot.y);
-      ctx.arc(spot.x, spot.y, size, 0, TAU);
-    }
-    ctx.fill();
   }
   ctx.globalAlpha = 1;
 }

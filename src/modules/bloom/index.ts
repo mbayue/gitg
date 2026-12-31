@@ -18,8 +18,22 @@ export type { BloomFile } from './lib/files';
 export { type FoundFiles, findFiles, isQuery } from './lib/find';
 export type { Flower, Petal, PetalGroup } from './lib/flower';
 export { type Neighbour, neighboursOf } from './lib/neighbours';
-export { flowerColor, petalColor } from './lib/palette';
-export { type Garden, type GardenFlower, MAX_PETALS, type Place, type Tie } from './lib/places';
+export {
+  type Coloring,
+  type Dye,
+  type LegendEntry,
+  type Paint,
+  paintOf,
+  typeName,
+} from './lib/paint';
+export {
+  type Garden,
+  type GardenFlower,
+  MAX_PETALS,
+  type Place,
+  type Planting,
+  type Tie,
+} from './lib/places';
 export {
   flowersOutside,
   type GardenReach,

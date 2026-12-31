@@ -1,5 +1,10 @@
 import type { StoredGraphNode } from '@/api/contracts';
-import type { ParsedGraph } from '@/modules/graph';
+import {
+  communityName,
+  compareHubNodes,
+  complexityScoreOf,
+  type ParsedGraph,
+} from '@/modules/graph';
 
 /** One file of the `Repository`. Its position in `BloomFiles.files` is its id everywhere in Bloom. */
 export interface BloomFile {
@@ -11,6 +16,8 @@ export interface BloomFile {
   /** Lines recorded by the `Analysis`; absent when it did not measure the file. */
   readonly lines: number | undefined;
   readonly fileClass: string | undefined;
+  /** 0 to 100, from the `Analysis`; absent when it did not measure the file. */
+  readonly complexity: number | undefined;
 }
 
 export interface Folder {
@@ -30,6 +37,14 @@ export interface FolderSummary {
   readonly files: number;
 }
 
+/** Files that belong together without being a folder: a `Package` or a `Community`. */
+export interface FileGroup {
+  readonly name: string;
+  /** The folder a `Package` is in; `null` for a `Community`. */
+  readonly path: string | null;
+  readonly files: readonly number[];
+}
+
 export interface BloomFiles {
   readonly files: readonly BloomFile[];
   readonly byKey: ReadonlyMap<string, number>;
@@ -37,6 +52,12 @@ export interface BloomFiles {
   readonly importedBy: readonly (readonly number[])[];
   readonly top: Folder;
   readonly folders: readonly FolderSummary[];
+  /** How many files each folder has, with those in the folders inside it. */
+  readonly filesBelow: ReadonlyMap<string, number>;
+  /** Largest first. A file belongs to the innermost `Package` around it, or to none. */
+  readonly packages: readonly FileGroup[];
+  /** Largest first, named after their busiest file. */
+  readonly communities: readonly FileGroup[];
 }
 
 /**
@@ -57,7 +78,12 @@ interface OpenFolder {
   petals: number;
 }
 
-function buildFolders(paths: readonly string[], connected: (file: number) => boolean): Folder {
+/** The folder tree of some files, which can be fewer than a real folder holds. */
+export function buildFolders(
+  files: readonly number[],
+  pathOf: (file: number) => string,
+  connected: (file: number) => boolean,
+): Folder {
   const top: OpenFolder = { path: '', folders: [], own: [], all: [], petals: 0 };
   const known = new Map<string, OpenFolder>([['', top]]);
   const folderAt = (path: string): OpenFolder => {
@@ -68,9 +94,7 @@ function buildFolders(paths: readonly string[], connected: (file: number) => boo
     folderAt(parentPath(path)).folders.push(folder);
     return folder;
   };
-  paths.forEach((path, file) => {
-    folderAt(parentPath(path)).own.push(file);
-  });
+  for (const file of files) folderAt(parentPath(pathOf(file))).own.push(file);
   // Deepest first, so every folder is totalled after the folders inside it.
   const deepestFirst = [...known.values()].sort(
     (a, b) => b.path.split('/').length - a.path.split('/').length || byText(b.path, a.path),
@@ -190,12 +214,99 @@ export function readFiles(graph: ParsedGraph): BloomFiles {
       label: labels[index] ?? node.attributes.path,
       lines: node.attributes.metrics?.loc,
       fileClass: node.attributes.fileClass,
+      complexity: complexityOf(node),
     }),
   );
   const byKey = new Map(files.map((file, index) => [file.key, index]));
   const links = readImports(graph, nodes, byKey);
-  const top = buildFolders(paths, (file) => isConnected(links, file));
-  return { files, byKey, ...links, top, folders: flattenFolders(top) };
+  const top = buildFolders(
+    paths.map((_path, file) => file),
+    (file) => paths[file] ?? '',
+    (file) => isConnected(links, file),
+  );
+  const folders = flattenFolders(top);
+  return {
+    files,
+    byKey,
+    ...links,
+    top,
+    folders,
+    filesBelow: new Map([
+      ['', files.length],
+      ...folders.map((item) => [item.path, item.files] as const),
+    ]),
+    packages: readPackages(graph, paths),
+    communities: readCommunities(nodes, labels),
+  };
+}
+
+function complexityOf(node: StoredGraphNode): number | undefined {
+  const score = complexityScoreOf(node);
+  return score === null ? undefined : Math.round(Math.min(1, score) * 100);
+}
+
+const largestFirst = (groups: readonly FileGroup[]): FileGroup[] =>
+  groups.toSorted((a, b) => b.files.length - a.files.length || byText(a.name, b.name));
+
+function readPackages(graph: ParsedGraph, paths: readonly string[]): FileGroup[] {
+  const names = new Map<string, string>();
+  for (const { attributes } of graph.nodes) {
+    // A `Package` at the top is part of the node of the `Repository` itself.
+    if (attributes.kind !== 'package' && attributes.kind !== 'repo') continue;
+    const [first] = attributes.packages ?? [];
+    if (attributes.kind === 'repo' && first === undefined) continue;
+    // The label of the `Repository` is not the name of the `Package` at its top.
+    names.set(
+      attributes.path,
+      first?.name ?? (attributes.kind === 'repo' ? 'root package' : attributes.label),
+    );
+  }
+  const members = new Map<string, number[]>();
+  paths.forEach((path, file) => {
+    let folder = parentPath(path);
+    while (folder !== '' && !names.has(folder)) folder = parentPath(folder);
+    if (!names.has(folder)) return;
+    const list = members.get(folder);
+    if (list === undefined) members.set(folder, [file]);
+    else list.push(file);
+  });
+  const used = new Map<string, number>();
+  for (const path of members.keys()) {
+    const name = names.get(path) ?? path;
+    used.set(name, (used.get(name) ?? 0) + 1);
+  }
+  return largestFirst(
+    [...members].map(([path, files]) => {
+      const name = names.get(path) ?? path;
+      const isShared = (used.get(name) ?? 0) > 1;
+      return { name: isShared ? `${name} in ${path || 'the top folder'}` : name, path, files };
+    }),
+  );
+}
+
+function readCommunities(
+  nodes: readonly StoredGraphNode[],
+  labels: readonly string[],
+): FileGroup[] {
+  const members = new Map<number, number[]>();
+  nodes.forEach(({ attributes: { community } }, file) => {
+    if (community === undefined) return;
+    const list = members.get(community);
+    if (list === undefined) members.set(community, [file]);
+    else list.push(file);
+  });
+  const busiest = (files: readonly number[]): number =>
+    files.reduce((best, file) => {
+      const [a, b] = [nodes[file], nodes[best]];
+      return a !== undefined && b !== undefined && compareHubNodes(a, b) < 0 ? file : best;
+    });
+  return largestFirst(
+    [...members.values()].map((files) => ({
+      name: communityName(labels[busiest(files)] ?? ''),
+      path: null,
+      files,
+    })),
+  );
 }
 
 function readImports(

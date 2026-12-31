@@ -7,7 +7,14 @@ import {
   readFiles,
 } from './files';
 import { type Flower, growFlower } from './flower';
-import { type GardenFlower, insideFlower, type Place, wholeRepository } from './places';
+import {
+  canPlant,
+  type GardenFlower,
+  insideFlower,
+  type Place,
+  type Planting,
+  wholeRepository,
+} from './places';
 
 /**
  * A `Repository` grown from its stored `Graph`: every place a person can open,
@@ -20,6 +27,9 @@ export interface Bloom {
   /** File ids each file imports, and the ones that import it. */
   readonly imports: readonly (readonly number[])[];
   readonly importedBy: readonly (readonly number[])[];
+  readonly planting: Planting;
+  /** The ways this `Repository` can be planted, with more than one flower each but the first. */
+  readonly plantings: readonly Planting[];
   readonly root: Place;
   readonly fileByKey: (key: string) => number | undefined;
   /** Goes inside one flower of a garden. */
@@ -36,9 +46,14 @@ export interface Bloom {
   readonly placeOfFolder: (path: string) => Place;
 }
 
-export function growBloom(graph: ParsedGraph, name: string): Bloom {
+const PLANTINGS: readonly Planting[] = ['folder', 'package', 'community'];
+
+/** A planting that the `Repository` has no use for grows by folder instead. */
+export function growBloom(graph: ParsedGraph, name: string, wanted: Planting = 'folder'): Bloom {
   const source: BloomFiles = readFiles(graph);
-  const root = wholeRepository(source, name);
+  const plantings = PLANTINGS.filter((choice) => canPlant(source, choice));
+  const planting = plantings.includes(wanted) ? wanted : 'folder';
+  const root = wholeRepository(source, name, planting);
   const places = new Map<GardenFlower, Place>();
   const flowers = new Map<Place | GardenFlower, Flower>();
 
@@ -68,6 +83,8 @@ export function growBloom(graph: ParsedGraph, name: string): Bloom {
     folders: source.folders,
     imports: source.imports,
     importedBy: source.importedBy,
+    planting,
+    plantings,
     root,
     fileByKey: (key) => source.byKey.get(key),
     inside,

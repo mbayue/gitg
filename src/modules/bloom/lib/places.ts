@@ -1,14 +1,28 @@
-import { type BloomFiles, byText, type Folder, isConnected } from './files';
+import {
+  type BloomFiles,
+  buildFolders,
+  byText,
+  type FileGroup,
+  type Folder,
+  isConnected,
+} from './files';
 
 /** A place with more connected files than this opens as a garden instead of one flower. */
 export const MAX_PETALS = 420;
 
 /** Flowers a garden aims for before the smallest folders share one. */
 const MAX_FLOWERS = 19;
+/** A smaller `Community` than this shares a flower with the others. */
+const SMALLEST_COMMUNITY = 3;
 /** Files each flower gets when one flat folder is split in alphabetical order. */
 const PETALS_PER_RANGE = 170;
 /** Files without imports count for this much of a petal when folders are weighed. */
 const SEED_WEIGHT = 0.12;
+
+const NUMBER_FORMAT = new Intl.NumberFormat();
+
+/** What each flower of the garden is. */
+export type Planting = 'folder' | 'package' | 'community';
 
 /** One flower of a garden, seen from outside. */
 export interface GardenFlower {
@@ -64,7 +78,10 @@ export interface Place {
 interface Part {
   readonly title: string;
   readonly base: string;
+  /** The folders to split it by when it is too big for one flower. */
   readonly folder: Folder | null;
+  /** The folder it is, when that has no other files. */
+  readonly folderPath?: string | null;
   readonly files: readonly number[];
   readonly named: 'path' | 'words';
 }
@@ -250,9 +267,15 @@ function growGarden(
   source: BloomFiles,
   place: Omit<Place, 'garden'>,
   folder: Folder | null,
+  beds: readonly Part[] = [],
 ): Garden | null {
-  if (place.petals <= MAX_PETALS) return null;
-  let parts = folder !== null && folder.folders.length > 0 ? partsByFolder(source, folder) : [];
+  if (beds.length < 2 && place.petals <= MAX_PETALS) return null;
+  let parts =
+    beds.length > 1
+      ? beds
+      : folder !== null && folder.folders.length > 0
+        ? partsByFolder(source, folder)
+        : [];
   // One flower would only lead to the same files again.
   if (parts.length < 2) parts = partsByName(source, place.files, place.base);
   const flowerOf = new Int16Array(source.files.length).fill(-1);
@@ -263,7 +286,10 @@ function growGarden(
       name: shortName(part),
       title: part.title,
       base: part.base,
-      folderPath: part.folder?.path ?? null,
+      folderPath:
+        part.folderPath === undefined
+          ? wholeFolder(source, part.folder?.path, part.files)
+          : part.folderPath,
       files: part.files,
       petals: countPetals(source, part.files),
       species: Math.max(0, place.species) + index,
@@ -274,7 +300,74 @@ function growGarden(
   return { flowers, flowerOf, ties: tiesOf(source, place.files, flowerOf, flowers.length) };
 }
 
-export function wholeRepository(source: BloomFiles, name: string): Place {
+/** The path of a folder, or `null` when these are not all of its files. */
+const wholeFolder = (
+  source: BloomFiles,
+  path: string | undefined,
+  files: readonly number[],
+): string | null =>
+  path !== undefined && source.filesBelow.get(path) === files.length ? path : null;
+
+/** The deepest folder that holds all of these files. */
+function sharedFolder(source: BloomFiles, files: readonly number[]): string {
+  let shared: string[] | null = null;
+  for (const file of files) {
+    const folders = (source.files[file]?.path ?? '').split('/').slice(0, -1);
+    if (shared === null) shared = folders;
+    else {
+      const differs = shared.findIndex((folder, depth) => folders[depth] !== folder);
+      if (differs >= 0) shared = shared.slice(0, differs);
+    }
+  }
+  return shared?.join('/') ?? '';
+}
+
+const groupsOf = (source: BloomFiles, planting: 'package' | 'community'): readonly FileGroup[] =>
+  planting === 'package'
+    ? source.packages
+    : source.communities.filter(({ files }) => files.length >= SMALLEST_COMMUNITY);
+
+/** One flower for each group, the smallest ones together. */
+function partsByGroup(source: BloomFiles, planting: 'package' | 'community'): Part[] {
+  const isPackage = planting === 'package';
+  const groups = groupsOf(source, planting);
+  const partOf = (title: string, files: readonly number[], path: string | null = null): Part => ({
+    title,
+    base: path ?? sharedFolder(source, files),
+    folder: buildFolders(
+      files,
+      (file) => source.files[file]?.path ?? '',
+      (file) => isConnected(source, file),
+    ),
+    folderPath: path === null ? null : wholeFolder(source, path, files),
+    files,
+    named: 'words',
+  });
+  const grouped = new Set(groups.flatMap(({ files }) => files));
+  const left = source.top.all.filter((file) => !grouped.has(file)).sort((a, b) => a - b);
+  const room = MAX_FLOWERS - (left.length > 0 ? 1 : 0);
+  const kept = groups.length <= room ? groups : groups.slice(0, room - 1);
+  const smaller = groups.slice(kept.length);
+  const parts = kept.map(({ name, files, path }: FileGroup) => partOf(name, files, path));
+  if (smaller.length > 0) {
+    parts.push(
+      partOf(
+        `${NUMBER_FORMAT.format(smaller.length)} smaller ${isPackage ? 'packages' : 'communities'}`,
+        smaller.flatMap(({ files }) => files).sort((a, b) => a - b),
+      ),
+    );
+  }
+  if (left.length > 0) {
+    parts.push(partOf(isPackage ? 'Outside any package' : 'Files on their own', left));
+  }
+  return parts;
+}
+
+/** One group is no garden. */
+export const canPlant = (source: BloomFiles, planting: Planting): boolean =>
+  planting === 'folder' || groupsOf(source, planting).length > 1;
+
+export function wholeRepository(source: BloomFiles, name: string, planting: Planting): Place {
   const place = {
     trail: [],
     parent: null,
@@ -286,7 +379,8 @@ export function wholeRepository(source: BloomFiles, name: string): Place {
     petals: source.top.petals,
     species: -1,
   };
-  return { ...place, garden: growGarden(source, place, source.top) };
+  const beds = planting === 'folder' ? [] : partsByGroup(source, planting);
+  return { ...place, garden: growGarden(source, place, source.top, beds) };
 }
 
 export function insideFlower(source: BloomFiles, parent: Place, flower: GardenFlower): Place {

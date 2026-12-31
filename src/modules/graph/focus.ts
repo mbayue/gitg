@@ -81,6 +81,9 @@ export function compareHubNodes(left: StoredGraphNode, right: StoredGraphNode): 
   );
 }
 
+/** A `Community` has only a number, so in Bloom it goes by its busiest file. */
+export const communityName = (busiestFile: string): string => `Around ${busiestFile}`;
+
 /** The seeds plus every node contained under them (`contains` descendants). */
 export function containedFileIds(graph: ParsedGraph, seedIds: readonly string[]): Set<string> {
   const children = new Map<string, string[]>();

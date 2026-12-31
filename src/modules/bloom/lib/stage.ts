@@ -23,6 +23,7 @@ import {
 import { type Flower, type Petal, TAU } from './flower';
 import { LabelBoard, type LabelSide, type LabelStyle } from './labels';
 import { type Neighbour, neighboursOf } from './neighbours';
+import type { Dye } from './paint';
 import type { GardenFlower, Place } from './places';
 import {
   flowersOutside,
@@ -44,6 +45,8 @@ export interface Scene {
   readonly picked: ReadonlySet<number> | null;
   /** What a change to the open file reaches, instead of its own imports. */
   readonly spread: Spread | null;
+  /** `null` gives petals the colours of their flower. */
+  readonly dye: Dye | null;
 }
 
 /** A name cut shorter than this says too little to show. */
@@ -149,7 +152,7 @@ const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y
  */
 export class Stage {
   readonly #ctx: CanvasRenderingContext2D;
-  readonly #fills: readonly CanvasGradient[];
+  readonly #fills: Readonly<Record<'light' | 'dark', readonly CanvasGradient[]>>;
   readonly #pictures = new Map<GardenFlower, Picture>();
   readonly #doorPictures = new Map<GardenFlower, Picture>();
   /** Flowers with only some petals lit: what a change has reached, or what was picked. */
@@ -200,7 +203,7 @@ export class Stage {
     const ctx = canvas.getContext('2d');
     if (ctx === null) throw new Error('This browser cannot draw on a canvas');
     this.#ctx = ctx;
-    this.#fills = petalFills(ctx);
+    this.#fills = { light: petalFills(ctx, false), dark: petalFills(ctx, true) };
   }
 
   destroy(): void {
@@ -1096,7 +1099,8 @@ export class Stage {
   ): HTMLCanvasElement | null {
     const ratio = this.#size?.ratio ?? 1;
     // Rounded, so a small change of size reuses the picture.
-    const key = [theme.dark, Math.round((radius * ratio) / 12), tint?.key].join();
+    const dye = this.#scene?.dye ?? null;
+    const key = [theme.dark, dye?.key, Math.round((radius * ratio) / 12), tint?.key].join();
     const known = cache.get(flower);
     if (known?.key === key) return known.canvas;
     if (!mayDraw) return known?.canvas ?? null;
@@ -1125,11 +1129,11 @@ export class Stage {
       ctx.beginPath();
       ctx.arc(centre, centre, radius * 0.42, 0, TAU);
       ctx.fill();
-      drawImports(ctx, drawn, view, theme, tint === null ? 0.34 : 0.1);
+      drawImports(ctx, drawn, view, theme, dye, tint === null ? 0.34 : 0.1);
     }
-    drawSeeds(ctx, drawn, view, theme, tint === null ? 1 : ghostOf(theme));
-    if (tint !== null) drawSeeds(ctx, drawn, view, theme, 1, tint.isBright);
-    drawPetals(ctx, drawn, view, petalFills(ctx), ratio);
+    drawSeeds(ctx, drawn, view, theme, dye, tint === null ? 1 : ghostOf(theme));
+    if (tint !== null) drawSeeds(ctx, drawn, view, theme, dye, 1, tint.isBright);
+    drawPetals(ctx, drawn, view, petalFills(ctx, theme.dark), dye, ratio);
     cache.set(flower, { canvas, key });
     return canvas;
   }
@@ -1137,7 +1141,8 @@ export class Stage {
   #seedsOf(open: OpenFlower, theme: BloomTheme): HTMLCanvasElement | null {
     const ratio = this.#size?.ratio ?? 1;
     const { radius } = open.circle ?? this.#circleFor(open.place);
-    const key = [theme.dark, Math.round((radius * ratio) / 12)].join();
+    const dye = this.#scene?.dye ?? null;
+    const key = [theme.dark, dye?.key, Math.round((radius * ratio) / 12)].join();
     if (open.seeds?.key === key) return open.seeds.canvas;
     const side = Math.ceil(radius * SEED_REACH * 2 * ratio);
     if (side <= 0) return null;
@@ -1148,7 +1153,7 @@ export class Stage {
     if (ctx === null) return null;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const centre = side / 2 / ratio;
-    drawSeeds(ctx, open.flower, { x: centre, y: centre, radius, turn: 0 }, theme, 1);
+    drawSeeds(ctx, open.flower, { x: centre, y: centre, radius, turn: 0 }, theme, dye, 1);
     open.seeds = { canvas, key };
     return canvas;
   }
@@ -1336,6 +1341,7 @@ export class Stage {
   ): void {
     const ctx = this.#ctx;
     const { flower } = open;
+    const dye = this.#scene?.dye ?? null;
     const now = detail?.now ?? performance.now();
     const age = now - open.bornAt;
     const focused = this.#scene?.file ?? null;
@@ -1370,7 +1376,7 @@ export class Stage {
       ctx.globalAlpha = 1;
     }
     const woven = this.#still ? 1 : clamp((age - 300) / 900, 0, 1);
-    drawImports(ctx, flower, view, theme, woven * alpha * (light === null ? 0.42 : 0.1));
+    drawImports(ctx, flower, view, theme, dye, woven * alpha * (light === null ? 0.42 : 0.1));
     const scattered = this.#still ? 1 : clamp(age / 900, 0, 1);
     ctx.globalAlpha = alpha * (light === null ? scattered : 0.25);
     const seeds = this.#seedsOf(open, theme);
@@ -1378,12 +1384,19 @@ export class Stage {
     ctx.globalAlpha = 1;
     const picked = this.#scene?.picked ?? null;
     if (picked !== null) {
-      drawSeeds(ctx, flower, view, theme, alpha * scattered, (file) => picked.has(file));
+      drawSeeds(ctx, flower, view, theme, dye, alpha * scattered, (file) => picked.has(file));
     }
     const spread = this.#scene?.spread ?? null;
     if (spread !== null) this.#drawSpread(open, view, spread, theme, alpha, now);
     else if (detail !== undefined) this.#drawStrongImports(open, view, detail.focus, theme, now);
-    drawPetals(ctx, flower, view, this.#fills, this.#size?.ratio ?? 1);
+    drawPetals(
+      ctx,
+      flower,
+      view,
+      this.#fills[theme.dark ? 'dark' : 'light'],
+      dye,
+      this.#size?.ratio ?? 1,
+    );
   }
 
   /** The way a change has taken inside this flower, or the part of a route that is in it. */

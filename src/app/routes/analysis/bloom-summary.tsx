@@ -1,8 +1,13 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import { communityName, formatDiagnosticTitle } from '@/modules/answer';
+import { formatDiagnosticTitle } from '@/modules/answer';
 import { useCredentialStore } from '@/modules/credential';
-import { computeGraphInsights, type GraphInsights, type ParsedGraph } from '@/modules/graph';
+import {
+  communityName,
+  computeGraphInsights,
+  type GraphInsights,
+  type ParsedGraph,
+} from '@/modules/graph';
 import {
   formatCompletedAt,
   type SummaryDiagnosticRow,

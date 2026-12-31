@@ -13,15 +13,15 @@ import { shortSha } from '@/modules/analysis';
 import {
   type Bloom,
   type FoundFiles,
-  flowerColor,
   type GardenFlower,
   linkCount,
   type Neighbour,
   neighboursOf,
+  type Paint,
   type Place,
-  petalColor,
+  type Planting,
+  typeName,
 } from '@/modules/bloom';
-import { formatFileClassLabel, isGraphFileClass } from '@/modules/graph';
 
 /** Rows a list starts with, and how many more each tap adds. */
 const FIRST_ROWS = 5;
@@ -161,38 +161,30 @@ export function Rows<Item>({
 
 interface PanelProps {
   readonly bloom: Bloom;
-  readonly dark: boolean;
+  readonly paint: Paint;
   readonly actions: BloomActions;
 }
 
 /** A file's petal, in the colour it has in the picture. */
 export function PetalMark({
-  bloom,
   file,
-  dark,
+  paint,
 }: {
-  readonly bloom: Bloom;
   readonly file: number;
-  readonly dark: boolean;
+  readonly paint: Paint;
 }): ReactNode {
   return (
     <span
       aria-hidden="true"
       className="bloom-petal"
-      style={{ '--petal': colorOf(bloom, file, dark) } as CSSProperties}
+      style={{ '--petal': paint.ofFile(file) } as CSSProperties}
     />
   );
 }
 
-export function colorOf(bloom: Bloom, file: number, dark: boolean): string | undefined {
-  const flower = bloom.flower(bloom.placeOfFile(file));
-  const petal = flower.petalOf.get(file);
-  return petal === undefined ? undefined : petalColor(flower, petal, dark);
-}
-
 export function FileRows({
   bloom,
-  dark,
+  paint,
   actions,
   files,
   moreLabel,
@@ -229,7 +221,7 @@ export function FileRows({
               onUse: () => action.onUse(file),
             },
           }),
-      color: colorOf(bloom, file, dark),
+      color: paint.ofFile(file),
       onOpen: () => actions.openFile(file),
       onPoint: (isPointed) => actions.pointAt(isPointed ? file : null),
     };
@@ -254,14 +246,14 @@ export function BloomTitle({
   place,
   file,
   view,
-  dark,
+  paint,
   headingRef,
 }: {
   readonly bloom: Bloom;
   readonly place: Place;
   readonly file: number | null;
   readonly view: AnalysisView;
-  readonly dark: boolean;
+  readonly paint: Paint;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
 }): ReactNode {
   const entry = file === null ? undefined : bloom.files[file];
@@ -277,16 +269,10 @@ export function BloomTitle({
   const facts = entry === undefined ? '' : fileFacts(entry);
   const words = <PathText text={title} />;
   if (file !== null) {
-    const petal = bloom.flower(place).petalOf.get(file);
-    const color = petal && petalColor(bloom.flower(place), petal, dark);
     return (
       <div>
         <h1 ref={headingRef} tabIndex={-1} translate="no" className="bloom-title">
-          <span
-            aria-hidden="true"
-            className="bloom-petal"
-            style={{ '--petal': color } as CSSProperties}
-          />
+          <PetalMark file={file} paint={paint} />
           {words}
         </h1>
         <p className="bloom-small bloom-path" title={entry?.path}>
@@ -331,14 +317,22 @@ export function BloomTitle({
   );
 }
 
+/** Says in words what the colours can say, whichever of them are on. */
 function fileFacts(entry: Bloom['files'][number]): string {
-  const { lines, fileClass } = entry;
+  const { lines, complexity } = entry;
   const facts = [
     lines === undefined ? null : count(lines, 'line'),
-    fileClass !== undefined && isGraphFileClass(fileClass) ? formatFileClassLabel(fileClass) : null,
+    typeName(entry),
+    complexity === undefined ? 'complexity not measured' : `complexity ${complexity} of 100`,
   ].filter((fact) => fact !== null);
   return facts.join(' · ');
 }
+
+const FLOWER_IS: Readonly<Record<Planting, string>> = {
+  folder: 'Each flower is a folder.',
+  package: 'Each flower is a package.',
+  community: 'Each flower is a community: files that import each other more than the rest.',
+};
 
 function placeSentence(bloom: Bloom, place: Place, packages: number): string {
   const files = count(place.files.length, 'file');
@@ -347,9 +341,11 @@ function placeSentence(bloom: Bloom, place: Place, packages: number): string {
     const flowers = place.garden.flowers.length;
     if (!root) return `${files}, too many for one flower, so they grow as ${flowers}.`;
     const inPackages = packages > 1 ? ` in ${count(packages, 'package')}` : '';
-    const byFolder = place.garden.flowers.some((flower) => flower.folderPath !== null);
+    const isGrouped =
+      bloom.planting !== 'folder' ||
+      place.garden.flowers.some((flower) => flower.folderPath !== null);
     return `${files}${inPackages}, grown as ${flowers} flowers. ${
-      byFolder ? 'Each flower is a folder.' : 'They stand in alphabetical order.'
+      isGrouped ? FLOWER_IS[bloom.planting] : 'They stand in alphabetical order.'
     }`;
   }
   const inside = bloom.flower(place).petals.reduce((sum, petal) => sum + petal.imports.length, 0);
@@ -380,12 +376,15 @@ export function PlacePanel({
   bloom,
   place,
   view,
-  dark,
+  paint,
   actions,
   reachCount,
   onOpenReach,
+  choices,
 }: PanelProps & {
   readonly place: Place;
+  /** Where a person chooses how the picture looks. */
+  readonly choices: ReactNode;
   readonly view: AnalysisView;
   /** Files a change in this folder can reach; `null` when the place is no single folder. */
   readonly reachCount: number | null;
@@ -405,7 +404,7 @@ export function PlacePanel({
     name: flower.name,
     path: flower.title,
     value: count(flower.files.length, 'file'),
-    color: flowerColor(flower.species, dark),
+    color: paint.ofFlower(flower),
     onOpen: () => actions.openFlower(place, flower),
   });
   const busiest = useMemo(() => {
@@ -432,7 +431,7 @@ export function PlacePanel({
     name: neighbour.flower.name,
     path: neighbour.flower.title,
     value: count(neighbour.incoming + neighbour.outgoing, 'import'),
-    color: flowerColor(neighbour.flower.species, dark),
+    color: paint.ofFlower(neighbour.flower),
     onOpen: () => actions.openFlower(neighbour.garden, neighbour.flower),
   });
 
@@ -460,6 +459,7 @@ export function PlacePanel({
         )}
       </p>
       <p>{legend(place, seeds)}</p>
+      {choices}
       {reachCount !== null && (
         <button type="button" className="bloom-link -my-3 self-start" onClick={onOpenReach}>
           Blast radius: {count(reachCount, 'other file')}
@@ -471,7 +471,7 @@ export function PlacePanel({
       <section aria-label={place.garden === null ? 'Files' : 'Flowers'}>
         {place.garden === null ? (
           <FileRows
-            {...{ bloom, dark, actions }}
+            {...{ bloom, paint, actions }}
             files={sorted}
             moreLabel={`List all ${count(sorted.length, 'file')}`}
           />
@@ -518,7 +518,7 @@ export function FoundPanel({
   query,
   bloom,
   found,
-  dark,
+  paint,
   actions,
 }: PanelProps & {
   readonly query: string;
@@ -545,7 +545,7 @@ export function FoundPanel({
         <section aria-label="Matching files">
           <FileRows
             key={query}
-            {...{ bloom, dark, actions }}
+            {...{ bloom, paint, actions }}
             files={files}
             moreLabel={`Show all ${count(files.length, 'file')}`}
           />

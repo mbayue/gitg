@@ -1,0 +1,136 @@
+import { type CSSProperties, type ReactNode, useId, useMemo } from 'react';
+import {
+  type Bloom,
+  type Coloring,
+  MAX_PETALS,
+  type Paint,
+  type Place,
+  type Planting,
+} from '@/modules/bloom';
+
+const PLANTINGS: Readonly<Record<Planting, string>> = {
+  folder: 'A folder',
+  package: 'A package',
+  community: 'A community',
+};
+
+const COLORINGS: Readonly<Record<Coloring, string>> = {
+  flower: 'By flower',
+  type: 'By file type',
+  complexity: 'By complexity',
+};
+
+function Choice<Value extends string>({
+  label,
+  value,
+  options,
+  onChoose,
+}: {
+  readonly label: string;
+  readonly value: Value;
+  readonly options: readonly (readonly [Value, string])[];
+  readonly onChoose: (value: Value) => void;
+}): ReactNode {
+  const id = useId();
+  return (
+    <div className="bloom-choice">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => {
+          const next = options.find(([option]) => option === event.target.value);
+          if (next !== undefined) onChoose(next[0]);
+        }}
+      >
+        {options.map(([option, text]) => (
+          <option key={option} value={option}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** How the garden is planted and what the colours of its petals mean (Spec #87, ticket #92). */
+export function PictureChoices({
+  bloom,
+  isRoot,
+  coloring,
+  onPlant,
+  onColor,
+}: {
+  readonly bloom: Bloom;
+  readonly isRoot: boolean;
+  readonly coloring: Coloring;
+  readonly onPlant: (planting: Planting) => void;
+  readonly onColor: (coloring: Coloring) => void;
+}): ReactNode {
+  const nameOf = (planting: Planting): string =>
+    planting === 'folder' && bloom.root.petals <= MAX_PETALS
+      ? 'The repository'
+      : PLANTINGS[planting];
+  return (
+    <div className="bloom-choices">
+      {isRoot && bloom.plantings.length > 1 && (
+        <Choice
+          label="Each flower is"
+          value={bloom.planting}
+          options={bloom.plantings.map((planting) => [planting, nameOf(planting)] as const)}
+          onChoose={onPlant}
+        />
+      )}
+      <Choice
+        label="Petal colours"
+        value={coloring}
+        options={[
+          ['flower', COLORINGS.flower],
+          ['type', COLORINGS.type],
+          ['complexity', COLORINGS.complexity],
+        ]}
+        onChoose={onColor}
+      />
+    </div>
+  );
+}
+
+/** Says what the colours mean, under the flowers, in every view that shows them. */
+export function PictureLegend({
+  paint,
+  place,
+}: {
+  readonly paint: Paint;
+  readonly place: Place;
+}): ReactNode {
+  const entries = useMemo(() => paint.legendOf(place.files), [paint, place]);
+  const id = useId();
+  if (paint.dye === null || entries.length === 0) return null;
+  const isType = paint.dye.key === 'type';
+  return (
+    <section aria-labelledby={id} className="bloom-legend">
+      <h2 id={id}>{isType ? 'File type' : 'Complexity, out of 100'}</h2>
+      <ul>
+        {entries.map(({ key, label, color, files }) => (
+          <li key={key}>
+            <span
+              aria-hidden="true"
+              className="bloom-petal"
+              style={{ '--petal': color } as CSSProperties}
+            />
+            {label}
+            {/* Next to a range, a second number would only confuse. */}
+            {isType && (
+              <span className="bloom-legend-files">
+                {NUMBER_FORMAT.format(files)}
+                <span className="sr-only">{files === 1 ? ' file' : ' files'}</span>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const NUMBER_FORMAT = new Intl.NumberFormat();

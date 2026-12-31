@@ -11,6 +11,7 @@ import {
   type Bloom,
   findFiles,
   isQuery,
+  type Paint,
   type Reach,
   type ReachFinder,
   type Route,
@@ -100,7 +101,7 @@ export interface ReachView {
 
 interface Shared {
   readonly bloom: Bloom;
-  readonly dark: boolean;
+  readonly paint: Paint;
   readonly actions: BloomActions;
   readonly view: ReachView;
   /** Path of the folder that changes, or `null` for the open file. */
@@ -180,7 +181,7 @@ function ReachWords(props: Shared): ReactNode {
 
 /** Every step as a bar to press, and the files of the one that is pressed. */
 function Steps(props: Shared): ReactNode {
-  const { bloom, dark, actions, view, folder } = props;
+  const { bloom, paint, actions, view, folder } = props;
   const { reach, wave, isStill } = view;
   const { picked } = wave;
   const files = reach.steps[picked - 1] ?? [];
@@ -244,7 +245,7 @@ function Steps(props: Shared): ReactNode {
       <p className="bloom-small">{stepWords(reach, picked, folder !== null)}</p>
       <FileRows
         key={picked}
-        {...{ bloom, dark, actions }}
+        {...{ bloom, paint, actions }}
         files={files}
         first={MORE_ROWS}
         moreLabel="Show more"
@@ -276,7 +277,7 @@ function stepWords(reach: Reach, step: number, isFolder: boolean): string {
 
 /** Asks for the route to any file, also to one that a change does not reach. The steps are below it. */
 function RouteField(props: Shared): ReactNode {
-  const { bloom, dark, actions, view } = props;
+  const { bloom, paint, actions, view } = props;
   const { stepOf } = view.reach;
   const [text, setText] = useState('');
   const query = useDeferredValue(text);
@@ -329,7 +330,7 @@ function RouteField(props: Shared): ReactNode {
         : files.length > 0 && (
             <FileRows
               key={query}
-              {...{ bloom, dark }}
+              {...{ bloom, paint }}
               actions={{ ...actions, openFile: view.actions.openRoute }}
               files={files}
               moreLabel={`Show all ${count(files.length, 'file')}`}
@@ -365,7 +366,7 @@ function RouteWords({ target, ...props }: Shared & { readonly target: number }):
 }
 
 function RouteSteps(props: Shared & { readonly target: number }): ReactNode {
-  const { bloom, dark, actions, view, folder, target } = props;
+  const { bloom, paint, actions, view, folder, target } = props;
   const { finder, routes, routeIndex, showRoute } = view;
   const route = routes[routeIndex];
   const [origin = -1] = view.reach.seeds;
@@ -428,7 +429,7 @@ function RouteSteps(props: Shared & { readonly target: number }): ReactNode {
                       )}
                     </span>
                   </span>
-                  <PetalMark bloom={bloom} file={file} dark={dark} />
+                  <PetalMark file={file} paint={paint} />
                 </button>
               </li>
             );

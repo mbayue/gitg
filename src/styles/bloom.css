@@ -90,7 +90,12 @@
     position: absolute;
     top: calc(var(--bloom-head) + env(safe-area-inset-top) + 4px);
     right: calc(14px + env(safe-area-inset-right));
-    bottom: calc(28px + env(safe-area-inset-bottom) + var(--bloom-note, 0px));
+    bottom: calc(
+      28px +
+      env(safe-area-inset-bottom) +
+      var(--bloom-note, 0px) +
+      var(--bloom-legend, 0px)
+    );
     left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
   }
 
@@ -112,6 +117,16 @@
   }
   .bloom-panel > * {
     flex: none;
+  }
+
+  /* The flowers make room for what the colours mean, which can take two lines. */
+  .bloom:has(.bloom-legend) {
+    --bloom-legend: 40px;
+  }
+  @media (max-width: 1239px) {
+    .bloom:has(.bloom-legend) {
+      --bloom-legend: 62px;
+    }
   }
 
   .bloom-title {
@@ -567,7 +582,7 @@
   .bloom-lit {
     position: absolute;
     z-index: 2;
-    bottom: calc(16px + env(safe-area-inset-bottom));
+    bottom: calc(16px + env(safe-area-inset-bottom) + var(--bloom-legend, 0px));
     left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
     right: calc(14px + env(safe-area-inset-right));
     display: flex;
@@ -589,6 +604,68 @@
   }
   .lit-clear {
     flex: none;
+  }
+  /* What the colours mean. */
+  .bloom-legend {
+    position: absolute;
+    z-index: 2;
+    right: 0;
+    bottom: 0;
+    left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 16px;
+    background: var(--bloom-bg);
+    padding: 6px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 0;
+    font-size: 16px;
+    line-height: 24px;
+    pointer-events: none;
+  }
+  .bloom-legend h2 {
+    font-weight: 700;
+  }
+  .bloom-legend ul {
+    display: contents;
+  }
+  .bloom-legend li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .bloom-legend-files {
+    font-weight: 700;
+  }
+  .bloom:has(.bloom-panel[data-file]) .bloom-legend-files {
+    display: none;
+  }
+  .bloom-choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .bloom-choice {
+    display: grid;
+    gap: 4px;
+  }
+  .bloom-choice label {
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .bloom-choice select {
+    width: 100%;
+    height: 44px;
+    border: 2px solid var(--bloom-ink);
+    border-radius: 999px;
+    background: transparent;
+    padding: 0 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+  .bloom-choice option {
+    background: var(--bloom-sheet);
+    color: var(--bloom-ink);
   }
   .lit-clear:focus-visible {
     outline-color: var(--bloom-bg);
@@ -723,7 +800,7 @@
       right: calc(4px + env(safe-area-inset-right));
       bottom: auto;
       left: calc(4px + env(safe-area-inset-left));
-      height: calc(var(--bloom-stage) - var(--bloom-note, 0px));
+      height: calc(var(--bloom-stage) - var(--bloom-note, 0px) - var(--bloom-legend, 0px));
     }
     .bloom-panel {
       top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 8px);
@@ -747,16 +824,39 @@
     .bloom-brand:has(+ .bloom-nav) {
       margin-right: 0;
     }
+    .bloom:has(.bloom-legend) {
+      --bloom-legend: 44px;
+    }
     .bloom:has(.bloom-panel[data-wide]) {
       --bloom-stage: min(84vw, 36dvh);
     }
     .bloom-lit {
-      top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 4px);
+      top: calc(
+        var(--bloom-head) +
+        env(safe-area-inset-top) +
+        var(--bloom-stage) +
+        4px -
+        var(--bloom-legend, 0px)
+      );
       right: max(12px, env(safe-area-inset-right));
       bottom: auto;
       left: max(12px, env(safe-area-inset-left));
       transform: translateY(-100%);
       font-size: 16px;
+    }
+    .bloom-legend {
+      top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 8px);
+      right: max(8px, env(safe-area-inset-right));
+      bottom: auto;
+      left: max(8px, env(safe-area-inset-left));
+      column-gap: 12px;
+      padding: 0;
+      font-size: 14px;
+      line-height: 21px;
+      transform: translateY(-100%);
+    }
+    .bloom-legend-files {
+      display: none;
     }
     .bloom-ask form {
       top: -8px;
