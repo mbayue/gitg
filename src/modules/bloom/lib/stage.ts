@@ -351,7 +351,7 @@ export class Stage {
     const step = to.trail.at(-1);
     const entered =
       from !== null && to.parent === from ? from.garden?.flowers[step ?? -1] : undefined;
-    if (from !== null && entered !== undefined && this.#size !== null) {
+    if (!this.#still && from !== null && entered !== undefined && this.#size !== null) {
       const nested = to.garden !== null;
       const { area } = this.#size;
       const open = nested
@@ -370,7 +370,7 @@ export class Stage {
       from !== null && from.parent === to && from.garden === null
         ? to.garden?.flowers[from.trail.at(-1) ?? -1]
         : undefined;
-    if (from !== null && left !== undefined && this.#size !== null) {
+    if (!this.#still && from !== null && left !== undefined && this.#size !== null) {
       const open = this.#open?.circle ?? this.#circleFor(from);
       this.#travel = {
         garden: to,
@@ -506,6 +506,7 @@ export class Stage {
   #isSettled(): boolean {
     const open = this.#open;
     if (this.#travel !== null) return false;
+    if (this.#still && this.#request !== 0) return false;
     if (open === null) {
       const { garden } = this.#scene?.place ?? {};
       if (garden == null) return true;
