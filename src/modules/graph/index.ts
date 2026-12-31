@@ -143,6 +143,7 @@ export {
   countAffectedByFolder,
   type FileTreeFolder,
   type FileTreeModel,
+  type FlatTreeRow,
   filterFileTree,
   flattenFileTree,
 } from './tree';

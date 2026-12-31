@@ -59,7 +59,7 @@ function WorkspaceLoadError(): ReactNode {
 
 /** Shared graph links with graph-only params open Graph; bare URLs default to Summary. */
 function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
-  if (search.view !== undefined) return search.view;
+  if (search.view !== undefined) return search.view === 'files' ? 'graph' : search.view;
   if (
     search.node !== undefined ||
     search.kinds !== undefined ||

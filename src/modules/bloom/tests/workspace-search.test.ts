@@ -55,4 +55,28 @@ describe('workspaceSearchSchema', () => {
     expect(loc.search.colorBy).toBe('type');
     expect(loc.search.node).toBe('src/App.tsx');
   });
+
+  it('keeps the file list in the address, together with the open file', () => {
+    const search = workspaceSearchSchema.parse({ view: 'files', node: 'file:src/a.ts' });
+    expect(search.view).toBe('files');
+
+    const short = workspaceLocation(
+      'analysis-1',
+      { owner: 'mbayue', repo: 'gitg' },
+      'files',
+      search,
+    );
+    expect(short.search).toMatchObject({ view: 'files', node: 'src/a.ts' });
+    const graph = workspaceLocation(
+      'analysis-1',
+      { owner: 'mbayue', repo: 'gitg' },
+      'graph',
+      search,
+    );
+    expect(short.to).toBe(graph.to);
+    expect(graph.search.view).toBeUndefined();
+
+    const long = workspaceLocation('analysis-1', undefined, 'files', search);
+    expect(long.search).toMatchObject({ view: 'files', node: 'file:src/a.ts' });
+  });
 });

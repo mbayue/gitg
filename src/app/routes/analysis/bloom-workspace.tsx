@@ -56,6 +56,7 @@ import {
 } from '@/modules/graph';
 import { useThemeStore } from '@/modules/theme';
 import { FileSheet } from './bloom-code';
+import { FileList } from './bloom-files';
 import {
   type BloomActions,
   type BloomTab,
@@ -106,7 +107,7 @@ function useThemeColor(): void {
   }, [theme]);
 }
 
-type Mode = 'garden' | 'ask' | 'summary';
+type Mode = 'garden' | 'files' | 'ask' | 'summary';
 
 /** An address without a view opens the garden; a link to a file or flower always shows that. */
 function useMode(): Mode {
@@ -115,9 +116,11 @@ function useMode(): Mode {
     select: ({ state }) =>
       state.bloomAsk === true
         ? 'ask'
-        : view === 'summary' && node === undefined && state.bloomTrail === undefined
-          ? 'summary'
-          : 'garden',
+        : view === 'files'
+          ? 'files'
+          : view === 'summary' && node === undefined && state.bloomTrail === undefined
+            ? 'summary'
+            : 'garden',
   });
 }
 
@@ -236,6 +239,9 @@ function BloomNav({
   const picture = pictureSearch(search);
   const spot = mode === 'summary' ? picture : search;
   const place = workspaceLocation(view.id, address, 'graph', spot);
+  // What a change reaches belongs to the garden; the list only has what is open.
+  const node = mode === 'summary' ? undefined : search.node;
+  const files = workspaceLocation(view.id, address, 'files', { ...picture, ...(node && { node }) });
   const root = workspaceLocation(view.id, address, 'graph', picture);
   const summary = {
     ...workspaceLocation(view.id, address, 'summary', {}),
@@ -246,7 +252,12 @@ function BloomNav({
       <ViewLink
         text="Garden"
         isCurrent={mode === 'garden'}
-        to={mode === 'ask' ? { ...place, state: here } : { ...root, state: {} }}
+        to={mode === 'ask' || mode === 'files' ? { ...place, state: here } : { ...root, state: {} }}
+      />
+      <ViewLink
+        text="Files"
+        isCurrent={mode === 'files'}
+        to={{ ...files, state: bloomTrail ? { bloomTrail } : {} }}
       />
       <ViewLink
         text="Ask"
@@ -518,8 +529,8 @@ function Garden({
   );
 
   const [typed, setText] = useState('');
-  // Only the garden has the find box; what was typed there says nothing about the other views.
-  const text = mode === 'garden' ? typed : '';
+  // Only the garden and the list have the find box; what was typed there says nothing about the other views.
+  const text = mode === 'garden' || mode === 'files' ? typed : '';
   const query = useDeferredValue(text);
   const found = useMemo(() => (isQuery(query) ? findFiles(bloom, query) : null), [bloom, query]);
   const foundFiles = useMemo(
@@ -544,10 +555,12 @@ function Garden({
       change: Pick<WorkspaceSearch, 'node' | 'line' | 'scope' | 'trace' | 'plant' | 'colorBy'>,
       state: HistoryState,
       replace = false,
+      into: 'graph' | 'files' = mode === 'files' ? 'files' : 'graph',
     ): void => {
-      setText('');
+      // The list keeps what it was filtered by, to open one match after the other.
+      if (into !== 'files') setText('');
       const search = (previous: WorkspaceSearch): WorkspaceSearch =>
-        workspaceLocation(view.id, address, 'graph', {
+        workspaceLocation(view.id, address, into, {
           ...previous,
           layout: undefined,
           ...change,
@@ -561,7 +574,7 @@ function Garden({
         replace,
       });
     },
-    [navigate, view.id, address],
+    [navigate, view.id, address, mode],
   );
 
   const go = useCallback(
@@ -709,6 +722,9 @@ function Garden({
     }),
     [fileName, petalColorOf, pointAtNode],
   );
+  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(() => new Set());
+  const treeRef = useRef<HTMLDivElement | null>(null);
+  const isFinger = useMediaQuery('(pointer: coarse)');
   // Stays there once opened, so a stream and the answers so far survive a look at the garden.
   const [hasAsked, setHasAsked] = useState(false);
   if (mode === 'ask' && !hasAsked) setHasAsked(true);
@@ -721,6 +737,18 @@ function Garden({
       pointAt: (next) => pointAt(next, 'panel'),
     }),
     [bloom, go, pointAt],
+  );
+
+  /** Leaves the list for the code of a file. */
+  const readFile = useCallback(
+    (next: number): void =>
+      visit(
+        { node: bloom.files[next]?.key, line: undefined, scope: undefined, trace: undefined },
+        {},
+        false,
+        'graph',
+      ),
+    [visit, bloom],
   );
 
   const closeAsk = useCallback(
@@ -782,8 +810,8 @@ function Garden({
     shownSpot.current = { ...spot, mode, planting };
     // The menu that planted this garden anew is still there, and keeps the focus.
     if (before.planting !== planting && before.mode === mode && spot.place.parent === null) return;
-    // An answer stays where it is while the picture beside it changes.
-    if (mode === 'ask' && before.mode === 'ask') return;
+    // An answer or the list stays where it is while the picture beside it changes.
+    if (mode === before.mode && (mode === 'ask' || mode === 'files')) return;
     if (panelRef.current !== null) panelRef.current.scrollTop = 0;
     headingRef.current?.focus({ preventScroll: true });
   }, [spot, mode, planting]);
@@ -905,7 +933,9 @@ function Garden({
       }
     />
   );
-  const shownPlace = foundFiles !== null ? place : (lit?.place ?? looked ?? place);
+  // In the list, an open file shows among its imports also while a filter is on.
+  const foundNow = mode === 'files' && file !== null ? null : foundFiles;
+  const shownPlace = foundNow !== null ? place : (lit?.place ?? looked ?? place);
   const title = (
     <BloomTitle
       bloom={bloom}
@@ -928,13 +958,18 @@ function Garden({
           name="find"
           type="search"
           value={text}
-          placeholder={file === null ? 'Find a file or folder…' : 'Find a file…'}
+          placeholder={isFile ? 'Find a file…' : 'Find a file or folder…'}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (mode !== 'files' || event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            treeRef.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+          }}
         />
-        {file === null && (
+        {mode === 'garden' && file === null && (
           <button type="submit" className="bloom-button">
             Go
           </button>
@@ -947,10 +982,10 @@ function Garden({
       <BloomCanvas
         bloom={bloom}
         place={shownPlace}
-        file={foundFiles === null && lit === null ? file : null}
-        found={foundFiles}
-        picked={foundFiles === null ? (lit?.files ?? null) : null}
-        spread={foundFiles === null && lit === null ? spread : null}
+        file={foundNow === null && lit === null ? file : null}
+        found={foundNow}
+        picked={foundNow === null ? (lit?.files ?? null) : null}
+        spread={foundNow === null && lit === null ? spread : null}
         dye={paint.dye}
         label={
           lit !== null
@@ -965,16 +1000,20 @@ function Garden({
         onOpenFlower={(garden, flower) => {
           // While something is lit, another flower is only looked into: the panel stays.
           if (lit !== null) setLit({ ...lit, place: bloom.inside(garden, flower) });
-          else if (openReach === null || foundFiles !== null) actions.openFlower(garden, flower);
+          else if (openReach === null || foundNow !== null) actions.openFlower(garden, flower);
           else {
             const inside = bloom.inside(garden, flower);
             showReach({ look: inside, ...(target !== null && { to: target }) });
           }
         }}
-        onOpenFile={actions.openFile}
+        onOpenFile={(next) => {
+          // The list may not have it while it is filtered.
+          setText('');
+          actions.openFile(next);
+        }}
         onPointFile={(next) => pointAt(next, 'picture')}
       />
-      {mode !== 'garden' && (
+      {(mode === 'ask' || mode === 'summary') && (
         <section aria-label="Lit up" className="bloom-lit" data-on={lit === null ? undefined : ''}>
           <p role="status">
             {lit !== null && (
@@ -1004,8 +1043,55 @@ function Garden({
         data-rail-scroller={mode === 'ask' ? '' : undefined}
         className="bloom-panel"
         data-file={isFile ? '' : undefined}
-        data-wide={mode === 'garden' ? undefined : ''}
+        data-list={mode === 'files' ? '' : undefined}
+        data-wide={mode === 'ask' || mode === 'summary' ? '' : undefined}
       >
+        {mode === 'files' && (
+          <>
+            <div className="files-top">
+              <h1 ref={headingRef} tabIndex={-1} className="bloom-title">
+                Files
+              </h1>
+              {file !== null ? (
+                <>
+                  <button
+                    type="button"
+                    className="bloom-link bloom-back"
+                    onClick={() => readFile(file)}
+                  >
+                    Read the code
+                  </button>
+                  <button
+                    type="button"
+                    className="bloom-link bloom-back"
+                    onClick={() => go({ place, file: null })}
+                  >
+                    Close file
+                  </button>
+                </>
+              ) : (
+                trailRow
+              )}
+            </div>
+            {find}
+            <FileList
+              graph={graph}
+              bloom={bloom}
+              paint={paint}
+              file={file}
+              folder={file === null && place.parent !== null ? place.folderPath : null}
+              query={isQuery(query) ? query.trim() : ''}
+              pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
+              isLarge={compact || isFinger}
+              openFolders={openFolders}
+              setOpenFolders={setOpenFolders}
+              treeRef={treeRef}
+              onOpenFile={actions.openFile}
+              onReadFile={readFile}
+              onPointFile={actions.pointAt}
+            />
+          </>
+        )}
         {mode === 'ask' && (
           <div className="bloom-top">
             <h1 ref={headingRef} tabIndex={-1} className="bloom-title">
@@ -1111,7 +1197,7 @@ function Garden({
             )}
           </>
         )}
-        {!isFile && mode !== 'ask' && (
+        {!isFile && (mode === 'garden' || mode === 'summary') && (
           <p className="bloom-small">
             <span translate="no">Bloom</span> is still being built. You can go back to{' '}
             <button

@@ -345,6 +345,116 @@
     border-radius: 16px 3px;
     vertical-align: 0.12em;
   }
+  /* Every folder and file, in a sheet that takes all the height that is left. */
+  .bloom:has(.bloom-panel[data-list]) {
+    --bloom-panel: clamp(360px, 33vw, 480px);
+  }
+  .bloom-panel[data-list] {
+    gap: 10px;
+    justify-content: flex-start;
+  }
+  .bloom-panel[data-list] .bloom-title {
+    margin-right: auto;
+    font-size: 32px;
+  }
+  .files-top,
+  .files-line {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 16px;
+  }
+  .files-line {
+    justify-content: space-between;
+  }
+  .files-top > .bloom-back,
+  .files-top > .bloom-trail {
+    margin-bottom: 0;
+    font-size: 16px;
+  }
+  .bloom-panel > .files {
+    display: flex;
+    min-height: 240px;
+    flex: 1 1 0;
+    flex-direction: column;
+  }
+  .files-tree {
+    --files-indent: 18px;
+    position: relative;
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 14px;
+    background: var(--bloom-sheet);
+    padding: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--bloom-ink) 40%, transparent) transparent;
+  }
+  .files-tree[hidden] {
+    display: none;
+  }
+  .files-tree > div {
+    position: relative;
+  }
+  .files-row {
+    position: absolute;
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: 10px;
+    padding-right: 10px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .files-row:hover,
+  .files-row[data-pointed] {
+    background: color-mix(in srgb, var(--bloom-ink) 9%, transparent);
+  }
+  .files-row:focus-visible {
+    outline-offset: -3px;
+  }
+  /* The open file looks like its name in the picture. */
+  .files-row[aria-selected="true"] {
+    background: var(--bloom-ink);
+    color: var(--bloom-bg);
+  }
+  .files-row[aria-selected="true"]:focus-visible {
+    outline-color: var(--bloom-bg);
+    outline-offset: -4px;
+  }
+  .files-name {
+    overflow: hidden;
+    min-width: 0;
+    flex: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .files-row[aria-expanded] .files-name {
+    font-weight: 700;
+  }
+  .files-here {
+    flex: none;
+    border-radius: 999px;
+    background: var(--bloom-ink);
+    padding: 1px 9px;
+    color: var(--bloom-bg);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .files-arrow {
+    width: 22px;
+    height: 12px;
+    flex: none;
+    background: currentColor;
+    clip-path: polygon(36% 0, 72% 50%, 36% 100%);
+  }
+  .files-row[aria-expanded="true"] .files-arrow {
+    clip-path: polygon(20% 15%, 80% 15%, 50% 95%);
+  }
   .code-sheet {
     container: code-sheet / inline-size;
     display: flex;
@@ -644,7 +754,7 @@
   .bloom-legend-files {
     font-weight: 700;
   }
-  .bloom:has(.bloom-panel:is([data-file], [data-wide])) .bloom-legend-files {
+  .bloom:has(.bloom-panel:is([data-file], [data-list], [data-wide])) .bloom-legend-files {
     display: none;
   }
   .bloom-choices {
@@ -881,7 +991,7 @@
     .bloom-ask form {
       top: -8px;
     }
-    .bloom:has(.bloom-panel[data-file]) {
+    .bloom:has(.bloom-panel:is([data-file], [data-list])) {
       --bloom-stage: min(80vw, 28dvh);
     }
     .bloom-panel[data-file] {
@@ -944,6 +1054,18 @@
       top: 0;
       background: var(--bloom-bg);
     }
+    /* Names need the width more: only the open file spells out what its number counts. */
+    .files-tree {
+      --files-indent: 12px;
+    }
+    .files-row:not([aria-selected="true"]) .files-unit {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     .reach-lead {
       scroll-margin-top: 60px;
       font-size: 17px;
@@ -956,7 +1078,34 @@
       font-size: 27px;
     }
   }
+  /* The four views and the theme on one line. */
+  @media (max-width: 419px) {
+    .bloom {
+      --bloom-edge: 16px;
+    }
+    .bloom-head {
+      gap: 12px;
+    }
+    .bloom-nav {
+      gap: 11px;
+    }
+    .bloom-head .bloom-action {
+      font-size: 16px;
+    }
+  }
   @media (max-width: 379px) {
+    .bloom-head {
+      gap: 8px;
+    }
+    .bloom-nav {
+      gap: 8px;
+    }
+    .bloom-brand {
+      font-size: 25px;
+    }
+    .bloom-head .bloom-action {
+      font-size: 15px;
+    }
     .code-bar {
       gap: 6px;
       padding: 0 12px;
