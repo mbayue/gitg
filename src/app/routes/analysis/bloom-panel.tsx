@@ -102,7 +102,9 @@ export function Rows<Item>({
   readonly moreLabel: string;
   readonly first?: number;
 }): ReactNode {
-  const [shown, setShown] = useState(first);
+  const [asked, setAsked] = useState(0);
+  // `first` can change after mounting: an answer streams in, or a filter lets more rows through.
+  const shown = Math.max(first, asked);
   return (
     <>
       <ul>
@@ -146,9 +148,7 @@ export function Rows<Item>({
         <button
           type="button"
           className="bloom-link"
-          onClick={() =>
-            setShown((current) => (current < MORE_ROWS ? MORE_ROWS : current + MORE_ROWS))
-          }
+          onClick={() => setAsked(shown < MORE_ROWS ? MORE_ROWS : shown + MORE_ROWS)}
         >
           {items.length > MORE_ROWS
             ? `Show more of ${NUMBER_FORMAT.format(items.length)}`

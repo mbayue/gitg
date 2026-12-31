@@ -422,7 +422,9 @@ export function DependencyTableBody({
   // so it is dropped rather than repeated on every row. Similarly, filtering by
   // dependency name makes Dependency constant, so the owning Package leads and
   // row taps inspect that package instead of looping on the same dependency.
-  const owners = new Set(window.rows.map((row) => owningPackageLabel(row, facts.view.packages)));
+  // In the garden the list can grow past the window, so every row counts there.
+  const listed = facts.garden === undefined ? window.rows : rows;
+  const owners = new Set(listed.map((row) => owningPackageLabel(row, facts.view.packages)));
   const showOwner = !filteredByName && (packageName ?? '') === '' && owners.size > 1;
   const questionOf = (dependency: AnalysisDependency): string =>
     filteredByName

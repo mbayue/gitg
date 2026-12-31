@@ -258,3 +258,70 @@ test('every list in an answer is made of rows that lead on', async ({ page, requ
     rail(page).getByRole('heading', { name: /^What does .+ depend on\?$/ }),
   ).toBeVisible();
 });
+
+test('a list in an answer follows its filter, and says whose dependency each row is', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  const dependency = (root: string, name: string, kind: string) => ({
+    packageRootPath: root,
+    manifestPath: `${root}/package.json`,
+    name,
+    kind,
+    ecosystem: 'npm',
+    requirement: '^1.0.0',
+  });
+  const kinds = ['peer', 'prod', 'prod', 'prod'];
+  await page.route(`**/api/v1/analyses/${analysis.id}`, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          ...analysis,
+          dependencies: [
+            ...kinds.map((kind, index) => dependency(`packages/${index}`, 'react', kind)),
+            dependency('packages/0', 'vite', 'dev'),
+          ],
+        },
+        meta: { requestId: 'e2e' },
+      },
+    }),
+  );
+  let program = [
+    'root = Stack([pick, rows])',
+    '$kind = ""',
+    'pick = FilterBy("dependency-kind", $kind)',
+    'rows = DependencyTable("react", $kind)',
+  ].join('\n');
+  await page.route(ASK_PATH, (route) =>
+    route.fulfill({ contentType: 'text/plain; charset=utf-8', body: program }),
+  );
+  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await view(page, 'Ask').click();
+  const ask = async (question: string): Promise<Locator> => {
+    await page.getByLabel('Ask a question about this analysis').fill(question);
+    await rail(page).getByRole('button', { name: 'Ask', exact: true }).click();
+    const answer = rail(page).getByRole('article', { name: `Answer: ${question}` });
+    await expect(answer.getByText('View answer details')).toBeVisible();
+    return answer;
+  };
+
+  // No row, then one row, must not leave "All" with one row.
+  const filtered = await ask('Who uses react?');
+  await expect(filtered.getByRole('listitem')).toHaveCount(4);
+  for (const [choice, rows] of [
+    ['Development', 0],
+    ['Peer', 1],
+    ['All', 4],
+  ] as const) {
+    await filtered.getByRole('button', { name: choice, exact: true }).click();
+    await expect(filtered.getByRole('listitem')).toHaveCount(rows);
+  }
+
+  // The first row has one owner; the ones behind the button have others.
+  program = 'root = Stack([rows])\nrows = DependencyTable(null, null, null, null, 1)';
+  const short = await ask('What is declared?');
+  await expect(short.getByRole('listitem')).toHaveCount(1);
+  await short.getByRole('button', { name: 'Show all 5' }).click();
+  await expect(short.getByRole('listitem').filter({ hasText: 'packages/2 · npm' })).toHaveCount(1);
+});
