@@ -123,7 +123,7 @@
   .bloom:has(.bloom-legend) {
     --bloom-legend: 40px;
   }
-  @media (max-width: 1439px) {
+  @media (min-width: 1000px) and (max-width: 1439px) {
     .bloom:has(.bloom-panel:is([data-file], [data-wide])):has(.bloom-legend) {
       --bloom-legend: 66px;
     }
