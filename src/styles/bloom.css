@@ -796,7 +796,7 @@
     min-width: 0;
     gap: 4px;
   }
-  .bloom-choice label {
+  .bloom-choice :is(label, legend) {
     font-size: 15px;
     font-weight: 700;
   }

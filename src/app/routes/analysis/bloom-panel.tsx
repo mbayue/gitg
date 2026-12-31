@@ -371,6 +371,12 @@ function legend(place: Place, seeds: number): string {
   return `${petals} The ${NUMBER_FORMAT.format(seeds)} seeds in the middle are files without imports.`;
 }
 
+function litSentence(files: number, flowers: number | null): string {
+  if (files === 0) return 'No files of this type here.';
+  const lit = `${count(files, 'file')} lit up`;
+  return flowers === null ? `${lit}.` : `${lit}, in ${count(flowers, 'flower')}.`;
+}
+
 /** What a place holds: its flowers, or its files. */
 export function PlacePanel({
   bloom,
@@ -381,10 +387,13 @@ export function PlacePanel({
   reachCount,
   onOpenReach,
   choices,
+  only,
 }: PanelProps & {
   readonly place: Place;
   /** Where a person chooses how the picture looks. */
   readonly choices: ReactNode;
+  /** The files that are lit up; `null` when all of them are. */
+  readonly only: ReadonlySet<number> | null;
   readonly view: AnalysisView;
   /** Files a change in this folder can reach; `null` when the place is no single folder. */
   readonly reachCount: number | null;
@@ -394,16 +403,28 @@ export function PlacePanel({
   const sorted = useMemo(
     () =>
       place.garden === null
-        ? [...place.files].sort((a, b) => linkCount(bloom, b) - linkCount(bloom, a) || a - b)
+        ? place.files
+            .filter((file) => only === null || only.has(file))
+            .sort((a, b) => linkCount(bloom, b) - linkCount(bloom, a) || a - b)
         : [],
-    [bloom, place],
+    [bloom, place, only],
   );
-  const flowers = place.garden?.flowers ?? [];
+  const litIn = useMemo(() => {
+    const flowers = place.garden?.flowers ?? [];
+    if (only === null) return null;
+    return new Map(
+      flowers.map((flower) => [flower, flower.files.filter((file) => only.has(file)).length]),
+    );
+  }, [place, only]);
+  const flowers = (place.garden?.flowers ?? []).filter((flower) => litIn?.get(flower) !== 0);
+  if (litIn !== null) {
+    flowers.sort((a, b) => (litIn.get(b) ?? 0) - (litIn.get(a) ?? 0) || a.index - b.index);
+  }
   const flowerRow = (flower: GardenFlower): Row => ({
     key: String(flower.index),
     name: flower.name,
     path: flower.title,
-    value: count(flower.files.length, 'file'),
+    value: count(litIn?.get(flower) ?? flower.files.length, 'file'),
     color: paint.ofFlower(flower),
     onOpen: () => actions.openFlower(place, flower),
   });
@@ -467,6 +488,14 @@ export function PlacePanel({
       )}
       {root && view.truncated && (
         <p>This repository is over the limit for one analysis, so some files are missing here.</p>
+      )}
+      {only !== null && (
+        <p role="status" className="font-bold">
+          {litSentence(
+            place.files.filter((file) => only.has(file)).length,
+            place.garden === null ? null : flowers.length,
+          )}
+        </p>
       )}
       <section aria-label={place.garden === null ? 'Files' : 'Flowers'}>
         {place.garden === null ? (

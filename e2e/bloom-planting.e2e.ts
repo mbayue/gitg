@@ -229,3 +229,63 @@ test('leaves room for the legend on every screen', async ({ page, request }) => 
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
 });
+
+const lights = (page: Page): Locator => page.getByRole('group', { name: 'Light up' });
+const lit = (page: Page, sentence: string): Locator =>
+  page.getByRole('status').filter({ hasText: sentence });
+
+test('lights up one file type, and the address keeps it', async ({ page, request }) => {
+  await open(page, await analyzeMockRepository(request), '&plant=package');
+  await expect(lights(page)).toHaveCount(0);
+
+  await colours(page).selectOption('By file type');
+  const all = lights(page).getByRole('button', { name: 'All types' });
+  const tests = lights(page).getByRole('button', { name: 'Test' });
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  // Only the types that this repository has.
+  await expect(lights(page).getByRole('button')).toHaveText(['All types', 'Source', 'Test', 'Doc']);
+
+  await tests.click();
+  await expect(tests).toHaveAttribute('aria-pressed', 'true');
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  await expect(lit(page, '20 files lit up, in 2 flowers.')).toBeVisible();
+  await expect(flowerRow(page, /@mock\/app 10 files/)).toBeVisible();
+  await expect(flowerRow(page, /Outside any package/)).toHaveCount(0);
+  expect(param(page, 'classes')).toBe('test');
+
+  // It stays on inside a flower and after a reload.
+  await flowerRow(page, /@mock\/app/).click();
+  await expect(lit(page, '10 files lit up.')).toBeVisible();
+  const rows = page.getByRole('region', { name: 'Files' }).getByRole('button');
+  await expect(rows.first()).toHaveAccessibleName(/\.test\.ts/);
+  await page.reload();
+  await expect(lit(page, '10 files lit up.')).toBeVisible();
+
+  await lights(page).getByRole('button', { name: 'Doc' }).click();
+  await expect(lit(page, 'No files of this type here.')).toBeVisible();
+
+  await all.click();
+  await expect(page.getByText(/lit up/)).toHaveCount(0);
+  expect(param(page, 'classes')).toBeNull();
+
+  // Another colouring cannot tell types apart, so it lets go of the type.
+  await tests.click();
+  await colours(page).selectOption('By complexity');
+  await expect(lights(page)).toHaveCount(0);
+  expect(param(page, 'classes')).toBeNull();
+});
+
+test('a link from before Bloom still lights up its file types', async ({ page, request }) => {
+  await open(page, await analyzeMockRepository(request), '&classes=test,doc');
+  await expect(colours(page)).toHaveValue('type');
+  await expect(lit(page, '21 files lit up.')).toBeVisible();
+  for (const name of ['Test', 'Doc']) {
+    await expect(lights(page).getByRole('button', { name })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  }
+  await page.goto(`${new URL(page.url()).pathname}?classes=nonsense`);
+  await expect(picture(page)).toBeVisible();
+  await expect(colours(page)).toHaveValue('flower');
+});

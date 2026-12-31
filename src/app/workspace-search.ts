@@ -27,9 +27,11 @@ export type WorkspaceSearch = z.infer<typeof workspaceSearchSchema>;
 export const pictureSearch = ({
   plant,
   colorBy,
-}: WorkspaceSearch): Pick<WorkspaceSearch, 'plant' | 'colorBy'> => ({
+  classes,
+}: WorkspaceSearch): Pick<WorkspaceSearch, 'plant' | 'colorBy' | 'classes'> => ({
   ...(plant && { plant }),
   ...(colorBy && { colorBy }),
+  ...(classes && { classes }),
 });
 
 export interface RepositoryAddress {

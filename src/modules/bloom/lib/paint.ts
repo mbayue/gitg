@@ -68,6 +68,19 @@ const TYPE_COLORS: Readonly<Record<(typeof GRAPH_FILE_CLASSES)[number], number>>
 const typeOf = ({ fileClass }: BloomFile): keyof typeof TYPE_COLORS =>
   fileClass !== undefined && isGraphFileClass(fileClass) ? fileClass : 'other';
 
+export type FileType = keyof typeof TYPE_COLORS;
+
+/** Every file of these types. */
+export function filesOfTypes(bloom: Bloom, types: Iterable<FileType>): ReadonlySet<number> {
+  const wanted = new Set<FileType>(types);
+  return new Set(
+    [...bloom.files.keys()].filter((file) => {
+      const entry = bloom.files[file];
+      return entry !== undefined && wanted.has(typeOf(entry));
+    }),
+  );
+}
+
 /** The type of a file in words. */
 export const typeName = (file: BloomFile): string => formatFileClassLabel(typeOf(file));
 

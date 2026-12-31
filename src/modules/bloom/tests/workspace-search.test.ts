@@ -44,10 +44,11 @@ describe('workspaceSearchSchema', () => {
     const search = workspaceSearchSchema.parse({
       plant: 'package',
       colorBy: 'type',
+      classes: 'test',
       node: 'file:src/App.tsx',
     });
     const picture = pictureSearch(search);
-    expect(picture).toEqual({ plant: 'package', colorBy: 'type' });
+    expect(picture).toEqual({ plant: 'package', colorBy: 'type', classes: 'test' });
     expect(pictureSearch(workspaceSearchSchema.parse({}))).toEqual({});
 
     const loc = workspaceLocation('analysis-1', { owner: 'mbayue', repo: 'gitg' }, 'graph', search);
