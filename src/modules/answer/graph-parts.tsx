@@ -477,7 +477,7 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
               .map((kind) => formatFileClassLabel(kind).toLowerCase())
               .join(' and ')}`,
             value: plural(row.fileCount, 'file'),
-            nodeId: row.hubNodeId,
+            petalOf: row.hubNodeId,
             share: (100 * row.fileCount) / Math.max(1, all[0]?.fileCount ?? 1),
             onUse: () => focusCommunityRow(facts, row),
           }),

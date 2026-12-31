@@ -7,8 +7,10 @@ export interface AnswerRow {
   /** A second, quieter line. */
   readonly under?: string;
   readonly value?: string;
-  /** The graph node of the file the row is about, for its petal. */
+  /** The graph node of the file the row is about, which lights up while a person points at it. */
   readonly nodeId?: string;
+  /** The graph node whose petal colour the row has when it is about more than that file. */
+  readonly petalOf?: string;
   /** How long a bar under the row is, in percent. */
   readonly share?: number;
   /** A row without this is only read. */

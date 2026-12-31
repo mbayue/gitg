@@ -682,12 +682,12 @@ function Garden({
           first={first}
           moreLabel={`Show all ${NUMBER_FORMAT.format(items.length)}`}
           rowOf={(item) => {
-            const { nodeId, onUse, ...row } = rowOf(item);
+            const { nodeId, petalOf = nodeId, onUse, ...row } = rowOf(item);
             return {
               ...row,
               ...(onUse !== undefined && { onOpen: onUse }),
+              ...(petalOf !== undefined && { color: petalColorOf(petalOf) }),
               ...(nodeId !== undefined && {
-                color: petalColorOf(nodeId),
                 onPoint: (isPointed) => pointAtNode(isPointed ? nodeId : null),
               }),
             };
