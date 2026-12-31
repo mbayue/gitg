@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { useThemeStore } from '@/modules/theme';
 import type { Bloom } from './lib/bloom';
 import type { BloomTheme } from './lib/draw';
+import type { Dye } from './lib/paint';
 import type { GardenFlower, Place } from './lib/places';
 import type { Spread } from './lib/reach';
 import { type Point, Stage } from './lib/stage';
@@ -39,6 +40,7 @@ export function BloomCanvas({
   found,
   picked,
   spread,
+  dye,
   label,
   compact,
   areaClassName,
@@ -55,6 +57,8 @@ export function BloomCanvas({
   readonly picked: ReadonlySet<number> | null;
   /** What a change to the open file reaches, instead of its own imports. */
   readonly spread: Spread | null;
+  /** `null` gives petals the colours of their flower. */
+  readonly dye: Dye | null;
   readonly label: string;
   /** Fewer, smaller labels and no neighbouring flowers. */
   readonly compact: boolean;
@@ -139,8 +143,8 @@ export function BloomCanvas({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage needs its first scene.
   useEffect(() => {
-    stageRef.current?.show({ place, file, found, picked, spread });
-  }, [bloom, place, file, found, picked, spread]);
+    stageRef.current?.show({ place, file, found, picked, spread, dye });
+  }, [bloom, place, file, found, picked, spread, dye]);
 
   const pointOf = (event: {
     target: EventTarget | null;

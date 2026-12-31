@@ -101,7 +101,7 @@ The view that draws a `Repository` as flowers instead of nodes and lines (ADR 00
 _Avoid_: Flower mode, visualization, theme
 
 **Garden**:
-A place in `Bloom` with several flowers, usually one for each folder. Going inside a flower shows its files, or another garden when it is still too large.
+A place in `Bloom` with several flowers: one for each folder, `Package` or `Community`, as a person chooses. Going inside a flower shows its files, or another garden when it is still too large.
 _Avoid_: Overview, map, field
 
 **Petal**:

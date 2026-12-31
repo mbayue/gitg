@@ -1,6 +1,12 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { useQuery } from '@tanstack/react-query';
-import { CatchBoundary, type HistoryState, useNavigate, useRouter } from '@tanstack/react-router';
+import {
+  CatchBoundary,
+  type HistoryState,
+  useNavigate,
+  useRouter,
+  useSearch,
+} from '@tanstack/react-router';
 import {
   lazy,
   type ReactNode,
@@ -13,12 +19,13 @@ import {
 } from 'react';
 import type { AnalysisFile, AnalysisView } from '@/api/contracts';
 import {
+  pictureSearch,
   type RepositoryAddress,
   type WorkspaceSearch,
   workspaceLocation,
 } from '@/app/workspace-search';
 import { ApiError, getAnalysisFile } from '@/modules/api';
-import { type Bloom, linksOf, petalColor } from '@/modules/bloom';
+import { type Bloom, linksOf, type Paint } from '@/modules/bloom';
 import { githubFileUrl } from '@/modules/code';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { type BloomActions, FileLinks } from './bloom-panel';
@@ -69,7 +76,7 @@ function whyFailed(error: Error): string {
 export function FileSheet({
   bloom,
   file,
-  dark,
+  paint,
   actions,
   importTab,
   reach,
@@ -82,7 +89,7 @@ export function FileSheet({
   readonly line: number | undefined;
   readonly view: AnalysisView;
   readonly address: RepositoryAddress | undefined;
-  readonly dark: boolean;
+  readonly paint: Paint;
   readonly importTab: HistoryState['bloomTab'];
   /** What the `Blast radius` tab shows; `null` while another tab is open. */
   readonly reach: ReactNode;
@@ -122,12 +129,12 @@ export function FileSheet({
       </Tabs.List>
       {/* Kept, so the code is still at the same line after a look at the imports. */}
       <Tabs.Panel value="code" keepMounted tabIndex={-1} className="code-box">
-        <Code bloom={bloom} file={file} actions={actions} {...code} />
+        <Code bloom={bloom} paint={paint} file={file} actions={actions} {...code} />
       </Tabs.Panel>
       <Tabs.Panel value="in" className="code-links">
         <FileLinks
           bloom={bloom}
-          dark={dark}
+          paint={paint}
           actions={{ ...actions, openFile: (next) => actions.openFile(next, 'in') }}
           files={importedBy}
           none="No file imports it."
@@ -136,7 +143,7 @@ export function FileSheet({
       <Tabs.Panel value="out" className="code-links">
         <FileLinks
           bloom={bloom}
-          dark={dark}
+          paint={paint}
           actions={{ ...actions, openFile: (next) => actions.openFile(next, 'out') }}
           files={imports}
           none="It imports no other file here."
@@ -164,6 +171,7 @@ function LinkSwatch({
 
 function Code({
   bloom,
+  paint,
   file,
   line,
   view,
@@ -172,6 +180,7 @@ function Code({
   actions,
 }: {
   readonly bloom: Bloom;
+  readonly paint: Paint;
   readonly file: number;
   readonly line: number | undefined;
   readonly view: AnalysisView;
@@ -206,6 +215,11 @@ function Code({
 
   const navigate = useNavigate();
   const router = useRouter();
+  const search = useSearch({ strict: false });
+  const picture = useMemo(
+    () => pictureSearch({ plant: search.plant, colorBy: search.colorBy }),
+    [search.plant, search.colorBy],
+  );
   const targets = useMemo(
     () =>
       (bloom.imports[file] ?? []).flatMap((id) => {
@@ -218,24 +232,19 @@ function Code({
             path: target.path,
             get href() {
               href ??= router.buildLocation(
-                workspaceLocation(view.id, address, 'graph', { node: target.key }),
+                workspaceLocation(view.id, address, 'graph', { ...picture, node: target.key }),
               ).href;
               return href;
             },
             colors() {
-              const flower = bloom.flower(bloom.placeOfFile(id));
-              const petal = flower.petalOf.get(id);
-              return petal === undefined
-                ? undefined
-                : {
-                    day: petalColor(flower, petal, false),
-                    night: petalColor(flower, petal, true),
-                  };
+              const day = paint.ofFile(id, false);
+              const night = paint.ofFile(id, true);
+              return day === undefined || night === undefined ? undefined : { day, night };
             },
           },
         ];
       }),
-    [bloom, file, router, view.id, address],
+    [bloom, paint, file, router, view.id, address, picture],
   );
 
   function linkLine(next: number | undefined): void {
@@ -251,7 +260,7 @@ function Code({
     if (navigator.clipboard === undefined) throw new Error('Clipboard unavailable');
     const pinned = address && { ...address, sha: view.commitSha };
     const { href } = router.buildLocation(
-      workspaceLocation(view.id, pinned, 'graph', { node: key, line: shownLine }),
+      workspaceLocation(view.id, pinned, 'graph', { ...picture, node: key, line: shownLine }),
     );
     await navigator.clipboard.writeText(new URL(href, globalThis.location.origin).href);
   }

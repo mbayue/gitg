@@ -1,0 +1,194 @@
+import { type CSSProperties, type ReactNode, useId, useMemo, useState } from 'react';
+import {
+  type Bloom,
+  type Coloring,
+  type Dye,
+  MAX_PETALS,
+  neighboursOf,
+  type Paint,
+  type Place,
+  type Planting,
+} from '@/modules/bloom';
+
+const PLANTINGS: Readonly<Record<Planting, string>> = {
+  folder: 'A folder',
+  package: 'A package',
+  community: 'A community',
+};
+
+const COLORINGS: Readonly<Record<Coloring, string>> = {
+  flower: 'By flower',
+  type: 'By file type',
+  complexity: 'By complexity',
+};
+
+const LEGEND_HEADINGS: Readonly<
+  Record<
+    Dye['key'],
+    {
+      readonly label: string;
+      readonly title: string;
+      readonly scale?: string;
+      readonly showCounts: boolean;
+    }
+  >
+> = {
+  type: { label: 'File type', title: 'File type', showCounts: true },
+  complexity: {
+    label: 'Complexity, out of 100',
+    title: 'Complexity',
+    scale: ', out of 100',
+    showCounts: false,
+  },
+};
+
+function Choice<Value extends string>({
+  name,
+  label,
+  value,
+  options,
+  onChoose,
+}: {
+  readonly name: string;
+  readonly label: string;
+  readonly value: Value;
+  readonly options: readonly (readonly [Value, string])[];
+  readonly onChoose: (value: Value) => void;
+}): ReactNode {
+  const id = useId();
+  return (
+    <div className="bloom-choice">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        name={name}
+        value={value}
+        onChange={(event) => {
+          const next = options.find(([option]) => option === event.target.value);
+          if (next !== undefined) onChoose(next[0]);
+        }}
+      >
+        {options.map(([option, text]) => (
+          <option key={option} value={option}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** How the garden is planted and what the colours of its petals mean (Spec #87, ticket #92). */
+export function PictureChoices({
+  bloom,
+  isRoot,
+  coloring,
+  onPlant,
+  onColor,
+}: {
+  readonly bloom: Bloom;
+  readonly isRoot: boolean;
+  readonly coloring: Coloring;
+  readonly onPlant: (planting: Planting) => void;
+  readonly onColor: (coloring: Coloring) => void;
+}): ReactNode {
+  const [announcement, setAnnouncement] = useState('');
+  const nameOf = (planting: Planting): string =>
+    planting === 'folder' && bloom.root.petals <= MAX_PETALS
+      ? 'The repository'
+      : PLANTINGS[planting];
+  return (
+    <>
+      <div className="bloom-choices">
+        {isRoot && bloom.plantings.length > 1 && (
+          <Choice
+            name="plant"
+            label="Each flower is"
+            value={bloom.planting}
+            options={bloom.plantings.map((planting) => [planting, nameOf(planting)] as const)}
+            onChoose={(next) => {
+              const label =
+                next === 'folder' && bloom.root.petals <= MAX_PETALS ? 'repository' : next;
+              setAnnouncement(`Planted by ${label}.`);
+              onPlant(next);
+            }}
+          />
+        )}
+        <Choice
+          name="colorBy"
+          label="Petal colours"
+          value={coloring}
+          options={[
+            ['flower', COLORINGS.flower],
+            ['type', COLORINGS.type],
+            ['complexity', COLORINGS.complexity],
+          ]}
+          onChoose={(next) => {
+            setAnnouncement(`Petal colours: ${COLORINGS[next].toLowerCase()}.`);
+            onColor(next);
+          }}
+        />
+      </div>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+    </>
+  );
+}
+
+/** Says what the colours mean, under the flowers, in every view that shows them. */
+export function PictureLegend({
+  bloom,
+  paint,
+  place,
+  isAlone,
+}: {
+  readonly bloom: Bloom;
+  readonly paint: Paint;
+  readonly place: Place;
+  /** Nothing beside the picture names files from anywhere else. */
+  readonly isAlone: boolean;
+}): ReactNode {
+  const entries = useMemo(() => {
+    const all = paint.legendOf(place.files);
+    if (!isAlone || all.length === 0) return all;
+    // The flowers next door are in the picture too.
+    const nextDoor =
+      place.garden === null && place.parent !== null
+        ? neighboursOf(bloom, place, null).flatMap(({ flower }) => flower.files)
+        : [];
+    const near = paint.legendOf(nextDoor);
+    return all.filter(({ files }, index) => files > 0 || (near[index]?.files ?? 0) > 0);
+  }, [bloom, paint, place, isAlone]);
+  if (paint.dye === null || entries.length === 0) return null;
+  const heading = LEGEND_HEADINGS[paint.dye.key];
+  return (
+    <section aria-label={heading.label} className="bloom-legend">
+      <h2>
+        {heading.title}
+        {heading.scale !== undefined && <span className="bloom-legend-scale">{heading.scale}</span>}
+      </h2>
+      <ul>
+        {entries.map(({ key, label, color, files }) => (
+          <li key={key}>
+            <span
+              aria-hidden="true"
+              className="bloom-petal"
+              style={{ '--petal': color } as CSSProperties}
+            />
+            {label}
+            {/* Next to a range, a second number would only confuse. */}
+            {heading.showCounts && files > 0 && (
+              <span className="bloom-legend-files">
+                {NUMBER_FORMAT.format(files)}
+                <span className="sr-only">{files === 1 ? ' file' : ' files'}</span>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const NUMBER_FORMAT = new Intl.NumberFormat();

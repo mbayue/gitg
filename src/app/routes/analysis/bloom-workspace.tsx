@@ -25,6 +25,7 @@ import type { AnalysisView } from '@/api/contracts';
 import { useShellMode } from '@/app/shell-mode';
 import {
   nodeKey,
+  pictureSearch,
   type RepositoryAddress,
   repositoryLocation,
   type WorkspaceSearch,
@@ -40,6 +41,7 @@ import {
   isPetal,
   isQuery,
   type Place,
+  paintOf,
   reachFinder,
   type Spread,
 } from '@/modules/bloom';
@@ -58,12 +60,12 @@ import {
   type BloomActions,
   type BloomTab,
   BloomTitle,
-  colorOf,
   count,
   FoundPanel,
   PlacePanel,
   Rows,
 } from './bloom-panel';
+import { PictureChoices, PictureLegend } from './bloom-picture';
 import { ReachPanel, useWave } from './bloom-reach';
 import { BloomSummary, type SummaryActions } from './bloom-summary';
 
@@ -134,6 +136,7 @@ export function BloomWorkspace({
   useShellMode('workbench');
   useThemeColor();
   const mode = useMode();
+  const { plant } = useSearch({ strict: false });
   const epoch = useCredentialStore((state) => state.epoch);
   const graphQuery = useQuery({
     queryKey: ['analysis-graph', view.id, epoch],
@@ -146,8 +149,8 @@ export function BloomWorkspace({
     [graphQuery.data],
   );
   const bloom = useMemo(
-    () => (graph === null ? null : growBloom(graph, view.repository.fullName)),
-    [graph, view.repository.fullName],
+    () => (graph === null ? null : growBloom(graph, view.repository.fullName, plant)),
+    [graph, view.repository.fullName, plant],
   );
   return (
     <div className="bloom">
@@ -230,12 +233,13 @@ function BloomNav({
     ...(bloomTab && { bloomTab }),
     ...(bloomLook && { bloomLook }),
   };
-  const spot = mode === 'summary' ? {} : search;
+  const picture = pictureSearch(search);
+  const spot = mode === 'summary' ? picture : search;
   const place = workspaceLocation(view.id, address, 'graph', spot);
-  const root = workspaceLocation(view.id, address, 'graph', {});
+  const root = workspaceLocation(view.id, address, 'graph', picture);
   const summary = {
     ...workspaceLocation(view.id, address, 'summary', {}),
-    search: { view: 'summary' as const },
+    search: { ...picture, view: 'summary' as const },
   };
   return (
     <nav aria-label="Views" className="bloom-nav">
@@ -442,7 +446,9 @@ function Garden({
   const compact = useMediaQuery(COMPACT_QUERY);
   const dark = useThemeStore((state) => state.theme) === 'dark';
   const navigate = useNavigate();
-  const { node, line, scope, trace } = useSearch({ strict: false });
+  const { node, line, scope, trace, colorBy } = useSearch({ strict: false });
+  const coloring = colorBy === undefined || colorBy === 'community' ? 'flower' : colorBy;
+  const paint = useMemo(() => paintOf(bloom, coloring, dark), [bloom, coloring, dark]);
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail);
@@ -535,7 +541,7 @@ function Garden({
 
   const visit = useCallback(
     (
-      change: Pick<WorkspaceSearch, 'node' | 'line' | 'scope' | 'trace'>,
+      change: Pick<WorkspaceSearch, 'node' | 'line' | 'scope' | 'trace' | 'plant' | 'colorBy'>,
       state: HistoryState,
       replace = false,
     ): void => {
@@ -674,9 +680,9 @@ function Garden({
   const petalColorOf = useCallback(
     (key: string): string | undefined => {
       const at = bloom.fileByKey(key);
-      return at === undefined ? undefined : colorOf(bloom, at, dark);
+      return at === undefined ? undefined : paint.ofFile(at);
     },
-    [bloom, dark],
+    [bloom, paint],
   );
   const pointAtNode = summaryActions.pointAt;
   const answerGarden = useMemo(
@@ -768,16 +774,19 @@ function Garden({
   // the focus and a screen reader hears where it is.
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
-  const shownSpot = useRef({ ...spot, mode });
+  const { planting } = bloom;
+  const shownSpot = useRef({ ...spot, mode, planting });
   useEffect(() => {
     const before = shownSpot.current;
     if (before.place === spot.place && before.file === spot.file && before.mode === mode) return;
-    shownSpot.current = { ...spot, mode };
+    shownSpot.current = { ...spot, mode, planting };
+    // The menu that planted this garden anew is still there, and keeps the focus.
+    if (before.planting !== planting && before.mode === mode && spot.place.parent === null) return;
     // An answer stays where it is while the picture beside it changes.
     if (mode === 'ask' && before.mode === 'ask') return;
     if (panelRef.current !== null) panelRef.current.scrollTop = 0;
     headingRef.current?.focus({ preventScroll: true });
-  }, [spot, mode]);
+  }, [spot, mode, planting]);
 
   function openFirst(event: FormEvent): void {
     event.preventDefault();
@@ -797,7 +806,7 @@ function Garden({
       <ReachPanel
         key={origin}
         bloom={bloom}
-        dark={dark}
+        paint={paint}
         folder={folder}
         actions={{ ...actions, openFile: (next) => actions.openFile(next, 'reach') }}
         view={{
@@ -866,13 +875,44 @@ function Garden({
         </ol>
       </nav>
     ) : null;
+  const choices = (
+    <PictureChoices
+      bloom={bloom}
+      isRoot={place.parent === null}
+      coloring={coloring}
+      onPlant={(next) =>
+        visit(
+          {
+            node: undefined,
+            line: undefined,
+            scope: undefined,
+            trace: undefined,
+            plant: next === 'folder' ? undefined : next,
+          },
+          {},
+        )
+      }
+      onColor={(next) =>
+        void navigate({
+          to: '.',
+          search: (previous: WorkspaceSearch) => ({
+            ...previous,
+            colorBy: next === 'flower' ? undefined : next,
+          }),
+          replace: true,
+          state: true,
+        })
+      }
+    />
+  );
+  const shownPlace = foundFiles !== null ? place : (lit?.place ?? looked ?? place);
   const title = (
     <BloomTitle
       bloom={bloom}
       place={place}
       file={file}
       view={view}
-      dark={dark}
+      paint={paint}
       headingRef={headingRef}
     />
   );
@@ -906,11 +946,12 @@ function Garden({
     <>
       <BloomCanvas
         bloom={bloom}
-        place={foundFiles !== null ? place : (lit?.place ?? looked ?? place)}
+        place={shownPlace}
         file={foundFiles === null && lit === null ? file : null}
         found={foundFiles}
         picked={foundFiles === null ? (lit?.files ?? null) : null}
         spread={foundFiles === null && lit === null ? spread : null}
+        dye={paint.dye}
         label={
           lit !== null
             ? `${lit.label}: ${litWords(lit)}.`
@@ -1021,7 +1062,13 @@ function Garden({
               </>
             )}
             {found !== null ? (
-              <FoundPanel query={query} bloom={bloom} found={found} dark={dark} actions={actions} />
+              <FoundPanel
+                query={query}
+                bloom={bloom}
+                found={found}
+                paint={paint}
+                actions={actions}
+              />
             ) : file !== null ? (
               <FileSheet
                 key={spotKey}
@@ -1030,7 +1077,7 @@ function Garden({
                 line={line}
                 view={view}
                 address={address}
-                dark={dark}
+                paint={paint}
                 importTab={line === undefined ? importTab : undefined}
                 reach={reachPanel}
                 reachCount={reach?.count ?? 0}
@@ -1055,8 +1102,9 @@ function Garden({
                 bloom={bloom}
                 place={place}
                 view={view}
-                dark={dark}
+                paint={paint}
                 actions={actions}
+                choices={choices}
                 reachCount={place.parent === null || reach === null ? null : reach.count}
                 onOpenReach={() => showReach({})}
               />
@@ -1080,6 +1128,12 @@ function Garden({
           </p>
         )}
       </main>
+      <PictureLegend
+        bloom={bloom}
+        paint={paint}
+        place={shownPlace}
+        isAlone={mode === 'garden' && file === null && found === null && openReach === null}
+      />
     </>
   );
 }

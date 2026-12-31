@@ -32,7 +32,7 @@ export {
   filterOptions,
   matchFilterOption,
 } from './filter';
-export { type AnswerGarden, type AnswerRow, type AnswerRowList, communityName } from './garden';
+export type { AnswerGarden, AnswerRow, AnswerRowList } from './garden';
 export {
   type BlastRadiusResult,
   type BlastRadiusRow,

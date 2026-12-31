@@ -5,6 +5,9 @@ export interface FixtureFile {
   readonly path: string;
   readonly lines?: number;
   readonly fileClass?: string;
+  readonly community?: number;
+  /** From 0 to 1; `null` for a file that was not measured. */
+  readonly complexity?: number | null;
 }
 
 /** A stored `Graph` with these files, and imports given as pairs of paths. */
@@ -12,12 +15,16 @@ export function graphOf(
   files: readonly (string | FixtureFile)[],
   imports: readonly (readonly [string, string])[] = [],
   directories: readonly string[] = [],
+  /** Names of `Package`s by their folder; '' is the whole `Repository`. */
+  packages: Readonly<Record<string, string>> = {},
 ): ParsedGraph {
   const nodes: StoredGraphNode[] = files.map((entry) => {
     const {
       path,
       lines = 100,
       fileClass = 'source',
+      community,
+      complexity = 0,
     } = typeof entry === 'string' ? { path: entry } : entry;
     return {
       key: `file:${path}`,
@@ -26,12 +33,34 @@ export function graphOf(
         path,
         label: path.split('/').at(-1) ?? path,
         fileClass,
-        metrics: { path, loc: lines, importCount: 0, exportCount: 0, complexityScore: 0 },
+        ...(community !== undefined && { community }),
+        ...(complexity !== null && {
+          metrics: {
+            path,
+            loc: lines,
+            importCount: 0,
+            exportCount: 0,
+            complexityScore: complexity,
+          },
+        }),
       },
     };
   });
   for (const path of directories) {
     nodes.push({ key: `folder:${path}`, attributes: { kind: 'folder', path, label: path } });
+  }
+  for (const [path, name] of Object.entries(packages)) {
+    nodes.push({
+      key: path === '' ? 'repo:mock/repo' : `package:${path}`,
+      attributes: {
+        kind: path === '' ? 'repo' : 'package',
+        path,
+        label: path === '' ? 'mock/repo' : name,
+        packages: [
+          { ecosystem: 'npm', manager: 'npm', name, manifestPath: `${path}/package.json` },
+        ],
+      },
+    });
   }
   const keyOf = (path: string): string =>
     directories.includes(path) ? `folder:${path}` : `file:${path}`;

@@ -51,6 +51,7 @@ export {
 export {
   blastRadiusHops,
   blastRadiusIds,
+  communityName,
   compareHubNodes,
   containedFileIds,
   type FocusGraphDirection,

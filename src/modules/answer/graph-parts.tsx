@@ -1,12 +1,13 @@
 import { type ReactNode, useMemo } from 'react';
 import {
+  communityName,
   type FocusGraphDirection,
   formatFileClassLabel,
   type ParsedGraph,
   resolveFocusGraph,
 } from '@/modules/graph';
 import { type AnswerFacts, limitRows, useAnswerFacts } from './facts';
-import { type AnswerGarden, type AnswerRow, communityName, plural } from './garden';
+import { type AnswerGarden, type AnswerRow, plural } from './garden';
 import {
   type BlastRadiusResult,
   type BlastRadiusRow,

@@ -3,14 +3,13 @@ import {
   arrangeGarden,
   type Bloom,
   findFiles,
-  flowerColor,
   growBloom,
   isPetal,
   linksOf,
   MAX_PETALS,
   neighboursOf,
   type Place,
-  petalColor,
+  paintOf,
 } from '../index';
 import { chain, graphOf, graphOfChains } from './graph-fixture';
 
@@ -199,10 +198,9 @@ describe('one flower', () => {
       true,
     );
     for (const petal of flower.petals) {
-      expect(petalColor(flower, petal, false)).toMatch(/^#[0-9a-f]{6}$/i);
-      expect(petalColor(flower, petal, true)).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(paintOf(bloom, 'flower', false).ofFile(petal.file)).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(paintOf(bloom, 'flower', true).ofFile(petal.file)).toMatch(/^#[0-9a-f]{6}$/i);
     }
-    expect(flowerColor(0, false)).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
   it('grows from an empty repository', () => {
