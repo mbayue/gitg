@@ -174,7 +174,10 @@ test('says and draws the route to a file, and says when there is none', async ({
     await analyzeMockRepository(request),
     '&node=file:core/base.ts&scope=impact',
   );
-  await panel(page).getByLabel('Route to another file').fill('page-45.ts');
+  const routeField = panel(page).getByLabel('Route to another file');
+  await routeField.fill('missing-destination');
+  await expect(panel(page).getByRole('status')).toHaveText('No other file matches.');
+  await routeField.fill('page-45.ts');
   await panel(page)
     .getByRole('button', { name: /^page-45\.ts 3 steps/ })
     .click();
@@ -268,10 +271,15 @@ test('keeps each hop in a long spread and lets the user pause it', async ({ page
     files.slice(1).map((file, index) => [`file:${file}`, `file:${files[index]}`]),
     [],
   );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openGarden(page, analysis, '&node=file:chain/file-0.ts&scope=impact', graph);
+  await expect(step(page, '25 steps away, 1 file')).toHaveAttribute('data-reached', '');
+  // Freeze only after navigation and its loading timers have completed.
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
-  await openGarden(page, analysis, '&node=file:chain/file-0.ts&scope=impact', graph);
-  await expect(step(page, '1 step away, 1 file')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(panel(page).getByRole('button', { name: 'Pause spread' })).toBeVisible();
+  await expect(step(page, '1 step away, 1 file')).not.toHaveAttribute('data-reached');
   await page.clock.runFor(175);
   await expect(step(page, '1 step away, 1 file')).toHaveAttribute('data-reached', '');
   await expect(step(page, '2 steps away, 1 file')).not.toHaveAttribute('data-reached');

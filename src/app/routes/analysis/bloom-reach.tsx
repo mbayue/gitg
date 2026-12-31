@@ -317,16 +317,16 @@ function RouteField(props: Shared): ReactNode {
           />
         </form>
       </search>
-      {files === null ? (
-        view.reach.count > 0 && <Steps {...props} />
-      ) : (
-        <>
-          <p role="status" className={files.length === 0 ? 'mt-2' : 'sr-only'}>
-            {files.length === 0
-              ? 'No other file matches.'
-              : count(files.length, 'file matches', 'files match')}
-          </p>
-          {files.length > 0 && (
+      <p role="status" className={files?.length === 0 ? 'mt-2' : 'sr-only'}>
+        {files === null
+          ? ''
+          : files.length === 0
+            ? 'No other file matches.'
+            : count(files.length, 'file matches', 'files match')}
+      </p>
+      {files === null
+        ? view.reach.count > 0 && <Steps {...props} />
+        : files.length > 0 && (
             <FileRows
               key={query}
               {...{ bloom, dark }}
@@ -339,8 +339,6 @@ function RouteField(props: Shared): ReactNode {
               }}
             />
           )}
-        </>
-      )}
     </>
   );
 }
