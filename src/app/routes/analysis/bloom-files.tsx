@@ -23,6 +23,8 @@ import { count, PetalMark } from './bloom-panel';
 
 /** Rows drawn above and below the ones in sight. */
 const SPARE_ROWS = 10;
+/** Keep the same inset as the tree padding when moving with the keyboard. */
+const TREE_PADDING = 6;
 /** Deeper folders stop moving to the right, so their names keep room. */
 const MAX_INDENT = 6;
 /** Letters typed quicker than this after each other are one name. */
@@ -144,11 +146,12 @@ export function FileList({
     (index: number, isCentred: boolean): void => {
       const box = treeRef.current;
       if (box === null) return;
-      const top = 6 + index * rowHeight; // Match the tree padding.
+      const top = index * rowHeight;
+      const bottom = top + rowHeight + 2 * TREE_PADDING;
       const isAbove = top < box.scrollTop;
-      if (!isAbove && top + rowHeight <= box.scrollTop + box.clientHeight) return;
-      if (isCentred) box.scrollTop = top - (box.clientHeight - rowHeight) / 2;
-      else box.scrollTop = isAbove ? top : top + rowHeight - box.clientHeight;
+      if (!isAbove && bottom <= box.scrollTop + box.clientHeight) return;
+      if (isCentred) box.scrollTop = (top + bottom - box.clientHeight) / 2;
+      else box.scrollTop = isAbove ? top : bottom - box.clientHeight;
       setFirstRow(Math.floor(box.scrollTop / rowHeight));
     },
     [treeRef, rowHeight],
@@ -339,6 +342,7 @@ export function FileList({
         role="tree"
         aria-label="Files and folders"
         className="files-tree"
+        style={{ padding: TREE_PADDING }}
         hidden={rows.length === 0}
         onScroll={(event) => setFirstRow(Math.floor(event.currentTarget.scrollTop / rowHeight))}
       >

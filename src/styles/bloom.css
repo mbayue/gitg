@@ -393,7 +393,6 @@
     overscroll-behavior: contain;
     border-radius: 14px;
     background: var(--bloom-sheet);
-    padding: 6px;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--bloom-ink) 40%, transparent) transparent;
   }
