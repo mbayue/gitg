@@ -458,3 +458,52 @@ test('an older commit can be pasted although the open branch is gone', async ({
   await find.press('Enter');
   await expect(page).toHaveURL(/\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
 });
+
+test('Enter opens no branch in other capitals while the list is not complete', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  // GitHub tells capitals apart, so `zebra-b` is not found and only `zebra-a` is listed.
+  const asked = await stubRevisions(page, (query) =>
+    query.has('startsWith') ? {} : { items: [named('main'), named('zebra-a')], hasMore: true },
+  );
+  const started: (string | null)[] = [];
+  await page.route('**/analyze', async (route) => {
+    started.push(route.request().postData());
+    await route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('ZEBRA');
+  await expect(row(page, 'Open ZEBRA')).toBeVisible();
+  expect(asked.at(-1)).toBe('kind=branch&startsWith=ZEBRA');
+  await find.press('Enter');
+  await row(page, 'Open ZEBRA').click();
+  // What Enter opened would have come first in this list.
+  await expect.poll(() => started).toEqual(['{"ref":"ZEBRA"}']);
+});
+
+test('a pasted commit of a listed branch shows that it opens', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  const sha = 'c'.repeat(40);
+  await stubRevisions(page, () => ({ items: [named('main'), named('next', sha)] }));
+  let answer = (): void => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/analyze', async (route) => {
+    await answered;
+    await route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await expect(row(page, /^main/)).not.toContainText('Opening…');
+  const find = choice(page).getByRole('searchbox');
+  await find.fill(sha);
+  await find.press('Enter');
+  await expect(row(page, /^next/)).toContainText('Opening…');
+  answer();
+  await expect(row(page, /^next/)).not.toContainText('Opening…');
+});

@@ -200,8 +200,11 @@ export function RevisionChoice({
     (rested !== typed || more.isFetching);
   const wider = isMoreWanted && !isLooking ? more : null;
   const isCutShort = wider?.data?.hasMore === true;
+  // GitHub tells capitals apart, so its answer is only complete for names that start as typed.
   const isAllFound =
-    kind === 'commit' || list.data?.hasMore !== true || (wider?.isSuccess && !isCutShort);
+    kind === 'commit' ||
+    list.data?.hasMore !== true ||
+    (wider?.isSuccess && !isCutShort && matches.every(({ ref }) => ref.startsWith(typed)));
 
   function pick(item: Pick<RevisionItem, 'ref' | 'sha'>): void {
     if (item.sha !== null && view.commitSha.startsWith(item.sha)) onClose();
@@ -241,8 +244,8 @@ export function RevisionChoice({
   const now = Date.now();
   const rowOf = (item: RevisionItem): Row => {
     const sha = item.sha === null ? '' : shortSha(item.sha);
-    const state =
-      opening === item.ref ? 'Opening…' : item.sha === view.commitSha ? 'Open now' : undefined;
+    const isOpening = opening !== null && (opening === item.ref || opening === item.sha);
+    const state = isOpening ? 'Opening…' : item.sha === view.commitSha ? 'Open now' : undefined;
     const when = item.committedAt === null ? '' : formatRelativeTime(item.committedAt, now);
     return {
       key: item.ref,
