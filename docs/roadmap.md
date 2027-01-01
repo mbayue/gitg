@@ -57,8 +57,9 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 
 ### M7 — Git History, Revision Compare & Overlays
 - Branches, tags and commits (`GET .../revisions` in `server/modules/repositories/`, #109).
-- `server/modules/git/` & `server/modules/health/`: 90-day churn & multi-author ownership, contributor analytics & timeline (`GET .../contributors`), revision graph diff (`POST .../compare`), and dependency health (`GET .../metrics`).
-- Frontend: revision switcher, Compare view (added/modified/deleted nodes), churn, complexity, and blast-radius overlays drawn in Bloom, Recharts contributor/timeline views, and Dependency Health panel.
+- What is different between two commits (`GET .../changes` in `server/modules/repositories/`, #110): new, edited and moved petals light up, removed files lie below the flower.
+- `server/modules/git/` & `server/modules/health/`: 90-day churn & multi-author ownership, contributor analytics & timeline (`GET .../contributors`), and dependency health (`GET .../metrics`).
+- Frontend: revision switcher, churn, complexity, and blast-radius overlays drawn in Bloom, Recharts contributor/timeline views, and Dependency Health panel.
 
 ### M8 — Persistent Semantic Search (`pgvector`)
 - `server/modules/search/`: line-aware code chunker, `ai` SDK `embedMany`, Drizzle + `pgvector` tables (`code_chunks`, `embeddings`) indexed via `pg-boss` (`search.indexing` SSE stage) keyed by `owner/repo@sha` (auto-refreshes when commit SHA changes).

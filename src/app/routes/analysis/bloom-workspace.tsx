@@ -30,10 +30,12 @@ import {
   type WorkspaceSearch,
   workspaceLocation,
 } from '@/app/workspace-search';
+import { shortSha } from '@/modules/analysis';
 import { type AnswerGarden, communityLabel } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
 import {
   type Bloom,
+  type ChangedPetals,
   filesOfTypes,
   findFiles,
   growBloom,
@@ -45,6 +47,7 @@ import {
   type Spread,
 } from '@/modules/bloom';
 import { BloomCanvas } from '@/modules/bloom/bloom-canvas';
+import { type BloomChanges, readChanges } from '@/modules/changes';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import {
   type FocusGraphDirection,
@@ -55,6 +58,7 @@ import {
 } from '@/modules/graph';
 import { revisionText } from '@/modules/revision';
 import { useThemeStore } from '@/modules/theme';
+import { ChangesPanel, changeOfFile, changesLabel, fallenIn } from './bloom-changes';
 import { FileSheet } from './bloom-code';
 import { FileList } from './bloom-files';
 import {
@@ -68,8 +72,15 @@ import {
 } from './bloom-panel';
 import { PictureChoices, PictureLegend } from './bloom-picture';
 import { ReachPanel, useWave } from './bloom-reach';
-import { BackToDefault, RevisionChoice, RevisionLine } from './bloom-revisions';
+import {
+  BackToDefault,
+  CompareLine,
+  RevisionChoice,
+  RevisionLine,
+  type RevisionPurpose,
+} from './bloom-revisions';
 import { BloomSummary, type SummaryActions } from './bloom-summary';
+import { changesFailure, useChanges } from './use-changes';
 
 // Ask brings its own renderer, so it is only downloaded by who opens it.
 const AskRail = lazy(() => import('./ask-rail').then((module) => ({ default: module.AskRail })));
@@ -374,6 +385,36 @@ function spreadLabel({ reach, route }: Spread, bloom: Bloom, folder: string | nu
     : `${from} and ${to}, without a route between them.`;
 }
 
+const NONE_CHANGED: ReadonlySet<number> = new Set();
+/** What the petals wear until the comparison is there. */
+const WAITING: ChangedPetals = { key: 'waiting', changeOf: new Map() };
+const NONE_FALLEN: readonly never[] = [];
+
+/** While the comparison in the address is not there yet, or why it cannot be. */
+function CompareState({
+  compare,
+  error,
+  isTrying,
+  onRetry,
+}: {
+  readonly compare: string;
+  readonly error: unknown;
+  readonly isTrying: boolean;
+  readonly onRetry: () => void;
+}): ReactNode {
+  if (error === null) return <p role="status">Comparing with commit {shortSha(compare)}…</p>;
+  return (
+    <div>
+      <p role="alert" className="font-bold">
+        This could not be compared with commit {shortSha(compare)}. {changesFailure(error)}
+      </p>
+      <button type="button" className="bloom-link" onClick={onRetry}>
+        {isTrying ? 'Trying again…' : 'Try again'}
+      </button>
+    </div>
+  );
+}
+
 /** The id of the question box in `ask-rail.tsx`. */
 const ASK_BOX = 'ask-question';
 
@@ -402,7 +443,19 @@ function Garden({
   const compact = useMediaQuery(COMPACT_QUERY);
   const dark = useThemeStore((state) => state.theme) === 'dark';
   const navigate = useNavigate();
-  const { node, line, scope, trace, colorBy, classes } = useSearch({ strict: false });
+  const { node, line, scope, trace, colorBy, classes, compare } = useSearch({ strict: false });
+  const comparison = useChanges(view, compare);
+  const changes = compare === undefined ? undefined : comparison.data;
+  // The flower waits without colours, so that it lights up once and nothing jumps.
+  const isWaiting = compare !== undefined && comparison.isPending;
+  const read = useMemo(
+    (): BloomChanges | null => (changes === undefined ? null : readChanges(bloom, changes)),
+    [bloom, changes],
+  );
+  const changedFiles = useMemo(
+    () => (isWaiting ? NONE_CHANGED : read === null ? null : new Set(read.changeOf.keys())),
+    [isWaiting, read],
+  );
   const types = useMemo(() => {
     const picked = parseFileClassesParam(classes) ?? [];
     return picked.length === 0 ? null : new Set(picked);
@@ -414,7 +467,10 @@ function Garden({
     () => (types === null ? null : filesOfTypes(bloom, types)),
     [bloom, types],
   );
-  const paint = useMemo(() => paintOf(bloom, coloring, dark), [bloom, coloring, dark]);
+  const paint = useMemo(
+    () => paintOf(bloom, coloring, dark, isWaiting ? WAITING : read),
+    [bloom, coloring, dark, isWaiting, read],
+  );
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail);
@@ -715,27 +771,47 @@ function Garden({
     [visit, origin, line, scope, trace, file, place],
   );
 
-  // The choice of another branch, tag or commit belongs to where it was opened.
-  const [choosingAt, setChoosingAt] = useState<{ spot: Spot; mode: Mode; top: number } | null>(
-    null,
-  );
+  // The choice of another branch, tag or commit belongs to where it was opened, until one is
+  // compared with.
+  const [choosingAt, setChoosingAt] = useState<{
+    spot: Spot;
+    mode: Mode;
+    top: number;
+    purpose: RevisionPurpose;
+    compare: string | undefined;
+  } | null>(null);
   const isChoosing =
     choosingAt?.spot === spot &&
     choosingAt.mode === mode &&
+    choosingAt.compare === compare &&
     (mode === 'summary' || (mode === 'garden' && openReach === null)) &&
     file === null &&
     place.parent === null;
+  const choosing = isChoosing ? choosingAt.purpose : null;
   const revisionRef = useRef<HTMLButtonElement | null>(null);
+  const compareRef = useRef<HTMLButtonElement | null>(null);
   /** Without `top` the name would move away from under the pointer. */
-  function openChoice(): void {
+  function openChoice(purpose: RevisionPurpose): void {
     const part = revisionRef.current?.closest<HTMLElement>('.bloom-panel > *');
-    setChoosingAt({ spot, mode, top: part?.offsetTop ?? 0 });
+    setChoosingAt({ spot, mode, top: part?.offsetTop ?? 0, purpose, compare });
   }
   const closeChoice = useCallback((): void => {
     setChoosingAt(null);
     // What had the focus is gone afterwards.
-    revisionRef.current?.focus({ preventScroll: true });
-  }, []);
+    const opener = choosing === 'compare' ? compareRef : revisionRef;
+    opener.current?.focus({ preventScroll: true });
+  }, [choosing]);
+
+  // The row or link that was used to compare, or to stop it, is gone afterwards.
+  const shownCompare = useRef(compare);
+  useEffect(() => {
+    if (shownCompare.current === compare) return;
+    shownCompare.current = compare;
+    // Stopping a comparison returns to the original address. Keep the old picker closed.
+    setChoosingAt(null);
+    if (document.activeElement === document.body)
+      compareRef.current?.focus({ preventScroll: true });
+  }, [compare]);
 
   const back = useCallback((): void => {
     if (isChoosing) closeChoice();
@@ -794,6 +870,12 @@ function Garden({
   // The row or button that was used is gone afterwards, so the new title takes
   // the focus and a screen reader hears where it is.
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const isAnotherCommit = useLocation({ select: ({ state }) => state.isAnotherCommit === true });
+  useEffect(() => {
+    if (isAnotherCommit && document.activeElement === document.body) {
+      headingRef.current?.focus({ preventScroll: true });
+    }
+  }, [isAnotherCommit]);
   const panelRef = useRef<HTMLElement | null>(null);
   const { planting } = bloom;
   const shownSpot = useRef({ ...spot, mode, planting });
@@ -905,6 +987,7 @@ function Garden({
       bloom={bloom}
       isRoot={place.parent === null}
       coloring={coloring}
+      isComparing={isWaiting || read !== null}
       onPlant={(next) =>
         visit(
           {
@@ -949,6 +1032,8 @@ function Garden({
   const foundNow = mode === 'files' && file !== null ? null : foundFiles;
   // The buttons that say which types are lit are beside a garden or a flower, not beside a file.
   const typesNow = mode === 'garden' && file === null && openReach === null ? ofTypes : null;
+  // What changed stays lit in every view, until a file or its reach says more.
+  const changedNow = file === null && openReach === null ? changedFiles : null;
   const shownPlace = foundNow !== null ? place : (lit?.place ?? looked ?? place);
   const title = (
     <BloomTitle
@@ -961,8 +1046,8 @@ function Garden({
         <div className="revision">
           <RevisionLine
             view={view}
-            isOpen={isChoosing}
-            onToggle={isChoosing ? closeChoice : openChoice}
+            isOpen={choosing === 'open'}
+            onToggle={choosing === 'open' ? closeChoice : () => openChoice('open')}
             buttonRef={revisionRef}
           />
           <BackToDefault
@@ -970,11 +1055,34 @@ function Garden({
             address={address}
             mode={mode === 'summary' ? 'summary' : 'graph'}
           />
+          <CompareLine
+            view={view}
+            address={address}
+            compare={compare}
+            isOpen={choosing === 'compare'}
+            onToggle={choosing === 'compare' ? closeChoice : () => openChoice('compare')}
+            buttonRef={compareRef}
+          />
         </div>
       }
+      change={changeOfFile(read, file, changes)}
     />
   );
-  const choice = isChoosing ? <RevisionChoice view={view} onClose={closeChoice} /> : null;
+  const choice =
+    choosing === null ? null : (
+      <RevisionChoice
+        key={choosing}
+        view={view}
+        address={address}
+        purpose={choosing}
+        compare={compare}
+        onClose={closeChoice}
+      />
+    );
+  const fallen = useMemo(
+    () => (read === null ? NONE_FALLEN : fallenIn(read, shownPlace).map(({ near }) => near)),
+    [read, shownPlace],
+  );
   const find = (
     <search>
       <form className="bloom-field" onSubmit={openFirst}>
@@ -1015,14 +1123,17 @@ function Garden({
         place={shownPlace}
         file={foundNow === null && lit === null ? file : null}
         found={foundNow}
-        picked={foundNow === null ? (lit?.files ?? typesNow) : null}
+        picked={foundNow === null ? (lit?.files ?? changedNow ?? typesNow) : null}
+        fallen={fallen}
         spread={foundNow === null && lit === null ? spread : null}
         dye={paint.dye}
         label={
           lit !== null
             ? `${lit.label}: ${litWords(lit)}.`
             : spread === null
-              ? pictureLabel(spot, bloom)
+              ? `${pictureLabel(spot, bloom)}${
+                  read === null || file !== null ? '' : ` ${changesLabel(read, place)}`
+                }`
               : spreadLabel(spread, bloom, folder)
         }
         compact={compact}
@@ -1075,6 +1186,7 @@ function Garden({
         className="bloom-panel"
         data-file={isFile ? '' : undefined}
         data-list={mode === 'files' ? '' : undefined}
+        data-compared={mode === 'garden' && compare !== undefined ? '' : undefined}
         data-wide={mode === 'ask' || mode === 'summary' ? '' : undefined}
         style={isChoosing ? { paddingTop: choosingAt?.top } : undefined}
       >
@@ -1110,6 +1222,7 @@ function Garden({
               graph={graph}
               bloom={bloom}
               paint={paint}
+              changeOf={read?.changeOf ?? null}
               file={file}
               folder={file === null && place.parent !== null ? place.folderPath : null}
               query={isQuery(query) ? query.trim() : ''}
@@ -1180,6 +1293,14 @@ function Garden({
                 {title}
               </>
             )}
+            {!isChoosing && compare !== undefined && changes === undefined && (
+              <CompareState
+                compare={compare}
+                error={comparison.isError ? comparison.error : null}
+                isTrying={comparison.isFetching}
+                onRetry={() => void comparison.refetch()}
+              />
+            )}
             {isChoosing ? (
               choice
             ) : found !== null ? (
@@ -1217,6 +1338,19 @@ function Garden({
                   Back to the files
                 </button>
               </section>
+            ) : isWaiting ? null : changes !== undefined && read !== null ? (
+              <ChangesPanel
+                key={`${spotKey} ${read.key}`}
+                bloom={bloom}
+                place={place}
+                view={view}
+                graph={graph}
+                paint={paint}
+                actions={actions}
+                choices={choices}
+                changes={changes}
+                read={read}
+              />
             ) : (
               <PlacePanel
                 key={spotKey}
@@ -1234,12 +1368,15 @@ function Garden({
           </>
         )}
       </main>
-      <PictureLegend
-        bloom={bloom}
-        paint={paint}
-        place={shownPlace}
-        isAlone={mode === 'garden' && file === null && found === null && openReach === null}
-      />
+      {!isWaiting && (
+        <PictureLegend
+          bloom={bloom}
+          paint={paint}
+          place={shownPlace}
+          fallen={fallen.length}
+          isAlone={mode === 'garden' && file === null && found === null && openReach === null}
+        />
+      )}
     </>
   );
 }

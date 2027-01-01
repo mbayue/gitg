@@ -158,7 +158,7 @@ export function Rows<Item>({
   );
 }
 
-interface PanelProps {
+export interface PanelProps {
   readonly bloom: Bloom;
   readonly paint: Paint;
   readonly actions: BloomActions;
@@ -247,6 +247,7 @@ export function BloomTitle({
   paint,
   headingRef,
   revision,
+  change,
 }: {
   readonly bloom: Bloom;
   readonly place: Place;
@@ -255,6 +256,8 @@ export function BloomTitle({
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
   /** Says which branch, tag or commit is open, under the name of the `Repository`. */
   readonly revision: ReactNode;
+  /** How the open file is different from the commit it is compared with. */
+  readonly change?: string | undefined;
 }): ReactNode {
   const entry = file === null ? undefined : bloom.files[file];
   const title = entry?.label ?? place.name;
@@ -286,6 +289,7 @@ export function BloomTitle({
             {facts}
           </span>
         </p>
+        {change !== undefined && <p className="bloom-small font-bold">{change}</p>}
       </div>
     );
   }
@@ -435,19 +439,6 @@ export function PlacePanel({
     return bestFile;
   }, [bloom, root]);
   const seeds = place.garden === null ? bloom.flower(place).seeds.length : 0;
-  const neighbours = useMemo(
-    () => (place.garden === null && !root ? neighboursOf(bloom, place, null) : []),
-    [bloom, place, root],
-  );
-  const neighboursId = useId();
-  const neighbourRow = (neighbour: Neighbour): Row => ({
-    key: `${neighbour.garden.trail.join('.')}:${neighbour.flower.index}`,
-    name: neighbour.flower.name,
-    path: neighbour.flower.title,
-    value: count(neighbour.incoming + neighbour.outgoing, 'import'),
-    color: paint.ofFlower(neighbour.flower),
-    onOpen: () => actions.openFlower(neighbour.garden, neighbour.flower),
-  });
 
   if (place.files.length === 0) {
     return <p className="bloom-lead">There are no files to show in this analysis.</p>;
@@ -504,19 +495,43 @@ export function PlacePanel({
           />
         )}
       </section>
-      {neighbours.length > 0 && (
-        <section aria-labelledby={neighboursId}>
-          <h2 id={neighboursId} className="bloom-heading">
-            Connected flowers
-          </h2>
-          <Rows
-            items={neighbours}
-            rowOf={neighbourRow}
-            moreLabel={`List all ${count(neighbours.length, 'flower')}`}
-          />
-        </section>
-      )}
+      <ConnectedFlowers {...{ bloom, paint, actions, place }} />
     </>
+  );
+}
+
+/** The flowers next door, which the picture shows at its edge. */
+export function ConnectedFlowers({
+  bloom,
+  paint,
+  actions,
+  place,
+}: PanelProps & { readonly place: Place }): ReactNode {
+  const neighbours = useMemo(
+    () => (place.garden === null && place.parent !== null ? neighboursOf(bloom, place, null) : []),
+    [bloom, place],
+  );
+  const neighboursId = useId();
+  const neighbourRow = (neighbour: Neighbour): Row => ({
+    key: `${neighbour.garden.trail.join('.')}:${neighbour.flower.index}`,
+    name: neighbour.flower.name,
+    path: neighbour.flower.title,
+    value: count(neighbour.incoming + neighbour.outgoing, 'import'),
+    color: paint.ofFlower(neighbour.flower),
+    onOpen: () => actions.openFlower(neighbour.garden, neighbour.flower),
+  });
+  if (neighbours.length === 0) return null;
+  return (
+    <section aria-labelledby={neighboursId}>
+      <h2 id={neighboursId} className="bloom-heading">
+        Connected flowers
+      </h2>
+      <Rows
+        items={neighbours}
+        rowOf={neighbourRow}
+        moreLabel={`List all ${count(neighbours.length, 'flower')}`}
+      />
+    </section>
   );
 }
 

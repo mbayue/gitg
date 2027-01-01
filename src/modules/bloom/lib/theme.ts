@@ -13,5 +13,6 @@ export function readTheme(element: HTMLElement, dark: boolean): BloomTheme {
     outgoing: token('out'),
     stem: token('stem'),
     leaf: token('leaf'),
+    fallen: token('fallen'),
   };
 }

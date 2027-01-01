@@ -14,6 +14,10 @@ _Avoid_: Project, codebase, repo object
 A Git branch, tag or commit of a `Repository`, resolved to an immutable commit SHA.
 _Avoid_: Version, commit-ref
 
+**Change**:
+A file that is new, edited, moved or removed between two commits of a `Repository`, told from its path and the blob SHA that Git gives its contents. `Bloom` lights up its `Petal`; a removed file is a fallen petal.
+_Avoid_: Diff, patch, delta
+
 **Snapshot**:
 The bounded, sanitized collection of files extracted from a `Repository` archive at one `Revision`.
 _Avoid_: Tarball, archive, repo-files

@@ -65,6 +65,8 @@ test('a branch opens at the address of its commit, and keeps the colours', async
   await expect(page).toHaveURL(/\/mock\/gitg\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
   expect(new URL(page.url()).searchParams.get('colorBy')).toBe('type');
   await expect(change(page)).toContainText('develop at commit f9e8d7c');
+  // The row that was pressed is gone, so the new page takes the focus.
+  await expect(title(page)).toBeFocused();
   // What only `develop` has is there.
   await page.getByLabel('Find a file or folder').fill('experimental');
   await expect(page.getByRole('button', { name: /experimental\.py/ })).toBeVisible();

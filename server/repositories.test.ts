@@ -5,6 +5,7 @@ import { createLogger } from '@server/lib/logger';
 import {
   createRepositoryService,
   GITHUB_TOKEN_HEADER,
+  type RepositoryChangesBody,
   type RepositoryService,
 } from '@server/modules/repositories';
 import { captureLogs } from '@server/test-helpers';
@@ -748,8 +749,8 @@ describe('GET /api/v1/repositories/:owner/:repo/revisions', () => {
 
     expect(await list('kind=branch')).toEqual(['main', 'develop']);
     expect(await list('kind=tag&startsWith=v0')).toEqual(['v0.9.0']);
-    expect(await list('kind=commit&from=develop')).toHaveLength(2);
-    expect(await list('kind=commit')).toHaveLength(1);
+    expect(await list('kind=commit&from=develop')).toHaveLength(3);
+    expect(await list('kind=commit')).toHaveLength(2);
   });
 
   it('puts the default branch first, also when GitHub left it off the first page', async () => {
@@ -816,6 +817,120 @@ describe('GET /api/v1/repositories/:owner/:repo/revisions', () => {
     const { app } = createTestApp();
     for (const path of ['revisions?kind=commit&from=gone', 'files?ref=gone']) {
       const response = await app.handle(request(`/api/v1/repositories/mock/gitg/${path}`));
+      expect(response.status).toBe(404);
+      expect(((await response.json()) as { type: string }).type).toBe(
+        'https://gitg.xyz/problems/revision-not-found',
+      );
+    }
+  });
+});
+
+describe('GET /api/v1/repositories/:owner/:repo/changes', () => {
+  const MAIN = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const FIRST = '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567';
+  const SPLIT = 'c'.repeat(40);
+  const BASE = 'd'.repeat(40);
+
+  /** `octo/hello`, where `side` and `SHA` both went on after `SPLIT`. */
+  function createHistory(options: { readonly private?: boolean } = {}) {
+    const urls: string[] = [];
+    const trees: Readonly<Record<string, readonly string[]>> = {
+      [SPLIT]: ['kept.ts'],
+      [BASE]: ['kept.ts', 'only-side.ts'],
+      [SHA]: ['kept.ts', 'secret-plan.ts'],
+    };
+    const githubFetch = (async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      urls.push(url);
+      if (new Headers(init?.headers).get('authorization')?.endsWith('wrong') === true) {
+        return jsonResponse({ message: 'Not Found' }, 404);
+      }
+      if (/\/repos\/octo\/hello$/.test(url)) {
+        return jsonResponse({ default_branch: 'main', private: options.private ?? false });
+      }
+      if (url.includes('/compare/')) {
+        return jsonResponse({
+          status: 'diverged',
+          base_commit: { commit: { message: 'Go aside', committer: { date: null } } },
+          merge_base_commit: { sha: SPLIT },
+        });
+      }
+      const sha = /\/git\/trees\/([0-9a-f]{40})/.exec(url)?.[1];
+      if (sha === undefined) return jsonResponse({ sha: BASE });
+      const tree = trees[sha]?.map((path) => ({ path, mode: '100644', type: 'blob', sha: path }));
+      return jsonResponse({ tree, truncated: false });
+    }) as unknown as typeof fetch;
+    return { urls, githubFetch };
+  }
+
+  it('tells what is different at a commit, and does not analyze anything', async () => {
+    const { app } = createTestApp();
+    const response = await app.handle(
+      request(`/api/v1/repositories/mock/gitg/changes?base=0a1b2c3&head=${MAIN}`),
+    );
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as RepositoryChangesBody).data).toEqual({
+      relation: 'ahead',
+      base: {
+        sha: FIRST,
+        title: 'Try a smaller fixture first',
+        committedAt: '2024-04-01T00:00:00Z',
+      },
+      from: FIRST,
+      head: MAIN,
+      files: [
+        { path: 'src/App.tsx', change: 'edited', from: null },
+        { path: 'src/engine.rs', change: 'moved', from: 'src/old/engine.rs' },
+        { path: 'src/lib/api.test.ts', change: 'new', from: null },
+        { path: 'src/lib/legacy.ts', change: 'removed', from: null },
+      ],
+      isComplete: true,
+    });
+  });
+
+  it('compares with where two branches split, so what only the other one has is not removed', async () => {
+    const { app } = createTestApp({ githubFetch: createHistory().githubFetch });
+    const response = await app.handle(
+      request(`/api/v1/repositories/octo/hello/changes?base=side&head=${SHA}`),
+    );
+    expect(((await response.json()) as RepositoryChangesBody).data).toMatchObject({
+      relation: 'diverged',
+      base: { sha: BASE, title: 'Go aside', committedAt: null },
+      from: SPLIT,
+      files: [{ path: 'secret-plan.ts', change: 'new', from: null }],
+    });
+  });
+
+  it('hides a private repository without the right token, and is never cached', async () => {
+    const { urls, githubFetch } = createHistory({ private: true });
+    const { app, logs } = createTestApp({ githubFetch, env: { GITHUB_TOKEN: 'server-token' } });
+    const path = `/api/v1/repositories/octo/hello/changes?base=side&head=${SHA}`;
+
+    const anonymous = await app.handle(request(path));
+    expect(anonymous.status).toBe(404);
+    expect(await anonymous.text()).not.toContain('secret-plan');
+    expect(urls.every((url) => !/compare|trees|commits/.test(url))).toBe(true);
+
+    const wrong = await app.handle(request(path, { [GITHUB_TOKEN_HEADER]: 'wrong' }));
+    expect(wrong.status).toBe(404);
+    expect(wrong.headers.get('cache-control')).toBe('private, no-store');
+    expect(wrong.headers.get('vary')?.toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
+
+    const right = await app.handle(request(path, { [GITHUB_TOKEN_HEADER]: 'right' }));
+    expect(right.status).toBe(200);
+    expect(right.headers.get('cache-control')).toBe('private, no-store');
+    expect(right.headers.get('vary')?.toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
+    expect(JSON.stringify(logs.entries())).not.toContain('secret-plan');
+  });
+
+  it('only takes a full commit SHA as the open commit, and names a missing revision', async () => {
+    const { app } = createTestApp();
+    for (const query of ['', `head=${MAIN}`, 'base=main&head=b1a2c3d', `base=a..b&head=${MAIN}`]) {
+      const response = await app.handle(request(`/api/v1/repositories/mock/gitg/changes?${query}`));
+      expect(response.status).toBe(400);
+    }
+    for (const query of [`base=gone&head=${MAIN}`, `base=main&head=${'9'.repeat(40)}`]) {
+      const response = await app.handle(request(`/api/v1/repositories/mock/gitg/changes?${query}`));
       expect(response.status).toBe(404);
       expect(((await response.json()) as { type: string }).type).toBe(
         'https://gitg.xyz/problems/revision-not-found',

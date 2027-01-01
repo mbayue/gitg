@@ -222,6 +222,30 @@ describe('colours', () => {
     expect(paint.legendOf(bloom.root.files)).toEqual([]);
   });
 
+  it('shows what changed instead, with a sign that is not a colour', () => {
+    const changes = {
+      key: 'one..two',
+      changeOf: new Map([
+        [0, 'new'],
+        [1, 'edited'],
+        [2, 'moved'],
+      ] as const),
+    };
+    for (const dark of [true, false]) {
+      const paint = paintOf(bloom, 'type', dark, changes);
+      const legend = paint.legendOf(bloom.root.files);
+      expect(legend.map(({ label, files }) => `${label}: ${files}`)).toEqual([
+        'New: 1',
+        'Edited: 1',
+        'Moved: 1',
+        'Not changed: 2',
+      ]);
+      expect(new Set(legend.map(({ color }) => color)).size).toBe(4);
+      const marks = [0, 1, 2, 3].map((file) => paint.dye?.markOf?.(file));
+      expect(marks).toEqual([null, 'line', 'dots', null]);
+    }
+  });
+
   it('mixes the colours of a flower by their share', () => {
     const garden = growBloom(monorepo(6, PACKAGES), 'mix', 'package');
     const flower = garden.root.garden?.flowers.find(({ title }) => title === 'Outside any package');

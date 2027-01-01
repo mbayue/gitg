@@ -76,13 +76,40 @@ export interface RevisionList {
   readonly hasMore: boolean;
 }
 
+/** How two commits stand to each other, seen from the second one. */
+export const COMMIT_RELATIONS = ['identical', 'ahead', 'behind', 'diverged', 'unrelated'] as const;
+export type CommitRelation = (typeof COMMIT_RELATIONS)[number];
+
+/** Where two commits of a `Repository` split, and what the first of them is. */
+export interface CommitSplit {
+  readonly relation: CommitRelation;
+  /** The newest commit that both histories have; `null` when they share none. */
+  readonly sha: string | null;
+  /** The first line of the message of the first commit, and when it was made. */
+  readonly title: string | null;
+  readonly committedAt: string | null;
+}
+
+/** One file at a commit, without its contents. */
+export interface CommitFile {
+  readonly path: string;
+  /** The blob SHA: two files with the same one have the same contents. */
+  readonly blob: string;
+}
+
+export interface CommitFiles {
+  readonly files: readonly CommitFile[];
+  /** `false` when GitHub left some out, because there are too many. */
+  readonly isComplete: boolean;
+}
+
 /** Optional per-call request controls threaded across the `GitHubClient` seam. */
 export interface GitHubRequestOptions {
   /** Shared abort signal bounding an entire ingestion lifecycle. */
   readonly signal?: AbortSignal;
 }
 
-/** The narrow external seam: metadata, revisions, and streaming archives. */
+/** The narrow external seam: metadata, revisions, file lists, and streaming archives. */
 export interface GitHubClient {
   getRepository(
     owner: string,
@@ -101,6 +128,21 @@ export interface GitHubClient {
     query: RevisionListQuery,
     options?: GitHubRequestOptions,
   ): Promise<RevisionList>;
+  /** Both are full commit SHAs. */
+  findSplit(
+    owner: string,
+    repo: string,
+    first: string,
+    second: string,
+    options?: GitHubRequestOptions,
+  ): Promise<CommitSplit>;
+  /** Every regular file at a commit, in the order of GitHub. */
+  listFiles(
+    owner: string,
+    repo: string,
+    sha: string,
+    options?: GitHubRequestOptions,
+  ): Promise<CommitFiles>;
   downloadTarball(
     owner: string,
     repo: string,
@@ -136,6 +178,9 @@ export const MAX_LISTED_NAMES = 100;
 
 /** GitHub sends every matching name at once; a longer answer is not read to its end. */
 export const MAX_MATCHING_REFS_BYTES = 1024 * 1024;
+
+/** GitHub stops a list of files at about half of this; a longer answer is not read to its end. */
+export const MAX_FILE_LIST_BYTES = 16 * 1024 * 1024;
 
 /** Commits in one list. */
 export const MAX_LISTED_COMMITS = 30;

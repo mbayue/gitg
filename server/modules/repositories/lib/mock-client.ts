@@ -9,6 +9,8 @@
 
 import { ApiProblemError } from '@server/lib/http/problem';
 import type {
+  CommitFiles,
+  CommitSplit,
   GitHubClient,
   RepositoryMetadata,
   ResolvedRevision,
@@ -79,6 +81,7 @@ const MAIN_SHA = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
 /** The commit SHA `main` resolves to; tests build stale-job keys from it. */
 export const MOCK_MAIN_SHA = MAIN_SHA;
 const DEVELOP_SHA = 'f9e8d7c6b5a4938271605f4e3d2c1b0a99887766';
+const FIRST_SHA = '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567';
 
 const BRANCH_SHAS: Readonly<Record<string, string>> = {
   main: MAIN_SHA,
@@ -90,10 +93,11 @@ const TAGS: Readonly<Record<string, string>> = {
   'v0.9.0': DEVELOP_SHA,
 };
 
-/** The history of `develop`, newest first; `main` starts at its second commit. */
+/** The history of `develop`, newest first; `main` is one commit behind it. */
 const COMMITS: readonly { readonly sha: string; readonly title: string; readonly at: string }[] = [
   { sha: DEVELOP_SHA, title: 'Try an experimental API module', at: '2024-06-01T00:00:00Z' },
   { sha: MAIN_SHA, title: 'Start the multi-language fixture', at: '2024-05-01T00:00:00Z' },
+  { sha: FIRST_SHA, title: 'Try a smaller fixture first', at: '2024-04-01T00:00:00Z' },
 ];
 
 const MOCK_REPOSITORY: RepositoryMetadata = {
@@ -372,15 +376,38 @@ Branch-specific documentation for the develop revision.
 `,
 };
 
+/** `main` edited, added, moved and removed something since the first commit. */
+function firstFiles(): Record<string, string> {
+  const {
+    'src/lib/api.test.ts': _test,
+    'src/engine.rs': engine = '',
+    ...files
+  }: Record<string, string> = FIXTURE_FILES;
+  return {
+    ...files,
+    'src/App.tsx': `export function App() {
+  return <p>gitg</p>;
+}
+`,
+    'src/old/engine.rs': engine,
+    'src/lib/legacy.ts': `export const legacy = true;
+`,
+  };
+}
+
+function blobOf(content: string): string {
+  const bytes = Buffer.from(content, 'utf8');
+  return new Bun.CryptoHasher('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
+
 function fixtureFor(sha: string): Record<string, string> {
+  if (sha === FIRST_SHA) return firstFiles();
   return sha === DEVELOP_SHA ? { ...FIXTURE_FILES, ...DEVELOP_FILES } : { ...FIXTURE_FILES };
 }
 
 function resolveSha(ref: string): string | null {
   const normalized = ref.trim();
   if (normalized.length === 0) return null;
-
-  if (normalized === MAIN_SHA || normalized === DEVELOP_SHA) return normalized;
 
   const lower = normalized.toLowerCase();
   for (const [branch, sha] of Object.entries(BRANCH_SHAS)) {
@@ -392,7 +419,7 @@ function resolveSha(ref: string): string | null {
   }
 
   if (lower.length >= 7 && /^[0-9a-f]+$/.test(lower)) {
-    for (const sha of Object.values(BRANCH_SHAS)) {
+    for (const { sha } of COMMITS) {
       if (sha.startsWith(lower)) return sha;
     }
   }
@@ -455,6 +482,37 @@ export function createMockGitHubClient(options: MockGitHubClientOptions = {}): G
         .filter(([name]) => name.startsWith(query.startsWith ?? ''))
         .map(([ref, sha]) => ({ ref, sha, title: null, committedAt: null }));
       return Promise.resolve({ items, hasMore: false });
+    },
+
+    findSplit(_owner: string, _repo: string, first: string, second: string): Promise<CommitSplit> {
+      // The history is one line, so the older of the two is where they split.
+      const from = COMMITS.findIndex(({ sha }) => sha === first);
+      const to = COMMITS.findIndex(({ sha }) => sha === second);
+      const base = COMMITS[from];
+      if (base === undefined || to === -1) {
+        return Promise.resolve({
+          relation: 'unrelated',
+          sha: null,
+          title: null,
+          committedAt: null,
+        });
+      }
+      return Promise.resolve({
+        relation: from === to ? 'identical' : to < from ? 'ahead' : 'behind',
+        sha: to < from ? first : second,
+        title: base.title,
+        committedAt: base.at,
+      });
+    },
+
+    listFiles(owner: string, repo: string, ref: string): Promise<CommitFiles> {
+      const sha = resolveSha(ref);
+      if (sha === null) return Promise.reject(revisionNotFound(owner, repo, ref));
+      const files = Object.entries(fixtureFor(sha)).map(([path, content]) => ({
+        path,
+        blob: blobOf(content),
+      }));
+      return Promise.resolve({ files, isComplete: true });
     },
 
     async downloadTarball(owner: string, repo: string, ref: string): Promise<TarballDownload> {

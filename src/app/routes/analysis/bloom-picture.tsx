@@ -8,6 +8,7 @@ import {
   MAX_PETALS,
   neighboursOf,
   type Paint,
+  type PetalMark,
   type Place,
   type Planting,
 } from '@/modules/bloom';
@@ -27,7 +28,7 @@ const COLORINGS: Readonly<Record<Coloring, string>> = {
 
 const LEGEND_HEADINGS: Readonly<
   Record<
-    Dye['key'],
+    Dye['shows'],
     {
       readonly label: string;
       readonly title: string;
@@ -43,6 +44,7 @@ const LEGEND_HEADINGS: Readonly<
     scale: ', out of 100',
     showCounts: false,
   },
+  change: { label: 'Changed files', title: 'Files', showCounts: true },
 };
 
 function Choice<Value extends string>({
@@ -91,6 +93,7 @@ export function PictureChoices({
   bloom,
   isRoot,
   coloring,
+  isComparing,
   types,
   onPlant,
   onColor,
@@ -99,6 +102,8 @@ export function PictureChoices({
   readonly bloom: Bloom;
   readonly isRoot: boolean;
   readonly coloring: Coloring;
+  /** The colours say what is different from another commit, until that ends. */
+  readonly isComparing: boolean;
   /** The only types that stay lit; `null` for all of them. */
   readonly types: ReadonlySet<FileType> | null;
   readonly onPlant: (planting: Planting) => void;
@@ -128,23 +133,25 @@ export function PictureChoices({
             }}
           />
         )}
-        <Choice
-          name="colorBy"
-          label="Petal colours"
-          value={coloring}
-          options={[
-            ['flower', COLORINGS.flower],
-            ['type', COLORINGS.type],
-            ['complexity', COLORINGS.complexity],
-          ]}
-          onChoose={(next) => {
-            setAnnouncement(`Petal colours: ${COLORINGS[next].toLowerCase()}.`);
-            onColor(next);
-          }}
-        />
+        {!isComparing && (
+          <Choice
+            name="colorBy"
+            label="Petal colours"
+            value={coloring}
+            options={[
+              ['flower', COLORINGS.flower],
+              ['type', COLORINGS.type],
+              ['complexity', COLORINGS.complexity],
+            ]}
+            onChoose={(next) => {
+              setAnnouncement(`Petal colours: ${COLORINGS[next].toLowerCase()}.`);
+              onColor(next);
+            }}
+          />
+        )}
       </div>
       {/* Also for a single type: a link can name one that is not here, and `All types` clears it. */}
-      {coloring !== 'flower' && known.length > 0 && (
+      {!isComparing && coloring !== 'flower' && known.length > 0 && (
         <fieldset className="bloom-choice">
           <legend>Light up</legend>
           <div className="flex flex-wrap gap-1.5">
@@ -169,16 +176,29 @@ export function PictureChoices({
   );
 }
 
+const gone = (
+  files: number,
+): { key: string; label: string; color: string; mark: PetalMark | 'fallen'; files: number } => ({
+  key: 'removed',
+  label: 'Removed',
+  color: 'var(--bloom-fallen)',
+  mark: 'fallen',
+  files,
+});
+
 /** Says what the colours mean, under the flowers, in every view that shows them. */
 export function PictureLegend({
   bloom,
   paint,
   place,
+  fallen,
   isAlone,
 }: {
   readonly bloom: Bloom;
   readonly paint: Paint;
   readonly place: Place;
+  /** Files that are gone, on the ground. */
+  readonly fallen: number;
   /** Nothing beside the picture names files from anywhere else. */
   readonly isAlone: boolean;
 }): ReactNode {
@@ -193,8 +213,8 @@ export function PictureLegend({
     const near = paint.legendOf(nextDoor);
     return all.filter(({ files }, index) => files > 0 || (near[index]?.files ?? 0) > 0);
   }, [bloom, paint, place, isAlone]);
-  if (paint.dye === null || entries.length === 0) return null;
-  const heading = LEGEND_HEADINGS[paint.dye.key];
+  if (paint.dye === null || entries.length + fallen === 0) return null;
+  const heading = LEGEND_HEADINGS[paint.dye.shows];
   return (
     <section aria-label={heading.label} className="bloom-legend">
       <h2>
@@ -202,23 +222,26 @@ export function PictureLegend({
         {heading.scale !== undefined && <span className="bloom-legend-scale">{heading.scale}</span>}
       </h2>
       <ul>
-        {entries.map(({ key, label, color, files }) => (
-          <li key={key}>
-            <span
-              aria-hidden="true"
-              className="bloom-petal"
-              style={{ '--petal': color } as CSSProperties}
-            />
-            {label}
-            {/* Next to a range, a second number would only confuse. */}
-            {heading.showCounts && files > 0 && (
-              <span className="bloom-legend-files">
-                {NUMBER_FORMAT.format(files)}
-                <span className="sr-only">{files === 1 ? ' file' : ' files'}</span>
-              </span>
-            )}
-          </li>
-        ))}
+        {[...entries, ...(fallen > 0 ? [gone(fallen)] : [])].map(
+          ({ key, label, color, mark, files }) => (
+            <li key={key}>
+              <span
+                aria-hidden="true"
+                className="bloom-petal"
+                data-mark={mark ?? undefined}
+                style={{ '--petal': color } as CSSProperties}
+              />
+              {label}
+              {/* Next to a range, a second number would only confuse. */}
+              {heading.showCounts && files > 0 && (
+                <span className="bloom-legend-files">
+                  {NUMBER_FORMAT.format(files)}
+                  <span className="sr-only">{files === 1 ? ' file' : ' files'}</span>
+                </span>
+              )}
+            </li>
+          ),
+        )}
       </ul>
     </section>
   );
