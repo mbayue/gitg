@@ -9,10 +9,16 @@ import { isBloomOn } from '@/modules/bloom/setting';
  */
 
 const loadScreens = () => import('./routes/bloom/screens');
-// Most visitors need these at once; without this they wait for the first drawing.
-// A failed download is asked for again, and reported, where a screen needs it.
-if (isBloomOn()) loadScreens().catch(() => undefined);
 type Screens = Awaited<ReturnType<typeof loadScreens>>;
+
+/**
+ * Starts the download that most visitors need at once, without waiting for the
+ * first drawing. A failed one is asked for again, and reported, where a screen
+ * needs it.
+ */
+export function preloadBloom(): void {
+  if (isBloomOn()) loadScreens().catch(() => undefined);
+}
 
 /** The same component for one screen in both designs, with the same props. */
 export function inBloom<Props extends object>(

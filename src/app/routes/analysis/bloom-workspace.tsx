@@ -407,12 +407,12 @@ function Garden({
     const picked = parseFileClassesParam(classes) ?? [];
     return picked.length === 0 ? null : new Set(picked);
   }, [classes]);
-  // Types can only be told apart by their colours, also in a link shared before Bloom.
+  // The colours of flowers say nothing about types, so a link that names only types gets theirs.
   const coloring =
     colorBy !== undefined && colorBy !== 'community' ? colorBy : types === null ? 'flower' : 'type';
   const ofTypes = useMemo(
-    () => (types === null || coloring !== 'type' ? null : filesOfTypes(bloom, types)),
-    [bloom, types, coloring],
+    () => (types === null ? null : filesOfTypes(bloom, types)),
+    [bloom, types],
   );
   const paint = useMemo(() => paintOf(bloom, coloring, dark), [bloom, coloring, dark]);
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
@@ -885,7 +885,7 @@ function Garden({
           search: (previous: WorkspaceSearch) => ({
             ...previous,
             colorBy: next === 'flower' ? undefined : next,
-            classes: undefined,
+            classes: next === 'flower' ? undefined : previous.classes,
           }),
           replace: true,
           state: true,
@@ -897,7 +897,8 @@ function Garden({
           to: '.',
           search: (previous: WorkspaceSearch) => ({
             ...previous,
-            colorBy: 'type' as const,
+            // A link can name types without colours; `All types` must not change those.
+            colorBy: coloring === 'flower' ? undefined : coloring,
             classes: type ?? undefined,
           }),
           replace: true,

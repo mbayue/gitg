@@ -143,7 +143,7 @@ export function PictureChoices({
           }}
         />
       </div>
-      {coloring === 'type' && known.length > 1 && (
+      {coloring !== 'flower' && known.length > 1 && (
         <fieldset className="bloom-choice">
           <legend>Light up</legend>
           <div className="flex flex-wrap gap-1.5">

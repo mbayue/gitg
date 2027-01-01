@@ -25,7 +25,7 @@
 
 ## Workspace & Ask
 
-Opening a completed analysis shows four views, all kept in the address:
+Opening a completed analysis shows four views. What is open, lit up or coloured in the garden, the files and the summary is kept in the address:
 
 - **Garden:** Find a file or folder (`/` shortcut), go inside a flower, open a file, see what a change to it reaches, and choose what flowers and colours stand for.
 - **Files:** The file tree with a filter, beside the flowers.

@@ -119,8 +119,11 @@ test.describe('the design before Bloom', () => {
     request,
   }) => {
     const analysis = await analyzeMockRepository(request);
+    const requested: string[] = [];
+    page.on('request', (sent) => requested.push(new URL(sent.url()).pathname));
     await page.goto(`/analyses/${analysis.id}?bloom=off`);
     await expect(page.getByText('Files indexed')).toBeVisible();
+    expect(requested.filter((path) => /\/screens-|bloom-workspace/.test(path))).toEqual([]);
     await expect(picture(page)).toHaveCount(0);
     expect(new URL(page.url()).searchParams.has('bloom')).toBe(false);
     await page.goto('/');
