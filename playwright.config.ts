@@ -35,6 +35,7 @@ const DARK_JOURNEYS = [
   'ask-rail.e2e.ts',
   'bloom-ask.e2e.ts',
   'bloom.e2e.ts',
+  'bloom-changes.e2e.ts',
   'bloom-code.e2e.ts',
   'bloom-files.e2e.ts',
   'bloom-home.e2e.ts',

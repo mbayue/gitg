@@ -24,7 +24,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Sandcovery } from '@sandcovery/sdk';
-import { countTestsRun, readOldRun, readVerifyArgs } from './sandcovery-args.ts';
+import { countTestsRun, projectSummary, readOldRun, readVerifyArgs } from './sandcovery-args.ts';
 import {
   createSandcoveryClient,
   execInSandbox,
@@ -107,6 +107,7 @@ const checkoutOld =
     : `git checkout -f --detach ${oldCommit}\ngit checkout verify-branch -- ${quoteBashSingle(spec)}\n`;
 
 const exits: Record<string, string> = {};
+const browserResults: string[] = [];
 let testOutput = '';
 
 async function streamStep(
@@ -116,9 +117,9 @@ async function streamStep(
   command: string,
   timeoutSeconds: number,
 ): Promise<void> {
+  let output = '';
   try {
     let exitCode: number | null = null;
-    let output = '';
     for await (const event of client.sandboxes.execStream(sandboxId, {
       command,
       timeout_seconds: timeoutSeconds,
@@ -135,6 +136,9 @@ async function streamStep(
     exits[label] = exitCode === null ? 'unknown' : String(exitCode);
   } catch (err) {
     exits[label] = `error: ${(err as Error).message}`;
+  }
+  if (label.startsWith('e2e:')) {
+    browserResults.push(`${label}: ${projectSummary(output, exits[label] ?? 'unknown')}`);
   }
 }
 
@@ -261,6 +265,7 @@ tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
   rmSync(bundlePath, { force: true });
 }
 
+for (const result of browserResults) logSandcovery(result);
 if (oldCommit !== null) {
   const result = readOldRun(testOutput, Object.values(exits));
   logSandcovery(`On the old code ${oldCommit.slice(0, 7)}: ${result} ${JSON.stringify(exits)}`);

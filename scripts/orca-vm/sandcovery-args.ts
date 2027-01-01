@@ -54,6 +54,14 @@ export function countTestsRun(output: string): number {
   return [...counts].reduce((sum, [, count]) => sum + Number(count), 0);
 }
 
+/** A project excluded by the spec filter exits successfully without running tests. */
+export function projectSummary(output: string, exit: string): string {
+  const count = countTestsRun(output);
+  if (exit !== '0') return `${count} tests reported (run failed)`;
+  if (count === 0) return 'skipped (0 tests run)';
+  return `${count} ${count === 1 ? 'test' : 'tests'} run`;
+}
+
 /**
  * Whether tests failed on the old code, as they should. A file that does not load
  * there, such as for a missing export, fails too, but says nothing about the tests.
