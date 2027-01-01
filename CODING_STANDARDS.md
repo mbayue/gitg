@@ -73,7 +73,8 @@ the happy-path tests never reach. Review every new background path for these:
   cache headers — so the test cannot pass while encoding the wrong case.
 - A stubbed request that must stay in flight while the test asserts on it is
   released by the test (a promise the test resolves), never by a timer; a
-  timer that is long enough locally expires early on a slower CI runner.
+  timer that is long enough locally expires early on a slower CI runner
+  (`bun run lint:patterns` rejects the usual forms in `e2e/**/*.e2e.ts`).
 - `getByRole('button', { name: ... })` locators should scope to their landmark or
   anchor with `{ exact: true }` / regex whenever something that opens can
   introduce sibling buttons.
@@ -125,6 +126,16 @@ the happy-path tests never reach. Review every new background path for these:
 - Do not repeat a numeric literal from a constant in a nearby comment (for
   example `240 ms` while the constant beside it says `320`); describe
   the intent or reference the constant so the comment cannot drift.
+
+## Removing code
+
+- A removed screen, component or module may also have been a fallback. List every
+  case it handled besides its main job (a render error, a failed download, a
+  browser without a feature, a lost connection) and name what handles each one
+  now. Cause each failure that no test covers in a browser.
+- Search `AGENTS.md`, `README.md`, this file, `docs/` and the code comments for the
+  name of each removed feature, function and package. Update what describes
+  today; an ADR keeps its decision and gets an amendment.
 
 ## Security, streaming, and caching
 
