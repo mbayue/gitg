@@ -12,8 +12,11 @@ import type {
   GitHubClient,
   RepositoryMetadata,
   ResolvedRevision,
+  RevisionList,
+  RevisionListQuery,
   TarballDownload,
 } from './github-client';
+import { revisionNotFound } from './github-errors';
 
 export const MOCK_OWNER = 'mock';
 export const MOCK_REPO = 'gitg';
@@ -86,6 +89,12 @@ const TAGS: Readonly<Record<string, string>> = {
   'v1.0.0': MAIN_SHA,
   'v0.9.0': DEVELOP_SHA,
 };
+
+/** The history of `develop`, newest first; `main` starts at its second commit. */
+const COMMITS: readonly { readonly sha: string; readonly title: string; readonly at: string }[] = [
+  { sha: DEVELOP_SHA, title: 'Try an experimental API module', at: '2024-06-01T00:00:00Z' },
+  { sha: MAIN_SHA, title: 'Start the multi-language fixture', at: '2024-05-01T00:00:00Z' },
+];
 
 const MOCK_REPOSITORY: RepositoryMetadata = {
   owner: MOCK_OWNER,
@@ -428,17 +437,30 @@ export function createMockGitHubClient(options: MockGitHubClientOptions = {}): G
       const target = (ref ?? '').trim() || MOCK_REPOSITORY.defaultBranch;
       const sha = resolveSha(target);
       if (sha === null) {
-        return Promise.reject(
-          new ApiProblemError(404, `Revision "${target}" was not found in ${owner}/${repo}.`),
-        );
+        return Promise.reject(revisionNotFound(owner, repo, target));
       }
       return Promise.resolve({ ref: target, sha, empty: false });
+    },
+
+    listRevisions(owner: string, repo: string, query: RevisionListQuery): Promise<RevisionList> {
+      if (query.kind === 'commit') {
+        const from = resolveSha(query.from);
+        if (from === null) return Promise.reject(revisionNotFound(owner, repo, query.from));
+        const items = COMMITS.slice(COMMITS.findIndex(({ sha }) => sha === from)).map(
+          ({ sha, title, at }) => ({ ref: sha, sha, title, committedAt: at }),
+        );
+        return Promise.resolve({ items, hasMore: false });
+      }
+      const items = Object.entries(query.kind === 'branch' ? BRANCH_SHAS : TAGS)
+        .filter(([name]) => name.startsWith(query.startsWith ?? ''))
+        .map(([ref, sha]) => ({ ref, sha, title: null, committedAt: null }));
+      return Promise.resolve({ items, hasMore: false });
     },
 
     async downloadTarball(owner: string, repo: string, ref: string): Promise<TarballDownload> {
       const sha = resolveSha(ref);
       if (sha === null) {
-        throw new ApiProblemError(404, `Revision "${ref}" was not found in ${owner}/${repo}.`);
+        throw revisionNotFound(owner, repo, ref);
       }
 
       const scenario = serveScenarios ? scenarioFor(repo) : 'normal';

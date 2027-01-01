@@ -9,7 +9,6 @@ import {
   useState,
 } from 'react';
 import type { AnalysisView } from '@/api/contracts';
-import { shortSha } from '@/modules/analysis';
 import {
   type Bloom,
   type FoundFiles,
@@ -245,16 +244,17 @@ export function BloomTitle({
   bloom,
   place,
   file,
-  view,
   paint,
   headingRef,
+  revision,
 }: {
   readonly bloom: Bloom;
   readonly place: Place;
   readonly file: number | null;
-  readonly view: AnalysisView;
   readonly paint: Paint;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
+  /** Says which branch, tag or commit is open, under the name of the `Repository`. */
+  readonly revision: ReactNode;
 }): ReactNode {
   const entry = file === null ? undefined : bloom.files[file];
   const title = entry?.label ?? place.name;
@@ -305,14 +305,7 @@ export function BloomTitle({
           <PathText text={under} />
         </p>
       )}
-      {place.parent === null && (
-        <p className="bloom-small mt-1.5">
-          <span translate="no">{view.ref}</span> at commit{' '}
-          <span translate="no" className="bloom-code">
-            {shortSha(view.commitSha)}
-          </span>
-        </p>
-      )}
+      {place.parent === null && revision}
     </div>
   );
 }

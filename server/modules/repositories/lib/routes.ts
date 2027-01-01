@@ -129,7 +129,7 @@ const problemJsonSchema: Record<string, unknown> = z.toJSONSchema(problemDetails
 
 type ResponsesMap = NonNullable<DocumentDecoration['responses']>;
 
-function problem(description: string): ResponsesMap[string] {
+export function problem(description: string): ResponsesMap[string] {
   return {
     description,
     content: {
@@ -175,7 +175,8 @@ const repositoryFilesQuerySchema = z.object({
   path: safeRelativePathSchema.optional(),
 });
 
-function withIsolationHeaders(error: unknown, hasToken: boolean, vary: string): never {
+/** Adds the headers that keep a failed answer out of shared caches, and throws it again. */
+export function withIsolationHeaders(error: unknown, hasToken: boolean, vary: string): never {
   if (error instanceof ApiProblemError) {
     const rebuilt = new ApiProblemError(error.status, error.detail, {
       type: error.type,

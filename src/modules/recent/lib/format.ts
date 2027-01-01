@@ -1,4 +1,5 @@
 import type { RepositoryListResponse } from '@/api/contracts';
+import { isOpenedByCommit } from '@/modules/revision';
 
 /**
  * The recent list's pure half: how many rows the first page asks for, how a
@@ -68,6 +69,8 @@ export interface RecentRow {
   readonly ref: string;
   /** Short commit SHA of that analysis; never invented, only shortened. */
   readonly shortSha: string;
+  /** Whether it was opened by that commit, so that `ref` says nothing more. */
+  readonly isCommit: boolean;
   /** Relative completion time, or `''` when the timestamp was unusable. */
   readonly time: string;
 }
@@ -80,6 +83,7 @@ export function toRecentRows(pages: readonly RepositoryListResponse[], now: numb
       fullName: `${item.owner}/${item.name}`,
       ref: item.latestAnalysis.ref,
       shortSha: item.latestAnalysis.commitSha.slice(0, 7),
+      isCommit: isOpenedByCommit(item.latestAnalysis),
       time: formatRelativeTime(item.latestAnalysis.completedAt, now),
     })),
   );

@@ -117,6 +117,66 @@
     flex: none;
   }
 
+  /* Which branch, tag or commit is open, and the choice of another one. */
+  .revision {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 16px;
+  }
+  .revision-back {
+    display: flex;
+    min-width: 0;
+    min-height: 44px;
+    align-items: center;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .revision-back:hover {
+    text-decoration-thickness: 2px;
+  }
+  .revision-line {
+    display: flex;
+    min-height: 44px;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 12px;
+    border-radius: 6px;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .revision-change {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .revision-line:hover .revision-change {
+    text-decoration-thickness: 2px;
+  }
+  .revision-line:active {
+    opacity: 0.78;
+  }
+  /* The buttons stay under the pointer while the list below them changes. */
+  .bloom-panel:has(.revision-choice) {
+    justify-content: flex-start;
+  }
+  .revision-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .revision-problem {
+    font-weight: 600;
+  }
+  .revision-problem:empty {
+    display: none;
+  }
+
   /* The flowers make room for what the colours mean, which can take two lines. */
   .bloom:has(.bloom-legend) {
     --bloom-legend: 40px;
@@ -1266,6 +1326,9 @@
       top: -8px;
     }
     .bloom:has(.bloom-panel:is([data-file], [data-list])) {
+      --bloom-stage: min(80vw, 28dvh);
+    }
+    .bloom:has(.bloom-panel > .revision-choice) {
       --bloom-stage: min(80vw, 28dvh);
     }
     .bloom-panel[data-file] {

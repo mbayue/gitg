@@ -12,6 +12,7 @@ export {
   type GitHubClientFetch,
   type GitHubClientLogger,
   type GitHubRequestOptions,
+  MAX_MATCHING_REFS_BYTES,
   MAX_RATE_LIMIT_RETRIES,
   MAX_RATE_LIMIT_RETRY_AFTER_SECONDS,
   MAX_TARBALL_BYTES,

@@ -76,14 +76,21 @@ function createVisibilityRepositoryService(
   base: RepositoryService,
   visibility: Visibility,
 ): RepositoryService {
+  function requireAccess(given: string | undefined): void {
+    const token = given?.trim();
+    if (visibility.private && (token === undefined || !visibility.acceptedTokens.has(token))) {
+      throw repositoryNotFoundProblem();
+    }
+  }
   return {
     getSnapshot: (query) => base.getSnapshot(query),
+    async listRevisions(query) {
+      requireAccess(query.token);
+      return { ...(await base.listRevisions(query)), private: visibility.private };
+    },
     getFile: (query) => base.getFile(query),
     async resolveRepository(query) {
-      const token = query.token?.trim();
-      if (visibility.private && (token === undefined || !visibility.acceptedTokens.has(token))) {
-        throw repositoryNotFoundProblem();
-      }
+      requireAccess(query.token);
       const resolution = await base.resolveRepository(query);
       return {
         ...resolution,
@@ -468,6 +475,23 @@ describe('private repositories', () => {
     expectIsolationHeaders(savedDetail);
     const savedBody = (await savedDetail.json()) as { data: { latestAnalysis: unknown } };
     expect(savedBody.data.latestAnalysis).toBeNull();
+  }, 60_000);
+
+  it('never stores where the default branch of a private repository is', async () => {
+    const harness = await createHarness();
+    const remembered = async (): Promise<unknown[]> => {
+      const { rows } = await database.pool.query<{ sha: string | null }>(
+        "SELECT metadata->>'defaultSha' AS sha FROM repositories WHERE owner = 'mock' AND name = 'gitg'",
+      );
+      return rows.map(({ sha }) => sha);
+    };
+    await completeAnalysis(harness.app, 'gitg', OWNER_TOKEN);
+    expect(await remembered()).toEqual([null]);
+    const detail = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg', OWNER_TOKEN),
+    );
+    expect(detail.status).toBe(200);
+    expect(await remembered()).toEqual([null]);
   }, 60_000);
 
   it('stops serving a public analysis once live metadata turns private', async () => {

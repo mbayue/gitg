@@ -42,13 +42,47 @@ export interface TarballDownload {
   readonly contentLength: number | null;
 }
 
+/** What a `Revision` can be picked from. */
+export const REVISION_KINDS = ['branch', 'tag', 'commit'] as const;
+export type RevisionKind = (typeof REVISION_KINDS)[number];
+
+/** Which `Revision`s to list. */
+export type RevisionListQuery =
+  | {
+      readonly kind: 'branch' | 'tag';
+      /** Only names that start with this. */
+      readonly startsWith?: string;
+    }
+  | {
+      readonly kind: 'commit';
+      /** The branch, tag or commit whose history is listed, newest first. */
+      readonly from: string;
+    };
+
+/** One branch, tag or commit a person can open. */
+export interface RevisionListItem {
+  /** The name of the branch or tag, or the full commit SHA. */
+  readonly ref: string;
+  /** The commit it stands for; `null` when GitHub did not say. */
+  readonly sha: string | null;
+  /** The first line of the commit message; `null` for a branch or tag. */
+  readonly title: string | null;
+  readonly committedAt: string | null;
+}
+
+export interface RevisionList {
+  readonly items: readonly RevisionListItem[];
+  /** GitHub has more than these. */
+  readonly hasMore: boolean;
+}
+
 /** Optional per-call request controls threaded across the `GitHubClient` seam. */
 export interface GitHubRequestOptions {
   /** Shared abort signal bounding an entire ingestion lifecycle. */
   readonly signal?: AbortSignal;
 }
 
-/** The narrow external seam: metadata, revision resolution, and streaming archives. */
+/** The narrow external seam: metadata, revisions, and streaming archives. */
 export interface GitHubClient {
   getRepository(
     owner: string,
@@ -61,6 +95,12 @@ export interface GitHubClient {
     ref?: string,
     options?: GitHubRequestOptions,
   ): Promise<ResolvedRevision>;
+  listRevisions(
+    owner: string,
+    repo: string,
+    query: RevisionListQuery,
+    options?: GitHubRequestOptions,
+  ): Promise<RevisionList>;
   downloadTarball(
     owner: string,
     repo: string,
@@ -90,6 +130,15 @@ export const MAX_TARBALL_BYTES = 100 * 1024 * 1024;
 
 /** Only auto-retry a rate limit when the suggested wait is at most this many seconds. */
 export const MAX_RATE_LIMIT_RETRY_AFTER_SECONDS = 5;
+
+/** Branches or tags in one list; GitHub's largest page. */
+export const MAX_LISTED_NAMES = 100;
+
+/** GitHub sends every matching name at once; a longer answer is not read to its end. */
+export const MAX_MATCHING_REFS_BYTES = 1024 * 1024;
+
+/** Commits in one list. */
+export const MAX_LISTED_COMMITS = 30;
 
 /** Maximum retry attempts for throttling and the retry plugin. */
 export const MAX_RATE_LIMIT_RETRIES = 2;

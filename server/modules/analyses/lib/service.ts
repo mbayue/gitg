@@ -229,7 +229,10 @@ const ANALYSIS_ORPHANED_CODE = 'ANALYSIS_ORPHANED';
 const ORPHAN_GRACE_MS = 60 * 60 * 1000;
 /** Private analyses are readable for one hour after they finish, then never again. */
 const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
-/** How many completed public analyses each repository keeps. */
+/**
+ * How many completed public analyses each repository keeps. The newest one of the
+ * default branch stays on top of these, however many old commits people open.
+ */
 const KEEP_COMPLETED_PUBLIC_ANALYSES = 5;
 /** Public failed/cancelled analyses stay readable for one hour, then are removed. */
 const STALE_PUBLIC_ANALYSIS_TTL_MS = 60 * 60 * 1000;
@@ -704,6 +707,8 @@ class AnalysisServiceImpl implements AnalysisService {
       url: resolution.repository.url,
       description: resolution.repository.description,
       defaultBranch: resolution.repository.defaultBranch,
+      ...(!resolution.repository.private &&
+        resolution.revision.ref === resolution.repository.defaultBranch && { defaultSha: sha }),
       stars: resolution.repository.stars,
       forks: resolution.repository.forks,
       language: resolution.repository.language,
@@ -1021,6 +1026,7 @@ class AnalysisServiceImpl implements AnalysisService {
         ORDER BY
           a.repository_id,
           (a.ref = COALESCE(r2.metadata->>'defaultBranch', '')) DESC,
+          (a.commit_sha = COALESCE(r2.metadata->>'defaultSha', '')) DESC,
           a.completed_at DESC,
           a.id DESC
       ) a
@@ -1054,6 +1060,39 @@ class AnalysisServiceImpl implements AnalysisService {
     `);
   }
 
+  /**
+   * The commit the default branch is at now can be stored under a tag, another
+   * branch or its SHA. Under the name of the default branch it is found as its
+   * newest `Analysis`. The list and cleanup never ask GitHub, so for them the
+   * commit of a public `Repository` is remembered.
+   */
+  async #nameDefaultBranch(
+    target: { readonly owner: string; readonly repo: string; readonly scope: string },
+    defaultBranch: string,
+    sha: string,
+  ): Promise<void> {
+    await this.#database.db.execute(sql`
+      UPDATE analyses a
+      SET ref = ${defaultBranch}
+      FROM repositories r
+      WHERE r.id = a.repository_id
+        AND r.owner = ${target.owner}
+        AND r.name = ${target.repo}
+        AND a.scope = ${target.scope}
+        AND a.commit_sha = ${sha}
+        AND a.analyzer_version = ${ANALYZER_VERSION}
+        AND a.status = 'completed'
+        AND a.ref <> ${defaultBranch}
+    `);
+    if (target.scope !== PUBLIC_SCOPE) return;
+    const known = sql`jsonb_build_object('defaultBranch', ${defaultBranch}::text, 'defaultSha', ${sha}::text)`;
+    await this.#database.db.execute(sql`
+      UPDATE repositories
+      SET metadata = metadata || ${known}
+      WHERE owner = ${target.owner} AND name = ${target.repo} AND NOT metadata @> ${known}
+    `);
+  }
+
   async getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView> {
     const token = normalizeToken(query.token);
 
@@ -1074,14 +1113,18 @@ class AnalysisServiceImpl implements AnalysisService {
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
     await this.#syncRepositoryPrivacy(owner, repo, resolution.repository.private);
 
+    const { defaultBranch } = resolution.repository;
+    const head = resolution.revision.sha;
+    if (head !== null) await this.#nameDefaultBranch({ owner, repo, scope }, defaultBranch, head);
+
     const saved = query.saved;
     const prefix = saved === undefined || saved === 'latest' ? null : saved.toLowerCase();
-    const refFilter =
-      saved === undefined ? sql`AND a.ref = ${resolution.repository.defaultBranch}` : sql``;
+    const refFilter = saved === undefined ? sql`AND a.ref = ${defaultBranch}` : sql``;
     const prefixFilter = prefix === null ? sql`` : sql`AND starts_with(a.commit_sha, ${prefix})`;
     const orderBy =
-      saved === 'latest'
-        ? sql`ORDER BY (a.ref = ${resolution.repository.defaultBranch}) DESC, a.completed_at DESC, a.id DESC`
+      prefix === null
+        ? // A branch can move to a commit that was analyzed before the one it was at.
+          sql`ORDER BY (a.commit_sha = ${head ?? ''}) DESC, (a.ref = ${defaultBranch}) DESC, a.completed_at DESC, a.id DESC`
         : sql`ORDER BY a.completed_at DESC, a.id DESC`;
     const limit = prefix === null ? 1 : 2;
 
@@ -1206,17 +1249,30 @@ class AnalysisServiceImpl implements AnalysisService {
           SELECT id
           FROM (
             SELECT
-              id,
+              c.id,
               row_number() OVER (
-                PARTITION BY repository_id
-                ORDER BY completed_at DESC, id DESC
-              ) AS position
-            FROM analyses
-            WHERE scope = ${PUBLIC_SCOPE}
-              AND status = 'completed'
-              AND completed_at IS NOT NULL
+                PARTITION BY c.repository_id
+                ORDER BY c.completed_at DESC, c.id DESC
+              ) AS position,
+              c.ref = r.metadata->>'defaultBranch' AS is_default,
+              row_number() OVER (
+                PARTITION BY c.repository_id, c.ref
+                ORDER BY
+                  (
+                    c.commit_sha = COALESCE(r.metadata->>'defaultSha', '')
+                    AND c.analyzer_version = ${ANALYZER_VERSION}
+                  ) DESC,
+                  c.completed_at DESC,
+                  c.id DESC
+              ) AS position_in_ref
+            FROM analyses c
+            INNER JOIN repositories r ON r.id = c.repository_id
+            WHERE c.scope = ${PUBLIC_SCOPE}
+              AND c.status = 'completed'
+              AND c.completed_at IS NOT NULL
           ) ranked
           WHERE ranked.position > ${KEEP_COMPLETED_PUBLIC_ANALYSES}
+            AND NOT (COALESCE(ranked.is_default, FALSE) AND ranked.position_in_ref = 1)
         ) doomed
         WHERE a.id = doomed.id
         RETURNING a.id
@@ -1341,7 +1397,8 @@ class AnalysisServiceImpl implements AnalysisService {
           set: {
             fullName: input.metadata.fullName,
             private: input.isPrivate,
-            metadata: input.metadata,
+            // Opening another `Revision` does not tell where the default branch is.
+            metadata: sql`${repositories.metadata} || excluded.metadata`,
             updatedAt: now,
           },
         })
@@ -1381,8 +1438,16 @@ class AnalysisServiceImpl implements AnalysisService {
         return { kind: 'accepted', row };
       };
 
+      // Someone may have opened this commit by a tag or its SHA first. Under the name
+      // of the default branch it counts as the newest `Analysis` of that branch.
+      const nameDefaultBranch = async (found: IdentityOutcome): Promise<IdentityOutcome> => {
+        if (input.ref !== input.metadata.defaultBranch || found.row.ref === input.ref) return found;
+        await tx.update(analyses).set({ ref: input.ref }).where(eq(analyses.id, found.row.id));
+        return { ...found, row: { ...found.row, ref: input.ref } };
+      };
+
       const fast = classify(await findActive());
-      if (fast !== null) return fast;
+      if (fast !== null) return nameDefaultBranch(fast);
 
       // Serialise the queued-count check and the insert so concurrent creates
       // cannot jointly exceed the cap. Re-read after taking the lock: a
@@ -1391,7 +1456,7 @@ class AnalysisServiceImpl implements AnalysisService {
 
       const recheckedRow = await findActive();
       const rechecked = classify(recheckedRow);
-      if (rechecked !== null) return rechecked;
+      if (rechecked !== null) return nameDefaultBranch(rechecked);
       if (recheckedRow !== undefined) {
         // Only an expired private analysis remains for this identity; delete it
         // (events and graph cascade) so the same commit can be analyzed again.

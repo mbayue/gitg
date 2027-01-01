@@ -66,6 +66,9 @@ function createFakeRepositoryService(): RepositoryService {
     getSnapshot() {
       throw new Error('snapshots are not used by limits tests');
     },
+    listRevisions() {
+      throw new Error('revisions are not used by limits tests');
+    },
     getFile() {
       throw new Error('files are not used by limits tests');
     },
