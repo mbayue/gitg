@@ -165,7 +165,7 @@ bun run test:e2e
 Visual acceptance captures from `e2e/visual-acceptance.e2e.ts` write to `m5-final-shots` inside `$TEMP` (or the OS temp directory), never into the repository.
 
 > [!NOTE]
-> Running the full ~250-test WebGL Playwright suite locally can saturate laptop CPUs; target individual specs locally (`bun run build && bunx playwright test e2e/shell.e2e.ts`) or use Sandcovery via [docs/agents/workflow.md](./docs/agents/workflow.md#local-environment-gotchas) for full multi-project runs.
+> Agents run every test on Sandcovery, including single specs, because the Playwright suite can saturate laptop CPUs. See [docs/agents/workflow.md](./docs/agents/workflow.md#local-environment-gotchas) for the commands.
 
 ## Deployment
 
