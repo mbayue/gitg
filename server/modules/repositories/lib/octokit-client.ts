@@ -20,6 +20,7 @@ import {
   type GitHubRequestOptions,
   MAX_LISTED_COMMITS,
   MAX_LISTED_NAMES,
+  MAX_MATCHING_REFS_BYTES,
   MAX_RATE_LIMIT_RETRIES,
   MAX_RATE_LIMIT_RETRY_AFTER_SECONDS,
   MAX_TARBALL_BYTES,
@@ -192,6 +193,23 @@ function toReadableStream(data: unknown): ReadableStream<Uint8Array> | null {
   return null;
 }
 
+/** Reads a JSON array, or `null` when it is longer than `maxBytes`. */
+async function readBoundedArray(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Promise<readonly unknown[] | null> {
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  // Leaving the loop early cancels the stream.
+  for await (const chunk of stream) {
+    bytes += chunk.byteLength;
+    if (bytes > maxBytes) return null;
+    chunks.push(chunk);
+  }
+  const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  return Array.isArray(body) ? body : [];
+}
+
 /** Discards an oversized response body so it is never buffered or extracted. */
 async function discardStream(stream: ReadableStream<Uint8Array> | null): Promise<void> {
   if (stream === null) return;
@@ -320,12 +338,18 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
       if (query.startsWith !== undefined) {
         const { startsWith } = query;
         const prefix = query.kind === 'branch' ? 'heads/' : 'tags/';
-        const { data } = await octokit.rest.git.listMatchingRefs({
+        const response = await octokit.rest.git.listMatchingRefs({
           ...base,
+          request: { ...base.request, parseSuccessResponseBody: false },
           // A slash at the end is no part of a name yet, so it is checked here.
           ref: `${prefix}${startsWith.replace(/\/+$/, '')}`,
         });
-        const named = data.filter(({ ref }) => ref.startsWith(`refs/${prefix}${startsWith}`));
+        const stream = toReadableStream(response.data);
+        const refs = stream === null ? [] : await readBoundedArray(stream, MAX_MATCHING_REFS_BYTES);
+        if (refs === null) return { items: [], hasMore: true };
+        const named = refs.filter((entry) =>
+          readString(toRecord(entry), 'ref', '').startsWith(`refs/${prefix}${startsWith}`),
+        );
         return toRevisionList(named, MAX_LISTED_NAMES, (entry) =>
           toMatchingRevision(entry, `refs/${prefix}`),
         );

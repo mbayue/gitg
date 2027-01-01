@@ -552,15 +552,40 @@ describe('GET /repositories/:owner/:repo', () => {
     ).toBeNull();
   }, 30_000);
 
-  it('counts a commit opened by its tag as the default branch once someone opens that', async () => {
+  it('follows a default branch that moved to a commit stored under another name', async () => {
+    const listed = await app.handle(
+      request('/api/v1/repositories/mock/gitg/revisions?kind=branch'),
+    );
+    const { items } = ((await listed.json()) as { data: { items: { ref: string; sha: string }[] } })
+      .data;
+    const head = items.find(({ ref }) => ref === 'main')?.sha ?? '';
+    const before = '1'.repeat(40);
+    // The commit can have been analyzed after the one `main` was at, or before it.
+    for (const [ref, day] of [
+      [head, '2026-02-01'],
+      ['develop', '2025-12-01'],
+    ] as const) {
+      await database.pool.query('TRUNCATE TABLE analyses, repositories CASCADE');
+      await seedRepository('mock', 'gitg', [
+        { status: 'completed', commitSha: before, completedAt: new Date('2026-01-01') },
+        { status: 'completed', ref, commitSha: head, completedAt: new Date(day) },
+      ]);
+      // Picking `main` only reads its stored commit; then the way back leads there too.
+      for (const query of [`?saved=${head}`, '?saved=latest', '']) {
+        const response = await app.handle(request(`/api/v1/repositories/mock/gitg${query}`));
+        const body = (await response.json()) as { data: { latestAnalysis: unknown } };
+        expect(body.data.latestAnalysis).toMatchObject({ commitSha: head, ref: 'main' });
+      }
+    }
+  }, 30_000);
+
+  it('counts a commit opened by its tag as the default branch', async () => {
     const id = await analyze('mock/gitg', 'v1.0.0');
     await waitForAnalysisCompletion(app, id);
     const latest = async (): Promise<unknown> => {
       const response = await app.handle(request('/api/v1/repositories/mock/gitg'));
       return ((await response.json()) as { data: { latestAnalysis: unknown } }).data.latestAnalysis;
     };
-    expect(await latest()).toBeNull();
-
     expect(await analyze('mock/gitg', 'main')).toBe(id);
     expect(await latest()).toMatchObject({ id, ref: 'main' });
 

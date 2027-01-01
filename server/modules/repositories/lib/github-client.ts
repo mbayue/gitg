@@ -134,6 +134,9 @@ export const MAX_RATE_LIMIT_RETRY_AFTER_SECONDS = 5;
 /** Branches or tags in one list; GitHub's largest page. */
 export const MAX_LISTED_NAMES = 100;
 
+/** GitHub sends every matching name at once; a longer answer is not read to its end. */
+export const MAX_MATCHING_REFS_BYTES = 1024 * 1024;
+
 /** Commits in one list. */
 export const MAX_LISTED_COMMITS = 30;
 

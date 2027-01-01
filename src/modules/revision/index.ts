@@ -6,6 +6,7 @@ import type { AnalysisView, RevisionItem, RevisionKind } from '@/api/contracts';
  */
 
 const COMMIT_PATTERN = /^[0-9a-f]{7,40}$/i;
+const FULL_COMMIT_PATTERN = /^[0-9a-f]{40}$/i;
 
 type Opened = Pick<AnalysisView, 'ref' | 'commitSha'>;
 
@@ -18,6 +19,15 @@ export function isOpenedByCommit({ ref, commitSha }: Opened): boolean {
 export function revisionText(opened: Opened): string {
   const commit = `commit ${opened.commitSha.slice(0, 7)}`;
   return isOpenedByCommit(opened) ? commit : `${opened.ref} at ${commit}`;
+}
+
+/**
+ * The commit SHA somebody typed, or `null` for a name. A branch or tag can look like
+ * a short SHA, so among those only a full one counts.
+ */
+export function typedCommit(typed: string, kind: RevisionKind): string | null {
+  const pattern = kind === 'commit' ? COMMIT_PATTERN : FULL_COMMIT_PATTERN;
+  return pattern.test(typed) ? typed.toLowerCase() : null;
 }
 
 /** The entries with `text` in their name or title, or with a commit that starts with it. */

@@ -237,3 +237,139 @@ test('the way back stays in the summary, and a long name of a branch fits', asyn
   await expect(change(page)).toContainText('main at commit b1a2c3d');
   expect(new URL(page.url()).searchParams.get('view')).toBe('summary');
 });
+
+test('Enter waits while GitHub is still asked, and opens nothing else meanwhile', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  let answer = (): void => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route('**/api/v1/repositories/*/*/revisions?*', async (route) => {
+    const isSearch = new URL(route.request().url()).searchParams.has('startsWith');
+    if (isSearch) await answered;
+    await route.fulfill({
+      json: {
+        data: {
+          kind: 'branch',
+          defaultBranch: 'main',
+          items: isSearch ? [named('zebra')] : [named('main'), named('fix-zebra')],
+          hasMore: !isSearch,
+        },
+        meta: { requestId: 'stub' },
+      },
+    });
+  });
+  const started: (string | null)[] = [];
+  await page.route('**/analyze', async (route) => {
+    started.push(route.request().postData());
+    await route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await expect(row(page, /^main/)).toBeVisible();
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('zebra');
+  await find.press('Enter');
+  await expect(choice(page)).toContainText('Looking for more branches…');
+  answer();
+  await expect(row(page, /^zebra/)).toBeVisible();
+  await find.press('Enter');
+  // The first Enter would have come first in this list.
+  await expect.poll(() => started).toEqual(['{"ref":"zebra"}']);
+});
+
+test('a stored commit pasted among the branches opens without a new analysis', async ({
+  page,
+  request,
+}) => {
+  const { analysisId } = await startAnalysis(request, { ref: 'develop' });
+  await waitForAnalysis(request, analysisId);
+  await analyzeMockRepository(request);
+  await stubRevisions(page, () => ({ items: [named('main')] }));
+  let started = 0;
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && sent.url().endsWith('/analyze')) started += 1;
+  });
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await expect(row(page, /^main/)).toBeVisible();
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('f9e8d7c6b5a4938271605f4e3d2c1b0a99887766');
+  await find.press('Enter');
+  await expect(page).toHaveURL(/\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
+  expect(started).toBe(0);
+});
+
+test('a list that was loaded stays when it cannot be refreshed', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  await page.clock.install();
+  let isDown = false;
+  const asked = await stubRevisions(page, (query) =>
+    isDown ? 502 : { items: [named(query.get('kind') === 'tag' ? 'v1' : 'main')] },
+  );
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await expect(row(page, /^main/)).toBeVisible();
+  await row(page, 'Tags').click();
+  await expect(row(page, /^v1/)).toBeVisible();
+  await page.clock.fastForward(61_000);
+  isDown = true;
+  const refused = page.waitForResponse(
+    (response) => response.url().includes('/revisions?') && response.status() === 502,
+  );
+  await row(page, 'Branches').click();
+  await refused;
+  // The next list shows that the refused answer has arrived on the screen.
+  await row(page, 'Commits').click();
+  await expect(choice(page)).toContainText('The commits could not be loaded.');
+  await row(page, 'Branches').click();
+  await expect(row(page, /^main/)).toBeVisible();
+  await expect(choice(page)).not.toContainText('could not be loaded');
+  expect(asked.length).toBeGreaterThanOrEqual(4);
+});
+
+test('a search that fails or finds too much never says that nothing matches', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  let found: Partial<RevisionList> | number = 502;
+  await stubRevisions(page, (query) =>
+    query.has('startsWith') ? found : { items: [named('main')], hasMore: true },
+  );
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await choice(page).getByRole('searchbox').fill('zebra');
+  await expect(choice(page).getByRole('alert').last()).toHaveText(
+    'GitHub could not be searched for more branches.',
+  );
+  await expect(choice(page)).not.toContainText('No branch here matches');
+  found = { items: [], hasMore: true };
+  await row(page, 'Search again').click();
+  await expect(choice(page)).toContainText('Too many branches start with “zebra”.');
+  await expect(choice(page)).not.toContainText('No branch here matches');
+});
+
+test('an older commit can be pasted although the open branch is gone', async ({
+  page,
+  request,
+}) => {
+  const { analysisId } = await startAnalysis(request, { ref: 'develop' });
+  await waitForAnalysis(request, analysisId);
+  await analyzeMockRepository(request);
+  await stubRevisions(page, (query) =>
+    query.get('kind') === 'commit' ? 404 : { items: [named('main')] },
+  );
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await row(page, 'Commits').click();
+  await expect(choice(page)).toContainText('The commits could not be loaded.');
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('f9e8d7c');
+  await expect(row(page, 'Open f9e8d7c')).toBeVisible();
+  await find.press('Enter');
+  await expect(page).toHaveURL(/\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
+});

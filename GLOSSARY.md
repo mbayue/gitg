@@ -11,7 +11,7 @@ A GitHub repository identified by `owner/name`.
 _Avoid_: Project, codebase, repo object
 
 **Revision**:
-A Git branch or tag on a `Repository` resolved to an immutable commit SHA.
+A Git branch, tag or commit of a `Repository`, resolved to an immutable commit SHA.
 _Avoid_: Version, commit-ref
 
 **Snapshot**:

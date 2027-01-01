@@ -15,7 +15,13 @@ import { shortSha } from '@/modules/analysis';
 import { getSavedRepository, listRevisions } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { formatRelativeTime } from '@/modules/recent';
-import { isOpenedByCommit, joinRevisions, matchRevisions, typedRevision } from '@/modules/revision';
+import {
+  isOpenedByCommit,
+  joinRevisions,
+  matchRevisions,
+  typedCommit,
+  typedRevision,
+} from '@/modules/revision';
 import { type Row, Rows } from './bloom-panel';
 import { useOpenRevision } from './use-open-revision';
 
@@ -167,7 +173,7 @@ export function RevisionChoice({
   const typed = text.trim();
   const rested = useRested(typed);
   const isMoreWanted =
-    kind !== 'commit' && list.data?.hasMore === true && rested !== '' && !/\s/.test(rested);
+    kind !== 'commit' && list.data?.hasMore === true && /^[^\s/]\S*$/.test(rested);
   const more = useRevisions(view, { kind, startsWith: rested }, isMoreWanted);
 
   const matches = useMemo(
@@ -181,8 +187,14 @@ export function RevisionChoice({
       ),
     [list.data, more.data, isMoreWanted, rested, typed, text],
   );
-  const unlisted = list.data === undefined ? null : typedRevision(matches, text, kind);
-  const isLooking = list.data?.hasMore === true && (rested !== typed || more.isFetching);
+  // Without the list, what was typed can still be opened.
+  const unlisted = list.isPending ? null : typedRevision(matches, text, kind);
+  const isLooking =
+    kind !== 'commit' &&
+    list.data?.hasMore === true &&
+    typed !== '' &&
+    (rested !== typed || more.isFetching);
+  const wider = isMoreWanted && !isLooking ? more : null;
 
   function pick(item: Pick<RevisionItem, 'ref' | 'sha'>): void {
     if (item.sha !== null && view.commitSha.startsWith(item.sha)) onClose();
@@ -191,14 +203,15 @@ export function RevisionChoice({
 
   /** A commit can be stored already, a name is only known to GitHub. */
   function pickUnlisted(ref: string): void {
-    pick({ ref, sha: kind === 'commit' ? ref.toLowerCase() : null });
+    pick({ ref, sha: typedCommit(ref, kind) });
   }
 
-  /** Enter never guesses between several: opening one can take a while. */
+  /** Enter never guesses between several, nor while there can be more to come. */
   function openTyped(event: FormEvent): void {
     event.preventDefault();
-    const only = matches.find(({ ref }) => ref === typed) ?? (matches[1] ? undefined : matches[0]);
-    if (typed === '') return;
+    const exact = matches.find(({ ref }) => ref === typed);
+    if (typed === '' || (isLooking && exact === undefined)) return;
+    const only = exact ?? (matches[1] ? undefined : matches[0]);
     if (only !== undefined) pick(only);
     else if (unlisted !== null && matches.length === 0) pickUnlisted(unlisted);
   }
@@ -247,7 +260,9 @@ export function RevisionChoice({
             name="revision"
             type="search"
             value={text}
-            placeholder={kind === 'commit' ? 'Find a message or commit…' : `Find a ${words?.one}…`}
+            placeholder={
+              kind === 'commit' ? 'Find a message or commit SHA…' : `Find a ${words?.one}…`
+            }
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
@@ -261,7 +276,7 @@ export function RevisionChoice({
       <p role="alert" className="revision-problem">
         {message}
       </p>
-      {list.isError ? (
+      {list.data === undefined && list.isError ? (
         <div>
           <p role="alert">The {words?.many} could not be loaded.</p>
           <button
@@ -279,7 +294,7 @@ export function RevisionChoice({
           {kind === 'commit' && (
             <p className="bloom-small mb-2">
               The newest on <span translate="no">{from ?? list.data.defaultBranch}</span>. Paste an
-              older commit to open it.
+              older commit SHA to open it.
             </p>
           )}
           <Rows
@@ -298,24 +313,38 @@ export function RevisionChoice({
                   : ''
                 : typed === ''
                   ? `This repository has no ${words?.many}.`
-                  : message === null
-                    ? `No ${words?.one} here matches “${typed}”.`
-                    : ''}
+                  : message !== null || wider?.isError
+                    ? ''
+                    : wider?.data?.hasMore
+                      ? `Too many ${words?.many} start with “${typed}”. Type more of the name.`
+                      : `No ${words?.one} here matches “${typed}”.`}
           </p>
-          {unlisted !== null && !isLooking && message === null && (
-            <button
-              type="button"
-              className="bloom-link bloom-back"
-              onClick={() => pickUnlisted(unlisted)}
-            >
-              <span>
-                {opening === unlisted ? 'Opening ' : 'Open '}
-                <span translate="no">{unlisted}</span>
-                {opening === unlisted && '…'}
-              </span>
-            </button>
+          {wider?.isError && (
+            <div>
+              <p role="alert">GitHub could not be searched for more {words?.many}.</p>
+              <button
+                type="button"
+                className="bloom-link bloom-back"
+                onClick={() => void more.refetch()}
+              >
+                Search again
+              </button>
+            </div>
           )}
         </div>
+      )}
+      {unlisted !== null && !isLooking && message === null && (
+        <button
+          type="button"
+          className="bloom-link bloom-back"
+          onClick={() => pickUnlisted(unlisted)}
+        >
+          <span>
+            {opening === unlisted ? 'Opening ' : 'Open '}
+            <span translate="no">{unlisted}</span>
+            {opening === unlisted && '…'}
+          </span>
+        </button>
       )}
     </section>
   );

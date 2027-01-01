@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   createOctokitGitHubClient,
   DEFAULT_GITHUB_TIMEOUT_MS,
+  MAX_MATCHING_REFS_BYTES,
   MAX_TARBALL_BYTES,
   type OctokitGitHubClientOptions,
 } from '../github-client';
@@ -515,6 +516,35 @@ describe('createOctokitGitHubClient listRevisions', () => {
 
     expect(decodeURIComponent(requested)).toEndWith('/git/matching-refs/heads/feature');
     expect(list.items.map(({ ref }) => ref)).toEqual(['feature/door']);
+  });
+
+  it('stops reading a search that matches too many names', async () => {
+    const chunk = new TextEncoder().encode(' '.repeat(64 * 1024));
+    let sent = 0;
+    let isCancelled = false;
+    const client = createClient(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              sent += chunk.byteLength;
+              // Without a limit this would be read to its end.
+              if (sent > 8 * MAX_MATCHING_REFS_BYTES) controller.close();
+              else controller.enqueue(chunk);
+            },
+            cancel() {
+              isCancelled = true;
+            },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+    );
+
+    expect(
+      await client.listRevisions('octo', 'hello', { kind: 'branch', startsWith: 'a' }),
+    ).toEqual({ items: [], hasMore: true });
+    expect(isCancelled).toBe(true);
+    expect(sent).toBeLessThan(2 * MAX_MATCHING_REFS_BYTES);
   });
 
   it('lists the newest commits by the first line of their message, without people', async () => {

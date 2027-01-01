@@ -801,6 +801,7 @@ describe('GET /api/v1/repositories/:owner/:repo/revisions', () => {
       '',
       'kind=person',
       'kind=branch&startsWith=../x',
+      'kind=branch&startsWith=/',
       'kind=branch&startsWith=a%0Ab',
       'kind=commit&from=a..b',
     ]) {

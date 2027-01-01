@@ -2,7 +2,7 @@ import { success } from '@server/lib/http/envelope';
 import { appendVary } from '@server/lib/http/vary';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
-import { REVISION_KINDS } from './github-client';
+import { MAX_LISTED_COMMITS, MAX_LISTED_NAMES, REVISION_KINDS } from './github-client';
 import {
   GITHUB_TOKEN_HEADER,
   problem,
@@ -58,6 +58,8 @@ const revisionsQuerySchema = z.object({
     .max(REF_MAX_LENGTH)
     .regex(/^[^\s~^:?*[\\\p{Cc}]+$/u, 'startsWith must be the start of a branch or tag name')
     .refine((value) => !value.includes('..'), 'startsWith must not contain ".."')
+    // Nothing would be left of it to search for, and GitHub would send every name.
+    .refine((value) => !value.startsWith('/'), 'startsWith must not start with "/"')
     .optional(),
   from: revisionRefSchema,
 });
@@ -91,8 +93,7 @@ export function revisionRoutes<const App extends AnyElysia>(
       query: revisionsQuerySchema,
       detail: {
         summary: 'Branches, tags or newest commits of a repository',
-        description:
-          'Lists up to 100 branches or tags, or the newest 30 commits. `startsWith` narrows branches and tags by the start of their name; `from` chooses whose commits are listed and defaults to the default branch.',
+        description: `Lists up to ${MAX_LISTED_NAMES} branches or tags, or the newest ${MAX_LISTED_COMMITS} commits. \`startsWith\` narrows branches and tags by the start of their name; \`from\` chooses whose commits are listed and defaults to the default branch.`,
         tags: ['repositories'],
         responses: revisionsResponses,
       },

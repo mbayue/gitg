@@ -5,6 +5,7 @@ import {
   joinRevisions,
   matchRevisions,
   revisionText,
+  typedCommit,
   typedRevision,
 } from '@/modules/revision';
 
@@ -76,5 +77,15 @@ describe('typedRevision', () => {
     expect(typedRevision([], '  ', 'tag')).toBeNull();
     expect(typedRevision([], 'two words', 'tag')).toBeNull();
     expect(typedRevision([], 'door', 'commit')).toBeNull();
+  });
+});
+
+describe('typedCommit', () => {
+  it('reads a short SHA only where commits are looked for, a full one everywhere', () => {
+    expect(typedCommit('7352A0A', 'commit')).toBe('7352a0a');
+    // This can be the name of a branch.
+    expect(typedCommit('7352a0a', 'branch')).toBeNull();
+    expect(typedCommit(SHA.toUpperCase(), 'tag')).toBe(SHA);
+    expect(typedCommit('main', 'commit')).toBeNull();
   });
 });

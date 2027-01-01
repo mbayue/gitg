@@ -1057,6 +1057,30 @@ class AnalysisServiceImpl implements AnalysisService {
     `);
   }
 
+  /**
+   * The commit the default branch is at now can be stored under a tag, another
+   * branch or its SHA. Under the name of the default branch it is found as its
+   * newest `Analysis`, and cleanup keeps it.
+   */
+  async #nameDefaultBranch(
+    target: { readonly owner: string; readonly repo: string; readonly scope: string },
+    defaultBranch: string,
+    sha: string,
+  ): Promise<void> {
+    await this.#database.db.execute(sql`
+      UPDATE analyses a
+      SET ref = ${defaultBranch}
+      FROM repositories r
+      WHERE r.id = a.repository_id
+        AND r.owner = ${target.owner}
+        AND r.name = ${target.repo}
+        AND a.scope = ${target.scope}
+        AND a.commit_sha = ${sha}
+        AND a.status = 'completed'
+        AND a.ref <> ${defaultBranch}
+    `);
+  }
+
   async getRepositoryDetail(query: RepositoryDetailQuery): Promise<RepositoryDetailView> {
     const token = normalizeToken(query.token);
 
@@ -1077,14 +1101,18 @@ class AnalysisServiceImpl implements AnalysisService {
     const scope = resolveAnalysisScope(resolution.repository, token, this.#hmacSecret);
     await this.#syncRepositoryPrivacy(owner, repo, resolution.repository.private);
 
+    const { defaultBranch } = resolution.repository;
+    const head = resolution.revision.sha;
+    if (head !== null) await this.#nameDefaultBranch({ owner, repo, scope }, defaultBranch, head);
+
     const saved = query.saved;
     const prefix = saved === undefined || saved === 'latest' ? null : saved.toLowerCase();
-    const refFilter =
-      saved === undefined ? sql`AND a.ref = ${resolution.repository.defaultBranch}` : sql``;
+    const refFilter = saved === undefined ? sql`AND a.ref = ${defaultBranch}` : sql``;
     const prefixFilter = prefix === null ? sql`` : sql`AND starts_with(a.commit_sha, ${prefix})`;
     const orderBy =
-      saved === 'latest'
-        ? sql`ORDER BY (a.ref = ${resolution.repository.defaultBranch}) DESC, a.completed_at DESC, a.id DESC`
+      prefix === null
+        ? // A branch can move to a commit that was analyzed before the one it was at.
+          sql`ORDER BY (a.commit_sha = ${head ?? ''}) DESC, (a.ref = ${defaultBranch}) DESC, a.completed_at DESC, a.id DESC`
         : sql`ORDER BY a.completed_at DESC, a.id DESC`;
     const limit = prefix === null ? 1 : 2;
 
