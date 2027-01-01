@@ -215,9 +215,13 @@ export function RevisionChoice({
     if (entered !== null) pick(entered);
   }
 
-  /** The button goes away while it is tried, and would take the focus of a keyboard along. */
-  function tryAgain(event: MouseEvent, query: { readonly refetch: () => unknown }): void {
+  /** For a button that goes away: it would take the focus of a keyboard along. */
+  function keepFocus(event: MouseEvent): void {
     if (event.detail === 0) findRef.current?.focus();
+  }
+
+  function tryAgain(event: MouseEvent, query: { readonly refetch: () => unknown }): void {
+    keepFocus(event);
     void query.refetch();
   }
 
@@ -348,8 +352,11 @@ export function RevisionChoice({
         <button
           type="button"
           className="bloom-link bloom-back"
-          // A commit can be stored already, a name is only known to GitHub.
-          onClick={() => pick({ ref: unlisted, sha: typedCommit(unlisted, kind) })}
+          onClick={(event) => {
+            keepFocus(event);
+            // A commit can be stored already, a name is only known to GitHub.
+            pick({ ref: unlisted, sha: typedCommit(unlisted, kind) });
+          }}
         >
           <span>
             {opening === unlisted ? 'Opening ' : 'Open '}

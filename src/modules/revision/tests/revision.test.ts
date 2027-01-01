@@ -84,6 +84,7 @@ describe('typedRevision', () => {
 describe('enteredRevision', () => {
   const main = named('main');
   const fix = named('fix-zebra', 'c'.repeat(40));
+  const at = { ref: SHA, sha: SHA };
 
   it('opens an exact name or a pasted commit at any time', () => {
     for (const found of ['looking', 'some', 'all'] as const) {
@@ -92,8 +93,8 @@ describe('enteredRevision', () => {
         ref: SHA.toUpperCase(),
         sha: SHA,
       });
-      // Two names at one commit are the same place.
-      expect(enteredRevision([main, named('next')], SHA, 'branch', found)).toBe(main);
+      // As the commit, for a branch can have moved on since it was listed.
+      expect(enteredRevision([main, named('next')], SHA, 'branch', found)).toEqual(at);
     }
   });
 
@@ -101,7 +102,7 @@ describe('enteredRevision', () => {
     const revert = commit('a'.repeat(40), 'Revert 7352a0a');
     const pasted = commit(SHA, 'Fix the door');
     const open = (items: RevisionItem[]) => enteredRevision(items, '7352A0A', 'commit', 'all');
-    expect(open([revert, pasted])).toBe(pasted);
+    expect(open([revert, pasted])).toEqual(at);
     expect(open([revert])).toEqual({ ref: '7352A0A', sha: '7352a0a' });
     // Too short to tell two commits apart.
     expect(open([pasted, commit(`7352a0a${'0'.repeat(33)}`, 'Paint')])).toBeNull();
@@ -115,7 +116,8 @@ describe('enteredRevision', () => {
     expect(enteredRevision([zebra, fix], 'zebra', 'branch', 'all')).toBeNull();
     // It can be the name of a tag, which the list of branches does not have.
     expect(enteredRevision([fix], 'zebra', 'branch', 'all')).toBeNull();
-    expect(enteredRevision([main], '7352a0a', 'branch', 'all')).toBe(main);
+    expect(enteredRevision([main], '7352a0a', 'branch', 'all')).toEqual(at);
+    expect(enteredRevision([main], 'MAIN', 'branch', 'all')).toBe(main);
   });
 
   it('opens what no list has once the search is over', () => {

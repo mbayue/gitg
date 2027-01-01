@@ -31,8 +31,8 @@ export function typedCommit(typed: string, kind: RevisionKind): string | null {
 }
 
 /**
- * What Enter opens: what was typed, or the only entry it is the start of. Never one
- * that only contains it, and nothing while `found` can still change or is cut short.
+ * What Enter opens: what was typed, or the only entry left when it starts like that.
+ * Never one that only contains it, and none while there can be others.
  */
 export function enteredRevision(
   matches: readonly RevisionItem[],
@@ -47,9 +47,10 @@ export function enteredRevision(
   const commit = typedCommit(typed, kind);
   if (commit !== null) {
     // A title can mention it too, and several names can be at one commit.
-    const [first, ...others] = matches.filter(({ sha }) => sha?.startsWith(commit));
-    if (first === undefined) return { ref: typed, sha: commit };
-    return others.every(({ sha }) => sha === first.sha) ? first : null;
+    const listed = new Set(matches.map(({ sha }) => sha).filter((sha) => sha?.startsWith(commit)));
+    const [sha] = listed;
+    if (!sha) return { ref: typed, sha: commit };
+    return listed.size === 1 ? { ref: sha, sha } : null;
   }
 
   if (found === 'looking') return null;
@@ -59,11 +60,11 @@ export function enteredRevision(
     return ref === null ? null : { ref, sha: null };
   }
   if (another !== undefined || found === 'some') return null;
-  const isMeant =
-    only.title !== null ||
-    only.ref.startsWith(typed) ||
-    (COMMIT_PATTERN.test(typed) && only.sha?.startsWith(typed.toLowerCase()));
-  return isMeant ? only : null;
+  const wanted = typed.toLowerCase();
+  const { ref, sha, title } = only;
+  if (title !== null || ref.toLowerCase().startsWith(wanted)) return only;
+  const isItsCommit = COMMIT_PATTERN.test(typed) && sha?.startsWith(wanted);
+  return isItsCommit && sha !== null ? { ref: sha, sha } : null;
 }
 
 /** The entries with `text` in their name or title, or with a commit that starts with it. */

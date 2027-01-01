@@ -431,6 +431,11 @@ test('trying again with the keyboard keeps the focus in the choice', async ({ pa
   isDown = true;
   await find.fill('zebra');
   await again('Search again');
+
+  await page.route('**/analyze', (route) => route.fulfill({ status: 503, json: {} }));
+  await row(page, 'Open zebra').press('Enter');
+  await expect(row(page, 'Open zebra')).toBeHidden();
+  await expect(find).toBeFocused();
 });
 
 test('an older commit can be pasted although the open branch is gone', async ({
