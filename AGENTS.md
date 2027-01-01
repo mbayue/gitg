@@ -16,6 +16,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 ## Coding standards & local setup
 
 - **Judgement-call review rules:** [CODING_STANDARDS.md](./CODING_STANDARDS.md)
+- **Run tests off the laptop.** Use the Sandcovery workflow for all gitg tests. Do not run tests on the local machine. If Sandcovery is unavailable, report the blocker before running tests anywhere else.
 - **Local Docker, Rancher Desktop startup, dev preview & test DB setup:** [README.md](./README.md), [.env.example](./.env.example), and [docs/agents/workflow.md#local-environment-gotchas](./docs/agents/workflow.md#local-environment-gotchas)
 
 ## Stack at a glance
