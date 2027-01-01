@@ -102,8 +102,7 @@ function isDirectory(path: string): boolean {
 }
 
 /**
- * Composes the `/api/v1` HTTP shell without binding a port. The returned
- * Elysia instance is also the Eden Treaty contract (`export type App`).
+ * Composes the `/api/v1` HTTP shell without binding a port.
  *
  * `server/bootstrap.ts` is the process entrypoint; it injects the live
  * PostgreSQL readiness probe and binds the port.
@@ -248,9 +247,7 @@ export function createApp(deps: AppDependencies) {
     .use(errorHandler())
     .group('/api/v1', (api) => {
       // Registrars are called directly, not through `.use(scoped => ...)`:
-      // Elysia cannot infer a generic registrar's result through that callback
-      // and would widen `App['~Routes']` to `any`, erasing the Eden Treaty
-      // contract the frontend types against.
+      // Elysia cannot infer a generic registrar's result through that callback.
       const core = revisionRoutes(
         repositoryRoutes(
           healthRoutes(

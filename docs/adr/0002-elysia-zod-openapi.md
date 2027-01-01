@@ -16,3 +16,7 @@ We use **Elysia** on Bun as our HTTP framework under the `/api/v1` base path wit
 - The frontend consumes the API through `@elysiajs/eden` (Eden Treaty) rather than a hand-written `fetch` client.
 - Every successful JSON response wraps its payload in `{ data, meta: { requestId } }`.
 - Every non-2xx response returns `application/problem+json` (`type`, `title`, `status`, `detail`, `instance`, `requestId`) and never leaks raw 5xx stack traces or upstream GitHub response bodies.
+
+## Amendment (2027-01-01)
+
+The frontend does not use Eden Treaty, and `@elysiajs/eden` is removed. Our route registrars are generic, so the client type it infers is not usable. The frontend has a small `fetch` client (`src/modules/api`) typed by `src/api/contracts.ts`, and `src/api/contracts.check.ts` fails the type check when those types differ from the server's Zod schemas.

@@ -77,6 +77,13 @@ const RULES: readonly PatternRule[] = [
     allow: new Set<string>(),
     fix: 'add the shared wb-scroll class so scrollbars match the thin translucent style of the site',
   },
+  {
+    name: 'e2e-no-timed-release',
+    glob: 'e2e/**/*.e2e.ts',
+    pattern: /\bsetTimeout\(\s*\w+\s*,/,
+    allow: new Set<string>(),
+    fix: 'a timer that is long enough here expires early on a slower CI runner; hold the request with Promise.withResolvers() and resolve it in the test',
+  },
 ];
 
 /** Third-party and build output trees that no rule scans. */

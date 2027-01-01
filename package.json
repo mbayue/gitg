@@ -30,7 +30,6 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
     "@elysiajs/cors": "^1.4.3",
-    "@elysiajs/eden": "^1.4.9",
     "@elysiajs/openapi": "^1.4.17",
     "@elysiajs/static": "^1.4.12",
     "@fontsource-variable/figtree": "6.0.0",

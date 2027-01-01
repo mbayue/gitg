@@ -126,6 +126,17 @@ the happy-path tests never reach. Review every new background path for these:
   example `240 ms` while the constant beside it says `320`); describe
   the intent or reference the constant so the comment cannot drift.
 
+## Removing code
+
+- A removed screen, component or module was also a fallback for something. List
+  every case it handled besides its main job (a render error, a failed download,
+  a browser without a feature, a lost connection) and name what handles each one
+  now. Try one failure in a browser: a green suite says nothing about a fallback
+  that no test covered.
+- Search `AGENTS.md`, `README.md`, this file, `docs/` and the code comments for the
+  name of each removed feature, function and package. Update what describes
+  today; an ADR keeps its decision and gets an amendment.
+
 ## Security, streaming, and caching
 
 - **Proxy cache isolation on errors too:** Endpoints varying on auth/BYOK
