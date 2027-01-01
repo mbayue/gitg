@@ -21,7 +21,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 
 ## Stack at a glance
 
-- **Backend:** Bun + Elysia + Zod v4 + `@elysiajs/openapi` + `@elysiajs/eden` + `@elysiajs/static` + PostgreSQL + `pgvector` + Drizzle ORM + `pg-boss` + `@octokit/rest` + `web-tree-sitter` + Vercel `ai` SDK.
+- **Backend:** Bun + Elysia + Zod v4 + `@elysiajs/openapi` + `@elysiajs/static` + PostgreSQL + `pgvector` + Drizzle ORM + `pg-boss` + `@octokit/rest` + `web-tree-sitter` + Vercel `ai` SDK.
 - **Frontend:** React 19 + Vite + TanStack Router + TanStack Query + Tailwind CSS 4 + Base UI + isolated Zustand stores + Canvas 2D for Bloom ([ADR 0013](./docs/adr/0013-canvas-flowers-for-the-graph.md)) + CodeMirror 6.
 - **Roadmap:** 10-milestone backend-first plan (`M1–M10`). See `docs/roadmap.md`.
 
