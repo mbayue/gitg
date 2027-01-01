@@ -18,6 +18,7 @@ import { getSavedRepository, listRevisions } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { formatRelativeTime } from '@/modules/recent';
 import {
+  enteredRevision,
   isOpenedByCommit,
   joinRevisions,
   matchRevisions,
@@ -199,32 +200,19 @@ export function RevisionChoice({
     (rested !== typed || more.isFetching);
   const wider = isMoreWanted && !isLooking ? more : null;
   const isCutShort = wider?.data?.hasMore === true;
-  const isAllLoaded = kind === 'commit' || list.data?.hasMore !== true;
+  const isAllFound =
+    kind === 'commit' || list.data?.hasMore !== true || (wider?.isSuccess && !isCutShort);
 
   function pick(item: Pick<RevisionItem, 'ref' | 'sha'>): void {
     if (item.sha !== null && view.commitSha.startsWith(item.sha)) onClose();
     else void open(item);
   }
 
-  /** A commit can be stored already, a name is only known to GitHub. */
-  function pickUnlisted(ref: string): void {
-    pick({ ref, sha: typedCommit(ref, kind) });
-  }
-
-  /** Enter never guesses between several, nor while there can be more to come. */
   function openTyped(event: FormEvent): void {
     event.preventDefault();
-    const exact = matches.find(({ ref }) => ref === typed);
-    const only = exact ?? (matches.length === 1 ? matches[0] : undefined);
-    // GitHub only finds names by their start, so others can contain what was typed.
-    const isOnlyOne =
-      isAllLoaded || (wider?.isSuccess && !isCutShort && only?.ref.startsWith(typed));
-    if (exact !== undefined) pick(exact);
-    else if (typed === '' || isLooking) return;
-    // The title of another commit can mention the one that was pasted.
-    else if (unlisted !== null && (matches.length === 0 || kind === 'commit'))
-      pickUnlisted(unlisted);
-    else if (only !== undefined && isOnlyOne) pick(only);
+    const found = list.isPending || isLooking ? 'looking' : isAllFound ? 'all' : 'some';
+    const entered = typed === '' ? null : enteredRevision(matches, typed, kind, found);
+    if (entered !== null) pick(entered);
   }
 
   /** The button goes away while it is tried, and would take the focus of a keyboard along. */
@@ -360,7 +348,8 @@ export function RevisionChoice({
         <button
           type="button"
           className="bloom-link bloom-back"
-          onClick={() => pickUnlisted(unlisted)}
+          // A commit can be stored already, a name is only known to GitHub.
+          onClick={() => pick({ ref: unlisted, sha: typedCommit(unlisted, kind) })}
         >
           <span>
             {opening === unlisted ? 'Opening ' : 'Open '}

@@ -356,7 +356,7 @@ test('a search that fails or finds too much never says that nothing matches', as
 for (const [outcome, answer, said] of [
   ['fails', 502, 'GitHub could not be searched for more branches.'],
   ['finds too much', { items: [], hasMore: true }, 'Too many branches start with “zebra”.'],
-  ['finds nothing', { items: [], hasMore: false }, 'fix-zebra'],
+  ['finds nothing', { items: [], hasMore: false }, 'Open zebra'],
 ] satisfies [string, Partial<RevisionList> | number, string][]) {
   test(`Enter opens no other branch when the search ${outcome}`, async ({ page, request }) => {
     await analyzeMockRepository(request);
@@ -390,18 +390,25 @@ test('a pasted commit opens, not one that only mentions it', async ({ page, requ
   const { analysisId } = await startAnalysis(request, { ref: 'develop' });
   await waitForAnalysis(request, analysisId);
   await analyzeMockRepository(request);
-  const other = 'a'.repeat(40);
-  await stubRevisions(page, () => ({
-    items: [{ ref: other, sha: other, title: 'Revert f9e8d7c', committedAt: null }],
-  }));
-  await page.goto('/mock/gitg');
-  await change(page).click();
-  await row(page, 'Commits').click();
-  const find = choice(page).getByRole('searchbox');
-  await find.fill('f9e8d7c');
-  await expect(row(page, /^Revert f9e8d7c/)).toBeVisible();
-  await find.press('Enter');
-  await expect(page).toHaveURL(/\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
+  const pasted = 'f9e8d7c6b5a4938271605f4e3d2c1b0a99887766';
+  const titled = (sha: string, title: string): RevisionItem => ({
+    ...named(sha, sha),
+    title,
+  });
+  const revert = titled('a'.repeat(40), 'Revert f9e8d7c');
+  // The pasted commit can be older than the listed ones, or one of them.
+  for (const items of [[revert], [revert, titled(pasted, 'Add a door')]]) {
+    await page.unrouteAll();
+    await stubRevisions(page, () => ({ items }));
+    await page.goto('/mock/gitg');
+    await change(page).click();
+    await row(page, 'Commits').click();
+    const find = choice(page).getByRole('searchbox');
+    await find.fill('f9e8d7c');
+    await expect(row(page, /^Revert f9e8d7c/)).toBeVisible();
+    await find.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/commit/${pasted}`));
+  }
 });
 
 test('trying again with the keyboard keeps the focus in the choice', async ({ page, request }) => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { RevisionItem } from '@/api/contracts';
 import {
+  enteredRevision,
   isOpenedByCommit,
   joinRevisions,
   matchRevisions,
@@ -77,6 +78,58 @@ describe('typedRevision', () => {
     expect(typedRevision([], '  ', 'tag')).toBeNull();
     expect(typedRevision([], 'two words', 'tag')).toBeNull();
     expect(typedRevision([], 'door', 'commit')).toBeNull();
+  });
+});
+
+describe('enteredRevision', () => {
+  const main = named('main');
+  const fix = named('fix-zebra', 'c'.repeat(40));
+
+  it('opens an exact name or a pasted commit at any time', () => {
+    for (const found of ['looking', 'some', 'all'] as const) {
+      expect(enteredRevision([main, named('main-2')], ' main ', 'branch', found)).toBe(main);
+      expect(enteredRevision([], SHA.toUpperCase(), 'tag', found)).toEqual({
+        ref: SHA.toUpperCase(),
+        sha: SHA,
+      });
+      // Two names at one commit are the same place.
+      expect(enteredRevision([main, named('next')], SHA, 'branch', found)).toBe(main);
+    }
+  });
+
+  it('opens a pasted commit, not one that mentions it', () => {
+    const revert = commit('a'.repeat(40), 'Revert 7352a0a');
+    const pasted = commit(SHA, 'Fix the door');
+    const open = (items: RevisionItem[]) => enteredRevision(items, '7352A0A', 'commit', 'all');
+    expect(open([revert, pasted])).toBe(pasted);
+    expect(open([revert])).toEqual({ ref: '7352A0A', sha: '7352a0a' });
+    // Too short to tell two commits apart.
+    expect(open([pasted, commit(`7352a0a${'0'.repeat(33)}`, 'Paint')])).toBeNull();
+  });
+
+  it('completes a name only when it is the one that starts like this', () => {
+    const zebra = named('zebra/stripes', null);
+    expect(enteredRevision([zebra], 'zebra', 'branch', 'all')).toBe(zebra);
+    expect(enteredRevision([zebra], 'zebra', 'branch', 'some')).toBeNull();
+    expect(enteredRevision([zebra], 'zebra', 'branch', 'looking')).toBeNull();
+    expect(enteredRevision([zebra, fix], 'zebra', 'branch', 'all')).toBeNull();
+    // It can be the name of a tag, which the list of branches does not have.
+    expect(enteredRevision([fix], 'zebra', 'branch', 'all')).toBeNull();
+    expect(enteredRevision([main], '7352a0a', 'branch', 'all')).toBe(main);
+  });
+
+  it('opens what no list has once the search is over', () => {
+    for (const found of ['some', 'all'] as const) {
+      expect(enteredRevision([], 'zebra', 'tag', found)).toEqual({ ref: 'zebra', sha: null });
+    }
+    expect(enteredRevision([], 'zebra', 'tag', 'looking')).toBeNull();
+    expect(enteredRevision([], 'two words', 'tag', 'all')).toBeNull();
+  });
+
+  it('opens the only commit with a message', () => {
+    const door = commit(SHA, 'Fix the door');
+    expect(enteredRevision([door], 'door', 'commit', 'all')).toBe(door);
+    expect(enteredRevision([], 'window', 'commit', 'all')).toBeNull();
   });
 });
 

@@ -30,6 +30,42 @@ export function typedCommit(typed: string, kind: RevisionKind): string | null {
   return pattern.test(typed) ? typed.toLowerCase() : null;
 }
 
+/**
+ * What Enter opens: what was typed, or the only entry it is the start of. Never one
+ * that only contains it, and nothing while `found` can still change or is cut short.
+ */
+export function enteredRevision(
+  matches: readonly RevisionItem[],
+  text: string,
+  kind: RevisionKind,
+  found: 'looking' | 'some' | 'all',
+): Pick<RevisionItem, 'ref' | 'sha'> | null {
+  const typed = text.trim();
+  const exact = matches.find(({ ref }) => ref === typed);
+  if (exact !== undefined) return exact;
+
+  const commit = typedCommit(typed, kind);
+  if (commit !== null) {
+    // A title can mention it too, and several names can be at one commit.
+    const [first, ...others] = matches.filter(({ sha }) => sha?.startsWith(commit));
+    if (first === undefined) return { ref: typed, sha: commit };
+    return others.every(({ sha }) => sha === first.sha) ? first : null;
+  }
+
+  if (found === 'looking') return null;
+  const [only, another] = matches;
+  if (only === undefined) {
+    const ref = typedRevision(matches, text, kind);
+    return ref === null ? null : { ref, sha: null };
+  }
+  if (another !== undefined || found === 'some') return null;
+  const isMeant =
+    only.title !== null ||
+    only.ref.startsWith(typed) ||
+    (COMMIT_PATTERN.test(typed) && only.sha?.startsWith(typed.toLowerCase()));
+  return isMeant ? only : null;
+}
+
 /** The entries with `text` in their name or title, or with a commit that starts with it. */
 export function matchRevisions(
   items: readonly RevisionItem[],
