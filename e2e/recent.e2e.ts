@@ -326,7 +326,7 @@ test.describe('recently analyzed list', () => {
     }
   });
 
-  test('a very long name does not push the page sideways', async ({ page }) => {
+  test('a very long name fits, and its row opens with the keyboard', async ({ page }) => {
     const client = new Client({ connectionString: DATABASE_URL });
     await client.connect();
     const name = `${SEED_PREFIX}${'a-very-long-repository-name-'.repeat(3)}`;
@@ -334,7 +334,10 @@ test.describe('recently analyzed list', () => {
       await seedCompleted(client, SEED_OWNER, { name, completedInMs: 60_000 });
       await page.goto('/');
       const list = page.getByRole('region', { name: 'Recently analyzed' });
-      await expect(row(list, `${SEED_OWNER}/${name}`)).toBeVisible();
+      const link = row(list, `${SEED_OWNER}/${name}`);
+      await expect(link).toBeVisible();
+      // A finger needs the height, however the name wraps.
+      expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       const over = await page.evaluate(() => {
         const panel = document.querySelector('main');
         return {
@@ -343,6 +346,11 @@ test.describe('recently analyzed list', () => {
         };
       });
       expect(over).toEqual({ page: 0, panel: 0 });
+
+      await expect(link).toHaveJSProperty('tabIndex', 0);
+      await link.focus();
+      await page.keyboard.press('Enter');
+      await expect(page).toHaveURL(`/${SEED_OWNER}/${name}`);
     } finally {
       await cleanup(client);
       await client.end();

@@ -95,6 +95,8 @@ test.describe('end-to-end journeys', () => {
     await expect(page).toHaveURL('/mock/gitg-slow');
     expect(starts()).toBe(1);
 
+    // A slow browser can skip a short stage, so only the order is certain here. That the
+    // server reports every stage is tested in `server/modules/analyses/tests`.
     const log = await page.evaluate(() => window.__progressLog ?? []);
     const order = log
       .map((label) => STAGES.indexOf(label.split(' · ')[0] ?? ''))

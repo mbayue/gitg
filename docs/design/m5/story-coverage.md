@@ -1,6 +1,6 @@
 # M5 story coverage
 
-> **Historical.** This describes the screens and tests from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). The stories are still covered, by the `bloom-*` specs and the ones beside them.
+> **Historical.** This describes the screens and tests from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). Some of the specs named here are gone: the sky and the old graph with their stories, the others because the `bloom-*` specs and the ones beside them now test the same story in Bloom.
 
 Every user story in Spec #39, mapped to the browser journey or check that
 proves it. `bun run test:e2e` runs each file in the `desktop` (1440x900) and

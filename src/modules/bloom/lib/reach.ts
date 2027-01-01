@@ -63,8 +63,9 @@ export interface ReachFinder {
 const MAX_ROUTES = 6;
 
 /**
- * Answers what a change can reach. It counts exactly like the Summary and Ask,
- * folder and package imports included, because all ask `computeBlastRadius`.
+ * Answers what a change can reach, folder and package imports included. It asks
+ * `computeBlastRadius`, as the Summary does; Ask walks the same imports with
+ * `blastRadiusHops`, so a change to one must be made to the other.
  */
 export function reachFinder(graph: ParsedGraph, bloom: Bloom): ReachFinder {
   const index = buildReverseImportIndex(graph);

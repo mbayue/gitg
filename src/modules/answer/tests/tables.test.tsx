@@ -193,9 +193,10 @@ describe('row totals, truncation and row questions', () => {
   });
 
   it('makes every row a button', () => {
-    const html = render('root = Stack([rows])\nrows = PackageTable("cargo", null, 5)');
+    const html = render('root = Stack([rows])\nrows = PackageTable(null, null, 50)');
 
-    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(rowsOf(html)).toHaveLength(5);
+    expect(html.match(/<button/g)).toHaveLength(5);
   });
 
   it('lets a dependency row lead to the packages that depend on it', () => {

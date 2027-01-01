@@ -101,11 +101,11 @@ describe('the graph-backed tables', () => {
     const html = render('root = Stack([rows])\nrows = HubFilesTable()');
 
     expect(html).toContain('Most connected files');
-    // a.ts and b.ts both have degree 2; a.ts has more imports in, so it ranks first.
+    // With as many imports, the file that more files import comes first.
     expect(rowsOf(html).slice(0, 3)).toEqual([
       'a.ts | src/a.ts | 2 imports',
       'b.ts | src/b.ts | 2 imports',
-      'a.test.ts | src/a.test.ts | 1 import',
+      'c.ts | src/c.ts | 1 import',
     ]);
     expect(nodesOf(html)).toEqual(selectHubFiles(GRAPH_FIXTURE).map((row) => row.nodeId));
   });
