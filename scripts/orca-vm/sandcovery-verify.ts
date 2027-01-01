@@ -4,6 +4,8 @@
  *
  *   bun scripts/orca-vm/sandcovery-verify.ts            # bun run check + full e2e
  *   bun scripts/orca-vm/sandcovery-verify.ts --check    # bun run check only
+ *   bun scripts/orca-vm/sandcovery-verify.ts --spec e2e/bloom.e2e.ts
+ *                                                       # one e2e file, every project
  *
  * Commit first: the sandbox receives the committed branch as a git bundle, so
  * nothing is pushed. It runs `bun run check` and `bun run test:e2e` (built once
@@ -29,6 +31,10 @@ const CHECK_ONLY = process.argv.includes('--check');
 const slugFlagIndex = process.argv.indexOf('--slug');
 const SLUG_OVERRIDE = slugFlagIndex !== -1 ? process.argv[slugFlagIndex + 1]?.trim() : undefined;
 
+const specFlagIndex = process.argv.indexOf('--spec');
+const SPEC =
+  specFlagIndex !== -1 ? (process.argv[specFlagIndex + 1] ?? '').replaceAll('\\', '/') : undefined;
+
 const CHECK_TIMEOUT_SECONDS = 600;
 const BUILD_TIMEOUT_SECONDS = 300;
 const E2E_PROJECT_TIMEOUT_SECONDS = 900;
@@ -43,6 +49,14 @@ function git(args: string[]): string {
     throw new Error(`git ${args.join(' ')} failed: ${new TextDecoder().decode(res.stderr)}`);
   }
   return new TextDecoder().decode(res.stdout).trim();
+}
+
+if (SPEC !== undefined) {
+  if (CHECK_ONLY) throw new Error('Use either --check or --spec, not both.');
+  // A project that does not include the file passes with no tests, so a wrong path must stop here.
+  if (!/^e2e\/.+\.e2e\.ts$/.test(SPEC) || !git(['ls-tree', '--name-only', 'HEAD', '--', SPEC])) {
+    throw new Error('--spec needs a committed file such as e2e/bloom.e2e.ts.');
+  }
 }
 
 const state = readSandcoveryState();
@@ -134,14 +148,16 @@ bun run db:migrate`,
         300,
       );
 
-      logSandcovery('bun run check...');
-      await streamStep(
-        client,
-        sandbox.id,
-        'check',
-        `${ENV}\nset -o pipefail\nbun run check 2>&1 | tee /tmp/check.log`,
-        CHECK_TIMEOUT_SECONDS,
-      );
+      if (SPEC === undefined) {
+        logSandcovery('bun run check...');
+        await streamStep(
+          client,
+          sandbox.id,
+          'check',
+          `${ENV}\nset -o pipefail\nbun run check 2>&1 | tee /tmp/check.log`,
+          CHECK_TIMEOUT_SECONDS,
+        );
+      }
 
       if (!CHECK_ONLY) {
         logSandcovery('bun run build...');
@@ -151,13 +167,14 @@ bun run db:migrate`,
           `${ENV}\nbun run build > /tmp/e2e.log 2>&1`,
           BUILD_TIMEOUT_SECONDS,
         );
+        const specArgs = SPEC === undefined ? '' : ` ${quoteBashSingle(SPEC)} --pass-with-no-tests`;
         for (const project of PLAYWRIGHT_PROJECTS) {
           logSandcovery(`bunx playwright test --project=${project}...`);
           await streamStep(
             client,
             sandbox.id,
             `e2e:${project}`,
-            `${ENV}\nset -o pipefail\necho "=== project: ${project} ===" >> /tmp/e2e.log\nbunx playwright test --project=${project} --output test-results/${project} --reporter=line 2>&1 | tee -a /tmp/e2e.log`,
+            `${ENV}\nset -o pipefail\necho "=== project: ${project} ===" >> /tmp/e2e.log\nbunx playwright test${specArgs} --project=${project} --output test-results/${project} --reporter=line 2>&1 | tee -a /tmp/e2e.log`,
             E2E_PROJECT_TIMEOUT_SECONDS,
           );
         }
