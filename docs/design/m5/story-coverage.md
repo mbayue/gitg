@@ -1,5 +1,7 @@
 # M5 story coverage
 
+> **Historical.** This describes the screens and tests from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). The stories are still covered, by the `bloom-*` specs and the ones beside them.
+
 Every user story in Spec #39, mapped to the browser journey or check that
 proves it. `bun run test:e2e` runs each file in the `desktop` (1440x900) and
 `mobile` (390x844) projects unless a test says otherwise. "Manual" means a

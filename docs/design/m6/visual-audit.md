@@ -1,6 +1,6 @@
 # M6 graph workspace visual audit
 
-> This describes the WebGL graph workspace from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). Until #97 removes it, `?bloom=off` brings it back.
+> **Historical.** This describes the WebGL graph workspace from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)), which is gone together with its tests.
 
 Scope: the completed-analysis workbench (`/analyses/:id`) — `graph-workspace`,
 `graph-toolbar`, `node-inspector`, `ask-rail`, `summary-view`, `src/modules/graph/`,
@@ -71,12 +71,3 @@ Known notes, not fixed here:
   graph instead of shrinking it is a layout change for a follow-up.
 - At the default desktop rail width, the **Most connected files** table
   scrolls sideways to show its last column (Community).
-
-## Regenerate
-
-```sh
-bunx vite build
-GRAPH_VISUAL=1 bunx playwright test e2e/graph-visual.e2e.ts
-```
-
-Without `GRAPH_VISUAL=1` the spec skips and writes nothing.

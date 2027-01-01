@@ -74,15 +74,14 @@ the happy-path tests never reach. Review every new background path for these:
 - A stubbed request that must stay in flight while the test asserts on it is
   released by the test (a promise the test resolves), never by a timer; a
   timer that is long enough locally expires early on a slower CI runner.
-- Sigma canvas click helpers must skip hidden display nodes
-  (`visibility === 'hidden'`), and toolbar `getByRole('button', { name: ... })`
-  locators should scope to their landmark or anchor with `{ exact: true }` /
-  regex whenever open popovers can introduce sibling buttons.
+- `getByRole('button', { name: ... })` locators should scope to their landmark or
+  anchor with `{ exact: true }` / regex whenever something that opens can
+  introduce sibling buttons.
 
 ## Frontend data
 
-- An effect that creates a long-lived renderer or worker (Sigma, a layout
-  worker, a WebGL context) lists only the data it renders in its deps and
+- An effect that creates a long-lived renderer or worker (the stage
+  that draws Bloom, a code editor, a layout worker) lists only the data it renders in its deps and
   reads callback props through a ref. Callers pass inline arrows, so a
   callback in the deps tears the renderer down and rebuilds it every render.
 - An engine that sizes itself from the viewport cannot trust only a
@@ -125,7 +124,7 @@ the happy-path tests never reach. Review every new background path for these:
   `github-client.ts`) instead of turning `index.ts` into a giant barrel
   re-exporting all of `lib/` (see `server/modules/README.md`).
 - Do not repeat a numeric literal from a constant in a nearby comment (for
-  example `240 ms` while `MOTION_TRANSITION` uses `duration: 0.32`); describe
+  example `240 ms` while the constant beside it says `320`); describe
   the intent or reference the constant so the comment cannot drift.
 
 ## Security, streaming, and caching
