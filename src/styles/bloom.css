@@ -1,6 +1,6 @@
 /*
- * Bloom (ADR 0013). Imported by the screens, after the first download. Colours
- * are the `--bloom-*` tokens; `tokens.css` has the fonts of the first words.
+ * Bloom (ADR 0013). `tokens.css` imports it, and has its colours, the
+ * `--bloom-*` tokens, and the other fonts.
  */
 @import "@fontsource-variable/red-hat-mono";
 
@@ -888,7 +888,7 @@
     outline-color: var(--bloom-bg);
     outline-offset: -4px;
   }
-  /* Answers are built from today's tokens, which take Bloom's colours here. */
+  /* The tokens that Ask and its answers are built from. */
   .bloom-ask {
     --wb-ink: var(--bloom-ink);
     --wb-muted: var(--bloom-ink);

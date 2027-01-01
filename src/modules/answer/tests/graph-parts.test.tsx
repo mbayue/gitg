@@ -20,12 +20,13 @@ import {
 } from '@/modules/answer';
 import type { ParsedGraph } from '@/modules/graph';
 import { analysis, GRAPH_FIXTURE } from './fixtures';
+import { GARDEN, rowsOf } from './garden-fixture';
 
 /**
  * Golden programs for the graph-backed components. Every row comes from the
  * fixture graph the provider carries; row taps are exercised through the
  * same handler functions the rows call, with an ask spy proving zero model
- * calls (the live click path is proven end to end in `e2e/ask-rail.e2e.ts`).
+ * calls (the live click path is proven end to end in `e2e/bloom-ask.e2e.ts`).
  */
 
 const VIEW = analysis({
@@ -57,6 +58,7 @@ function Program({
     <AnswerFactsProvider
       view={VIEW}
       graph={graph}
+      garden={GARDEN}
       ask={() => undefined}
       openBlastView={() => undefined}
       {...(withFocusGraph ? { focusGraph: () => undefined } : {})}
@@ -79,6 +81,7 @@ function factsWithSpies(options: { readonly withBlastView?: boolean } = {}): {
   const facts: AnswerFacts = {
     view: VIEW,
     graph: GRAPH_FIXTURE,
+    garden: GARDEN,
     ask: (question: string) => calls.ask.push(question),
     selectGraphNode: (nodeId: string) => calls.selected.push(nodeId),
     focusGraph: (request) => calls.focused.push(request.direction),
@@ -89,33 +92,47 @@ function factsWithSpies(options: { readonly withBlastView?: boolean } = {}): {
   return { facts, calls };
 }
 
-/** Each tappable graph row as `[path, first cell text]`, in rendered order. */
-function renderedRows(html: string): Array<readonly [string, string]> {
-  const rows: Array<readonly [string, string]> = [];
-  for (const match of html.matchAll(/<tr[^>]*aria-label="Select ([^"]+)"[^>]*>(.*?)<\/tr>/g)) {
-    const firstCell = /<td[^>]*>(.*?)<\/td>/.exec(match[2] ?? '')?.[1] ?? '';
-    rows.push([match[1] ?? '', firstCell.replace(/<[^>]+>/g, '')]);
-  }
-  return rows;
-}
+/** The graph nodes of the rows, in rendered order. */
+const nodesOf = (html: string): string[] =>
+  [...html.matchAll(/data-node="([^"]+)"/g)].map((match) => match[1] ?? '');
 
 describe('the graph-backed tables', () => {
   it('renders HubFilesTable ranked by import degree from the graph', () => {
     const html = render('root = Stack([rows])\nrows = HubFilesTable()');
-    const paths = renderedRows(html).map(([path]) => path);
 
     expect(html).toContain('Most connected files');
     // a.ts and b.ts both have degree 2; a.ts has more imports in, so it ranks first.
-    expect(paths[0]).toBe('src/a.ts');
-    expect(paths.indexOf('src/a.ts')).toBeLessThan(paths.indexOf('src/b.ts'));
-    expect(paths).toEqual(selectHubFiles(GRAPH_FIXTURE).map((row) => row.path));
+    expect(rowsOf(html).slice(0, 3)).toEqual([
+      'a.ts | src/a.ts | 2 imports',
+      'b.ts | src/b.ts | 2 imports',
+      'a.test.ts | src/a.test.ts | 1 import',
+    ]);
+    expect(nodesOf(html)).toEqual(selectHubFiles(GRAPH_FIXTURE).map((row) => row.nodeId));
+  });
+
+  it('calls a file what the garden calls it, and keeps the path only when it says more', () => {
+    const names = new Map([['file-a', 'src/a.ts']]);
+    const html = renderToStaticMarkup(
+      <AnswerFactsProvider
+        view={VIEW}
+        graph={GRAPH_FIXTURE}
+        garden={{ ...GARDEN, fileName: (nodeId) => names.get(nodeId) }}
+        ask={() => undefined}
+      >
+        <Renderer
+          response={'root = Stack([rows])\nrows = HubFilesTable()'}
+          library={answerLibrary}
+        />
+      </AnswerFactsProvider>,
+    );
+
+    expect(rowsOf(html)[0]).toBe('src/a.ts | 2 imports');
   });
 
   it('filters HubFilesTable by file class from the graph', () => {
     const html = render('root = Stack([rows])\nrows = HubFilesTable("test")');
 
-    expect(html).toContain('a.test.ts');
-    expect(html).not.toContain('Select src/b.ts');
+    expect(rowsOf(html)).toEqual(['a.test.ts | src/a.test.ts | 1 import']);
   });
 
   it('renders BlastRadiusTable grouped by hop depth', () => {
@@ -123,10 +140,10 @@ describe('the graph-backed tables', () => {
 
     expect(html).toContain('Blast radius of a.ts');
     // b.ts and the test import a.ts directly (hop 1); c.ts imports b.ts (hop 2).
-    expect(renderedRows(html)).toEqual([
-      ['src/b.ts', '1'],
-      ['src/a.test.ts', '1'],
-      ['src/c.ts', '2'],
+    expect(rowsOf(html)).toEqual([
+      'b.ts | src/b.ts | 1 step',
+      'a.test.ts | src/a.test.ts | 1 step',
+      'c.ts | src/c.ts | 2 steps',
     ]);
   });
 
@@ -136,38 +153,37 @@ describe('the graph-backed tables', () => {
     expect(html).toContain(NO_MATCHING_NODES);
   });
 
-  it('gives direct and transitive counts and an action opening the blast radius view', () => {
+  it('says how many files a change reaches and offers to watch it spread', () => {
     const html = render('root = Stack([rows])\nrows = BlastRadiusTable("src/a.ts")');
 
     // 2 files import a.ts directly (b.ts, a.test.ts); c.ts is transitive.
-    expect(html).toContain('2 direct · 1 transitive');
-    expect(html).toContain('Open blast radius view');
+    expect(html).toContain('3 other files</strong>, 2 of them directly.');
+    expect(html).toContain('Watch it spread');
   });
 
   it('renders CommunityTable with counts and hub files', () => {
     const html = render('root = Stack([rows])\nrows = CommunityTable()');
 
-    expect(html).toContain('Community 0');
-    expect(html).toContain('Focus community 0');
-    expect(html).toContain('a.ts');
+    expect(rowsOf(html)[0]).toStartWith('Around a.ts | Mostly source');
+    expect(rowsOf(html)[0]).toEndWith('3 files');
+    // The row has the colour of the petal at its heart.
+    expect(html).toContain('data-petal="file-a"');
   });
 
   it('renders ImportersTable with the direct importers of the named file', () => {
     const html = render('root = Stack([rows])\nrows = ImportersTable("src/a.ts")');
 
-    // The listed files import a.ts, so the caption must not read "Imported by a.ts".
+    // The listed files import a.ts, so the words must not read "Imported by a.ts".
     expect(html).toContain('aria-label="Files that import a.ts"');
-    expect(html).toContain('Files that import');
+    expect(html).toContain('2 files</strong> import');
     // Row order matches selectImporterRows: sorted by path.
-    expect(renderedRows(html).map(([path]) => path)).toEqual(['src/a.test.ts', 'src/b.ts']);
-    expect(html).toContain('src/a.test.ts');
-    expect(html).toContain('b.ts');
+    expect(nodesOf(html)).toEqual(['file-test', 'file-b']);
   });
 
   it('renders a calm empty note when nothing imports the file', () => {
     const html = render('root = Stack([rows])\nrows = ImportersTable("docs/guide.md")');
 
-    expect(html).toContain('docs/guide.md');
+    expect(html).toContain('guide.md');
     expect(html).toContain('No other files import it directly.');
   });
 
@@ -181,20 +197,19 @@ describe('the graph-backed tables', () => {
     const html = render('root = Stack([rows])\nrows = FileKindBreakdown()');
 
     expect(html).toContain('Files by kind');
-    expect(html).toContain('source');
-    expect(html).toContain('Focus source files');
+    expect(rowsOf(html)[0]).toBe('Source | 4 files, 67%');
   });
 
   it('shows an honest loading state while the graph is missing', () => {
     const html = render('root = Stack([rows])\nrows = HubFilesTable()', null);
 
     expect(html).toContain('The graph is still loading.');
-    expect(html).not.toContain('Select src/a.ts');
+    expect(rowsOf(html)).toEqual([]);
   });
 });
 
 describe('FocusGraph stage direction rendering', () => {
-  it('offers a focus action instead of moving the graph itself (ADR 0011)', () => {
+  it('offers an action instead of lighting anything up itself (ADR 0011)', () => {
     for (const [program, name] of [
       ['root = Stack([f, t])\nf = FocusGraph("hubs")\nt = Heading("Hubs")', 'Most connected files'],
       [
@@ -203,17 +218,17 @@ describe('FocusGraph stage direction rendering', () => {
       ],
       [
         'root = Stack([f, t])\nf = FocusGraph("community", null, 1)\nt = Heading("Cluster")',
-        'Community 1',
+        'Around c.ts',
       ],
       [
         'root = Stack([f, t])\nf = FocusGraph("diagnostics")\nt = Heading("Problems")',
         'Files with diagnostics',
       ],
     ] as const) {
-      // A hit renders one button naming the slice; the graph moves only
+      // A hit renders one button naming the slice; the petals light up only
       // when the person presses it (ADR 0011).
       const html = render(program);
-      expect(html).toContain(`Show on the graph: ${name}`);
+      expect(html).toContain(`Light up: ${name}`);
     }
   });
 
@@ -251,7 +266,7 @@ describe('FocusGraph stage direction rendering', () => {
 
     expect(html).toContain('Hubs');
     expect(html).not.toContain(NO_MATCHING_NODES);
-    expect(html).not.toContain('Show ');
+    expect(html).not.toContain('Light up');
   });
 
   it('parses a golden FocusGraph + graph tables program without errors', () => {
@@ -269,7 +284,7 @@ describe('FocusGraph stage direction rendering', () => {
     expect(parser.parse(program).meta.errors).toEqual([]);
     const html = render(program);
     expect(html).toContain('a.ts');
-    expect(html).toContain('Community 0');
+    expect(html).toContain('Around a.ts');
   });
 });
 

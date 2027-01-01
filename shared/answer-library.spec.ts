@@ -64,7 +64,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
       signature:
         'FocusGraph(kind: "hubs" | "blastRadius" | "package" | "folder" | "fileClass" | "community" | "diagnostics" | "isolated", target?: string, community?: number, limit?: number)',
       description:
-        'Point the Sigma graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
+        'Point the graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
     },
     HubFilesTable: {
       signature: 'HubFilesTable(fileClass?: string, limit?: number)',
@@ -434,7 +434,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
         required: ['kind'],
         additionalProperties: false,
         description:
-          'Point the Sigma graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
+          'Point the graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
       },
       HubFilesTable: {
         type: 'object',
@@ -564,7 +564,7 @@ export const answerLibrarySpec: AnswerLibrarySpec = {
     additionalRules: [
       'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
       'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
-      'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
+      'The graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
       'Use HubFilesTable for the most connected files, ImportersTable for the files that directly import one file, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
       'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius, importers or package-deps) plus the target copied from the question for blast-radius, importers and package-deps.',
       'Copy a target name only from the question or the previous answer; never invent one. A target the graph does not hold is dropped.',

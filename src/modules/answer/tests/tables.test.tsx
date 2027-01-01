@@ -12,10 +12,11 @@ import {
   filterPackages,
   limitRows,
   packageLabel,
-  packageQuestion,
+  packageNameQuestion,
   sharedDependencies,
 } from '@/modules/answer';
 import { analysis, largeView, TABLE_VIEW, TRUNCATED_VIEW } from './fixtures';
+import { GARDEN, rowsOf } from './garden-fixture';
 
 function render(program: string, view: AnalysisView = TABLE_VIEW): string {
   return renderToStaticMarkup(<Wrapper program={program} view={view} />);
@@ -29,7 +30,7 @@ function Wrapper({
   readonly view: AnalysisView;
 }): ReactElement {
   return (
-    <AnswerFactsProvider view={view} ask={() => undefined}>
+    <AnswerFactsProvider view={view} garden={GARDEN} ask={() => undefined}>
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>
   );
@@ -46,24 +47,21 @@ const GOLDEN = {
 } as const;
 
 describe('golden package and dependency programs', () => {
-  it('parse without errors and render their tables from the stored analysis', () => {
+  it('parse without errors and render their rows from the stored analysis', () => {
     const parser = createParser(answerLibrary.toJSONSchema(), 'Stack');
     for (const [name, program] of Object.entries(GOLDEN)) {
       const result = parser.parse(program);
       expect(result.meta.errors, name).toHaveLength(0);
 
       const html = render(program);
-      expect(html, name).toContain('<table');
-      expect(html, name).toContain('<tr');
+      expect(rowsOf(html).length, name).toBeGreaterThan(0);
     }
   });
 
   it('renders a package row with its manifest and ecosystem', () => {
     const html = render('root = Stack([rows])\nrows = PackageTable("npm", "web", 5)');
 
-    expect(html).toContain('@gitg/web');
-    expect(html).toContain('apps/web/package.json');
-    expect(html).toContain('npm');
+    expect(rowsOf(html)).toEqual(['@gitg/web | apps/web/package.json · npm']);
   });
 
   it('filters packages by ecosystem and name fragment', () => {
@@ -87,7 +85,7 @@ describe('golden package and dependency programs', () => {
     const html = render('root = Stack([rows])\nrows = PackageTable("rust", null, 5)');
 
     expect(html).toContain('No packages match this filter.');
-    expect(html).not.toContain('<table');
+    expect(rowsOf(html)).toEqual([]);
   });
 });
 
@@ -156,10 +154,12 @@ describe('dependency matching', () => {
 });
 
 describe('row totals, truncation and row questions', () => {
-  it('says how many rows exist in total when it shows only some', () => {
+  it('hands over every row when it shows only some, and no count beside the button', () => {
     const html = render('root = Stack([rows])\nrows = DependencyTable(null, null, "npm", null, 2)');
 
-    expect(html).toContain('Showing 2 of 4 dependencies.');
+    expect(rowsOf(html)).toHaveLength(2);
+    expect(html).toContain('Show all 4');
+    expect(html).not.toContain('4 dependencies.');
   });
 
   it('names a single row in the singular', () => {
@@ -174,7 +174,7 @@ describe('row totals, truncation and row questions', () => {
     const html = render('root = Stack([rows])\nrows = PackageTable(null, null, 50)');
 
     expect(html).toContain('5 packages.');
-    expect(html).not.toContain('Showing');
+    expect(html).not.toContain('Show all');
   });
 
   it('shows the analysis truncation warning with the table', () => {
@@ -192,41 +192,27 @@ describe('row totals, truncation and row questions', () => {
     expect(html).toContain('No dependencies were recorded in this analysis.');
   });
 
-  it('makes every row a keyboard-reachable target that asks a new question', () => {
+  it('makes every row a button', () => {
     const html = render('root = Stack([rows])\nrows = PackageTable("cargo", null, 5)');
-    const rows = html.match(/<tr[^>]*tabindex="0"[^>]*>/g) ?? [];
 
-    expect(rows.length).toBe(1);
-    expect(rows[0]).toContain('aria-label="Ask: What does core depend on?"');
+    expect(html.match(/<button/g)).toHaveLength(1);
   });
 
-  it('asks "which packages depend on" from a dependency row', () => {
+  it('lets a dependency row lead to the packages that depend on it', () => {
     const html = render(
       'root = Stack([rows])\nrows = DependencyTable(null, null, "pip", null, 10)',
     );
 
-    expect(html).toContain('aria-label="Ask: Which packages depend on Django?"');
+    expect(rowsOf(html)[0]).toStartWith('Django | ');
     expect(dependencyQuestion('Django')).toBe('Which packages depend on Django?');
   });
 
-  it('shows the owning package and asks what it depends on when filtered by dependency name', () => {
+  it('leads with the owning package when filtered by dependency name', () => {
     const html = render(
       'root = Stack([rows])\nrows = DependencyTable("django", null, null, null, 10)',
     );
 
-    expect(html).toContain('>Package<');
-    expect(html).toContain('service');
-    expect(html).toContain('aria-label="Ask: What does service depend on?"');
-    expect(html).not.toContain('aria-label="Ask: Which packages depend on Django?"');
-  });
-
-  it('keeps the row question independent of earlier answers', () => {
-    const html = render(
-      'root = Stack([a, b])\na = PackageTable("cargo", null, 5)\nb = PackageTable("pip", null, 5)',
-    );
-
-    expect(html).toContain('Ask: What does core depend on?');
-    expect(html).toContain('Ask: What does service depend on?');
+    expect(rowsOf(html)[0]).toStartWith('service | ');
   });
 });
 
@@ -241,9 +227,8 @@ describe('a very large analysis', () => {
     const elapsed = performance.now() - started;
 
     expect(view.dependencies?.length).toBe(10_000);
-    expect(html).toContain('Showing 10 of 10,000 dependencies.');
-    // One row per rendered dependency, plus the header row.
-    expect((html.match(/<tr/g) ?? []).length).toBe(11);
+    expect(html).toContain('Show all 10000');
+    expect(rowsOf(html)).toHaveLength(10);
     // Generous: a 10k scan plus ten rows is milliseconds; a freeze is seconds.
     expect(elapsed).toBeLessThan(1000);
   });
@@ -251,8 +236,8 @@ describe('a very large analysis', () => {
   it('ranks shared dependencies over 10,000 rows without rendering them all', () => {
     const html = render('root = Stack([rows])\nrows = TopDependencies(10)', largeView());
 
-    expect(html).toContain('Showing 10 of 500 shared dependencies.');
-    expect((html.match(/<tr/g) ?? []).length).toBe(11);
+    expect(html).toContain('Show all 500');
+    expect(rowsOf(html)).toHaveLength(10);
   });
 });
 
@@ -270,6 +255,6 @@ describe('the shared row window', () => {
       manifestPath: 'cmd/go/go.mod',
     };
 
-    expect(packageQuestion(unnamed)).toBe('What does cmd/go depend on?');
+    expect(packageNameQuestion(packageLabel(unnamed))).toBe('What does cmd/go depend on?');
   });
 });

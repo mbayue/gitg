@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { StoredGraphBody } from '@/api/contracts';
-import {
-  blastRadiusHops,
-  parseGraphBody,
-  resolveFocusGraph,
-  traceBlastRadiusFocus,
-} from '@/modules/graph';
+import { blastRadiusHops, parseGraphBody, resolveFocusGraph } from '@/modules/graph';
 import { node } from './graph-fixture';
 
 /**
@@ -118,12 +113,10 @@ describe('blast radius through containment ancestors', () => {
     expect([...blastRadiusHops(workspace, [UI_INDEX], 0)]).toEqual([[UI_INDEX, 0]]);
   });
 
-  it('gives FocusGraph and the Inspector trace the same workspace importers', () => {
-    const expected = [APP_A, APP_Z, UI_INDEX];
+  it('gives FocusGraph the same workspace importers', () => {
     expect(
       resolveFocusGraph(workspace, { kind: 'blastRadius', path: 'packages/ui/index.ts' }).ids,
-    ).toEqual(expected);
-    expect(traceBlastRadiusFocus(workspace, UI_INDEX)?.ids).toEqual(expected);
+    ).toEqual([APP_A, APP_Z, UI_INDEX]);
   });
 
   it('seeds a package target with its direct importers', () => {

@@ -2,66 +2,22 @@ import { buildRepositorySeo, DEFAULT_SEO_TITLE } from '@shared/seo';
 import { useQuery } from '@tanstack/react-query';
 import { CatchBoundary, Navigate, useLocation, useParams, useSearch } from '@tanstack/react-router';
 import { lazy, type ReactNode, Suspense } from 'react';
-import { BloomWait, inBloom } from '@/app/bloom-screens';
-import { Card, Screen } from '@/app/screen';
+import { BloomWait } from '@/app/bloom-frame';
 import { type DocumentSeoInput, useDocumentSeo } from '@/app/use-document-seo';
 import {
   type RepositoryAddress,
   repositoryLocation,
   type WorkspaceSearch,
+  type WorkspaceView,
 } from '@/app/workspace-search';
-import { Button } from '@/components/ui/button';
 import { analysisQueryKey, analysisViewKind } from '@/modules/analysis';
 import { ApiError, getAnalysis } from '@/modules/api';
-import { isBloomOn } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
-import type { WorkspaceView } from './analysis/graph-workspace';
-import { ProgressView as TodayProgress } from './analysis/progress-view';
-import { StoppedView as TodayStopped } from './analysis/stopped-view';
-import { UnavailableView as TodayUnavailable } from './analysis/unavailable-view';
+import { BloomLoadError, BloomProgress, BloomStopped, BloomUnavailable } from './bloom/screens';
 
-const ProgressView = inBloom(TodayProgress, (screens) => screens.BloomProgress);
-const StoppedView = inBloom(TodayStopped, (screens) => screens.BloomStopped);
-const UnavailableView = inBloom(TodayUnavailable, (screens) => screens.BloomUnavailable);
-
-// Sigma ships in the workspace chunk only: the entry page never downloads it.
-const GraphWorkspace = lazy(() =>
-  import('./analysis/graph-workspace').then((module) => ({ default: module.GraphWorkspace })),
-);
-
-// Behind the hidden setting until it replaces the workspace above (ADR 0013).
 const BloomWorkspace = lazy(() =>
   import('./analysis/bloom-workspace').then((module) => ({ default: module.BloomWorkspace })),
 );
-
-/**
- * Shown when the workspace chunk fails to load (an old chunk deleted by a
- * deploy, or a dropped connection) or the workspace throws while rendering
- * (for example Sigma failing to get a WebGL context). The copy stays neutral
- * because it covers every case. `lazy` caches a failed import, so only a full
- * reload can fetch the chunk again.
- */
-function TodayLoadError(): ReactNode {
-  return (
-    <Screen width="mid" heading="Workspace unavailable">
-      <Card>
-        <h1 className="mb-2 text-display font-semibold">The workspace could not load</h1>
-        <p className="mb-5 text-[var(--card-muted)]">
-          Something went wrong loading the workspace. Reload the page to try again.
-        </p>
-        <Button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="h-10 px-4 font-semibold transition-[background-color,opacity] duration-[140ms] ease-[var(--ease)]"
-        >
-          Reload
-        </Button>
-      </Card>
-    </Screen>
-  );
-}
-
-const WorkspaceLoadError = inBloom(TodayLoadError, (screens) => screens.BloomLoadError);
 
 /** Shared graph links with graph-only params open Graph; bare URLs default to Summary. */
 function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
@@ -193,19 +149,11 @@ export function AnalysisResult({
   useDocumentSeo(seo);
 
   if (analysis.isPending) {
-    return isBloomOn() ? (
-      <BloomWait>Loading the analysis…</BloomWait>
-    ) : (
-      <Screen width="mid" heading="Loading analysis">
-        <Card>
-          <p className="text-[var(--card-muted)]">Loading analysis…</p>
-        </Card>
-      </Screen>
-    );
+    return <BloomWait>Loading the analysis…</BloomWait>;
   }
 
   if (isFatalError) {
-    return <UnavailableView error={analysis.error} />;
+    return <BloomUnavailable error={analysis.error} />;
   }
 
   const view = analysis.data.data;
@@ -224,29 +172,16 @@ export function AnalysisResult({
     );
   }
   if (kind === 'summary') {
-    const Workspace = isBloomOn() ? BloomWorkspace : GraphWorkspace;
     return (
-      <CatchBoundary getResetKey={() => view.id} errorComponent={() => <WorkspaceLoadError />}>
-        <Suspense
-          fallback={
-            isBloomOn() ? (
-              <BloomWait>Loading the garden…</BloomWait>
-            ) : (
-              <Screen width="mid" heading="Loading workspace">
-                <Card>
-                  <p className="text-[var(--card-muted)]">Loading workspace…</p>
-                </Card>
-              </Screen>
-            )
-          }
-        >
-          <Workspace key={view.id} view={view} activeView={activeView} address={address} />
+      <CatchBoundary getResetKey={() => view.id} errorComponent={() => <BloomLoadError />}>
+        <Suspense fallback={<BloomWait>Loading the garden…</BloomWait>}>
+          <BloomWorkspace key={view.id} view={view} address={address} />
         </Suspense>
       </CatchBoundary>
     );
   }
   if (kind === 'failed' || kind === 'cancelled') {
-    return <StoppedView view={view} kind={kind} />;
+    return <BloomStopped view={view} kind={kind} />;
   }
-  return <ProgressView view={view} />;
+  return <BloomProgress view={view} />;
 }

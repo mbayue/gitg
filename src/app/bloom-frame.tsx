@@ -1,8 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { useShellMode } from '@/app/shell-mode';
 import { useThemeStore } from '@/modules/theme';
-import '@/styles/bloom.css';
 
 /** The flowers move above the words here; `styles/bloom.css` has the same limit. */
 export const COMPACT_QUERY = '(max-width: 719px), (max-width: 999px) and (min-height: 521px)';
@@ -30,7 +28,6 @@ export function BloomFrame({
   readonly head?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
-  useShellMode('workbench');
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
   return (
@@ -50,5 +47,18 @@ export function BloomFrame({
       </header>
       {children}
     </div>
+  );
+}
+
+/** The page before anything has grown, in its colours. */
+export function BloomWait({ children }: { readonly children: ReactNode }): ReactNode {
+  return (
+    <main
+      id="main"
+      tabIndex={-1}
+      className="grid min-h-dvh place-items-center bg-[var(--bloom-bg)] p-6 font-[Figtree_Variable,Figtree,system-ui] font-medium text-[var(--bloom-ink)]"
+    >
+      <p role="status">{children}</p>
+    </main>
   );
 }

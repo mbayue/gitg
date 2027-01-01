@@ -98,7 +98,7 @@ const qRefspec = quoteBashSingle(`${branch}:verify-branch`);
 const ENV = `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 export DATABASE_URL="postgres://gitg:gitg@localhost:5432/gitg"
 export TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5432/gitg_test"
-export POSTGRES_PORT="5432"${process.env.GRAPH_VISUAL === '1' ? '\nexport GRAPH_VISUAL="1"' : ''}
+export POSTGRES_PORT="5432"
 cd ${qRoot}`;
 
 const checkoutOld =

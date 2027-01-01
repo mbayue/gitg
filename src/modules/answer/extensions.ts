@@ -19,7 +19,7 @@ export const GRAPH_ANSWER_COMPONENT_NAMES = [
 export type GraphAnswerComponentName = (typeof GRAPH_ANSWER_COMPONENT_NAMES)[number];
 
 /**
- * One row-tap / stage-direction intent: focus the WebGL graph on a slice.
+ * One row-tap / stage-direction intent: light up a slice.
  * Carries no facts; the workspace resolves it through `resolveFocusGraph`
  * against the stored snapshot (ADR 0009).
  */

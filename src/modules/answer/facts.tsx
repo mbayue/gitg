@@ -42,7 +42,7 @@ export interface AnswerFacts {
    */
   readonly askTableRow?: (request: TableRowRequest) => void;
   /**
-   * Focuses the Sigma graph on a `FocusGraph` slice without a model call
+   * Lights up a `FocusGraph` slice without a model call
    * (graph table row tap). Falls back to a no-op when the surface has no
    * graph; the direction is resolved in the browser, never by the model.
    */
@@ -64,8 +64,8 @@ export interface AnswerFacts {
    * offers one of these again.
    */
   readonly asked?: ReadonlySet<string>;
-  /** Given when an `Answer` stands beside flowers instead of the graph. */
-  readonly garden?: AnswerGarden;
+  /** How the flowers beside the `Answer` draw its rows and name its files. */
+  readonly garden: AnswerGarden;
 }
 
 const AnswerFactsContext = createContext<AnswerFacts | null>(null);
@@ -92,7 +92,7 @@ export function AnswerFactsProvider({
   readonly selectGraphNode?: (nodeId: string) => void;
   readonly openBlastView?: (nodeId: string) => void;
   readonly asked?: ReadonlySet<string>;
-  readonly garden?: AnswerGarden;
+  readonly garden: AnswerGarden;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -101,13 +101,13 @@ export function AnswerFactsProvider({
         view,
         ask,
         graph,
+        garden,
         ...(askTemplate ? { askTemplate } : {}),
         ...(askTableRow ? { askTableRow } : {}),
         ...(focusGraph ? { focusGraph } : {}),
         ...(selectGraphNode ? { selectGraphNode } : {}),
         ...(openBlastView ? { openBlastView } : {}),
         ...(asked !== undefined ? { asked } : {}),
-        ...(garden !== undefined ? { garden } : {}),
       }}
     >
       {children}

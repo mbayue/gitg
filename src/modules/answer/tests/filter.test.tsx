@@ -12,11 +12,12 @@ import {
   QUESTION_KINDS,
 } from '@/modules/answer';
 import { analysis, GRAPH_FIXTURE } from './fixtures';
+import { GARDEN, rowsOf } from './garden-fixture';
 
 /**
  * `FilterBy` reads its choices from the stored analysis and narrows the table
  * that shares its `$variable`. The click itself is proven in
- * `e2e/ask-rail.e2e.ts`, because the renderer fills `$variable`s after mount;
+ * `e2e/bloom-ask.e2e.ts`, because the renderer fills `$variable`s after mount;
  * these tests render the first paint.
  */
 
@@ -30,7 +31,7 @@ const VIEW = analysis({
 
 function render(program: string, view: AnalysisView = VIEW): string {
   return renderToStaticMarkup(
-    <AnswerFactsProvider view={view} graph={GRAPH_FIXTURE} ask={() => undefined}>
+    <AnswerFactsProvider view={view} graph={GRAPH_FIXTURE} garden={GARDEN} ask={() => undefined}>
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>,
   );
@@ -79,14 +80,14 @@ describe('FilterBy', () => {
   it('shows every hub file when a file-class filter is set to all', () => {
     const program = (value: string): string => `root = Stack([t])\nt = HubFilesTable("${value}")`;
 
-    expect(render(program(''))).toContain('Select src/a.ts');
+    expect(rowsOf(render(program('')))[0]).toBe('a.ts | src/a.ts | 2 imports');
     expect(render(program('no-such-class'))).toContain('No files match this filter.');
   });
 
   it('asks for a file class instead of reporting a missing node', () => {
     const html = render('root = Stack([f])\nf = FocusGraph("fileClass")');
 
-    expect(html).toContain('Choose a file class to show it on the graph.');
+    expect(html).toContain('Choose a file class to light it up.');
   });
 });
 

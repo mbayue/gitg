@@ -11,6 +11,7 @@ import {
   limitRows,
   statValue,
 } from '@/modules/answer';
+import { GARDEN } from './garden-fixture';
 
 const VIEW: AnalysisView = {
   id: '11111111-2222-4333-8444-555555555555',
@@ -63,7 +64,7 @@ function RendererWrapper({
     return <Renderer response={program} library={answerLibrary} />;
   }
   return (
-    <AnswerFactsProvider view={view} ask={() => undefined}>
+    <AnswerFactsProvider view={view} garden={GARDEN} ask={() => undefined}>
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>
   );

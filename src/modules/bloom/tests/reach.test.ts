@@ -91,14 +91,14 @@ describe('reachFinder', () => {
   it.each([
     ['imports of files', DIAMOND],
     ['imports of folders', WITH_FOLDER],
-  ])("counts the same files as today's site for %s", (_, graph) => {
+  ])('counts the same files as an answer of Ask for %s', (_, graph) => {
     const { reach } = setup(graph);
     for (const { key } of graph.nodes) {
-      const today = computeBlastRadius(graph, key);
+      const asked = computeBlastRadius(graph, key);
       const here = reach(key);
-      expect(here.count).toBe(today.depths.size - today.seedIds.size);
+      expect(here.count).toBe(asked.depths.size - asked.seedIds.size);
       expect(here.steps.map((step) => step.length)).toEqual(
-        today.hopGroups.map((group) => group.nodes.length),
+        asked.hopGroups.map((group) => group.nodes.length),
       );
     }
   });

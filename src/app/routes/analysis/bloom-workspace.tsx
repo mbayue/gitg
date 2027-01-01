@@ -93,8 +93,7 @@ function useMode(): Mode {
 
 /**
  * The Bloom view of a completed analysis (Spec #87): a repository as a flower
- * or a garden, and the open file beside its flower. It is shown instead of the
- * graph workspace while the hidden setting is on.
+ * or a garden, and the open file beside its flower.
  */
 export function BloomWorkspace({
   view,

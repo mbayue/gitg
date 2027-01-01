@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo } from 'react';
 import type { AnalysisDependency, AnalysisPackage } from '@/api/contracts';
-import { type AnswerFacts, limitRows, truncationNotice, useAnswerFacts } from './facts';
+import { type AnswerFacts, limitRows, truncationNotice } from './facts';
 import { plural } from './garden';
 import { packageLabel } from './package-label';
 import { EmptyState, formatDependencyKind } from './parts';
@@ -151,32 +151,15 @@ export function sharedDependencies(
     );
 }
 
-/** The package that declares one dependency, for the table's owner column. */
-export function owningPackageLabel(
-  dependency: AnalysisDependency,
-  packages: readonly AnalysisPackage[] | null,
-): string {
-  for (const pkg of packages ?? []) {
-    if (pkg.rootPath === dependency.packageRootPath && pkg.ecosystem === dependency.ecosystem) {
-      return packageLabel(pkg);
-    }
-  }
-  return dependency.packageRootPath === '' ? dependency.manifestPath : dependency.packageRootPath;
-}
-
 export function packageNameQuestion(name: string): string {
   return `What does ${name} depend on?`;
-}
-
-export function packageQuestion(pkg: AnalysisPackage): string {
-  return packageNameQuestion(packageLabel(pkg));
 }
 
 export function dependencyQuestion(name: string): string {
   return `Which packages depend on ${name}?`;
 }
 
-/** The row-count line: a table never hides rows silently. */
+/** The row-count line, for a list that shows every row. */
 export function CountNote({
   shown,
   total,
@@ -188,20 +171,11 @@ export function CountNote({
   readonly noun: string;
   readonly singular: string;
 }): ReactNode {
-  const garden = useAnswerFacts()?.garden;
-  // In the garden the button under a list says how many more there are.
-  if (total === 0 || (garden !== undefined && shown < total)) return null;
-  const label = total === 1 ? singular : noun;
-  if (shown < total) {
-    return (
-      <p className="text-[var(--wb-muted)] text-sm tabular-nums">
-        Showing {shown.toLocaleString()} of {total.toLocaleString()} {label}.
-      </p>
-    );
-  }
+  // The button under a longer list says how many there are.
+  if (total === 0 || shown < total) return null;
   return (
     <p className="text-[var(--wb-muted)] text-sm tabular-nums">
-      {total.toLocaleString()} {label}.
+      {total.toLocaleString()} {total === 1 ? singular : noun}.
     </p>
   );
 }
@@ -213,80 +187,6 @@ function TruncatedNote({ facts }: { readonly facts: AnswerFacts }): ReactNode {
     <p className="rounded-[var(--radius-sm)] bg-[var(--warn-soft)] px-3 py-2 text-[var(--warn)] text-sm">
       {notice}
     </p>
-  );
-}
-
-/**
- * A row that asks a new question. The whole row is the target (tap anywhere)
- * and focusable, so Enter or Space on a keyboard does the same thing.
- */
-function AskRow({
-  question,
-  onAsk,
-  children,
-}: {
-  readonly question: string;
-  readonly onAsk: () => void;
-  readonly children: ReactNode;
-}): ReactNode {
-  return (
-    <tr
-      tabIndex={0}
-      aria-label={`Ask: ${question}`}
-      onClick={onAsk}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onAsk();
-        }
-      }}
-      className="cursor-pointer border-[var(--wb-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:-outline-offset-2"
-    >
-      {children}
-    </tr>
-  );
-}
-
-export function HeadCell({
-  children,
-  hiddenInNarrow = false,
-  alignRight = false,
-}: {
-  readonly children: ReactNode;
-  readonly hiddenInNarrow?: boolean;
-  readonly alignRight?: boolean;
-}): ReactNode {
-  return (
-    <th
-      scope="col"
-      className={`whitespace-nowrap border-[var(--wb-line)] border-b py-2 pr-3 font-medium first:pl-0 last:pr-0 ${
-        hiddenInNarrow ? 'hidden @md:table-cell' : ''
-      } ${alignRight ? 'text-right' : ''}`}
-    >
-      {children}
-    </th>
-  );
-}
-
-export function Cell({
-  children,
-  hiddenInNarrow = false,
-  alignRight = false,
-  strong = false,
-}: {
-  readonly children: ReactNode;
-  readonly hiddenInNarrow?: boolean;
-  readonly alignRight?: boolean;
-  readonly strong?: boolean;
-}): ReactNode {
-  return (
-    <td
-      className={`border-[var(--wb-line)] border-b py-2 pr-3 text-sm first:pl-0 last:pr-0 break-words [hyphens:none] ${
-        hiddenInNarrow ? 'hidden @md:table-cell' : ''
-      } ${alignRight ? 'text-right tabular-nums' : ''} ${strong ? 'font-semibold' : ''}`}
-    >
-      {children}
-    </td>
   );
 }
 
@@ -327,7 +227,7 @@ export function PackageTableBody({
       />
       {window.total === 0 ? (
         <EmptyState>No packages match this filter.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: rows,
           first: window.rows.length,
@@ -338,47 +238,6 @@ export function PackageTableBody({
             onUse: () => askPackage(pkg),
           }),
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell>Name</HeadCell>
-                <HeadCell>Ecosystem</HeadCell>
-                <HeadCell hiddenInNarrow>Manifest</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {window.rows.map((pkg) => {
-                const label = packageLabel(pkg);
-                const question = packageNameQuestion(label);
-                return (
-                  <AskRow
-                    key={`${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`}
-                    question={question}
-                    onAsk={() => askPackage(pkg)}
-                  >
-                    <Cell strong>
-                      <span translate="no">{label}</span>
-                      <span
-                        translate="no"
-                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
-                      >
-                        {pkg.manifestPath}
-                      </span>
-                    </Cell>
-                    <Cell>{pkg.ecosystem}</Cell>
-                    <Cell hiddenInNarrow>
-                      <span translate="no" className="[overflow-wrap:anywhere]">
-                        {pkg.manifestPath}
-                      </span>
-                    </Cell>
-                  </AskRow>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );
@@ -426,18 +285,12 @@ export function DependencyTableBody({
   const ownerOf = (dependency: AnalysisDependency): string =>
     packageLabels.get(`${dependency.ecosystem}\u0000${dependency.packageRootPath}`) ??
     (dependency.packageRootPath === '' ? dependency.manifestPath : dependency.packageRootPath);
-  // The card is one column wide on a phone and a third of a desktop, so four
-  // data columns would break words mid-word. The narrow layout merges Kind,
-  // Ecosystem and (when it varies) the owning Package under the name; a wide
-  // card shows them as columns. A Package filter makes that column constant,
-  // so it is dropped rather than repeated on every row. Similarly, filtering by
-  // dependency name makes Dependency constant, so the owning Package leads and
-  // row taps inspect that package instead of looping on the same dependency.
-  // In the garden the list can grow past the window, so every row counts there.
-  const listed = facts.garden === undefined ? window.rows : rows;
+  // The owner only says something when it differs between rows: a package
+  // filter makes it constant, and a name filter makes the package lead, so its
+  // rows ask about that package instead of the same dependency again.
   const hasMultipleOwners = useMemo(() => {
     let first: string | undefined;
-    for (const row of listed) {
+    for (const row of rows) {
       const owner =
         packageLabels.get(`${row.ecosystem}\u0000${row.packageRootPath}`) ??
         (row.packageRootPath === '' ? row.manifestPath : row.packageRootPath);
@@ -445,7 +298,7 @@ export function DependencyTableBody({
       else if (owner !== first) return true;
     }
     return false;
-  }, [listed, packageLabels]);
+  }, [rows, packageLabels]);
   const showOwner = !filteredByName && (packageName ?? '') === '' && hasMultipleOwners;
   const questionOf = (dependency: AnalysisDependency): string =>
     filteredByName ? packageNameQuestion(ownerOf(dependency)) : dependencyQuestion(dependency.name);
@@ -475,7 +328,7 @@ export function DependencyTableBody({
       />
       {window.total === 0 ? (
         <EmptyState>No dependencies match this filter.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: rows,
           first: window.rows.length,
@@ -491,62 +344,6 @@ export function DependencyTableBody({
             };
           },
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell>{filteredByName ? 'Package' : 'Dependency'}</HeadCell>
-                <HeadCell hiddenInNarrow>Kind</HeadCell>
-                <HeadCell hiddenInNarrow>Ecosystem</HeadCell>
-                {showOwner ? <HeadCell hiddenInNarrow>Package</HeadCell> : null}
-                <HeadCell hiddenInNarrow>Manifest</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {window.rows.map((dependency) => {
-                const owner = owningPackageLabel(dependency, facts.view.packages);
-                const question = questionOf(dependency);
-                return (
-                  <AskRow
-                    key={rowKey(dependency)}
-                    question={question}
-                    onAsk={() => askRow(dependency)}
-                  >
-                    <Cell strong>
-                      <span translate="no">{filteredByName ? owner : dependency.name}</span>
-                      <span
-                        translate="no"
-                        className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
-                      >
-                        {formatDependencyKind(dependency.kind)} · {dependency.ecosystem}
-                        {filteredByName
-                          ? dependency.manifestPath !== owner
-                            ? ` · ${dependency.manifestPath}`
-                            : null
-                          : showOwner
-                            ? ` · ${owner}`
-                            : null}
-                      </span>
-                    </Cell>
-                    <Cell hiddenInNarrow>{formatDependencyKind(dependency.kind)}</Cell>
-                    <Cell hiddenInNarrow>{dependency.ecosystem}</Cell>
-                    {showOwner ? (
-                      <Cell hiddenInNarrow>
-                        <span translate="no">{owner}</span>
-                      </Cell>
-                    ) : null}
-                    <Cell hiddenInNarrow>
-                      <span translate="no" className="[overflow-wrap:anywhere]">
-                        {dependency.manifestPath}
-                      </span>
-                    </Cell>
-                  </AskRow>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );
@@ -580,7 +377,7 @@ export function TopDependenciesBody({
       />
       {window.total === 0 ? (
         <EmptyState>No dependencies were recorded in this analysis.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: rows,
           first: window.rows.length,
@@ -592,36 +389,6 @@ export function TopDependenciesBody({
             onUse: () => askDependents(row.name),
           }),
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell>Dependency</HeadCell>
-                <HeadCell>Ecosystem</HeadCell>
-                <HeadCell alignRight>Packages</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {window.rows.map((row) => {
-                const question = dependencyQuestion(row.name);
-                return (
-                  <AskRow
-                    key={`${row.ecosystem}\u0000${normalizeDependencyName(row.ecosystem, row.name)}`}
-                    question={question}
-                    onAsk={() => askDependents(row.name)}
-                  >
-                    <Cell strong>
-                      <span translate="no">{row.name}</span>
-                    </Cell>
-                    <Cell>{row.ecosystem}</Cell>
-                    <Cell alignRight>{row.packages.toLocaleString()}</Cell>
-                  </AskRow>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );

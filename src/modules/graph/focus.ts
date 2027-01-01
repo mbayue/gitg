@@ -7,8 +7,8 @@ import { formatFileClassLabel } from './overlay';
  * slice of the loaded `Graph`; the resolver here turns it into node ids
  * purely in the browser. Directions never carry facts — every id is read
  * from the stored snapshot, so a model-written direction cannot invent one
- * (ADR 0009). The workspace flies the camera to the result; table rows and
- * later `Answer component`s reuse the same resolver.
+ * (ADR 0009). The garden lights up the result, and the rows of an `Answer`
+ * reuse the same resolver.
  */
 
 export type FocusGraphDirection =
