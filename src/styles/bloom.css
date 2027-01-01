@@ -619,6 +619,13 @@
     }
   }
   @container code-sheet (max-width: 459px) {
+    .code-extra {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
     .code-tab {
       padding: 0 8px;
       font-size: 15px;
@@ -664,6 +671,21 @@
     flex: 1;
     overflow-y: auto;
     padding: 14px 16px;
+  }
+  /* What is different in the open file, above its code. */
+  .code-changes {
+    display: flex;
+    min-height: 44px;
+    flex: none;
+    align-items: center;
+    gap: 0 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--bloom-ink) 18%, transparent);
+    padding: 0 16px;
+    font-size: 15px;
+  }
+  .code-changes > :first-child {
+    flex: 1;
+    font-weight: 700;
   }
   .code-bar {
     display: flex;

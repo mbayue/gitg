@@ -11,9 +11,11 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
+import { changeMarks, showChange } from './lib/change-marks';
 import { createFindPanel } from './lib/find-panel';
 import { importLines } from './lib/import-lines';
 import {
@@ -23,6 +25,7 @@ import {
   setLinkedLine,
   setPointedFile,
 } from './lib/marks';
+import { compareLines, type LineChange } from './line-changes';
 
 const colours = HighlightStyle.define([
   {
@@ -48,12 +51,47 @@ function isInSight(view: EditorView, line: number): boolean {
   return block.top >= scrollTop && block.bottom <= scrollTop + clientHeight;
 }
 
+/** The change after the one that was shown, or after what a person scrolled to. */
+function nextChange(
+  view: EditorView,
+  changes: readonly LineChange[],
+  shown: number | null,
+): number {
+  const last = shown === null ? undefined : changes[shown];
+  if (shown !== null && last !== undefined && isInSight(view, lineIn(view.state, last.at))) {
+    return (shown + 1) % changes.length;
+  }
+  const { from } = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
+  const top = view.state.doc.lineAt(from).number;
+  return Math.max(
+    0,
+    changes.findIndex(({ at }) => at > top),
+  );
+}
+
+/** How many lines are different, in words. */
+function changeWords(changes: readonly LineChange[] | null): string {
+  if (changes === null) return 'Too much is different to mark each line.';
+  if (changes.length === 0) return 'Only its line breaks are different.';
+  const added = changes.reduce((sum, change) => sum + change.added, 0);
+  const removed = changes.reduce((sum, { removed: old }) => sum + old.length, 0);
+  const words = (count: number): string =>
+    `${NUMBER_FORMAT.format(count)} ${count === 1 ? 'line' : 'lines'}`;
+  if (removed === 0) return `${words(added)} added`;
+  return added === 0
+    ? `${words(removed)} removed`
+    : `${words(added)} added, ${NUMBER_FORMAT.format(removed)} removed`;
+}
+
+const NUMBER_FORMAT = new Intl.NumberFormat();
+
 /**
  * One file's text, read-only (ADR 0006): line numbers that link, search inside
- * the file, and a link on each import of another file.
+ * the file, a link on each import of another file, and what is different from before.
  */
 export default function CodeView({
   text,
+  before,
   path,
   line,
   targets,
@@ -66,6 +104,8 @@ export default function CodeView({
   children,
 }: {
   readonly text: string;
+  /** The text at the commit it is compared with; without it nothing is marked. */
+  readonly before?: string | undefined;
   readonly path: string;
   /** The line the address names. */
   readonly line: number | undefined;
@@ -86,6 +126,11 @@ export default function CodeView({
   const holderRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineRef = useRef<HTMLInputElement | null>(null);
+  const changes = useMemo(
+    () => (before === undefined || before === text ? undefined : compareLines(before, text)),
+    [before, text],
+  );
+  const [shownChange, setShownChange] = useState<number | null>(null);
   const events = useRef({ line, onLine, onOpenFile, onPointFile, onShown });
   useLayoutEffect(() => {
     events.current = { line, onLine, onOpenFile, onPointFile, onShown };
@@ -120,6 +165,8 @@ export default function CodeView({
             open: (file) => events.current.onOpenFile(file),
             point: (file) => events.current.onPointFile(file),
           }),
+          // After the petals, so that the colour goes on from the sign into the line.
+          changeMarks(changes ?? []),
           search({ top: true, createPanel: createFindPanel }),
           keymap.of(searchKeymap),
           syntaxHighlighting(colours),
@@ -128,6 +175,9 @@ export default function CodeView({
       }),
     });
     viewRef.current = view;
+    const first = changes?.[0];
+    setShownChange(first === undefined || events.current.line !== undefined ? null : 0);
+    if (first !== undefined && events.current.line === undefined) showChange(view, first);
 
     const description = LanguageDescription.matchFilename(languages, path.split('/').at(-1) ?? '');
     let gone = false;
@@ -143,7 +193,7 @@ export default function CodeView({
       view.destroy();
       viewRef.current = null;
     };
-  }, [text, path, targets]);
+  }, [text, path, targets, changes]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new view has to be told its line again.
   useLayoutEffect(() => {
@@ -164,12 +214,12 @@ export default function CodeView({
           : [EditorView.scrollIntoView(view.state.doc.line(shown).from, { y: 'center' })]),
       ],
     });
-  }, [line, text, path, targets]);
+  }, [line, text, path, targets, changes]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new view has to be told again.
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setPointedFile.of(pointed) });
-  }, [pointed, text, path, targets]);
+  }, [pointed, text, path, targets, changes]);
 
   useEffect(() => events.current.onShown(), []);
 
@@ -197,6 +247,42 @@ export default function CodeView({
 
   return (
     <>
+      {changes !== undefined && (
+        <div className="code-changes">
+          <p>{changeWords(changes)}</p>
+          {changes !== null && changes.length > 0 && (
+            <>
+              <p role="status" className="bloom-small">
+                {shownChange === null ? (
+                  `${NUMBER_FORMAT.format(changes.length)} ${changes.length === 1 ? 'change' : 'changes'}`
+                ) : (
+                  <>
+                    <span className="code-extra">Change </span>
+                    {NUMBER_FORMAT.format(shownChange + 1)} of{' '}
+                    {NUMBER_FORMAT.format(changes.length)}
+                  </>
+                )}
+              </p>
+              <button
+                type="button"
+                className="bloom-link"
+                onClick={() => {
+                  const view = viewRef.current;
+                  if (view === null) return;
+                  const next = nextChange(view, changes, shownChange);
+                  const change = changes[next];
+                  if (change === undefined) return;
+                  setShownChange(next);
+                  showChange(view, change);
+                }}
+              >
+                {changes.length === 1 ? 'Show' : 'Next'}
+                <span className="code-extra">&nbsp;change</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div ref={holderRef} translate="no" className="code-holder" />
       <div className="code-bar">
         <button

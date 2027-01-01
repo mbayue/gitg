@@ -101,8 +101,6 @@ test('every change has a word in the panel, the picture, the file and the file l
   await expect(section(page, 'Edited 1')).toContainText('App.tsx');
   await expect(section(page, 'Moved 1')).toContainText('from src/old/engine.rs');
   await expect(section(page, 'Removed 1')).toContainText('src/lib/legacy.ts');
-  // What is gone cannot be opened.
-  await expect(section(page, 'Removed 1').getByRole('button')).toHaveCount(0);
   await expect(picture(page)).toHaveAccessibleName(
     /Files lit up by their change: 1 new, 1 edited, 1 moved and 1 removed\./,
   );

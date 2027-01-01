@@ -98,31 +98,34 @@ function emptyAnalysis(originId: string): BlastRadiusAnalysis {
 }
 
 /**
- * Computes downstream blast radius from `originId` agreeing with
+ * Computes downstream blast radius from `origin`, one node or several that change together,
+ * agreeing with
  * `blastRadiusHops` (including containment-ancestor imports for Go/Java and
  * workspace packages), while capturing shortest-path predecessors so exact
  * chains and alternate paths can be traced.
  */
 export function computeBlastRadius(
   graph: ParsedGraph,
-  originId: string,
+  origin: string | readonly string[],
   maxDepth = Number.POSITIVE_INFINITY,
   index?: ReverseImportIndex,
 ): BlastRadiusAnalysis {
   const idx = index ?? buildReverseImportIndex(graph);
-  if (!idx.byKey.has(originId)) return emptyAnalysis(originId);
+  const origins = (typeof origin === 'string' ? [origin] : origin).filter((id) =>
+    idx.byKey.has(id),
+  );
+  const [originId] = origins;
+  if (originId === undefined) return emptyAnalysis(typeof origin === 'string' ? origin : '');
 
-  const seeds = new Set<string>([originId]);
-  if (idx.containsChildren.has(originId)) {
-    const stack = [originId];
-    while (stack.length > 0) {
-      const current = stack.pop();
-      if (current === undefined) break;
-      for (const child of idx.containsChildren.get(current) ?? []) {
-        if (!seeds.has(child)) {
-          seeds.add(child);
-          stack.push(child);
-        }
+  const seeds = new Set<string>(origins);
+  const stack = [...origins];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) break;
+    for (const child of idx.containsChildren.get(current) ?? []) {
+      if (!seeds.has(child)) {
+        seeds.add(child);
+        stack.push(child);
       }
     }
   }

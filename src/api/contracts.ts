@@ -213,6 +213,11 @@ export interface RepositoryChanges {
   readonly isComplete: boolean;
 }
 
+/** `GET /api/v1/repositories/:owner/:repo/files?path=`: one file at any commit. */
+export interface RepositoryFile {
+  readonly file: AnalysisFile['file'];
+}
+
 export interface RepositoryDetail {
   readonly repository: AnalysisView['repository'] & {
     readonly url: string;

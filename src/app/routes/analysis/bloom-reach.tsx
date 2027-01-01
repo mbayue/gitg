@@ -106,6 +106,8 @@ interface Shared {
   readonly view: ReachView;
   /** Path of the folder that changes, or `null` for the open file. */
   readonly folder: string | null;
+  /** Everything that is different from another commit changes, not one file or folder. */
+  readonly isComparison: boolean;
 }
 
 /** The `Blast radius` of the open file or folder, step by step, and the routes through it. */
@@ -144,30 +146,33 @@ function FileName({ bloom, file }: { readonly bloom: Bloom; readonly file: numbe
   );
 }
 
-function Origin({ bloom, view, folder }: Shared): ReactNode {
-  const [file = -1] = view.reach.seeds;
+/** What changes, as the start of a sentence. */
+function Change({ bloom, view, folder, isComparison }: Shared): ReactNode {
+  const { seeds } = view.reach;
+  if (isComparison) return <>What changed in {count(seeds.length, 'file')}</>;
   return folder === null ? (
-    <FileName bloom={bloom} file={file} />
+    <>
+      A change to <FileName bloom={bloom} file={seeds[0] ?? -1} />
+    </>
   ) : (
-    <span translate="no">
-      <PathText text={`${folder}/`} />
-    </span>
+    <>
+      A change in{' '}
+      <span translate="no">
+        <PathText text={`${folder}/`} />
+      </span>
+    </>
   );
 }
 
 function ReachWords(props: Shared): ReactNode {
   const { reach } = props.view;
   const steps = reach.steps.length;
-  const change = (
-    <>
-      A change {props.folder === null ? 'to' : 'in'} <Origin {...props} />
-    </>
-  );
+  const change = <Change {...props} />;
   if (reach.count === 0) {
     return (
       <>
         {change} reaches no other file here, because no other file imports{' '}
-        {props.folder === null ? 'it' : 'from it'}.
+        {props.folder !== null ? 'from it' : reach.seeds.length === 1 ? 'it' : 'them'}.
       </>
     );
   }
@@ -181,7 +186,7 @@ function ReachWords(props: Shared): ReactNode {
 
 /** Every step as a bar to press, and the files of the one that is pressed. */
 function Steps(props: Shared): ReactNode {
-  const { bloom, paint, actions, view, folder } = props;
+  const { bloom, paint, actions, view } = props;
   const { reach, wave, isStill } = view;
   const { picked } = wave;
   const files = reach.steps[picked - 1] ?? [];
@@ -242,7 +247,7 @@ function Steps(props: Shared): ReactNode {
           </button>
         )}
       </div>
-      <p className="bloom-small">{stepWords(reach, picked, folder !== null)}</p>
+      <p className="bloom-small">{stepWords(reach, picked, props)}</p>
       <FileRows
         key={picked}
         {...{ bloom, paint, actions }}
@@ -262,10 +267,11 @@ function Steps(props: Shared): ReactNode {
 const importing = (files: number): string =>
   `${count(files, 'file')} ${files === 1 ? 'imports' : 'import'}`;
 
-function stepWords(reach: Reach, step: number, isFolder: boolean): string {
+function stepWords(reach: Reach, step: number, { folder, isComparison }: Shared): string {
   const files = reach.steps[step - 1]?.length ?? 0;
   if (step > 1) return `${importing(files)} a file that is ${count(step - 1, 'step')} away.`;
-  if (isFolder) return `${importing(files)} from it.`;
+  if (folder !== null) return `${importing(files)} from it.`;
+  if (isComparison) return `${importing(files)} a changed file, or a folder that has one.`;
   const byFolder = files - reach.direct;
   if (byFolder <= 0) return `${importing(files)} it.`;
   return reach.direct === 0
@@ -345,36 +351,35 @@ function RouteField(props: Shared): ReactNode {
 }
 
 function RouteWords({ target, ...props }: Shared & { readonly target: number }): ReactNode {
-  const { bloom, view, folder } = props;
+  const { bloom, view, folder, isComparison } = props;
   const end = <FileName bloom={bloom} file={target} />;
-  const change = (
-    <>
-      change {folder === null ? 'to' : 'in'} <Origin {...props} />
-    </>
-  );
+  const change = <Change {...props} />;
   const steps = view.reach.stepOf[target] ?? -1;
   return steps < 1 ? (
     <>
-      <strong>No route.</strong> A {change} cannot reach {end}: it does not import{' '}
-      {folder === null ? 'that file' : 'that folder'}, not even through other files.
+      <strong>No route.</strong> {change} cannot reach {end}: it does not import{' '}
+      {isComparison ? 'any of them' : folder === null ? 'that file' : 'that folder'}, not even
+      through other files.
     </>
   ) : (
     <>
-      A {change} reaches {end} in <strong>{count(steps, 'step')}</strong>.
+      {change} reaches {end} in <strong>{count(steps, 'step')}</strong>.
     </>
   );
 }
 
 function RouteSteps(props: Shared & { readonly target: number }): ReactNode {
-  const { bloom, paint, actions, view, folder, target } = props;
+  const { bloom, paint, actions, view, target } = props;
+  // Only a file can be the other end of a route.
+  const canReverse = props.folder === null && !props.isComparison;
   const { finder, routes, routeIndex, showRoute } = view;
   const route = routes[routeIndex];
   const [origin = -1] = view.reach.seeds;
   const back = useMemo(() => {
     const key = bloom.files[target]?.key;
-    if (route !== undefined || folder !== null || key === undefined) return -1;
+    if (route !== undefined || !canReverse || key === undefined) return -1;
     return finder.reachOf(key)?.stepOf[origin] ?? -1;
-  }, [bloom, finder, route, folder, target, origin]);
+  }, [bloom, finder, route, canReverse, target, origin]);
   return (
     <>
       {route === undefined

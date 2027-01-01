@@ -9,11 +9,11 @@ import { type Bloom, linkCount } from './bloom';
 import type { Neighbour } from './neighbours';
 import type { GardenFlower, Place } from './places';
 
-/** The `Blast radius` of a file, folder or package, in Bloom's file ids. */
+/** The `Blast radius` of a file, folder, package or several files, in Bloom's file ids. */
 export interface Reach {
-  /** `Graph` key of what changes. */
+  /** Tells two of them apart: the `Graph` key of what changes, or the ids of several files. */
   readonly origin: string;
-  /** The files that change: one, or all of a folder or package. */
+  /** The files that change: one, all of a folder or package, or any others together. */
   readonly seeds: readonly number[];
   /** Files one step away, two steps away, and so on, the most connected first. */
   readonly steps: readonly (readonly number[])[];
@@ -55,6 +55,8 @@ export interface Spread {
 export interface ReachFinder {
   /** `null` when the `Graph` has nothing by this key. */
   readonly reachOf: (key: string) => Reach | null;
+  /** What several files reach that change together; each other file counts once. */
+  readonly reachOfFiles: (files: readonly number[]) => Reach;
   /** The shortest routes to a file, all equally long; empty when there is none. */
   readonly routesTo: (reach: Reach, file: number) => readonly Route[];
 }
@@ -98,32 +100,40 @@ export function reachFinder(graph: ParsedGraph, bloom: Bloom): ReachFinder {
     return null;
   };
 
+  const reachFrom = (origin: string, keys: readonly string[], direct: number): Reach => {
+    const analysis = computeBlastRadius(graph, keys, undefined, index);
+    const stepOf = new Int32Array(bloom.files.length).fill(-1);
+    const steps: number[][] = Array.from({ length: analysis.maxDepth }, () => []);
+    for (const [node, step] of analysis.depths) {
+      const file = bloom.fileByKey(node);
+      if (file === undefined) continue;
+      stepOf[file] = step;
+      steps[step - 1]?.push(file);
+    }
+    for (const files of steps) {
+      files.sort((a, b) => linkCount(bloom, b) - linkCount(bloom, a) || a - b);
+    }
+    const reach: Reach = {
+      origin,
+      seeds: idsOf(analysis.seedIds),
+      steps,
+      count: steps.reduce((sum, files) => sum + files.length, 0),
+      direct,
+      stepOf,
+      reachedFrom: (file) => idsOf(analysis.parents.get(bloom.files[file]?.key ?? '') ?? []),
+    };
+    analyses.set(reach, analysis);
+    return reach;
+  };
+
   return {
-    reachOf: (key) => {
-      if (!index.byKey.has(key)) return null;
-      const analysis = computeBlastRadius(graph, key, undefined, index);
-      const stepOf = new Int32Array(bloom.files.length).fill(-1);
-      const steps: number[][] = Array.from({ length: analysis.maxDepth }, () => []);
-      for (const [node, step] of analysis.depths) {
-        const file = bloom.fileByKey(node);
-        if (file === undefined) continue;
-        stepOf[file] = step;
-        steps[step - 1]?.push(file);
-      }
-      for (const files of steps) {
-        files.sort((a, b) => linkCount(bloom, b) - linkCount(bloom, a) || a - b);
-      }
-      const reach: Reach = {
-        origin: key,
-        seeds: idsOf(analysis.seedIds),
-        steps,
-        count: steps.reduce((sum, files) => sum + files.length, 0),
-        direct: index.importers.get(key)?.length ?? 0,
-        stepOf,
-        reachedFrom: (file) => idsOf(analysis.parents.get(bloom.files[file]?.key ?? '') ?? []),
-      };
-      analyses.set(reach, analysis);
-      return reach;
+    reachOf: (key) =>
+      index.byKey.has(key) ? reachFrom(key, [key], index.importers.get(key)?.length ?? 0) : null,
+    reachOfFiles: (files) => {
+      const keys = files.flatMap((file) => bloom.files[file]?.key ?? []);
+      const changed = new Set(keys);
+      const direct = new Set(keys.flatMap((key) => index.importers.get(key) ?? []));
+      return reachFrom(files.join(), keys, [...direct].filter((key) => !changed.has(key)).length);
     },
     routesTo: (reach, file) => {
       const analysis = analyses.get(reach);

@@ -8,6 +8,7 @@ import {
   useSearch,
 } from '@tanstack/react-router';
 import {
+  type ComponentProps,
   lazy,
   type ReactNode,
   Suspense,
@@ -24,7 +25,8 @@ import {
   type WorkspaceSearch,
   workspaceLocation,
 } from '@/app/workspace-search';
-import { ApiError, getAnalysisFile } from '@/modules/api';
+import { shortSha } from '@/modules/analysis';
+import { ApiError, getAnalysisFile, getRepositoryFile } from '@/modules/api';
 import { type Bloom, linksOf, type Paint } from '@/modules/bloom';
 import { githubFileUrl } from '@/modules/code';
 import { currentToken, useCredentialStore } from '@/modules/credential';
@@ -33,6 +35,7 @@ import { type BloomActions, FileLinks } from './bloom-panel';
 // CodeMirror is only downloaded once somebody opens a file.
 const loadCodeView = () => import('@/modules/code/code-view');
 const CodeView = lazy(loadCodeView);
+type CodeViewProps = ComponentProps<typeof CodeView>;
 
 const COUNT_FORMAT = new Intl.NumberFormat();
 const KILOBYTE = 1024;
@@ -60,9 +63,9 @@ function whyNoCode({ omittedReason, size, content }: AnalysisFile['file']): stri
 
 const LINE_BREAK = /\r\n|\r|\n/;
 
-function whyFailed(error: Error): string {
+function whyFailed(error: Error | null, sha: string): string {
   if (error instanceof ApiError && error.status === 404) {
-    return 'GitHub no longer has this file at the analysed commit, or the repository is private now.';
+    return `GitHub no longer has this file at commit ${shortSha(sha)}, or the repository is private now.`;
   }
   return error instanceof ApiError && error.status === 429
     ? 'GitHub is busy with too many requests. Try again in a few minutes.'
@@ -98,6 +101,11 @@ export function FileSheet({
   readonly onReach: (isOpen: boolean) => void;
   /** The file whose petal is under the pointer in the picture. */
   readonly pointed: number | null;
+  /**
+   * The commit this file was edited since; `null` when there is nothing to mark in it, and
+   * `undefined` until that is known.
+   */
+  readonly editedSince: string | null | undefined;
   readonly actions: BloomActions;
 }): ReactNode {
   const { importedBy, imports } = useMemo(() => linksOf(bloom, file), [bloom, file]);
@@ -169,15 +177,29 @@ function LinkSwatch({
   );
 }
 
+/** The text of a file at a commit nobody has to have analyzed. */
+function useOldFile(view: AnalysisView, sha: string | null, path: string) {
+  const { owner, repo } = view.repository;
+  const epoch = useCredentialStore((state) => state.epoch);
+  return useQuery({
+    queryKey: ['repository-file', `${owner}/${repo}`, epoch, sha, path],
+    queryFn: ({ signal }) =>
+      getRepositoryFile(owner, repo, { ref: sha ?? '', path }, { token: currentToken(), signal }),
+    enabled: sha !== null,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 function Code({
   bloom,
   paint,
   file,
-  line,
+  editedSince,
   view,
   address,
-  pointed,
   actions,
+  ...rest
 }: {
   readonly bloom: Bloom;
   readonly paint: Paint;
@@ -186,10 +208,10 @@ function Code({
   readonly view: AnalysisView;
   readonly address: RepositoryAddress | undefined;
   readonly pointed: number | null;
+  readonly editedSince: string | null | undefined;
   readonly actions: BloomActions;
 }): ReactNode {
   const path = bloom.files[file]?.path ?? '';
-  const key = bloom.files[file]?.key;
   const epoch = useCredentialStore((state) => state.epoch);
   const query = useQuery({
     queryKey: ['analysis-file', view.id, epoch, path],
@@ -198,28 +220,11 @@ function Code({
     // A file at one commit never changes.
     staleTime: Number.POSITIVE_INFINITY,
   });
-  // Fetched next to the file, not after it. A failure is shown by the boundary below.
-  useEffect(() => void loadCodeView().catch(() => undefined), []);
+  const old = useOldFile(view, editedSince ?? null, path);
+  const before = old.data?.data.file;
 
-  const opened = query.data?.data.file;
-  const reason = opened === undefined ? null : whyNoCode(opened);
-  const totalLines = useMemo(
-    () =>
-      opened?.content !== undefined && opened.content !== null && reason === null
-        ? opened.content.split(LINE_BREAK).length
-        : undefined,
-    [opened?.content, reason],
-  );
-  const shownLine =
-    line !== undefined && totalLines !== undefined ? Math.min(Math.max(1, line), totalLines) : line;
-
-  const navigate = useNavigate();
   const router = useRouter();
-  const search = useSearch({ strict: false });
-  const picture = useMemo(
-    () => pictureSearch({ plant: search.plant, colorBy: search.colorBy, classes: search.classes }),
-    [search.plant, search.colorBy, search.classes],
-  );
+  const picture = usePicture();
   const targets = useMemo(
     () =>
       (bloom.imports[file] ?? []).flatMap((id) => {
@@ -247,6 +252,153 @@ function Code({
     [bloom, paint, file, router, view.id, address, picture],
   );
 
+  const opened = query.data?.data.file;
+  // The old lines would push the code away when they came later, so it waits for both.
+  const isWaiting =
+    editedSince === undefined ||
+    (editedSince !== null && old.isPending && opened?.omittedReason === undefined);
+  return (
+    <CodeBox
+      view={view}
+      address={address}
+      sha={view.commitSha}
+      path={path}
+      node={bloom.files[file]?.key}
+      opened={isWaiting ? undefined : opened}
+      error={query.error}
+      onRetry={() => void query.refetch()}
+      before={before?.content ?? undefined}
+      note={
+        editedSince == null || opened === undefined ? null : opened.omittedReason !== undefined ? (
+          <p>
+            It changed since commit {shortSha(editedSince)}, but{' '}
+            {opened.omittedReason === 'binary'
+              ? 'it has no lines to compare.'
+              : 'its lines are not compared either.'}
+          </p>
+        ) : old.isError ? (
+          <p>
+            The old lines could not be loaded.{' '}
+            <button type="button" className="bloom-inline" onClick={() => void old.refetch()}>
+              {old.isFetching ? 'Trying again…' : 'Try again'}
+            </button>
+          </p>
+        ) : before?.omittedReason !== undefined ? (
+          <p>
+            At commit {shortSha(editedSince)} it was{' '}
+            {before.omittedReason === 'binary' ? 'a binary file' : 'over 500\u00A0KB'}, so its
+            changed lines are not marked.
+          </p>
+        ) : null
+      }
+      targets={targets}
+      onOpenFile={actions.openFile}
+      onPointFile={actions.pointAt}
+      {...rest}
+    />
+  );
+}
+
+const NO_TARGETS: CodeViewProps['targets'] = [];
+const nothing = (): void => undefined;
+
+/** A file that only the other commit has, as it was there. */
+export function GoneSheet({
+  view,
+  address,
+  path,
+  line,
+  sha,
+}: {
+  readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  readonly path: string;
+  readonly line: number | undefined;
+  /** The commit that has it. */
+  readonly sha: string;
+}): ReactNode {
+  const query = useOldFile(view, sha, path);
+  return (
+    <section aria-label="Code" className="code-sheet">
+      <div className="code-box">
+        <CodeBox
+          view={view}
+          address={address}
+          sha={sha}
+          path={path}
+          node={`file:${path}`}
+          opened={query.data?.data.file}
+          error={query.error}
+          onRetry={() => void query.refetch()}
+          note={null}
+          line={line}
+          targets={NO_TARGETS}
+          pointed={null}
+          onOpenFile={nothing}
+          onPointFile={nothing}
+        />
+      </div>
+    </section>
+  );
+}
+
+function usePicture(): ReturnType<typeof pictureSearch> {
+  const { plant, colorBy, classes, compare } = useSearch({ strict: false });
+  return useMemo(
+    () => pictureSearch({ plant, colorBy, classes, compare }),
+    [plant, colorBy, classes, compare],
+  );
+}
+
+/** The code of one file at one commit, or why there is none to read. */
+function CodeBox({
+  view,
+  address,
+  sha,
+  path,
+  node,
+  opened,
+  error,
+  onRetry,
+  before,
+  note,
+  line,
+  ...code
+}: Pick<CodeViewProps, 'targets' | 'pointed' | 'onOpenFile' | 'onPointFile' | 'before'> & {
+  readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  readonly sha: string;
+  readonly path: string;
+  /** What the address calls this file. */
+  readonly node: string | undefined;
+  /** Not there while it is still loading. */
+  readonly opened: AnalysisFile['file'] | undefined;
+  readonly error: Error | null;
+  readonly onRetry: () => void;
+  /** What is special about what is shown, above it. */
+  readonly note: ReactNode;
+  readonly line: number | undefined;
+}): ReactNode {
+  // Fetched next to the file, not after it. A failure is shown by the boundary below.
+  useEffect(() => void loadCodeView().catch(() => undefined), []);
+
+  // An empty file that had lines before still has those to show.
+  const reason =
+    opened === undefined || (opened.content === '' && before) ? null : whyNoCode(opened);
+  const totalLines = useMemo(
+    () =>
+      opened?.content !== undefined && opened.content !== null && reason === null
+        ? opened.content.split(LINE_BREAK).length
+        : undefined,
+    [opened?.content, reason],
+  );
+  const shownLine =
+    line !== undefined && totalLines !== undefined ? Math.min(Math.max(1, line), totalLines) : line;
+
+  const navigate = useNavigate();
+  const router = useRouter();
+  const picture = usePicture();
+
   function linkLine(next: number | undefined): void {
     void navigate({
       to: '.',
@@ -260,7 +412,7 @@ function Code({
     if (navigator.clipboard === undefined) throw new Error('Clipboard unavailable');
     const pinned = address && { ...address, sha: view.commitSha };
     const { href } = router.buildLocation(
-      workspaceLocation(view.id, pinned, 'graph', { ...picture, node: key, line: shownLine }),
+      workspaceLocation(view.id, pinned, 'graph', { ...picture, node, line: shownLine }),
     );
     await navigator.clipboard.writeText(new URL(href, globalThis.location.origin).href);
   }
@@ -278,12 +430,7 @@ function Code({
 
   const gitHubLink = (
     <a
-      href={githubFileUrl(
-        view.repository,
-        view.commitSha,
-        path,
-        reason === null ? shownLine : undefined,
-      )}
+      href={githubFileUrl(view.repository, sha, path, reason === null ? shownLine : undefined)}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Open on GitHub"
@@ -293,9 +440,9 @@ function Code({
       GitHub
     </a>
   );
-  const withoutTools = (note: ReactNode): ReactNode => (
+  const withoutTools = (words: ReactNode): ReactNode => (
     <>
-      <div className="code-note">{note}</div>
+      <div className="code-note">{words}</div>
       <div className="code-bar">{gitHubLink}</div>
     </>
   );
@@ -303,11 +450,11 @@ function Code({
   return (
     <div ref={boxRef} className="code-body">
       {opened === undefined ? (
-        query.isError ? (
+        error !== null ? (
           withoutTools(
             <>
-              <p role="alert">{whyFailed(query.error)}</p>
-              <button type="button" className="bloom-link" onClick={() => void query.refetch()}>
+              <p role="alert">{whyFailed(error, sha)}</p>
+              <button type="button" className="bloom-link" onClick={onRetry}>
                 Try again
               </button>
             </>,
@@ -316,21 +463,25 @@ function Code({
           waiting
         )
       ) : reason !== null ? (
-        withoutTools(<p>{reason}</p>)
+        withoutTools(
+          <>
+            <p>{reason}</p>
+            {note}
+          </>,
+        )
       ) : (
         <CatchBoundary getResetKey={() => path} errorComponent={CodeViewError}>
           <Suspense fallback={waiting}>
+            {note !== null && <div className="code-changes">{note}</div>}
             <CodeView
               text={opened.content ?? ''}
+              before={before}
               path={path}
               line={shownLine}
-              targets={targets}
-              pointed={pointed}
               onShown={bringUp}
               onLine={linkLine}
-              onOpenFile={actions.openFile}
-              onPointFile={actions.pointAt}
               onCopyLink={copyLink}
+              {...code}
             >
               {gitHubLink}
             </CodeView>

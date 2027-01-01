@@ -51,7 +51,7 @@ A cluster of files that import each other more than they import the rest of the 
 _Avoid_: Group, module, cluster color
 
 **Blast radius**:
-The selected file, or every file inside the selected folder or package, together with the files that directly or transitively import it or them.
+The selected file, every file inside the selected folder or package, or every file with a `Change`, together with the files that directly or transitively import it or them.
 _Avoid_: Impact set, dependents tree
 
 **Route**:

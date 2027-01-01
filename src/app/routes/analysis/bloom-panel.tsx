@@ -244,6 +244,7 @@ export function BloomTitle({
   bloom,
   place,
   file,
+  gone,
   paint,
   headingRef,
   revision,
@@ -252,6 +253,8 @@ export function BloomTitle({
   readonly bloom: Bloom;
   readonly place: Place;
   readonly file: number | null;
+  /** Path of the open file that only the other commit has. */
+  readonly gone: string | null;
   readonly paint: Paint;
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
   /** Says which branch, tag or commit is open, under the name of the `Repository`. */
@@ -260,6 +263,30 @@ export function BloomTitle({
   readonly change?: string | undefined;
 }): ReactNode {
   const entry = file === null ? undefined : bloom.files[file];
+  if (gone !== null) {
+    const name = gone.slice(gone.lastIndexOf('/') + 1);
+    return (
+      <div>
+        <h1 ref={headingRef} tabIndex={-1} translate="no" className="bloom-title">
+          <span
+            aria-hidden="true"
+            className="bloom-petal"
+            data-mark="fallen"
+            style={{ '--petal': 'var(--bloom-fallen)' } as CSSProperties}
+          />
+          <PathText text={name} />
+        </h1>
+        {gone !== name && (
+          <p translate="no" className="bloom-small bloom-path" title={gone}>
+            <span>
+              <PathText text={gone} />
+            </span>
+          </p>
+        )}
+        <p className="bloom-small font-bold">{change}</p>
+      </div>
+    );
+  }
   const title = entry?.label ?? place.name;
   const under =
     entry !== undefined

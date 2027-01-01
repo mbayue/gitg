@@ -4,6 +4,7 @@ import type {
   ProblemDetails,
   RepositoryChanges,
   RepositoryDetail,
+  RepositoryFile,
   RepositoryListResponse,
   RevisionKind,
   RevisionList,
@@ -266,6 +267,21 @@ export async function compareRevisions(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<RepositoryChanges>;
+}
+
+/** `GET /api/v1/repositories/:owner/:repo/files?path=` — one file at a commit nobody analyzed. */
+export async function getRepositoryFile(
+  owner: string,
+  repo: string,
+  query: { readonly ref: string; readonly path: string },
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<RepositoryFile>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/files?${new URLSearchParams(query)}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<RepositoryFile>;
 }
 
 /** `GET /api/v1/repositories` — public repositories with a completed analysis. */

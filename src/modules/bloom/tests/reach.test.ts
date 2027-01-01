@@ -113,6 +113,25 @@ describe('reachFinder', () => {
     expect(store.count).toBe(3);
   });
 
+  it('counts a file once that several changed files reach, and no changed file', () => {
+    const { finder, file, paths } = setup(DIAMOND);
+    const both = finder.reachOfFiles([file('a.ts'), file('b.ts')]);
+    expect(both.seeds).toEqual([file('a.ts'), file('b.ts')]);
+    expect(both.steps.map(paths)).toEqual([['app.ts'], ['main.ts']]);
+    expect(both).toMatchObject({ count: 2, direct: 1 });
+    // `a.ts` imports `core.ts`, but it changed itself, so the change does not have to get there.
+    const chain = finder.reachOfFiles([file('core.ts'), file('a.ts')]);
+    expect(chain.stepOf[file('a.ts')]).toBe(0);
+    expect(chain.steps.map((step) => paths(step).sort())).toEqual([
+      ['app.ts', 'b.ts'],
+      ['main.ts'],
+    ]);
+    expect(finder.reachOfFiles([])).toMatchObject({ count: 0, seeds: [], steps: [] });
+    expect(
+      finder.routesTo(both, file('main.ts')).map((route) => paths(route.files).join()),
+    ).toContain('a.ts,app.ts,main.ts');
+  });
+
   it('knows nothing about a key that is not in the graph', () => {
     expect(setup(DIAMOND).finder.reachOf('file:gone.ts')).toBeNull();
   });

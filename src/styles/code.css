@@ -66,6 +66,29 @@
   color: var(--bloom-ink);
   font-weight: 700;
 }
+/* What is different from another commit: a sign beside the line, and a colour on it. */
+.code-signs {
+  width: 16px;
+  text-align: center;
+  color: var(--bloom-ink);
+  font-weight: 700;
+  white-space: pre;
+}
+.code-holder .code-new {
+  background: color-mix(in srgb, var(--bloom-out) 13%, transparent);
+}
+.code-holder .code-old {
+  background: color-mix(in srgb, var(--bloom-fallen) 20%, transparent);
+}
+.code-old del {
+  display: block;
+  padding: 0 16px 0 6px;
+  text-decoration: none;
+  white-space: pre;
+}
+.code-holder .code-new.code-linked {
+  background: var(--bloom-mark);
+}
 .code-holder .cm-line ::selection,
 .code-holder .cm-line::selection {
   background: color-mix(in srgb, var(--bloom-pop) 34%, transparent);

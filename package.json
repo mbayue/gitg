@@ -44,6 +44,7 @@
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
     "ai": "^6.0.116",
+    "diff": "^10.0.1",
     "drizzle-orm": "^0.45.4",
     "elysia": "^1.4.32",
     "graphology": "^0.26.0",
