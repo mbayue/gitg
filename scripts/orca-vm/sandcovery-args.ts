@@ -57,9 +57,10 @@ export function countTestsRun(output: string): number {
 /** A project excluded by the spec filter exits successfully without running tests. */
 export function projectSummary(output: string, exit: string): string {
   const count = countTestsRun(output);
-  if (exit !== '0') return `${count} tests reported (run failed)`;
+  const tests = `${count} ${count === 1 ? 'test' : 'tests'}`;
+  if (exit !== '0') return `${tests} reported (run failed)`;
   if (count === 0) return 'skipped (0 tests run)';
-  return `${count} ${count === 1 ? 'test' : 'tests'} run`;
+  return `${tests} run`;
 }
 
 /**

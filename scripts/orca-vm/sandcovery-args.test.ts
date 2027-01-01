@@ -61,6 +61,7 @@ describe('projectSummary', () => {
     expect(projectSummary('  2 passed\n  1 skipped\n', '0')).toBe('2 tests run');
     expect(projectSummary('  1 failed\n  2 passed\n', '1')).toBe('3 tests reported (run failed)');
     expect(projectSummary('', 'unknown')).toBe('0 tests reported (run failed)');
+    expect(projectSummary('  1 failed\n', '1')).toBe('1 test reported (run failed)');
   });
 });
 
