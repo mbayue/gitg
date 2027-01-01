@@ -707,6 +707,8 @@ class AnalysisServiceImpl implements AnalysisService {
       url: resolution.repository.url,
       description: resolution.repository.description,
       defaultBranch: resolution.repository.defaultBranch,
+      ...(!resolution.repository.private &&
+        resolution.revision.ref === resolution.repository.defaultBranch && { defaultSha: sha }),
       stars: resolution.repository.stars,
       forks: resolution.repository.forks,
       language: resolution.repository.language,
@@ -1024,6 +1026,7 @@ class AnalysisServiceImpl implements AnalysisService {
         ORDER BY
           a.repository_id,
           (a.ref = COALESCE(r2.metadata->>'defaultBranch', '')) DESC,
+          (a.commit_sha = COALESCE(r2.metadata->>'defaultSha', '')) DESC,
           a.completed_at DESC,
           a.id DESC
       ) a
@@ -1060,7 +1063,8 @@ class AnalysisServiceImpl implements AnalysisService {
   /**
    * The commit the default branch is at now can be stored under a tag, another
    * branch or its SHA. Under the name of the default branch it is found as its
-   * newest `Analysis`, and cleanup keeps it.
+   * newest `Analysis`. The list and cleanup never ask GitHub, so for them the
+   * commit of a public `Repository` is remembered.
    */
   async #nameDefaultBranch(
     target: { readonly owner: string; readonly repo: string; readonly scope: string },
@@ -1079,6 +1083,13 @@ class AnalysisServiceImpl implements AnalysisService {
         AND a.analyzer_version = ${ANALYZER_VERSION}
         AND a.status = 'completed'
         AND a.ref <> ${defaultBranch}
+    `);
+    if (target.scope !== PUBLIC_SCOPE) return;
+    const known = sql`jsonb_build_object('defaultBranch', ${defaultBranch}::text, 'defaultSha', ${sha}::text)`;
+    await this.#database.db.execute(sql`
+      UPDATE repositories
+      SET metadata = metadata || ${known}
+      WHERE owner = ${target.owner} AND name = ${target.repo} AND NOT metadata @> ${known}
     `);
   }
 
@@ -1246,7 +1257,13 @@ class AnalysisServiceImpl implements AnalysisService {
               c.ref = r.metadata->>'defaultBranch' AS is_default,
               row_number() OVER (
                 PARTITION BY c.repository_id, c.ref
-                ORDER BY c.completed_at DESC, c.id DESC
+                ORDER BY
+                  (
+                    c.commit_sha = COALESCE(r.metadata->>'defaultSha', '')
+                    AND c.analyzer_version = ${ANALYZER_VERSION}
+                  ) DESC,
+                  c.completed_at DESC,
+                  c.id DESC
               ) AS position_in_ref
             FROM analyses c
             INNER JOIN repositories r ON r.id = c.repository_id
@@ -1380,7 +1397,8 @@ class AnalysisServiceImpl implements AnalysisService {
           set: {
             fullName: input.metadata.fullName,
             private: input.isPrivate,
-            metadata: input.metadata,
+            // Opening another `Revision` does not tell where the default branch is.
+            metadata: sql`${repositories.metadata} || excluded.metadata`,
             updatedAt: now,
           },
         })

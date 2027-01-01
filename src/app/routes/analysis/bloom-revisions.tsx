@@ -2,11 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
 import {
   type FormEvent,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import type { AnalysisView, RevisionItem, RevisionKind } from '@/api/contracts';
@@ -163,6 +165,7 @@ export function RevisionChoice({
   const [kind, setKind] = useState<RevisionKind>('branch');
   const [text, setText] = useState('');
   const findId = useId();
+  const findRef = useRef<HTMLInputElement>(null);
   const { opening, message, forget, open } = useOpenRevision(view);
   const words = KINDS.find((entry) => entry.kind === kind) ?? KINDS[0];
   const from = isOpenedByCommit(view) ? undefined : view.ref;
@@ -195,6 +198,8 @@ export function RevisionChoice({
     typed !== '' &&
     (rested !== typed || more.isFetching);
   const wider = isMoreWanted && !isLooking ? more : null;
+  const isCutShort = wider?.data?.hasMore === true;
+  const isComplete = !isLooking && !isCutShort && wider?.isError !== true;
 
   function pick(item: Pick<RevisionItem, 'ref' | 'sha'>): void {
     if (item.sha !== null && view.commitSha.startsWith(item.sha)) onClose();
@@ -211,9 +216,28 @@ export function RevisionChoice({
     event.preventDefault();
     const exact = matches.find(({ ref }) => ref === typed);
     if (typed === '' || (isLooking && exact === undefined)) return;
-    const only = exact ?? (matches[1] ? undefined : matches[0]);
+    const only = exact ?? (isComplete && matches.length === 1 ? matches[0] : undefined);
     if (only !== undefined) pick(only);
     else if (unlisted !== null && matches.length === 0) pickUnlisted(unlisted);
+  }
+
+  /** The button goes away while it is tried, and would take the focus of a keyboard along. */
+  function tryAgain(event: MouseEvent, query: { readonly refetch: () => unknown }): void {
+    if (event.detail === 0) findRef.current?.focus();
+    void query.refetch();
+  }
+
+  function listStatus(): string {
+    if (isLooking) return `Looking for more ${words?.many}…`;
+    if (typed === '') {
+      if (matches.length === 0) return `This repository has no ${words?.many}.`;
+      return kind !== 'commit' && list.data?.hasMore
+        ? `These are the first ${matches.length}. Type to find others.`
+        : '';
+    }
+    if (message !== null || wider?.isError) return '';
+    if (isCutShort) return `Too many ${words?.many} start with “${typed}”. Type more of the name.`;
+    return matches.length === 0 ? `No ${words?.one} here matches “${typed}”.` : '';
   }
 
   const now = Date.now();
@@ -256,6 +280,7 @@ export function RevisionChoice({
             Find a {words?.one}
           </label>
           <input
+            ref={findRef}
             id={findId}
             name="revision"
             type="search"
@@ -278,11 +303,13 @@ export function RevisionChoice({
       </p>
       {list.data === undefined && list.isError ? (
         <div>
-          <p role="alert">The {words?.many} could not be loaded.</p>
+          <p role="alert" className="mb-2">
+            The {words?.many} could not be loaded.
+          </p>
           <button
             type="button"
             className="bloom-link bloom-back"
-            onClick={() => void list.refetch()}
+            onClick={(event) => tryAgain(event, list)}
           >
             Try again
           </button>
@@ -305,27 +332,17 @@ export function RevisionChoice({
             moreLabel={`Show all ${matches.length}`}
           />
           <p role="status" className="bloom-small">
-            {isLooking
-              ? `Looking for more ${words?.many}…`
-              : matches.length > 0
-                ? typed === '' && list.data.hasMore && kind !== 'commit'
-                  ? `These are the first ${matches.length}. Type to find others.`
-                  : ''
-                : typed === ''
-                  ? `This repository has no ${words?.many}.`
-                  : message !== null || wider?.isError
-                    ? ''
-                    : wider?.data?.hasMore
-                      ? `Too many ${words?.many} start with “${typed}”. Type more of the name.`
-                      : `No ${words?.one} here matches “${typed}”.`}
+            {listStatus()}
           </p>
           {wider?.isError && (
             <div>
-              <p role="alert">GitHub could not be searched for more {words?.many}.</p>
+              <p role="alert" className="mb-2">
+                GitHub could not be searched for more {words?.many}.
+              </p>
               <button
                 type="button"
                 className="bloom-link bloom-back"
-                onClick={() => void more.refetch()}
+                onClick={(event) => tryAgain(event, more)}
               >
                 Search again
               </button>

@@ -353,6 +353,60 @@ test('a search that fails or finds too much never says that nothing matches', as
   await expect(choice(page)).not.toContainText('No branch here matches');
 });
 
+for (const [outcome, answer, said] of [
+  ['fails', 502, 'GitHub could not be searched for more branches.'],
+  ['finds too much', { items: [], hasMore: true }, 'Too many branches start with “zebra”.'],
+] as const) {
+  test(`Enter opens no other branch when the search ${outcome}`, async ({ page, request }) => {
+    await analyzeMockRepository(request);
+    await stubRevisions(page, (query) =>
+      query.has('startsWith')
+        ? answer
+        : { items: [named('main'), named('fix-zebra')], hasMore: true },
+    );
+    const started: (string | null)[] = [];
+    await page.route('**/analyze', async (route) => {
+      started.push(route.request().postData());
+      await route.fulfill({ status: 503, json: {} });
+    });
+    await page.goto('/mock/gitg');
+    await change(page).click();
+    await expect(row(page, /^main/)).toBeVisible();
+    const find = choice(page).getByRole('searchbox');
+    await find.fill('zebra');
+    // The list shows one that only contains what was typed, and says it is not complete.
+    await expect(row(page, 'Open zebra')).toBeVisible();
+    await expect(row(page, /^fix-zebra/)).toBeVisible();
+    await find.press('Enter');
+    await expect(choice(page)).toContainText(said);
+    await row(page, 'Open zebra').click();
+    // What Enter opened would have come first in this list.
+    await expect.poll(() => started).toEqual(['{"ref":"zebra"}']);
+  });
+}
+
+test('trying again with the keyboard keeps the focus in the choice', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  let isDown = true;
+  await stubRevisions(page, (query) =>
+    isDown ? 502 : { items: query.has('startsWith') ? [] : [named('main')], hasMore: true },
+  );
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  const find = choice(page).getByRole('searchbox');
+  const again = async (name: string): Promise<void> => {
+    await expect(row(page, name)).toBeVisible();
+    isDown = false;
+    await row(page, name).press('Enter');
+    await expect(row(page, name)).toBeHidden();
+    await expect(find).toBeFocused();
+  };
+  await again('Try again');
+  isDown = true;
+  await find.fill('zebra');
+  await again('Search again');
+});
+
 test('an older commit can be pasted although the open branch is gone', async ({
   page,
   request,

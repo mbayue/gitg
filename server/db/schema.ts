@@ -64,6 +64,8 @@ export interface RepositoryMetadataJson {
   readonly url: string;
   readonly description: string | null;
   readonly defaultBranch: string;
+  /** Where the default branch was when gitg last asked; only for a public repository. */
+  readonly defaultSha?: string;
   readonly stars: number;
   readonly forks: number;
   readonly language: string | null;

@@ -149,6 +149,15 @@ interface ListBody {
   meta: { requestId: string; nextCursor: string | null };
 }
 
+/** The commit that the default branch of `mock/gitg` is at. */
+async function mockHead(): Promise<string> {
+  const listed = await app.handle(request('/api/v1/repositories/mock/gitg/revisions?kind=branch'));
+  const { data } = (await listed.json()) as { data: { items: { ref: string; sha: string }[] } };
+  const head = data.items.find(({ ref }) => ref === 'main')?.sha;
+  if (head === undefined) throw new Error('mock/gitg lists no main');
+  return head;
+}
+
 async function listRepositories(query = ''): Promise<Response> {
   return app.handle(request(`/api/v1/repositories${query}`));
 }
@@ -553,12 +562,7 @@ describe('GET /repositories/:owner/:repo', () => {
   }, 30_000);
 
   it('follows a default branch that moved to a commit stored under another name', async () => {
-    const listed = await app.handle(
-      request('/api/v1/repositories/mock/gitg/revisions?kind=branch'),
-    );
-    const { items } = ((await listed.json()) as { data: { items: { ref: string; sha: string }[] } })
-      .data;
-    const head = items.find(({ ref }) => ref === 'main')?.sha ?? '';
+    const head = await mockHead();
     const before = '1'.repeat(40);
     // The commit can have been analyzed after the one `main` was at, or before it.
     for (const [ref, day] of [
@@ -579,13 +583,35 @@ describe('GET /repositories/:owner/:repo', () => {
     }
   }, 30_000);
 
+  it('lists and keeps the commit of the default branch, although another one was analyzed later', async () => {
+    const head = await mockHead();
+    const { analysisIds } = await seedRepository('mock', 'gitg', [
+      { status: 'completed', ref: 'develop', commitSha: head, completedAt: new Date('2025-12-01') },
+      { status: 'completed', commitSha: '1'.repeat(40), completedAt: new Date('2026-01-01') },
+      ...[2, 3, 4, 5, 6].map((day) => ({
+        status: 'completed' as const,
+        ref: `v${day}`,
+        commitSha: String(day).repeat(40),
+        completedAt: new Date(Date.UTC(2026, 1, day)),
+      })),
+    ]);
+    // A visit notices that `main` has moved to the commit of `develop`.
+    await app.handle(request('/api/v1/repositories/mock/gitg'));
+    // Opening something else afterwards must not forget where `main` is.
+    await waitForAnalysisCompletion(app, await analyze('mock/gitg', 'develop'));
+
+    const listed = (await (await listRepositories()).json()) as ListBody;
+    expect(listed.data[0]?.latestAnalysis).toMatchObject({ commitSha: head, ref: 'main' });
+
+    await analysisService.runCleanup();
+    const stored = await database.pool.query<{ id: string }>('SELECT id FROM analyses');
+    const ids = stored.rows.map(({ id }) => id);
+    expect(ids).toContain(analysisIds[0] ?? '');
+    expect(ids).not.toContain(analysisIds[1] ?? '');
+  }, 60_000);
+
   it('leaves the name of a result that an older analyzer made', async () => {
-    const listed = await app.handle(
-      request('/api/v1/repositories/mock/gitg/revisions?kind=branch'),
-    );
-    const { items } = ((await listed.json()) as { data: { items: { ref: string; sha: string }[] } })
-      .data;
-    const head = items.find(({ ref }) => ref === 'main')?.sha ?? '';
+    const head = await mockHead();
     const { analysisIds } = await seedRepository('mock', 'gitg', [
       { status: 'completed', ref: 'v1', commitSha: head, completedAt: new Date('2026-02-01') },
     ]);
@@ -609,6 +635,9 @@ describe('GET /repositories/:owner/:repo', () => {
       return ((await response.json()) as { data: { latestAnalysis: unknown } }).data.latestAnalysis;
     };
     expect(await analyze('mock/gitg', 'main')).toBe(id);
+    // Before anybody reads the `Repository`, which names it too.
+    const stored = await database.pool.query<{ ref: string }>('SELECT ref FROM analyses');
+    expect(stored.rows).toEqual([{ ref: 'main' }]);
     expect(await latest()).toMatchObject({ id, ref: 'main' });
 
     // The other way around the name of the default branch stays.
