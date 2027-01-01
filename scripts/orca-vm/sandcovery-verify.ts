@@ -8,6 +8,8 @@
  *                                                       # one e2e file, every project
  *   bun scripts/orca-vm/sandcovery-verify.ts --spec server/app.test.ts
  *                                                       # one `bun test` file
+ *   bun scripts/orca-vm/sandcovery-verify.ts --spec server/app.test.ts --old HEAD~1
+ *                                                       # that file as it is now, on older code
  *
  * Commit first: the sandbox receives the committed branch as a git bundle, so
  * nothing is pushed. It runs `bun run check` and `bun run test:e2e` (built once
@@ -16,12 +18,13 @@
  * the logs, `test-results.tgz` and whatever the tests wrote for review
  * (`changed-files.tgz`, `m5-final-shots/`) to
  * `$TEMP/gitg-sandcovery-verify/<stamp>/`, destroys the sandbox and exits
- * non-zero when a step failed, or when `--spec` ran no test at all.
+ * non-zero when a step failed, or when `--spec` ran no test at all. With `--old`
+ * it is the other way round: zero only when a test ran on the older code and failed.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Sandcovery } from '@sandcovery/sdk';
-import { countTestsRun, readVerifyArgs } from './sandcovery-args.ts';
+import { countTestsRun, readOldRun, readVerifyArgs } from './sandcovery-args.ts';
 import {
   createSandcoveryClient,
   execInSandbox,
@@ -50,11 +53,23 @@ function git(args: string[]): string {
 const {
   run,
   spec,
+  old,
   slug: slugOverride,
 } = readVerifyArgs(
   process.argv.slice(2),
   (path) => path !== '' && git(['ls-tree', '--name-only', 'HEAD', '--', path]) === path,
 );
+
+// Only the history of this branch is sent, so the older commit has to be part of it.
+const oldCommit =
+  old === undefined ? null : git(['rev-parse', '--verify', '--end-of-options', `${old}^{commit}`]);
+if (oldCommit !== null && git(['merge-base', oldCommit, 'HEAD']) !== oldCommit) {
+  throw new Error(`--old ${old} is not part of the history of this branch.`);
+}
+
+if (oldCommit !== null && oldCommit === git(['rev-parse', 'HEAD'])) {
+  throw new Error('--old needs a commit before the fix, not the one that is checked out.');
+}
 
 const state = readSandcoveryState();
 if (!state.snapshotId) {
@@ -86,8 +101,13 @@ export TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5432/gitg_test"
 export POSTGRES_PORT="5432"${process.env.GRAPH_VISUAL === '1' ? '\nexport GRAPH_VISUAL="1"' : ''}
 cd ${qRoot}`;
 
+const checkoutOld =
+  oldCommit === null || spec === undefined
+    ? ''
+    : `git checkout -f --detach ${oldCommit}\ngit checkout verify-branch -- ${quoteBashSingle(spec)}\n`;
+
 const exits: Record<string, string> = {};
-let testsRun = 0;
+let testOutput = '';
 
 async function streamStep(
   client: Sandcovery,
@@ -111,7 +131,7 @@ async function streamStep(
       else if (event.type === 'exit') exitCode = event.exit_code;
       else if (event.type === 'error') throw new Error(`${event.provider}: ${event.message}`);
     }
-    testsRun += countTestsRun(output);
+    testOutput += output;
     exits[label] = exitCode === null ? 'unknown' : String(exitCode);
   } catch (err) {
     exits[label] = `error: ${(err as Error).message}`;
@@ -145,7 +165,7 @@ ${ENV}
 git fetch /tmp/branch.bundle ${qRefspec}
 git checkout -f verify-branch
 git clean -fd
-git log -1 --oneline
+${checkoutOld}git log -1 --oneline
 bun install --frozen-lockfile
 bun run db:migrate`,
         300,
@@ -241,7 +261,12 @@ tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
   rmSync(bundlePath, { force: true });
 }
 
-if (spec !== undefined && testsRun === 0) exits.tests = 'none ran';
+if (oldCommit !== null) {
+  const result = readOldRun(testOutput, Object.values(exits));
+  logSandcovery(`On the old code ${oldCommit.slice(0, 7)}: ${result} ${JSON.stringify(exits)}`);
+  process.exit(result === 'failed as expected' ? 0 : 1);
+}
+if (spec !== undefined && countTestsRun(testOutput) === 0) exits.tests = 'none ran';
 logSandcovery(`Result: ${JSON.stringify(exits)}`);
 const failed = Object.values(exits).some((code) => code !== '0');
 process.exit(failed || Object.keys(exits).length === 0 ? 1 : 0);
