@@ -56,7 +56,8 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 ## Phase 3 — Full Parity & Intelligence Upgrades
 
 ### M7 — Git History, Revision Compare & Overlays
-- `server/modules/git/` & `server/modules/health/`: branches/tags (`GET .../branches`), commits, 90-day churn & multi-author ownership, contributor analytics & timeline (`GET .../contributors`), revision graph diff (`POST .../compare`), and dependency health (`GET .../metrics`).
+- Branches, tags and commits (`GET .../revisions` in `server/modules/repositories/`, #109).
+- `server/modules/git/` & `server/modules/health/`: 90-day churn & multi-author ownership, contributor analytics & timeline (`GET .../contributors`), revision graph diff (`POST .../compare`), and dependency health (`GET .../metrics`).
 - Frontend: revision switcher, Compare view (added/modified/deleted nodes), churn, complexity, and blast-radius overlays drawn in Bloom, Recharts contributor/timeline views, and Dependency Health panel.
 
 ### M8 — Persistent Semantic Search (`pgvector`)

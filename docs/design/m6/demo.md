@@ -1,5 +1,7 @@
 # M6 Ask: the one-minute demo
 
+> This describes the WebGL graph workspace from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). Until #97 removes it, `?bloom=off` brings it back.
+
 The Burn The Chat buildathon take on the completed public analysis of
 [`colinhacks/zod`](https://github.com/colinhacks/zod) (741 files, 9 packages).
 It leads with typed questions whose answers combine `FocusGraph` with tables

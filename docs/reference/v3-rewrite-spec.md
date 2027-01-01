@@ -1,5 +1,7 @@
 # gitSdm Rewrite MVP: Design Spec
 
+> **Archived.** This design was replaced by the gitg roadmap and ADRs. The files it describes are not the ones in this repository. For gitg, start with [AGENTS.md](../../AGENTS.md), [GLOSSARY.md](../../GLOSSARY.md) and [docs/adr/](../adr/).
+
 **Status:** Approved for planning
 **Date:** 2026-12-06
 **Supersedes:** the v3 architecture for the rewritten app. The v3 codebase remains available as a reference implementation.

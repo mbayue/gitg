@@ -1,5 +1,7 @@
 # Ask gitg: the repository world
 
+> **Superseded and historical.** The World was retired ([ADR 0010](../../adr/0010-world-overview-on-the-sky-canvas.md)), and Bloom now draws the `Repository` ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)).
+
 Design for the M5.5 redesign of Ask gitg (Spec #52). It replaces the Spec's "panel beside the summary" decision. The prototype it came from is `world-prototype.html` in this folder (open it in a browser; it draws the real stored analysis of `colinhacks/zod`, with scripted answers instead of a model).
 
 ## Intent

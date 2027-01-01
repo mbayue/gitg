@@ -1,5 +1,7 @@
 # M6 graph workspace visual audit
 
+> This describes the WebGL graph workspace from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). Until #97 removes it, `?bloom=off` brings it back.
+
 Scope: the completed-analysis workbench (`/analyses/:id`) — `graph-workspace`,
 `graph-toolbar`, `node-inspector`, `ask-rail`, `summary-view`, `src/modules/graph/`,
 and the answer tables they render — at desktop 1440×900 and mobile 390×844, in

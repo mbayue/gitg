@@ -1,5 +1,7 @@
 # gitSdm Rewrite MVP Implementation Plan
 
+> **Archived.** This plan was replaced by the gitg [roadmap](../roadmap.md); do not implement it. The files it describes are not the ones in this repository. For gitg, start with [AGENTS.md](../../AGENTS.md), [GLOSSARY.md](../../GLOSSARY.md) and [docs/adr/](../adr/).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Rebuild gitSdm as a self-hosted Bun app where one user can analyze a GitHub repo, explore its dependency graph, and inspect file contents.
