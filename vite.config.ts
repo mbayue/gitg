@@ -5,31 +5,31 @@ import { defineConfig, type Plugin } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 
-/** Preloads the emitted Latin Inter variable font so LCP text avoids a CSS discovery round trip. */
-function preloadLatinInterFont(): Plugin {
+/** The Latin fonts of every page's first words: preloading them saves finding them through the CSS. */
+const FIRST_FONTS = [
+  /^assets\/caprasimo-latin-400-normal-[^/]+\.woff2$/,
+  /^assets\/figtree-latin-wght-normal-[^/]+\.woff2$/,
+];
+
+function preloadFirstFonts(): Plugin {
   return {
-    name: 'preload-latin-inter-font',
+    name: 'preload-first-fonts',
     transformIndexHtml: {
       order: 'post',
       handler(_html, ctx) {
-        if (ctx.bundle === undefined) return [];
-        const latinFont = Object.keys(ctx.bundle).find((name) =>
-          /^assets\/inter-latin-wght-normal-[^/]+\.woff2$/.test(name),
-        );
-        if (latinFont === undefined) return [];
-        return [
-          {
+        return Object.keys(ctx.bundle ?? {})
+          .filter((name) => FIRST_FONTS.some((font) => font.test(name)))
+          .map((name) => ({
             tag: 'link',
             attrs: {
               rel: 'preload',
               as: 'font',
               type: 'font/woff2',
-              href: `/${latinFont}`,
+              href: `/${name}`,
               crossorigin: '',
             },
-            injectTo: 'head',
-          },
-        ];
+            injectTo: 'head' as const,
+          }));
       },
     },
   };
@@ -45,7 +45,7 @@ const apiTarget = process.env.GITG_API_TARGET ?? `http://localhost:${process.env
 const webPort = Number(process.env.GITG_WEB_PORT ?? 5173);
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), preloadLatinInterFont()],
+  plugins: [react(), tailwindcss(), preloadFirstFonts()],
   resolve: {
     alias: {
       '@': `${root}src`,

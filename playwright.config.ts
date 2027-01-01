@@ -13,15 +13,21 @@ const PORT = Number(process.env.E2E_PORT ?? 4173);
 
 /** Sigma draws through WebGL; SwiftShader renders it without a GPU. */
 const WEBGL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+/**
+ * SwiftShader is far too slow for the flowers of Bloom, which are drawn on a 2D canvas:
+ * the frames pile up until the next test cannot open its page. Without it, the browser
+ * draws them itself and keeps up.
+ */
+const GRAPHICS_ARGS = [...WEBGL_ARGS, '--disable-accelerated-2d-canvas'];
 const DESKTOP = {
   ...devices['Desktop Chrome'],
   viewport: { width: 1440, height: 900 },
-  launchOptions: { args: WEBGL_ARGS },
+  launchOptions: { args: GRAPHICS_ARGS },
 };
 const MOBILE = {
   ...devices['Pixel 7'],
   viewport: { width: 390, height: 844 },
-  launchOptions: { args: WEBGL_ARGS },
+  launchOptions: { args: GRAPHICS_ARGS },
 };
 /**
  * The graph workspace and Bloom journeys again in the dark theme (the app follows the

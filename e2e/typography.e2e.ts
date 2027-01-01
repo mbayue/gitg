@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { analyzeMockRepository } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * Tailwind reads `text-[var(--x)]` as a colour, so a type-scale token used that

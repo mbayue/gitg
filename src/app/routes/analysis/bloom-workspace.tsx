@@ -35,6 +35,7 @@ import { type AnswerGarden, communityLabel } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
 import {
   type Bloom,
+  filesOfTypes,
   findFiles,
   growBloom,
   isPetal,
@@ -45,11 +46,11 @@ import {
   type Spread,
 } from '@/modules/bloom';
 import { BloomCanvas } from '@/modules/bloom/bloom-canvas';
-import { setBloom } from '@/modules/bloom/setting';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import {
   type FocusGraphDirection,
   type ParsedGraph,
+  parseFileClassesParam,
   parseGraphBody,
   resolveFocusGraph,
 } from '@/modules/graph';
@@ -401,8 +402,18 @@ function Garden({
   const compact = useMediaQuery(COMPACT_QUERY);
   const dark = useThemeStore((state) => state.theme) === 'dark';
   const navigate = useNavigate();
-  const { node, line, scope, trace, colorBy } = useSearch({ strict: false });
-  const coloring = colorBy === undefined || colorBy === 'community' ? 'flower' : colorBy;
+  const { node, line, scope, trace, colorBy, classes } = useSearch({ strict: false });
+  const types = useMemo(() => {
+    const picked = parseFileClassesParam(classes) ?? [];
+    return picked.length === 0 ? null : new Set(picked);
+  }, [classes]);
+  // The colours of flowers say nothing about types, so a link that names only types gets theirs.
+  const coloring =
+    colorBy !== undefined && colorBy !== 'community' ? colorBy : types === null ? 'flower' : 'type';
+  const ofTypes = useMemo(
+    () => (types === null ? null : filesOfTypes(bloom, types)),
+    [bloom, types],
+  );
   const paint = useMemo(() => paintOf(bloom, coloring, dark), [bloom, coloring, dark]);
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
@@ -874,6 +885,21 @@ function Garden({
           search: (previous: WorkspaceSearch) => ({
             ...previous,
             colorBy: next === 'flower' ? undefined : next,
+            classes: next === 'flower' ? undefined : previous.classes,
+          }),
+          replace: true,
+          state: true,
+        })
+      }
+      types={types}
+      onPickType={(type) =>
+        void navigate({
+          to: '.',
+          search: (previous: WorkspaceSearch) => ({
+            ...previous,
+            // A link can name types without colours; `All types` must not change those.
+            colorBy: coloring === 'flower' ? undefined : coloring,
+            classes: type ?? undefined,
           }),
           replace: true,
           state: true,
@@ -883,6 +909,8 @@ function Garden({
   );
   // In the list, an open file shows among its imports also while a filter is on.
   const foundNow = mode === 'files' && file !== null ? null : foundFiles;
+  // The buttons that say which types are lit are beside a garden or a flower, not beside a file.
+  const typesNow = mode === 'garden' && file === null && openReach === null ? ofTypes : null;
   const shownPlace = foundNow !== null ? place : (lit?.place ?? looked ?? place);
   const title = (
     <BloomTitle
@@ -934,7 +962,7 @@ function Garden({
         place={shownPlace}
         file={foundNow === null && lit === null ? file : null}
         found={foundNow}
-        picked={foundNow === null ? (lit?.files ?? null) : null}
+        picked={foundNow === null ? (lit?.files ?? typesNow) : null}
         spread={foundNow === null && lit === null ? spread : null}
         dye={paint.dye}
         label={
@@ -1141,27 +1169,12 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 choices={choices}
+                only={ofTypes}
                 reachCount={place.parent === null || reach === null ? null : reach.count}
                 onOpenReach={() => showReach({})}
               />
             )}
           </>
-        )}
-        {!isFile && (mode === 'garden' || mode === 'summary') && (
-          <p className="bloom-small">
-            <span translate="no">Bloom</span> is still being built. You can go back to{' '}
-            <button
-              type="button"
-              className="bloom-inline"
-              onClick={() => {
-                setBloom(false);
-                globalThis.location.reload();
-              }}
-            >
-              today’s site
-            </button>
-            .
-          </p>
         )}
       </main>
       <PictureLegend

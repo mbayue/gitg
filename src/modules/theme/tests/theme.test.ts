@@ -140,16 +140,16 @@ describe('theme store', () => {
 
   it('syncs the theme-color meta tag on explicit and system theme changes', () => {
     useThemeStore.getState().setTheme('dark');
-    expect(themeColorContent).toBe('#040d14');
+    expect(themeColorContent).toBe('#07261d');
 
     useThemeStore.getState().setTheme('light');
-    expect(themeColorContent).toBe('#e9f4ee');
+    expect(themeColorContent).toBe('#ffc9dc');
 
     useThemeStore.setState({ followSystem: true, theme: 'light' });
     const stop = watchSystemTheme();
     mediaMatches = true;
     for (const listener of mediaListeners) listener();
-    expect(themeColorContent).toBe('#040d14');
+    expect(themeColorContent).toBe('#07261d');
     stop();
   });
 });

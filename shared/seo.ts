@@ -3,7 +3,7 @@
 export const DEFAULT_SITE_ORIGIN = 'https://gitg.xyz';
 export const DEFAULT_SEO_TITLE = 'gitg: repository intelligence';
 export const DEFAULT_SEO_DESCRIPTION =
-  'Explore any GitHub repository as an interactive dependency graph with blast-radius traces and fact-grounded answers.';
+  'See any GitHub repository in bloom: each file is a petal, each import a thread. Follow imports and blast radius, and ask questions answered from the code.';
 
 export interface RepositorySeoInput {
   readonly owner: string;
@@ -26,7 +26,7 @@ export function normalizeSiteOrigin(origin?: string): string {
 }
 
 export function defaultRepositorySeoDescription(fullName: string): string {
-  return `Explore ${fullName}'s dependency graph, packages, and blast-radius traces on gitg.`;
+  return `See ${fullName} in bloom on gitg: its files, imports, packages, and blast radius.`;
 }
 
 export function normalizeSeoDescription(

@@ -2,8 +2,10 @@ import { expect, type Page, test } from '@playwright/test';
 import { Client } from 'pg';
 import type { AnalysisView } from '@/api/contracts';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
-import { analyzeMockRepository, startAnalysis, waitForAnalysis } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM, startAnalysis, waitForAnalysis } from './helpers';
 import { completedAnalysis, stubAnalysis } from './view-fixtures';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * The summary screen, end to end against the real API and the stored analysis.

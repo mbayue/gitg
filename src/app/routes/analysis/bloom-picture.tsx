@@ -3,12 +3,15 @@ import {
   type Bloom,
   type Coloring,
   type Dye,
+  type FileType,
+  filesOfTypes,
   MAX_PETALS,
   neighboursOf,
   type Paint,
   type Place,
   type Planting,
 } from '@/modules/bloom';
+import { formatFileClassLabel, GRAPH_FILE_CLASSES } from '@/modules/graph';
 
 const PLANTINGS: Readonly<Record<Planting, string>> = {
   folder: 'A folder',
@@ -78,20 +81,31 @@ function Choice<Value extends string>({
   );
 }
 
+/** The types that files of this `Repository` have, in the order of the legend. */
+function knownTypes(bloom: Bloom): readonly FileType[] {
+  return GRAPH_FILE_CLASSES.filter((type) => filesOfTypes(bloom, [type]).size > 0);
+}
+
 /** How the garden is planted and what the colours of its petals mean (Spec #87, ticket #92). */
 export function PictureChoices({
   bloom,
   isRoot,
   coloring,
+  types,
   onPlant,
   onColor,
+  onPickType,
 }: {
   readonly bloom: Bloom;
   readonly isRoot: boolean;
   readonly coloring: Coloring;
+  /** The only types that stay lit; `null` for all of them. */
+  readonly types: ReadonlySet<FileType> | null;
   readonly onPlant: (planting: Planting) => void;
   readonly onColor: (coloring: Coloring) => void;
+  readonly onPickType: (type: FileType | null) => void;
 }): ReactNode {
+  const known = useMemo(() => knownTypes(bloom), [bloom]);
   const [announcement, setAnnouncement] = useState('');
   const nameOf = (planting: Planting): string =>
     planting === 'folder' && bloom.root.petals <= MAX_PETALS
@@ -129,6 +143,25 @@ export function PictureChoices({
           }}
         />
       </div>
+      {/* Also for a single type: a link can name one that is not here, and `All types` clears it. */}
+      {coloring !== 'flower' && known.length > 0 && (
+        <fieldset className="bloom-choice">
+          <legend>Light up</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {[null, ...known].map((type) => (
+              <button
+                key={type ?? 'all'}
+                type="button"
+                className="sum-choice"
+                aria-pressed={type === null ? types === null : types?.has(type) === true}
+                onClick={() => onPickType(type)}
+              >
+                {type === null ? 'All types' : formatFileClassLabel(type)}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <p role="status" className="sr-only">
         {announcement}
       </p>

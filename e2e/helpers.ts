@@ -8,6 +8,22 @@ import { resolveTestDatabaseUrl } from '../server/test-helpers';
  * writing its own polling loop or its own analysis fixtures.
  */
 
+/**
+ * For `test.use`: the design before Bloom, which stays behind `?bloom=off` until
+ * ticket #97 removes it together with the specs that use this.
+ */
+export const BEFORE_BLOOM = {
+  storageState: {
+    cookies: [],
+    origins: [
+      {
+        origin: `http://127.0.0.1:${process.env.E2E_PORT ?? 4173}`,
+        localStorage: [{ name: 'gitg-bloom', value: 'off' }],
+      },
+    ],
+  },
+};
+
 export interface StartAnalysisOptions {
   readonly owner?: string;
   readonly repo?: string;

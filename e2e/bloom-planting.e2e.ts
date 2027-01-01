@@ -96,7 +96,7 @@ async function open(page: Page, analysis: AnalysisView, query = ''): Promise<voi
   await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
     route.fulfill({ json: monorepo(analysis) }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on${query}`);
+  await page.goto(`/analyses/${analysis.id}?${query}`);
   await expect(picture(page)).toBeVisible();
 }
 
@@ -228,4 +228,104 @@ test('leaves room for the legend on every screen', async ({ page, request }) => 
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   }
+});
+
+const lights = (page: Page): Locator => page.getByRole('group', { name: 'Light up' });
+const lit = (page: Page, sentence: string): Locator =>
+  page.getByRole('status').filter({ hasText: sentence });
+
+test('lights up one file type, and the address keeps it', async ({ page, request }) => {
+  await open(page, await analyzeMockRepository(request), '&plant=package');
+  await expect(lights(page)).toHaveCount(0);
+
+  await colours(page).selectOption('By file type');
+  const all = lights(page).getByRole('button', { name: 'All types' });
+  const tests = lights(page).getByRole('button', { name: 'Test' });
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  // Only the types that this repository has.
+  await expect(lights(page).getByRole('button')).toHaveText(['All types', 'Source', 'Test', 'Doc']);
+
+  await tests.click();
+  await expect(tests).toHaveAttribute('aria-pressed', 'true');
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  await expect(lit(page, '20 files lit up, in 2 flowers.')).toBeVisible();
+  await expect(flowerRow(page, /@mock\/app 10 files/)).toBeVisible();
+  await expect(flowerRow(page, /Outside any package/)).toHaveCount(0);
+  expect(param(page, 'classes')).toBe('test');
+
+  // It stays on inside a flower and after a reload.
+  await flowerRow(page, /@mock\/app/).click();
+  await expect(lit(page, '10 files lit up.')).toBeVisible();
+  const rows = page.getByRole('region', { name: 'Files' }).getByRole('button');
+  await expect(rows.first()).toHaveAccessibleName(/\.test\.ts/);
+  await page.reload();
+  await expect(lit(page, '10 files lit up.')).toBeVisible();
+
+  await lights(page).getByRole('button', { name: 'Doc' }).click();
+  await expect(lit(page, 'No files of this type here.')).toBeVisible();
+
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('No files of this type here.')).toHaveCount(0);
+  expect(param(page, 'classes')).toBeNull();
+
+  // Complexity colours can light up one type too; the colours of flowers let go of it.
+  await tests.click();
+  await expect(lit(page, '10 files lit up.')).toBeVisible();
+  await colours(page).selectOption('By complexity');
+  await expect(legend(page, 'Complexity, out of 100')).toBeVisible();
+  await expect(tests).toHaveAttribute('aria-pressed', 'true');
+  await expect(lit(page, '10 files lit up.')).toBeVisible();
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(colours(page)).toHaveValue('complexity');
+  await tests.click();
+  await expect(tests).toHaveAttribute('aria-pressed', 'true');
+  await colours(page).selectOption('By flower');
+  await expect(lights(page)).toHaveCount(0);
+  expect(param(page, 'classes')).toBeNull();
+});
+
+test('a link from before Bloom still lights up its file types', async ({ page, request }) => {
+  await open(page, await analyzeMockRepository(request), '&classes=test,doc');
+  await expect(colours(page)).toHaveValue('type');
+  await expect(lit(page, '21 files lit up.')).toBeVisible();
+  for (const name of ['Test', 'Doc']) {
+    await expect(lights(page).getByRole('button', { name })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  }
+  await page.goto(`${new URL(page.url()).pathname}?classes=test&colorBy=complexity`);
+  await expect(colours(page)).toHaveValue('complexity');
+  await expect(lit(page, '20 files lit up.')).toBeVisible();
+  await page.goto(`${new URL(page.url()).pathname}?classes=nonsense`);
+  await expect(picture(page)).toBeVisible();
+  await expect(colours(page)).toHaveValue('flower');
+});
+
+test('a link to a type that is not here can be cleared, also with only one type', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  const body = monorepo(analysis);
+  const nodes = body.graph.nodes.map((node) =>
+    node.attributes.kind === 'file'
+      ? { ...node, attributes: { ...node.attributes, fileClass: 'source' } }
+      : node,
+  );
+  await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
+    route.fulfill({ json: { ...body, graph: { ...body.graph, nodes } } }),
+  );
+  await page.goto(`/analyses/${analysis.id}?classes=test`);
+  await expect(lit(page, 'No files of this type here.')).toBeVisible();
+  await expect(lights(page).getByRole('button')).toHaveText(['All types', 'Source']);
+
+  const all = lights(page).getByRole('button', { name: 'All types' });
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(all).toBeFocused();
+  await expect(page.getByText('No files of this type here.')).toHaveCount(0);
+  expect(param(page, 'classes')).toBeNull();
 });

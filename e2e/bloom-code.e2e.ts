@@ -27,7 +27,7 @@ const searchParam = (page: Page, name: string): string | null =>
   new URL(page.url()).searchParams.get(name);
 
 const openFile = (page: Page, analysis: AnalysisView, path: string, query = ''): Promise<unknown> =>
-  page.goto(`/analyses/${analysis.id}?bloom=on&node=file:${path}${query}`);
+  page.goto(`/analyses/${analysis.id}?node=file:${path}${query}`);
 
 /** Answers one file read, for what `mock/gitg` does not have. */
 async function stubFile(page: Page, change: Partial<AnalysisFile['file']>): Promise<void> {
@@ -53,7 +53,7 @@ test('shows the file at the analysed commit, and downloads the viewer only then'
   const analysis = await waitForAnalysis(request, analysisId);
   const requested: string[] = [];
   page.on('request', (sent) => requested.push(new URL(sent.url()).pathname));
-  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await page.goto(`/analyses/${analysis.id}`);
   await expect(title(page)).toHaveText('mock/gitg');
   await page.getByLabel('Find a file or folder').fill('develop.md');
   expect(requested.filter((path) => path.includes('code-view'))).toEqual([]);
@@ -75,7 +75,7 @@ test('a click on a line number puts the line in the address, and the copied link
 }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const analysis = await analyzeMockRepository(request);
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await page.goto('/mock/gitg/graph?node=src/App.tsx');
   await expect(code(page, 'src/App.tsx')).toContainText('export function App()');
   await expect(linkedLine(page)).toHaveCount(0);
@@ -301,7 +301,7 @@ test('offers another try when the code does not load, and keeps the rest of the 
 
 test('sends the token as a header only, and never puts it in an address', async ({ page }) => {
   const token = 'ghp_bloom_code_secret_value';
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await page.getByRole('textbox', { name: 'Repository' }).fill('mock/gitg');
   await page.getByText('Branch or private access').click();
   await page.getByRole('textbox', { name: 'GitHub token' }).fill(token);

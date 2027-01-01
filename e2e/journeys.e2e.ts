@@ -1,7 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
 import { Client } from 'pg';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
-import { analyzeMockRepository } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * The whole journey, browser-driven against the real API and the stored

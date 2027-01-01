@@ -4,12 +4,21 @@ import { useShellMode } from '@/app/shell-mode';
 import { isBloomOn } from '@/modules/bloom/setting';
 
 /**
- * Chooses between today's screens and those of Bloom (ADR 0013). Bloom's are
- * only downloaded when the hidden setting is on.
+ * Chooses between Bloom's screens (ADR 0013) and those from before it, which
+ * stay for `?bloom=off` until they are removed (ticket #97).
  */
 
 const loadScreens = () => import('./routes/bloom/screens');
 type Screens = Awaited<ReturnType<typeof loadScreens>>;
+
+/**
+ * Starts the download that most visitors need at once, without waiting for the
+ * first drawing. A failed one is asked for again, and reported, where a screen
+ * needs it.
+ */
+export function preloadBloom(): void {
+  if (isBloomOn()) loadScreens().catch(() => undefined);
+}
 
 /** The same component for one screen in both designs, with the same props. */
 export function inBloom<Props extends object>(
@@ -42,14 +51,14 @@ function TodayShell({ children }: { readonly children: ReactNode }): ReactNode {
   return children;
 }
 
-/** The colour of the page before anything has grown. It needs no download of its own. */
+/** The page before anything has grown, in its colours. It needs no download of its own. */
 export function BloomWait({ children }: { readonly children: ReactNode }): ReactNode {
   useShellMode('workbench');
   return (
     <main
       id="main"
       tabIndex={-1}
-      className="grid min-h-dvh place-items-center bg-[var(--bloom-bg)] p-6 text-[var(--bloom-ink)]"
+      className="grid min-h-dvh place-items-center bg-[var(--bloom-bg)] p-6 font-[Figtree_Variable,Figtree,system-ui] font-medium text-[var(--bloom-ink)]"
     >
       <p role="status">{children}</p>
     </main>

@@ -45,7 +45,7 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 - **Done when:** Type-safe SPA connects end-to-end to `/api/v1` and passes visual verification on desktop and `390x844` mobile.
 
 ### M6 — Architecture Explorer (WebGL) & CodeMirror 6 Inspector
-- Renderer adapter backed by `graphology` + Sigma.js v3 (WebGL) + `d3-hierarchy` (Organic Cluster and Hierarchy Network layouts).
+- Renderer adapter backed by `graphology` + Sigma.js v3 (WebGL) + `d3-hierarchy` (Organic Cluster and Hierarchy Network layouts). Since replaced by Bloom ([ADR 0013](./adr/0013-canvas-flowers-for-the-graph.md)).
 - Node selection, double-click expand, neighborhood focus, subgraph isolation, type/extension/folder filters, search-and-jump, and strict Reset & Fit View contracts.
 - Virtualized file tree (`@tanstack/react-virtual`) + CodeMirror 6 read-only inspector with line numbers, `Ctrl+F`, folding, and exact `?file=&line=` jump-to-line highlighting.
 - Offline Playwright E2E suite against `mock/gitg`.
@@ -57,7 +57,7 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 
 ### M7 — Git History, Revision Compare & Overlays
 - `server/modules/git/` & `server/modules/health/`: branches/tags (`GET .../branches`), commits, 90-day churn & multi-author ownership, contributor analytics & timeline (`GET .../contributors`), revision graph diff (`POST .../compare`), and dependency health (`GET .../metrics`).
-- Frontend: revision switcher, Compare view (added/modified/deleted nodes), Sigma `@sigma/node-border` / `@sigma/node-piechart` churn, complexity, and blast-radius overlays, Recharts contributor/timeline views, and Dependency Health panel.
+- Frontend: revision switcher, Compare view (added/modified/deleted nodes), churn, complexity, and blast-radius overlays drawn in Bloom, Recharts contributor/timeline views, and Dependency Health panel.
 
 ### M8 — Persistent Semantic Search (`pgvector`)
 - `server/modules/search/`: line-aware code chunker, `ai` SDK `embedMany`, Drizzle + `pgvector` tables (`code_chunks`, `embeddings`) indexed via `pg-boss` (`search.indexing` SSE stage) keyed by `owner/repo@sha` (auto-refreshes when commit SHA changes).

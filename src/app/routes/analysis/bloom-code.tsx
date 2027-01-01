@@ -217,8 +217,8 @@ function Code({
   const router = useRouter();
   const search = useSearch({ strict: false });
   const picture = useMemo(
-    () => pictureSearch({ plant: search.plant, colorBy: search.colorBy }),
-    [search.plant, search.colorBy],
+    () => pictureSearch({ plant: search.plant, colorBy: search.colorBy, classes: search.classes }),
+    [search.plant, search.colorBy, search.classes],
   );
   const targets = useMemo(
     () =>

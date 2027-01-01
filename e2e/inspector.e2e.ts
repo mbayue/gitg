@@ -1,6 +1,8 @@
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { analyzeMockRepository } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * Node Inspector & instant zero-model-call exploration (Spec #67 slice #70)

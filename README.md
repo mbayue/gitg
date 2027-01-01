@@ -11,24 +11,25 @@
   </p>
 </div>
 
-![gitg — Graph any repository](./public/og-image.png)
+![gitg: see your repository in bloom](./public/og-image.png)
 
-`gitg` is a Bun-native repository intelligence platform built to surpass `gitSdm` v3 (historical notes under `docs/reference/` are archived v3 inputs, not the active specification). It ingests GitHub archives safely, extracts multi-language import graphs and file metrics deterministically, persists snapshots in PostgreSQL, and renders live interactive dependency graphs alongside fact-grounded Q&A.
+`gitg` is a Bun-native repository intelligence platform built to surpass `gitSdm` v3 (historical notes under `docs/reference/` are archived v3 inputs, not the active specification). It ingests GitHub archives safely, extracts multi-language import graphs and file metrics deterministically, persists snapshots in PostgreSQL, and draws them as Bloom, a flower with one petal for each file, alongside fact-grounded Q&A.
 
 ## Key Capabilities
 
 - **Safe, deterministic ingestion & AST parsing:** Fetches GitHub tarballs through `@octokit/rest` (plus an offline `mock/gitg` fixture) inside hard untrusted-input bounds — 100 MB max archive, 10,000 max indexed files (`truncated: true` when exceeded), 500 KB max parsed single file, strict zip-slip/path-traversal rejection, 120s compute timeout, and zero execution of repository scripts or hooks. Parses imports, exports, and complexity across JS/TS/JSX/TSX, Python, Go, Rust, and Java with `web-tree-sitter`, alongside `package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`, `requirements.txt`, `pom.xml`, and `Dockerfile` manifests.
-- **Interactive WebGL workbench:** Powered by `graphology` and Sigma.js, defaulting to **Files + Folders** (`Entry + Source`) with toggleable `Packages`, individual file classes, `Reset all`, **Areas / Communities** (Louvain), and Complexity color/size overlays. Includes a collapsible virtualized **File Tree** drawer (`[` shortcut), **Node Inspector**, and **Near / Impact** scopes with **Map / Layers** blast-radius path tracing.
+- **Bloom:** Draws a repository as a flower, or as a garden with one flower for each folder, package or community when it is large, on a 2D canvas ([ADR 0013](./docs/adr/0013-canvas-flowers-for-the-graph.md)). Petals take the colour of their flower, their file type or their complexity, and one type can be lit up alone. The code opens beside the flower, with what imports a file, what it imports, and its **Blast radius** in steps, including the routes between two files. Everything a petal does is also a list, a button or a search away.
 - **Shareable URLs & crawler-ready metadata:** Canonical repository routes (`/:owner/:repo`, `/:owner/:repo/graph`, `/:owner/:repo/commit/:sha`, legacy `/analyses/:id`) keep filters, selection, scope, layout, and trace state in URL search params. Cached public repositories receive server-injected Open Graph / Twitter / canonical tags in HTML responses and appear in dynamic `/sitemap.xml`.
 - **Fact-grounded Ask (`Ask gitg`):** Streams OpenUI compositions (`FocusGraph` stage directions, tables, counts) backed by deterministic stored facts — the model chooses layout and focus targets, never numbers, file names, or paths. Starters, table-row drills, and Inspector actions execute locally with zero model calls.
 - **Private repository isolation:** Private repositories and tokens are scoped by `HMAC(token)`, encrypted in job payloads (`TOKEN_ENCRYPTION_KEY`), expired after 1 hour, kept out of `/api/v1/repositories` listings and `/sitemap.xml`, and never sent to Ask or browser storage.
 
 ## Workspace & Ask
 
-Opening a completed analysis launches the **Graph | Summary** workspace:
+Opening a completed analysis shows four views. What is open, lit up or coloured in the garden, the files and the summary is kept in the address:
 
-- **Graph workspace:** Explore the live repository WebGL canvas with search-and-jump (`/` shortcut), node-kind and file-class filters, Community chips, Complexity encoding, the virtualized File Tree drawer, and the **Node Inspector** (**Near**, **Impact**, **Map / Layers** downstream chains, and **Trace blast radius**). State is synchronized to URL query parameters so every view and trace is directly shareable.
-- **Summary:** View repository metadata, package manifest counts, dependency totals, hotspots, and parser diagnostics without losing graph state when toggling back.
+- **Garden:** Find a file or folder (`/` shortcut), go inside a flower, open a file, see what a change to it reaches, and choose what flowers and colours stand for.
+- **Files:** The file tree with a filter, beside the flowers.
+- **Summary:** Repository facts, packages, key files, communities, the longest import chain and parser diagnostics.
 - **Ask gitg:** Available on public repositories (hidden automatically whenever a GitHub token is active). Free-form questions send only the question, the answer it follows up on (its question and program, never a name gitg read from the repository) and a compact non-identifying repository digest (ecosystems, dependency kinds, diagnostic codes — never file paths, symbol names, raw messages, counts, or tokens) to OpenUI Gateway (`THESYS_API_KEY`). Answers are cached for 24 hours behind per-IP quotas and a process-level daily cap.
 
 For the 60-second `colinhacks/zod` walkthrough and cache-warm script, see [docs/design/m6/demo.md](./docs/design/m6/demo.md).
@@ -122,14 +123,14 @@ gitg/
 │       └── repositories/         # Octokit ingestion, mock/gitg fixture, tarball caps, file tree
 ├── src/
 │   ├── app/                      # TanStack Router routes, shell mode, dynamic document SEO hook
-│   └── modules/                  # Feature modules (graph + Sigma renderer, sky canvas, answer UI, summary, recent, API)
+│   └── modules/                  # Feature modules (Bloom, graph data, answer UI, summary, recent, API; Sigma renderer and sky canvas until #97 removes them)
 ├── public/                       # Favicons, PWA icons, site.webmanifest, og-image.png, robots.txt
 ├── e2e/                          # Offline Playwright E2E suite (server + mock/gitg against gitg_test)
 └── docs/                         # ADRs (0001–0013), research notes, roadmap, agent workflow, design audits
 ```
 
 - **Backend:** Bun `1.4.x` · Elysia · Zod v4 · `@elysiajs/openapi` · `@elysiajs/cors` · `@elysiajs/static` · PostgreSQL + `pgvector` · Drizzle ORM · `pg-boss` · `@octokit/rest` · `web-tree-sitter` · `graphology` · Vercel `ai` SDK · `pino` · Biome
-- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · Motion · `react-resizable-panels` · `@tanstack/react-virtual` · Zustand · Sigma.js v4 · `@openuidev/react-lang`
+- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · Motion · `react-resizable-panels` · `@tanstack/react-virtual` · Zustand · Canvas 2D (Bloom) · Sigma.js v4 (until #97 removes it) · `@openuidev/react-lang`
 
 ## Scripts & Verification
 

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { analyzeMockRepository } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 test('follows a file through its dependents and restores the layered trace', async ({
   page,

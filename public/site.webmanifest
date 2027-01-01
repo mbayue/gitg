@@ -1,7 +1,7 @@
 {
   "name": "gitg",
   "short_name": "gitg",
-  "description": "Graph-first repository intelligence for GitHub.",
+  "description": "See any GitHub repository in bloom.",
   "start_url": "/",
   "scope": "/",
   "icons": [
@@ -22,7 +22,7 @@
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#0b1f2a",
-  "background_color": "#0b1f2a",
+  "theme_color": "#ffc9dc",
+  "background_color": "#ffc9dc",
   "display": "standalone"
 }

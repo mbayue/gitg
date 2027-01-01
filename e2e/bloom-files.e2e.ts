@@ -65,13 +65,13 @@ async function openLarge(page: Page, analysis: AnalysisView, query = ''): Promis
   await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
     route.fulfill({ json: largeGraph(analysis) }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on&view=files${query}`);
+  await page.goto(`/analyses/${analysis.id}?view=files${query}`);
   await expect(tree(page)).toBeVisible();
 }
 
 test('works with the keyboard alone, and says where each row stands', async ({ page, request }) => {
   const analysis = await analyzeMockRepository(request);
-  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await page.goto(`/analyses/${analysis.id}`);
   await view(page, 'Files').focus();
   await page.keyboard.press('Enter');
   await expect(title(page)).toBeFocused();
@@ -133,7 +133,7 @@ test('opens the same petal as the list, and the other way round', async ({
   isMobile,
 }) => {
   const analysis = await analyzeMockRepository(request);
-  await page.goto(`/analyses/${analysis.id}?bloom=on&view=files`);
+  await page.goto(`/analyses/${analysis.id}?view=files`);
   await expect(openRow(page)).toHaveCount(0);
   await expect.poll(async () => (await probe(page)).settled).toBe(true);
   const { petals } = await probe(page);
@@ -168,7 +168,7 @@ test('opens the same petal as the list, and the other way round', async ({
 
 test('filters the list, and keeps the filter while files are opened', async ({ page, request }) => {
   const analysis = await analyzeMockRepository(request);
-  await page.goto(`/analyses/${analysis.id}?bloom=on&view=files`);
+  await page.goto(`/analyses/${analysis.id}?view=files`);
   await findBox(page).fill('src/lib');
   await expect(page.getByText(/^\d+ files? match(es)?$/)).toBeVisible();
   const files = tree(page).locator('[aria-selected]');
@@ -192,7 +192,7 @@ test('filters the list, and keeps the filter while files are opened', async ({ p
 
 test('keeps open folders after a look at another view', async ({ page, request }) => {
   const analysis = await analyzeMockRepository(request);
-  await page.goto(`/analyses/${analysis.id}?bloom=on&view=files`);
+  await page.goto(`/analyses/${analysis.id}?view=files`);
   await row(page, 'src').click();
   await expect(row(page, 'src/lib')).toBeVisible();
   await view(page, 'Summary').click();
@@ -333,10 +333,4 @@ test('a shared link opens the list at its file, and fits the screen', async ({ p
   expect(sizes.night).toBeGreaterThanOrEqual(0);
   expect(sizes.below).toBeGreaterThanOrEqual(0);
   expect(sizes.high).toBeGreaterThan(240);
-});
-
-test('today’s site shows its graph for a link to the list', async ({ page, request }) => {
-  const analysis = await analyzeMockRepository(request);
-  await page.goto(`/analyses/${analysis.id}?view=files`);
-  await expect(page.locator('[data-graph-nodes]')).toBeVisible();
 });

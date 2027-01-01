@@ -1,9 +1,7 @@
 /*
- * Bloom (ADR 0013). Imported by the Bloom chunk only, so its fonts are never
- * downloaded for today's site. Colours are the `--bloom-*` tokens.
+ * Bloom (ADR 0013). Imported by the screens, after the first download. Colours
+ * are the `--bloom-*` tokens; `tokens.css` has the fonts of the first words.
  */
-@import "@fontsource/caprasimo";
-@import "@fontsource-variable/figtree";
 @import "@fontsource-variable/red-hat-mono";
 
 @layer components {
@@ -796,9 +794,13 @@
     min-width: 0;
     gap: 4px;
   }
-  .bloom-choice label {
+  .bloom-choice :is(label, legend) {
     font-size: 15px;
     font-weight: 700;
+  }
+  /* A legend stays outside the grid, so its gap does not reach it. */
+  .bloom-choice legend {
+    margin-bottom: 4px;
   }
   .bloom-choice select {
     width: 100%;

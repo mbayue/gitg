@@ -121,7 +121,7 @@ async function openGarden(
   await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
     route.fulfill({ json: graph }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on${query}`);
+  await page.goto(`/analyses/${analysis.id}?${query}`);
   await expect(picture(page)).toBeVisible();
 }
 
@@ -218,7 +218,7 @@ test('says and draws the route to a file, and says when there is none', async ({
 
 test('opens the route of a link shared before Bloom', async ({ page, request }) => {
   await analyzeMockRepository(request);
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await page.goto(
     '/mock/gitg/graph?node=src/lib/api.ts&scope=impact&trace=src/main.tsx&layout=layers',
   );

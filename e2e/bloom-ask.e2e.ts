@@ -43,7 +43,7 @@ test('the Summary has every stored fact, and leads into the flower', async ({ pa
       },
     }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on&view=summary`);
+  await page.goto(`/analyses/${analysis.id}?view=summary`);
   await expect(title(page)).toHaveText('mock/gitg');
   await expect(view(page, 'Summary')).toHaveAttribute('aria-current', 'page');
   await expect(view(page, 'Garden')).not.toHaveAttribute('aria-current', 'page');
@@ -107,7 +107,7 @@ test('a stage direction lights up its petals when applied, and says so', async (
   request,
 }) => {
   const analysis = await analyzeMockRepository(request);
-  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await page.goto(`/analyses/${analysis.id}`);
   // What is typed in the garden's find box must not decide what is lit in Ask.
   await page.getByLabel('Find a file or folder').fill('App');
   await expect(page.getByRole('region', { name: 'Matching files' })).toBeVisible();
@@ -178,7 +178,7 @@ test('a question stays out of the address, and takes no file with it', async ({
   request,
 }) => {
   const analysis = await analyzeMockRepository(request);
-  await page.goto(`/analyses/${analysis.id}?bloom=on&view=graph&node=file:src/App.tsx`);
+  await page.goto(`/analyses/${analysis.id}?view=graph&node=file:src/App.tsx`);
   await expect(title(page)).toHaveText('App.tsx');
   await view(page, 'Ask').click();
   await expect(rail(page)).toContainText(/About (src\/)?App\.tsx/);
@@ -210,7 +210,7 @@ test('a question stays out of the address, and takes no file with it', async ({
 });
 
 test('has no Ask while a GitHub token is in use', async ({ page }) => {
-  await page.goto('/?bloom=on');
+  await page.goto('/');
   await page.getByRole('textbox', { name: 'Repository' }).fill('mock/gitg');
   await page.getByText('Branch or private access').click();
   await page.getByRole('textbox', { name: 'GitHub token' }).fill('ghp_ask_hidden_token');
@@ -239,7 +239,7 @@ test('every list in an answer is made of rows that lead on', async ({ page, requ
       ].join('\n'),
     }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await page.goto(`/analyses/${analysis.id}`);
   await view(page, 'Ask').click();
   await page.getByLabel('Ask a question about this analysis').fill('What is in here?');
   await rail(page).getByRole('button', { name: 'Ask', exact: true }).click();
@@ -300,7 +300,7 @@ test('a list in an answer follows its filter, and says whose dependency each row
   await page.route(ASK_PATH, (route) =>
     route.fulfill({ contentType: 'text/plain; charset=utf-8', body: program }),
   );
-  await page.goto(`/analyses/${analysis.id}?bloom=on`);
+  await page.goto(`/analyses/${analysis.id}`);
   await view(page, 'Ask').click();
   const ask = async (question: string): Promise<Locator> => {
     await page.getByLabel('Ask a question about this analysis').fill(question);

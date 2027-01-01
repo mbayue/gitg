@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { analyzeMockRepository, startAnalysis } from './helpers';
+import { analyzeMockRepository, BEFORE_BLOOM, startAnalysis } from './helpers';
+
+test.use(BEFORE_BLOOM);
 
 /**
  * The foundation smoke test: the app shell loads from the real server, the
@@ -33,13 +35,13 @@ test.describe('app shell', () => {
     await page.goto('/');
 
     const themeColor = page.locator('head meta[name="theme-color"]');
-    await expect(themeColor).toHaveAttribute('content', '#e9f4ee');
+    await expect(themeColor).toHaveAttribute('content', '#ffc9dc');
 
     await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
-    await expect(themeColor).toHaveAttribute('content', '#040d14');
+    await expect(themeColor).toHaveAttribute('content', '#07261d');
 
     await page.reload();
-    await expect(themeColor).toHaveAttribute('content', '#040d14');
+    await expect(themeColor).toHaveAttribute('content', '#07261d');
   });
 
   test('toggles the theme and remembers the choice across a reload', async ({ page }) => {
@@ -170,7 +172,7 @@ test.describe('app shell', () => {
 
     await expect(page.locator('head meta[name="description"]')).toHaveAttribute(
       'content',
-      /dependency graph/i,
+      /repository in bloom/i,
     );
     await expect(page.locator('head meta[property="og:title"]')).toHaveAttribute('content', /gitg/);
     await expect(page.locator('head meta[property="og:image"]')).toHaveAttribute(

@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { isBloomOn, setBloom, takeBloomSetting } from '../setting';
 
-afterEach(() => setBloom(false));
+afterEach(() => setBloom(true));
 
-describe('the hidden Bloom setting', () => {
-  it('is off until the address turns it on, and the address can turn it off again', () => {
-    expect(isBloomOn()).toBe(false);
-    expect(takeBloomSetting('https://gitg.xyz/honojs/hono?bloom=on')).toBe('/honojs/hono');
+describe('the way back to the design before Bloom', () => {
+  it('is Bloom until the address turns it off, and the address can turn it on again', () => {
     expect(isBloomOn()).toBe(true);
-    expect(takeBloomSetting('https://gitg.xyz/?bloom=off')).toBe('/');
+    expect(takeBloomSetting('https://gitg.xyz/honojs/hono?bloom=off')).toBe('/honojs/hono');
     expect(isBloomOn()).toBe(false);
+    expect(takeBloomSetting('https://gitg.xyz/?bloom=on')).toBe('/');
+    expect(isBloomOn()).toBe(true);
   });
 
   it('keeps the rest of the address', () => {
@@ -19,19 +19,19 @@ describe('the hidden Bloom setting', () => {
   });
 
   it('leaves an address that does not mention it alone', () => {
-    setBloom(true);
+    setBloom(false);
     expect(takeBloomSetting('https://gitg.xyz/a/b')).toBeNull();
-    expect(isBloomOn()).toBe(true);
+    expect(isBloomOn()).toBe(false);
   });
 
   it('ignores a value it does not know', () => {
     expect(takeBloomSetting('https://gitg.xyz/?bloom=maybe')).toBe('/');
-    expect(isBloomOn()).toBe(false);
+    expect(isBloomOn()).toBe(true);
   });
 
   it('collapses protocol-relative paths and ignores malformed URLs', () => {
-    expect(takeBloomSetting('https://gitg.xyz//evil.com?bloom=on')).toBe('/evil.com');
-    expect(isBloomOn()).toBe(true);
+    expect(takeBloomSetting('https://gitg.xyz//evil.com?bloom=off')).toBe('/evil.com');
+    expect(isBloomOn()).toBe(false);
     expect(takeBloomSetting('not a url')).toBeNull();
   });
 
@@ -47,9 +47,9 @@ describe('the hidden Bloom setting', () => {
       },
     });
     try {
-      setBloom(true);
-      expect(store.get('gitg-bloom')).toBe('on');
       setBloom(false);
+      expect(store.get('gitg-bloom')).toBe('off');
+      setBloom(true);
       expect(store.has('gitg-bloom')).toBe(false);
     } finally {
       if (original) Object.defineProperty(globalThis, 'localStorage', original);
@@ -71,8 +71,8 @@ describe('the hidden Bloom setting', () => {
       },
     });
     try {
-      setBloom(true);
-      expect(isBloomOn()).toBe(true);
+      setBloom(false);
+      expect(isBloomOn()).toBe(false);
     } finally {
       if (original) Object.defineProperty(globalThis, 'localStorage', original);
       else delete (globalThis as { localStorage?: Storage }).localStorage;

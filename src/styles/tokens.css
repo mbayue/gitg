@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter";
+@import "@fontsource/caprasimo";
+@import "@fontsource-variable/figtree";
 
 /* shadcn/ui resolves its dark variant from the theme attribute, not a class. */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
@@ -251,7 +253,7 @@
   }
 
   body {
-    background: var(--bg);
+    background: var(--bloom-bg);
     color: var(--fg);
     font-family: var(--font-sans);
     font-size: var(--text-body);

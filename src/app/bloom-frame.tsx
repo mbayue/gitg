@@ -21,23 +21,6 @@ export function useMediaQuery(queryString: string): boolean {
   return matches;
 }
 
-/** The browser's own bars take the page colour, and get today's back afterwards. */
-function useThemeColor(): void {
-  const theme = useThemeStore((state) => state.theme);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the token changes with the theme.
-  useEffect(() => {
-    const meta = document.querySelector('meta[name="theme-color"]');
-    const read = (token: string): string =>
-      getComputedStyle(document.documentElement).getPropertyValue(token).trim();
-    const color = read('--bloom-bg');
-    if (color !== '') meta?.setAttribute('content', color);
-    return () => {
-      const siteColor = read('--bg');
-      if (siteColor !== '') meta?.setAttribute('content', siteColor);
-    };
-  }, [theme]);
-}
-
 /** Every Bloom screen: the name of the site, day or night, and what the screen adds. */
 export function BloomFrame({
   head,
@@ -48,7 +31,6 @@ export function BloomFrame({
   readonly children: ReactNode;
 }): ReactNode {
   useShellMode('workbench');
-  useThemeColor();
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
   return (
