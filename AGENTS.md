@@ -29,7 +29,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 
 1. **Pure engines (`server/engines/parser`, `server/engines/graph`):** Pure `bun:test` unit tests, zero I/O.
 2. **Ingestion (`server/modules/repositories`):** `bun:test` with injected `fetch` into `@octokit/rest` and synthetic in-memory tarballs (zero network).
-3. **API + DB integration:** `app.handle(new Request(...))` against local Docker `gitg_test` Postgres (`pgvector` + `pg-boss`).
+3. **API + DB integration:** `app.handle(new Request(...))` against a `gitg_test` Postgres (`pgvector` + `pg-boss`).
 4. **Graph & E2E:** Playwright offline against `mock/gitg` (Reset, Fit View, filters, layout switches, CodeMirror jump-to-line).
 
 ## Agent skills

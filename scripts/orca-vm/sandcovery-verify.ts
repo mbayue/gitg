@@ -6,18 +6,22 @@
  *   bun scripts/orca-vm/sandcovery-verify.ts --check    # bun run check only
  *   bun scripts/orca-vm/sandcovery-verify.ts --spec e2e/bloom.e2e.ts
  *                                                       # one e2e file, every project
+ *   bun scripts/orca-vm/sandcovery-verify.ts --spec server/app.test.ts
+ *                                                       # one `bun test` file
  *
  * Commit first: the sandbox receives the committed branch as a git bundle, so
  * nothing is pushed. It runs `bun run check` and `bun run test:e2e` (built once
  * then run per Playwright project over `execStream` so long runs stay live) on
  * the prepared EC2 snapshot (Docker pgvector, Bun, Chromium), downloads
- * `check.log`, `e2e.log` and, when Playwright failed, `test-results.tgz` to
+ * the logs, `test-results.tgz` and whatever the tests wrote for review
+ * (`changed-files.tgz`, `m5-final-shots/`) to
  * `$TEMP/gitg-sandcovery-verify/<stamp>/`, destroys the sandbox and exits
- * non-zero when a step failed.
+ * non-zero when a step failed, or when `--spec` ran no test at all.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Sandcovery } from '@sandcovery/sdk';
+import { countTestsRun, readVerifyArgs } from './sandcovery-args.ts';
 import {
   createSandcoveryClient,
   execInSandbox,
@@ -26,14 +30,6 @@ import {
   quoteBashSingle,
   readSandcoveryState,
 } from './sandcovery-common.ts';
-
-const CHECK_ONLY = process.argv.includes('--check');
-const slugFlagIndex = process.argv.indexOf('--slug');
-const SLUG_OVERRIDE = slugFlagIndex !== -1 ? process.argv[slugFlagIndex + 1]?.trim() : undefined;
-
-const specFlagIndex = process.argv.indexOf('--spec');
-const SPEC =
-  specFlagIndex !== -1 ? (process.argv[specFlagIndex + 1] ?? '').replaceAll('\\', '/') : undefined;
 
 const CHECK_TIMEOUT_SECONDS = 600;
 const BUILD_TIMEOUT_SECONDS = 300;
@@ -51,13 +47,14 @@ function git(args: string[]): string {
   return new TextDecoder().decode(res.stdout).trim();
 }
 
-if (SPEC !== undefined) {
-  if (CHECK_ONLY) throw new Error('Use either --check or --spec, not both.');
-  // A project that does not include the file passes with no tests, so a wrong path must stop here.
-  if (!/^e2e\/.+\.e2e\.ts$/.test(SPEC) || !git(['ls-tree', '--name-only', 'HEAD', '--', SPEC])) {
-    throw new Error('--spec needs a committed file such as e2e/bloom.e2e.ts.');
-  }
-}
+const {
+  run,
+  spec,
+  slug: slugOverride,
+} = readVerifyArgs(
+  process.argv.slice(2),
+  (path) => path !== '' && git(['ls-tree', '--name-only', 'HEAD', '--', path]) === path,
+);
 
 const state = readSandcoveryState();
 if (!state.snapshotId) {
@@ -66,7 +63,7 @@ if (!state.snapshotId) {
   );
 }
 
-const slug = SLUG_OVERRIDE || state.slug;
+const slug = slugOverride ?? state.slug;
 const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
 if (git(['status', '--porcelain']).length > 0) {
   logSandcovery(
@@ -86,10 +83,11 @@ const qRefspec = quoteBashSingle(`${branch}:verify-branch`);
 const ENV = `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 export DATABASE_URL="postgres://gitg:gitg@localhost:5432/gitg"
 export TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5432/gitg_test"
-export POSTGRES_PORT="5432"
+export POSTGRES_PORT="5432"${process.env.GRAPH_VISUAL === '1' ? '\nexport GRAPH_VISUAL="1"' : ''}
 cd ${qRoot}`;
 
 const exits: Record<string, string> = {};
+let testsRun = 0;
 
 async function streamStep(
   client: Sandcovery,
@@ -100,15 +98,20 @@ async function streamStep(
 ): Promise<void> {
   try {
     let exitCode: number | null = null;
+    let output = '';
     for await (const event of client.sandboxes.execStream(sandboxId, {
       command,
       timeout_seconds: timeoutSeconds,
     })) {
-      if (event.type === 'stdout') process.stdout.write(event.data);
-      else if (event.type === 'stderr') process.stderr.write(event.data);
+      if (event.type === 'stdout') {
+        process.stdout.write(event.data);
+        output += event.data;
+      }
+      if (event.type === 'stderr') process.stderr.write(event.data);
       else if (event.type === 'exit') exitCode = event.exit_code;
       else if (event.type === 'error') throw new Error(`${event.provider}: ${event.message}`);
     }
+    testsRun += countTestsRun(output);
     exits[label] = exitCode === null ? 'unknown' : String(exitCode);
   } catch (err) {
     exits[label] = `error: ${(err as Error).message}`;
@@ -148,7 +151,7 @@ bun run db:migrate`,
         300,
       );
 
-      if (SPEC === undefined) {
+      if (run === 'all' || run === 'check') {
         logSandcovery('bun run check...');
         await streamStep(
           client,
@@ -159,7 +162,18 @@ bun run db:migrate`,
         );
       }
 
-      if (!CHECK_ONLY) {
+      if (run === 'bun-file' && spec !== undefined) {
+        logSandcovery(`bun test ${spec}...`);
+        await streamStep(
+          client,
+          sandbox.id,
+          'test',
+          `${ENV}\nset -o pipefail\nbun test ${quoteBashSingle(`./${spec}`)} 2>&1 | tee /tmp/check.log`,
+          CHECK_TIMEOUT_SECONDS,
+        );
+      }
+
+      if (run === 'all' || run === 'e2e-file') {
         logSandcovery('bun run build...');
         await execInSandbox(
           client,
@@ -167,7 +181,8 @@ bun run db:migrate`,
           `${ENV}\nbun run build > /tmp/e2e.log 2>&1`,
           BUILD_TIMEOUT_SECONDS,
         );
-        const specArgs = SPEC === undefined ? '' : ` ${quoteBashSingle(SPEC)} --pass-with-no-tests`;
+        // The dark projects leave most files out; the count of tests run says whether any project ran it.
+        const specArgs = spec === undefined ? '' : ` ${quoteBashSingle(spec)} --pass-with-no-tests`;
         for (const project of PLAYWRIGHT_PROJECTS) {
           logSandcovery(`bunx playwright test --project=${project}...`);
           await streamStep(
@@ -186,8 +201,9 @@ bun run db:migrate`,
           sandbox.id,
           `set -uo pipefail
 mkdir -p /tmp/out
-cp /tmp/check.log /tmp/e2e.log /tmp/out/ 2>/dev/null || true
+cp -r /tmp/check.log /tmp/e2e.log /tmp/m5-final-shots /tmp/out/ 2>/dev/null || true
 cd ${qRoot} && if [ -d test-results ]; then tar -czf /tmp/out/test-results.tgz test-results; fi
+if [ -n "$(git ls-files -mo --exclude-standard)" ]; then git ls-files -mo --exclude-standard -z | tar --null -czf /tmp/out/changed-files.tgz -T -; fi
 tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
           120,
         );
@@ -225,6 +241,7 @@ tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
   rmSync(bundlePath, { force: true });
 }
 
+if (spec !== undefined && testsRun === 0) exits.tests = 'none ran';
 logSandcovery(`Result: ${JSON.stringify(exits)}`);
 const failed = Object.values(exits).some((code) => code !== '0');
 process.exit(failed || Object.keys(exits).length === 0 ? 1 : 0);
