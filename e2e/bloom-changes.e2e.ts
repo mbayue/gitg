@@ -14,7 +14,9 @@ const compare = (page: Page): Locator =>
   page.getByRole('button', { name: /(Compare with another|Compared with)/ });
 const choice = (page: Page): Locator =>
   page.getByRole('region', { name: 'Branches, tags and commits to compare with' });
-const section = (page: Page, name: string): Locator => page.getByRole('region', { name });
+/** Exact, because "Removed 1" has "moved 1" in it. */
+const section = (page: Page, name: string): Locator =>
+  page.getByRole('region', { name, exact: true });
 
 /** Answers the comparison with a change of the real one. */
 async function stubChanges(page: Page, change: Partial<RepositoryChanges>): Promise<void> {
