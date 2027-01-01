@@ -88,22 +88,26 @@ export function compareFiles(
   const now = eligibleFiles(after.files);
   const current = visibleFiles(now);
   const previous = visibleFiles(old);
-  const added = before.isComplete ? current.filter(([path]) => !old.has(path)) : [];
-  const removed = after.isComplete ? previous.filter(([path]) => !now.has(path)) : [];
+  // Pair moves across the visibility cutoff before choosing what to display.
+  const added = before.isComplete ? [...now].filter(([path]) => !old.has(path)) : [];
+  const removed = after.isComplete ? [...old].filter(([path]) => !now.has(path)) : [];
   const moves = findMoves(added, removed);
   const sources = new Set(moves.values());
 
   const changed: ChangedFile[] = [];
-  for (const [path] of added) {
-    const from = moves.get(path) ?? null;
-    changed.push({ path, change: from === null ? 'new' : 'moved', from });
-  }
   for (const [path, blob] of current) {
     const was = old.get(path);
-    if (was !== undefined && was !== blob) changed.push({ path, change: 'edited', from: null });
+    if (was === undefined && before.isComplete) {
+      const from = moves.get(path) ?? null;
+      changed.push({ path, change: from === null ? 'new' : 'moved', from });
+    } else if (was !== undefined && was !== blob) {
+      changed.push({ path, change: 'edited', from: null });
+    }
   }
-  for (const [path] of removed) {
-    if (!sources.has(path)) changed.push({ path, change: 'removed', from: null });
+  for (const [path] of previous) {
+    if (after.isComplete && !now.has(path) && !sources.has(path)) {
+      changed.push({ path, change: 'removed', from: null });
+    }
   }
   return {
     isComplete:

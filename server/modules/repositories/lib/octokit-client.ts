@@ -171,6 +171,8 @@ const RELATIONS: ReadonlyMap<unknown, CommitRelation> = new Map(
   (['identical', 'ahead', 'behind', 'diverged'] as const).map((relation) => [relation, relation]),
 );
 
+// Bound the work of ranking and matching even if the upstream tree exceeds GitHub's limit.
+const MAX_TREE_ENTRIES = 100_000;
 /** Git's modes for a file, with and without the right to run it. */
 const FILE_MODES: ReadonlySet<unknown> = new Set(['100644', '100755']);
 
@@ -454,8 +456,11 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
       const { tree, truncated } = toRecord(body);
       const entries: readonly unknown[] = Array.isArray(tree) ? tree : [];
       return {
-        files: entries.map(toCommitFile).filter((file) => file !== null),
-        isComplete: truncated !== true,
+        files: entries
+          .slice(0, MAX_TREE_ENTRIES)
+          .map(toCommitFile)
+          .filter((file) => file !== null),
+        isComplete: truncated !== true && entries.length <= MAX_TREE_ENTRIES,
       };
     } catch (error) {
       if (error instanceof ApiProblemError) throw error;

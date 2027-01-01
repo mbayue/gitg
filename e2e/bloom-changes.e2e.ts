@@ -87,6 +87,7 @@ test('choosing a typed branch again resolves its current commit', async ({ page,
     await expect(page).toHaveURL(new RegExp(`compare=${sha}`));
     await page.getByRole('link', { name: /^Stop/ }).click();
     await expect(compare(page)).toContainText('Compare with another');
+    await expect(compare(page)).toHaveAttribute('aria-expanded', 'false');
   }
 });
 

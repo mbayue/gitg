@@ -58,6 +58,11 @@ describe('compareFiles', () => {
       files: [],
       isComplete: false,
     });
+    const moved = { files: [...shared, high, { path: 'a.ts', blob: low.blob }], isComplete: true };
+    expect(compareFiles(before, moved).files).toEqual([
+      { path: 'a.ts', change: 'moved', from: low.path },
+    ]);
+    expect(compareFiles(moved, before).files).toEqual([]);
     const after = { files: [...shared, low], isComplete: true };
     expect(compareFiles(before, after)).toEqual({
       files: [{ path: high.path, change: 'removed', from: null }],

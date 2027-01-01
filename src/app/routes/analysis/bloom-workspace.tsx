@@ -807,6 +807,8 @@ function Garden({
   useEffect(() => {
     if (shownCompare.current === compare) return;
     shownCompare.current = compare;
+    // Stopping a comparison returns to the original address. Keep the old picker closed.
+    setChoosingAt(null);
     if (document.activeElement === document.body)
       compareRef.current?.focus({ preventScroll: true });
   }, [compare]);

@@ -677,6 +677,13 @@ describe('createOctokitGitHubClient listFiles', () => {
     expect(await client.listFiles('octo', 'hello', SHA)).toMatchObject({ isComplete: false });
   });
 
+  it('marks a tree beyond the entry limit incomplete before mapping extra files', async () => {
+    const tree = Array(100_000).fill({ type: 'tree' });
+    tree.push(entry('extra.ts', '100644'));
+    const client = createClient(() => jsonResponse({ tree, truncated: false }));
+    expect(await client.listFiles('octo', 'hello', SHA)).toEqual({ files: [], isComplete: false });
+  });
+
   it('stops reading a list that is too long', async () => {
     let sent = 0;
     let isCancelled = false;
