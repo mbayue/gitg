@@ -105,6 +105,11 @@ the happy-path tests never reach. Review every new background path for these:
   (`activeView`) while keeping TanStack Query data cached across views, effects
   that write URL search params or bind view-specific keyboard shortcuts must
   guard on `activeView`, not only on cached data.
+- A control that picks a result for the user (Enter in a search field, a
+  completed name) acts only when that result is certain. The choice is one pure
+  function, with unit tests for a list that is loading, failed, cut off and
+  complete; also check that the remote search matches capitals the way the local
+  filter does.
 - Derive renderer and camera-framing node visibility from the active filter
   (`isNodeVisible` / `isNodeShown`), never from hardcoded kind checks
   (`kind === 'file' || kind === 'package'`), so filter-default changes and URL
