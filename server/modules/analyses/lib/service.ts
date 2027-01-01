@@ -1076,6 +1076,7 @@ class AnalysisServiceImpl implements AnalysisService {
         AND r.name = ${target.repo}
         AND a.scope = ${target.scope}
         AND a.commit_sha = ${sha}
+        AND a.analyzer_version = ${ANALYZER_VERSION}
         AND a.status = 'completed'
         AND a.ref <> ${defaultBranch}
     `);

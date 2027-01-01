@@ -579,6 +579,28 @@ describe('GET /repositories/:owner/:repo', () => {
     }
   }, 30_000);
 
+  it('leaves the name of a result that an older analyzer made', async () => {
+    const listed = await app.handle(
+      request('/api/v1/repositories/mock/gitg/revisions?kind=branch'),
+    );
+    const { items } = ((await listed.json()) as { data: { items: { ref: string; sha: string }[] } })
+      .data;
+    const head = items.find(({ ref }) => ref === 'main')?.sha ?? '';
+    const { analysisIds } = await seedRepository('mock', 'gitg', [
+      { status: 'completed', ref: 'v1', commitSha: head, completedAt: new Date('2026-02-01') },
+    ]);
+    await database.pool.query('UPDATE analyses SET analyzer_version = $1', [ANALYZER_VERSION - 1]);
+
+    // Nobody can open it, so as `main` it would only take the place of one that opens.
+    const response = await app.handle(request('/api/v1/repositories/mock/gitg?saved=latest'));
+    const body = (await response.json()) as { data: { latestAnalysis: unknown } };
+    expect(body.data.latestAnalysis).toBeNull();
+    const stored = await database.pool.query<{ id: string; ref: string }>(
+      'SELECT id, ref FROM analyses',
+    );
+    expect(stored.rows).toEqual([{ id: analysisIds[0] ?? '', ref: 'v1' }]);
+  }, 30_000);
+
   it('counts a commit opened by its tag as the default branch', async () => {
     const id = await analyze('mock/gitg', 'v1.0.0');
     await waitForAnalysisCompletion(app, id);
