@@ -42,8 +42,11 @@ export function useOpenRevision(view: AnalysisView): {
       if (sha !== null) {
         const saved = await getSavedRepository(owner, repo, sha, { token: currentToken() });
         if (isGone.current) return;
-        if (saved.data.latestAnalysis !== null) {
-          await navigate(workspaceLocation('', { owner, repo, sha }, 'graph', picture));
+        const stored = saved.data.latestAnalysis;
+        if (stored !== null) {
+          // `sha` can be the short one that somebody typed.
+          const address = { owner, repo, sha: stored.commitSha };
+          await navigate(workspaceLocation('', address, 'graph', picture));
           return;
         }
       }

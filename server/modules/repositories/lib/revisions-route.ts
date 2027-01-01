@@ -30,6 +30,8 @@ export const repositoryRevisionsResponseSchema = z.object({
   meta: z.object({ requestId: z.string().min(1) }),
 });
 
+export type RepositoryRevisionsBody = z.infer<typeof repositoryRevisionsResponseSchema>;
+
 const revisionsJsonSchema: Record<string, unknown> = z.toJSONSchema(
   repositoryRevisionsResponseSchema,
 );

@@ -719,12 +719,15 @@ describe('GET /api/v1/repositories/:owner/:repo/revisions', () => {
     data: { kind: string; defaultBranch: string; items: { ref: string; sha: string | null }[] };
   }
 
+  const MAIN_SHA = 'd'.repeat(40);
+
   /** GitHub with one `Repository`: metadata, and whatever it lists. */
   function createListing(options: { readonly private?: boolean; readonly lists: unknown }) {
     const urls: string[] = [];
     const githubFetch = (async (input: unknown, init?: RequestInit) => {
       const url = String(input);
       urls.push(url);
+      if (/\/commits\/main$/.test(url)) return jsonResponse({ sha: MAIN_SHA });
       if (!/\/repos\/octo\/hello$/.test(url)) return jsonResponse(options.lists);
       return new Headers(init?.headers).get('authorization')?.endsWith('wrong') === true
         ? jsonResponse({ message: 'Not Found' }, 404)
@@ -758,7 +761,15 @@ describe('GET /api/v1/repositories/:owner/:repo/revisions', () => {
       );
       const { items } = ((await response.json()) as RevisionsBody).data;
       expect(items.map(({ ref }) => ref)).toEqual(['main', 'a', 'z']);
+      expect(items[0]?.sha).toBe(lists.length === 3 ? SHA : MAIN_SHA);
     }
+
+    const full = names(...Array.from({ length: 100 }, (_, index) => `b${index}`));
+    const { app } = createTestApp({ githubFetch: createListing({ lists: full }).githubFetch });
+    const response = await app.handle(
+      request('/api/v1/repositories/octo/hello/revisions?kind=branch'),
+    );
+    expect(((await response.json()) as RevisionsBody).data.items).toHaveLength(100);
   });
 
   it('hides a private repository without the right token, and never caches its names', async () => {

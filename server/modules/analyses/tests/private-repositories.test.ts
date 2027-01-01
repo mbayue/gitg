@@ -76,15 +76,21 @@ function createVisibilityRepositoryService(
   base: RepositoryService,
   visibility: Visibility,
 ): RepositoryService {
+  function requireAccess(given: string | undefined): void {
+    const token = given?.trim();
+    if (visibility.private && (token === undefined || !visibility.acceptedTokens.has(token))) {
+      throw repositoryNotFoundProblem();
+    }
+  }
   return {
     getSnapshot: (query) => base.getSnapshot(query),
-    listRevisions: (query) => base.listRevisions(query),
+    async listRevisions(query) {
+      requireAccess(query.token);
+      return { ...(await base.listRevisions(query)), private: visibility.private };
+    },
     getFile: (query) => base.getFile(query),
     async resolveRepository(query) {
-      const token = query.token?.trim();
-      if (visibility.private && (token === undefined || !visibility.acceptedTokens.has(token))) {
-        throw repositoryNotFoundProblem();
-      }
+      requireAccess(query.token);
       const resolution = await base.resolveRepository(query);
       return {
         ...resolution,

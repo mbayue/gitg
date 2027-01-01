@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link, useSearch } from '@tanstack/react-router';
 import {
   type FormEvent,
   type ReactNode,
@@ -9,8 +10,9 @@ import {
   useState,
 } from 'react';
 import type { AnalysisView, RevisionItem, RevisionKind } from '@/api/contracts';
+import { pictureSearch, type RepositoryAddress, workspaceLocation } from '@/app/workspace-search';
 import { shortSha } from '@/modules/analysis';
-import { listRevisions } from '@/modules/api';
+import { getSavedRepository, listRevisions } from '@/modules/api';
 import { currentToken, useCredentialStore } from '@/modules/credential';
 import { formatRelativeTime } from '@/modules/recent';
 import { isOpenedByCommit, joinRevisions, matchRevisions, typedRevision } from '@/modules/revision';
@@ -31,6 +33,44 @@ const KINDS: readonly {
 const FIRST_REVISIONS = 8;
 /** GitHub is asked for more names once the typing rests. */
 const TYPING_RESTS_MS = 300;
+
+/** The way back to the default branch, from the address of another commit. */
+export function BackToDefault({
+  view,
+  address,
+  mode,
+}: {
+  readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  readonly mode: 'summary' | 'graph';
+}): ReactNode {
+  const epoch = useCredentialStore((state) => state.epoch);
+  const picture = pictureSearch(useSearch({ strict: false }));
+  const { owner, repo } = view.repository;
+  const latest = useQuery({
+    queryKey: ['repository', `${owner}/${repo}`, epoch, 'latest'],
+    queryFn: ({ signal }) =>
+      getSavedRepository(owner, repo, undefined, { token: currentToken(), signal }),
+    enabled: address?.sha !== undefined,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  if (address?.sha === undefined || latest.data === undefined) return null;
+  const { repository, latestAnalysis } = latest.data.data;
+  // Without a stored result of the default branch, its address shows another one.
+  if (
+    latestAnalysis?.ref !== repository.defaultBranch ||
+    latestAnalysis.commitSha === view.commitSha
+  )
+    return null;
+  return (
+    <Link {...workspaceLocation('', { owner, repo }, mode, picture)} className="revision-back">
+      <span>
+        Back to <span translate="no">{repository.defaultBranch}</span>
+      </span>
+    </Link>
+  );
+}
 
 /** The line under the name of a `Repository`, which opens the choice of another `Revision`. */
 export function RevisionLine({
@@ -140,8 +180,13 @@ export function RevisionChoice({
   const isLooking = list.data?.hasMore === true && (rested !== typed || more.isFetching);
 
   function pick(item: Pick<RevisionItem, 'ref' | 'sha'>): void {
-    if (item.sha === view.commitSha) onClose();
+    if (item.sha !== null && view.commitSha.startsWith(item.sha)) onClose();
     else void open(item);
+  }
+
+  /** A commit can be stored already, a name is only known to GitHub. */
+  function pickUnlisted(ref: string): void {
+    pick({ ref, sha: kind === 'commit' ? ref.toLowerCase() : null });
   }
 
   /** Enter never guesses between several: opening one can take a while. */
@@ -150,7 +195,7 @@ export function RevisionChoice({
     const only = matches.find(({ ref }) => ref === typed) ?? (matches[1] ? undefined : matches[0]);
     if (typed === '') return;
     if (only !== undefined) pick(only);
-    else if (unlisted !== null && matches.length === 0) pick({ ref: unlisted, sha: null });
+    else if (unlisted !== null && matches.length === 0) pickUnlisted(unlisted);
   }
 
   const now = Date.now();
@@ -256,7 +301,7 @@ export function RevisionChoice({
             <button
               type="button"
               className="bloom-link bloom-back"
-              onClick={() => pick({ ref: unlisted, sha: null })}
+              onClick={() => pickUnlisted(unlisted)}
             >
               <span>
                 {opening === unlisted ? 'Opening ' : 'Open '}

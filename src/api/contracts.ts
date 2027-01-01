@@ -186,7 +186,7 @@ export interface RevisionItem {
 export interface RevisionList {
   readonly kind: RevisionKind;
   readonly defaultBranch: string;
-  readonly items: readonly RevisionItem[];
+  readonly items: RevisionItem[];
   readonly hasMore: boolean;
 }
 

@@ -273,9 +273,7 @@ function RecentGardens(): ReactNode {
                     </span>
                     <span className="bloom-row-value">
                       <span translate="no">
-                        {row.ref.startsWith(row.shortSha)
-                          ? `commit ${row.shortSha}`
-                          : `${row.ref} · ${row.shortSha}`}
+                        {row.isCommit ? `commit ${row.shortSha}` : `${row.ref} · ${row.shortSha}`}
                       </span>
                       {row.time !== '' && ` · ${row.time}`}
                     </span>

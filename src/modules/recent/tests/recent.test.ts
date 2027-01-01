@@ -106,6 +106,7 @@ describe('toRecentRows', () => {
         fullName: 'alpha/one',
         ref: 'main',
         shortSha: 'aaaaaaa',
+        isCommit: false,
         time: '1 min ago',
       },
       {
@@ -113,6 +114,7 @@ describe('toRecentRows', () => {
         fullName: 'beta/two',
         ref: 'main',
         shortSha: 'bbbbbbb',
+        isCommit: false,
         time: '2 hours ago',
       },
       {
@@ -120,6 +122,7 @@ describe('toRecentRows', () => {
         fullName: 'gamma/three',
         ref: 'main',
         shortSha: 'ccccccc',
+        isCommit: false,
         time: 'Yesterday',
       },
     ]);

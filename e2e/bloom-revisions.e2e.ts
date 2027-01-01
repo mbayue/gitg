@@ -69,8 +69,52 @@ test('a branch opens at the address of its commit, and keeps the colours', async
   await page.getByLabel('Find a file or folder').fill('experimental');
   await expect(page.getByRole('button', { name: /experimental\.py/ })).toBeVisible();
 
-  await page.goBack();
+  // The way back is one step, and keeps the colours too.
+  await page.getByRole('link', { name: 'Back to main' }).click();
   await expect(change(page)).toContainText('main at commit b1a2c3d');
+  await expect(page).toHaveURL(/\/mock\/gitg\/graph\?colorBy=type$/);
+  await expect(page.getByRole('link', { name: 'Back to main' })).toBeHidden();
+});
+
+test('the name stays in place on a wide screen, and the flower makes room on a narrow one', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  await page.goto('/mock/gitg');
+  const top = async (): Promise<number> => (await title(page).boundingBox())?.y ?? 0;
+  await expect(title(page)).toHaveText('mock/gitg');
+  const before = await top();
+  await change(page).click();
+  await expect(row(page, /^main/)).toBeVisible();
+  if ((page.viewportSize()?.width ?? 0) < 1000) expect(await top()).toBeLessThan(before - 80);
+  else expect(Math.abs((await top()) - before)).toBeLessThan(1);
+  await row(page, 'Commits').click();
+  await expect(choice(page)).toContainText('The newest on main');
+  await change(page).click();
+  await expect.poll(async () => Math.abs((await top()) - before)).toBeLessThan(1);
+});
+
+test('an older commit that is stored opens when it is pasted, without a new analysis', async ({
+  page,
+  request,
+}) => {
+  const { analysisId } = await startAnalysis(request, { ref: 'develop' });
+  await waitForAnalysis(request, analysisId);
+  await analyzeMockRepository(request);
+  let started = 0;
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && sent.url().endsWith('/analyze')) started += 1;
+  });
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await row(page, 'Commits').click();
+  await expect(choice(page)).toContainText('The newest on main');
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('F9E8D7C');
+  await find.press('Enter');
+  await expect(page).toHaveURL(/\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
+  expect(started).toBe(0);
 });
 
 test('a commit that is stored opens without a new analysis', async ({ page, request }) => {

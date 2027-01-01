@@ -16,6 +16,7 @@ import {
   type GitHubClient,
   type GitHubClientFetch,
   type GitHubClientLogger,
+  MAX_LISTED_NAMES,
   type RepositoryMetadata,
   type RevisionKind,
   type RevisionListItem,
@@ -406,11 +407,16 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       // GitHub sorts by name, so the default branch can be missing from the first page.
       const first = items.find(({ ref }) => ref === defaultBranch) ?? {
         ref: defaultBranch,
-        sha: null,
+        // Without its commit the branch can still be opened, so the list does not fail for it.
+        sha: await client
+          .resolveRevision(query.owner, query.repo, defaultBranch, { signal })
+          .then(({ sha }) => sha)
+          .catch(() => null),
         title: null,
         committedAt: null,
       };
-      items.splice(0, items.length, first, ...items.filter(({ ref }) => ref !== defaultBranch));
+      const others = items.filter(({ ref }) => ref !== defaultBranch);
+      items.splice(0, items.length, first, ...others.slice(0, MAX_LISTED_NAMES - 1));
     }
     return {
       kind: query.kind,

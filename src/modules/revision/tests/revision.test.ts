@@ -70,6 +70,9 @@ describe('typedRevision', () => {
   it('offers nothing that is listed, empty, or cannot be a name', () => {
     expect(typedRevision([named('main')], 'main', 'branch')).toBeNull();
     expect(typedRevision([commit(SHA, 'Fix')], '7352a0a', 'commit')).toBeNull();
+    // Capitals do not make it another one.
+    expect(typedRevision([named('main')], 'MAIN', 'branch')).toBeNull();
+    expect(typedRevision([commit(SHA, 'Fix')], '7352A0A', 'commit')).toBeNull();
     expect(typedRevision([], '  ', 'tag')).toBeNull();
     expect(typedRevision([], 'two words', 'tag')).toBeNull();
     expect(typedRevision([], 'door', 'commit')).toBeNull();

@@ -53,8 +53,10 @@ export function typedRevision(
   kind: RevisionKind,
 ): string | null {
   const typed = text.trim();
+  const wanted = typed.toLowerCase();
   const isListed = matches.some(
-    ({ ref, sha }) => ref === typed || (COMMIT_PATTERN.test(typed) && sha?.startsWith(typed)),
+    ({ ref, sha }) =>
+      ref.toLowerCase() === wanted || (COMMIT_PATTERN.test(typed) && sha?.startsWith(wanted)),
   );
   if (typed === '' || /\s/.test(typed) || isListed) return null;
   // Words in the search for a commit are about its message.

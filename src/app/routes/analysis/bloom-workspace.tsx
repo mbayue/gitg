@@ -68,7 +68,7 @@ import {
 } from './bloom-panel';
 import { PictureChoices, PictureLegend } from './bloom-picture';
 import { ReachPanel, useWave } from './bloom-reach';
-import { RevisionChoice, RevisionLine } from './bloom-revisions';
+import { BackToDefault, RevisionChoice, RevisionLine } from './bloom-revisions';
 import { BloomSummary, type SummaryActions } from './bloom-summary';
 
 // Ask brings its own renderer, so it is only downloaded by who opens it.
@@ -717,7 +717,9 @@ function Garden({
   );
 
   // The choice of another branch, tag or commit belongs to where it was opened.
-  const [choosingAt, setChoosingAt] = useState<{ spot: Spot; mode: Mode } | null>(null);
+  const [choosingAt, setChoosingAt] = useState<{ spot: Spot; mode: Mode; top: number } | null>(
+    null,
+  );
   const isChoosing =
     choosingAt?.spot === spot &&
     choosingAt.mode === mode &&
@@ -725,6 +727,11 @@ function Garden({
     file === null &&
     place.parent === null;
   const revisionRef = useRef<HTMLButtonElement | null>(null);
+  /** Without `top` the name would move away from under the pointer. */
+  function openChoice(): void {
+    const part = revisionRef.current?.closest<HTMLElement>('.bloom-panel > *');
+    setChoosingAt({ spot, mode, top: part?.offsetTop ?? 0 });
+  }
   const closeChoice = useCallback((): void => {
     setChoosingAt(null);
     // What had the focus is gone afterwards.
@@ -952,12 +959,19 @@ function Garden({
       paint={paint}
       headingRef={headingRef}
       revision={
-        <RevisionLine
-          view={view}
-          isOpen={isChoosing}
-          onToggle={() => (isChoosing ? closeChoice() : setChoosingAt({ spot, mode }))}
-          buttonRef={revisionRef}
-        />
+        <div className="revision">
+          <RevisionLine
+            view={view}
+            isOpen={isChoosing}
+            onToggle={isChoosing ? closeChoice : openChoice}
+            buttonRef={revisionRef}
+          />
+          <BackToDefault
+            view={view}
+            address={address}
+            mode={mode === 'summary' ? 'summary' : 'graph'}
+          />
+        </div>
       }
     />
   );
@@ -1063,6 +1077,7 @@ function Garden({
         data-file={isFile ? '' : undefined}
         data-list={mode === 'files' ? '' : undefined}
         data-wide={mode === 'ask' || mode === 'summary' ? '' : undefined}
+        style={isChoosing ? { paddingTop: choosingAt?.top } : undefined}
       >
         {mode === 'files' && (
           <>

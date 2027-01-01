@@ -118,6 +118,25 @@
   }
 
   /* Which branch, tag or commit is open, and the choice of another one. */
+  .revision {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 16px;
+  }
+  .revision-back {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    border-radius: 6px;
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  .revision-back:hover {
+    text-decoration-thickness: 2px;
+  }
   .revision-line {
     display: flex;
     min-height: 44px;
@@ -1305,6 +1324,9 @@
       top: -8px;
     }
     .bloom:has(.bloom-panel:is([data-file], [data-list])) {
+      --bloom-stage: min(80vw, 28dvh);
+    }
+    .bloom:has(.bloom-panel > .revision-choice) {
       --bloom-stage: min(80vw, 28dvh);
     }
     .bloom-panel[data-file] {
