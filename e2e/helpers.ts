@@ -16,7 +16,7 @@ export const repositoryField = (page: Page): Locator =>
   page.getByRole('textbox', { name: 'Repository' });
 /** The button that starts an analysis, also while it is being checked. */
 export const growButton = (page: Page): Locator =>
-  page.getByRole('button', { name: /^(Grow it|Checking…)$/ });
+  page.getByRole('button', { name: /^(Analyze|Checking…)$/ });
 
 export interface StartAnalysisOptions {
   readonly owner?: string;

@@ -131,7 +131,7 @@ export const Heading = defineComponent({
     const isTitled = useAnswerFacts()?.garden.isTitled === true;
     if (text === null || isTitled) return null;
     return (
-      <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
+      <h3 className="font-semibold text-[1.0625rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
         {text}
       </h3>
     );

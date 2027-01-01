@@ -56,12 +56,12 @@ export function BloomProgress({ view }: { readonly view: AnalysisView }): ReactN
               'Live updates stopped'
             ) : (
               <>
-                Growing <span translate="no">{name.split('/')[1] ?? name}</span>
+                Analyzing <span translate="no">{name.split('/')[1] ?? name}</span>
               </>
             )}
           </h1>
           <p translate="no" className="bloom-small mt-2">
-            {name} · {revisionText(view)}
+            {name}, {revisionText(view)}
           </p>
         </div>
         {gaveUp && (
@@ -91,7 +91,7 @@ export function BloomProgress({ view }: { readonly view: AnalysisView }): ReactN
             <div style={{ width: `${progress}%` }} />
           </div>
           <p aria-live="polite" aria-atomic="true" className="mt-2">
-            {progressStageLabel(view.stage)} · {view.progress}%
+            {progressStageLabel(view.stage)}, {view.progress}%
           </p>
         </div>
         <ol>
@@ -166,7 +166,7 @@ export function BloomStopped({
           : failureExplanation(kind, view.errorCode)}
       </p>
       <p translate="no" className="bloom-small">
-        {repositoryLabel(view)} · {revisionText(view)}
+        {repositoryLabel(view)}, {revisionText(view)}
       </p>
       {wantsTokenAgain(view.errorCode) && (
         <TokenField
@@ -292,15 +292,16 @@ export function BloomNewRepository(props: NewRepositoryProps): ReactNode {
       {repository.description && <p className="bloom-lead">{repository.description}</p>}
       <p className="bloom-small">
         {repository.private ? 'Private' : 'Public'}
-        {repository.language && ` · ${repository.language}`} · {repository.stars.toLocaleString()}{' '}
+        {repository.language && `, ${repository.language}`}, {repository.stars.toLocaleString()}{' '}
         {repository.stars === 1 ? 'star' : 'stars'}
       </p>
       <p>
-        Nobody has grown <code translate="no">{address.sha ?? repository.defaultBranch}</code> yet.
+        Nobody has analyzed <code translate="no">{address.sha ?? repository.defaultBranch}</code>{' '}
+        yet.
       </p>
       <div className="home-actions">
         <button type="button" className="home-go" disabled={pending} onClick={() => void analyze()}>
-          {pending ? 'Starting…' : 'Grow it'}
+          {pending ? 'Starting…' : 'Analyze'}
         </button>
         <Link
           to="/"

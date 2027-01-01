@@ -54,6 +54,8 @@ export interface Row {
   readonly share?: number | undefined;
   /** The petal at the start; without this there is none. */
   readonly color?: string | undefined;
+  /** A file without imports: a seed in the picture, and so here. */
+  readonly isSeed?: boolean;
   /** A row without this is only read. */
   readonly onOpen?: () => void;
   readonly onPoint?: (isPointed: boolean) => void;
@@ -68,6 +70,7 @@ function RowWords({ row }: { readonly row: Row }): ReactNode {
         <span
           aria-hidden="true"
           className="bloom-petal"
+          data-seed={row.isSeed ? '' : undefined}
           style={{ '--petal': row.color } as CSSProperties}
         />
       )}
@@ -164,11 +167,13 @@ export interface PanelProps {
   readonly actions: BloomActions;
 }
 
-/** A file's petal, in the colour it has in the picture. */
+/** A file's petal or seed, in the colour it has in the picture. */
 export function PetalMark({
+  bloom,
   file,
   paint,
 }: {
+  readonly bloom: Bloom;
   readonly file: number;
   readonly paint: Paint;
 }): ReactNode {
@@ -176,6 +181,7 @@ export function PetalMark({
     <span
       aria-hidden="true"
       className="bloom-petal"
+      data-seed={linkCount(bloom, file) === 0 ? '' : undefined}
       style={{ '--petal': paint.ofFile(file) } as CSSProperties}
     />
   );
@@ -212,7 +218,7 @@ export function FileRows({
       name,
       path: entry?.path ?? '',
       ...(action === undefined
-        ? { value: endOf?.(file) ?? (links === 0 ? 'seed' : count(links, 'import')) }
+        ? { value: endOf?.(file) ?? (links === 0 ? 'no imports' : count(links, 'import')) }
         : {
             action: {
               text: action.text,
@@ -221,6 +227,7 @@ export function FileRows({
             },
           }),
       color: paint.ofFile(file),
+      isSeed: links === 0,
       onOpen: () => actions.openFile(file),
       onPoint: (isPointed) => actions.pointAt(isPointed ? file : null),
     };
@@ -302,7 +309,7 @@ export function BloomTitle({
     return (
       <div>
         <h1 ref={headingRef} tabIndex={-1} translate="no" className="bloom-title">
-          <PetalMark file={file} paint={paint} />
+          <PetalMark bloom={bloom} file={file} paint={paint} />
           {words}
         </h1>
         <p className="bloom-small bloom-path" title={entry?.path}>
@@ -312,7 +319,7 @@ export function BloomTitle({
             </span>
           )}
           <span>
-            {under !== null && facts !== '' && ' · '}
+            {under !== null && facts !== '' && ', '}
             {facts}
           </span>
         </p>
@@ -346,10 +353,10 @@ function fileFacts(entry: Bloom['files'][number]): string {
   const { lines, complexity } = entry;
   const facts = [
     lines === undefined ? null : count(lines, 'line'),
-    typeName(entry),
+    lines === undefined ? typeName(entry) : typeName(entry).toLowerCase(),
     complexity === undefined ? 'complexity not measured' : `complexity ${complexity} of 100`,
   ].filter((fact) => fact !== null);
-  return facts.join(' · ');
+  return facts.join(', ');
 }
 
 const FLOWER_IS: Readonly<Record<Planting, string>> = {

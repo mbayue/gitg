@@ -115,12 +115,12 @@ const SCREENS = [
     name: 'the home page',
     path: '/',
     heading: 'See your repository in bloom',
-    controls: ['Repository', 'Grow it', 'Branch or private access', 'facebook/react'],
+    controls: ['Repository', 'Analyze', 'Branch or private access', 'facebook/react'],
   },
   {
     name: 'a running analysis',
     path: `/analyses/${FIXTURE_ANALYSIS_ID}`,
-    heading: 'Growing workspace',
+    heading: 'Analyzing workspace',
     controls: ['Is it private? Change the token', 'Choose another repository'],
   },
   {

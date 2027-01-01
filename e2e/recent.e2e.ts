@@ -123,7 +123,7 @@ test.describe('recently analyzed list', () => {
       const olderRow = row(list, `${SEED_OWNER}/${older}`);
       await expect(newerRow).toBeVisible();
       await expect(olderRow).toBeVisible();
-      await expect(newerRow).toContainText('main · bbbbbbb');
+      await expect(newerRow).toContainText('main at bbbbbbb');
 
       // Newest first: the server's order is the list's order, read from the DOM.
       const listedOrder = await list

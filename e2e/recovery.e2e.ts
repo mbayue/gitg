@@ -248,7 +248,7 @@ test.describe('stream recovery', () => {
     const readsBeforeRetry = reads;
     await page.getByRole('button', { name: 'Try again' }).click();
 
-    await expect(title(page)).toHaveText('Growing running');
+    await expect(title(page)).toHaveText('Analyzing running');
     await expect(page.getByText('In progress', { exact: true })).toBeVisible();
     await expect.poll(() => reads, { timeout: 5_000 }).toBeGreaterThan(readsBeforeRetry);
   });
@@ -345,7 +345,7 @@ test.describe('private access', () => {
 
     await page.goto(`/analyses/${analysisId}`);
     await enterToken(page, PRIVATE_TOKEN);
-    await expect(title(page)).toHaveText('Growing private-running');
+    await expect(title(page)).toHaveText('Analyzing private-running');
 
     await page.getByText('Is it private? Change the token').click();
     await enterToken(page, WRONG_TOKEN);

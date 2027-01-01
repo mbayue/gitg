@@ -434,7 +434,7 @@ function RouteSteps(props: Shared & { readonly target: number }): ReactNode {
                       )}
                     </span>
                   </span>
-                  <PetalMark file={file} paint={paint} />
+                  <PetalMark bloom={bloom} file={file} paint={paint} />
                 </button>
               </li>
             );

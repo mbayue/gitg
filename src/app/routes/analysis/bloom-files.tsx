@@ -421,7 +421,7 @@ export function FileList({
                     data-open={row.kind === 'folder' && row.isOpen ? '' : undefined}
                   />
                 ) : (
-                  <PetalMark file={at} paint={paint} />
+                  <PetalMark bloom={bloom} file={at} paint={paint} />
                 )}
                 <span translate="no" className="files-name">
                   {nameOf(row)}
@@ -438,7 +438,8 @@ export function FileList({
                       <span className="sr-only">{row.visibleCount === 1 ? ' file' : ' files'}</span>
                     </>
                   ) : ties === null ? (
-                    'seed'
+                    // The round seed at the start of the row shows it.
+                    <span className="sr-only">no imports</span>
                   ) : (
                     <span className="files-ties">{ties}</span>
                   )}

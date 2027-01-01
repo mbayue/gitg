@@ -65,17 +65,17 @@ export function BloomSummary({
     return keys;
   }, [graph]);
   const isSampled = insights !== null && insights.candidatesChecked < insights.totalFiles;
-  const metaLine = [
-    completed === null ? null : `Completed ${completed}`,
-    model.alreadySaved && 'saved result',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const when =
+    completed === null
+      ? ''
+      : model.alreadySaved
+        ? `Saved result, analyzed ${completed}`
+        : `Analyzed ${completed}`;
 
   return (
     <>
       <div className="-my-2 flex flex-wrap items-center gap-x-4">
-        {metaLine !== '' && <p className="bloom-small">{metaLine}</p>}
+        {when !== '' && <p className="bloom-small">{when}</p>}
         <CopyLink />
       </div>
       {model.truncated && (
@@ -85,26 +85,7 @@ export function BloomSummary({
         </p>
       )}
       {hasToken && <p>Ask gitg is public-only, so it is hidden while a GitHub token is in use.</p>}
-      <section aria-label="Repository metrics">
-        <dl className="sum-facts">
-          <Fact label="Files indexed" value={model.counts.files} />
-          <Fact label="Packages" value={model.counts.packages} />
-          <Fact label="Package dependencies" value={model.counts.dependencies} />
-          <Fact label="Diagnostics" value={model.counts.diagnostics} />
-          {insights !== null && (
-            <>
-              <Fact label="Local imports" value={insights.totalImports} />
-              <Fact label="Largest blast radius" value={insights.maxBlastRadius} />
-            </>
-          )}
-        </dl>
-        {isSampled && (
-          <p className="bloom-small mt-2">
-            Blast radius sampled from {insights.candidatesChecked.toLocaleString()} of{' '}
-            {insights.totalFiles.toLocaleString()} files.
-          </p>
-        )}
-      </section>
+      <Facts counts={model.counts} insights={insights} />
       {insights !== null && (
         <>
           <KeyFiles insights={insights} fileName={fileName} colorOf={colorOf} actions={actions} />
@@ -129,27 +110,50 @@ export function BloomSummary({
   );
 }
 
-function Fact({
-  label,
-  value,
+/** The size of the `Repository` in words. What was not recorded is left out. */
+function Facts({
+  counts: { files: recorded, packages, dependencies, diagnostics },
+  insights,
 }: {
-  readonly label: string;
-  readonly value: number | null;
+  readonly counts: ReturnType<typeof summaryView>['counts'];
+  readonly insights: GraphInsights | null;
 }): ReactNode {
+  const files = recorded ?? insights?.totalFiles ?? null;
+  const reach = insights?.maxBlastRadius ?? 0;
   return (
-    <div className="flex flex-col-reverse justify-end">
-      <dt className="font-semibold">{label}</dt>
-      <dd className="sum-number">
-        {value === null ? (
-          <>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">Not recorded</span>
-          </>
-        ) : (
-          value.toLocaleString()
-        )}
-      </dd>
-    </div>
+    <section aria-label="Repository facts" className="flex flex-col gap-2">
+      {files !== null && (
+        <p className="bloom-lead">
+          <strong>{count(files, 'file')}</strong>
+          {packages > 0 && ` in ${count(packages, 'package')}`}
+          {insights !== null &&
+            (insights.totalImports === 0 ? (
+              ', and none imports another'
+            ) : (
+              <>
+                , tied together by <strong>{count(insights.totalImports, 'import')}</strong>
+              </>
+            ))}
+          .
+          {dependencies > 0 &&
+            ` It lists ${count(dependencies, 'package dependency', 'package dependencies')}.`}
+        </p>
+      )}
+      {insights !== null && reach > 0 && (
+        <p>
+          A change to one file can reach up to <strong>{count(reach, 'other file')}</strong>
+          {insights.candidatesChecked < insights.totalFiles &&
+            `, as far as the ${insights.candidatesChecked.toLocaleString()} files checked show`}
+          .
+        </p>
+      )}
+      {diagnostics > 0 && (
+        <p>
+          {diagnostics === 1 ? '1 issue was' : `${diagnostics.toLocaleString()} issues were`} found
+          while analyzing it.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -351,7 +355,7 @@ function Packages({ rows, keyByPath, onOpen }: StoredListProps<SummaryPackageRow
     return {
       key: `${row.path}\u0000${row.ecosystem}\u0000${row.name}`,
       name: row.name,
-      under: `${row.path} · ${row.ecosystem}`,
+      under: `${row.path}, ${row.ecosystem}`,
       value: count(row.dependencies, 'dependency', 'dependencies'),
       ...(key !== undefined && { onOpen: () => onOpen(key) }),
     };

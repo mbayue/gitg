@@ -99,7 +99,7 @@ test.describe('end-to-end journeys', () => {
     // server reports every stage is tested in `server/modules/analyses/tests`.
     const log = await page.evaluate(() => window.__progressLog ?? []);
     const order = log
-      .map((label) => STAGES.indexOf(label.split(' · ')[0] ?? ''))
+      .map((label) => STAGES.indexOf(label.split(', ')[0] ?? ''))
       .filter((index) => index >= 0);
     expect(order[0]).toBe(0);
     expect(order).toEqual([...order].sort((left, right) => left - right));
@@ -118,7 +118,7 @@ test.describe('end-to-end journeys', () => {
     await page.goto('/?repo=mock/gitg-slow&ref=develop');
     await growButton(page).click();
 
-    await expect(title(page)).toHaveText('Growing gitg-slow');
+    await expect(title(page)).toHaveText('Analyzing gitg-slow');
     expect(starts()).toBe(1);
     const address = page.url();
     const analysisId = new URL(address).pathname.split('/').at(-1);
@@ -151,7 +151,7 @@ test.describe('end-to-end journeys', () => {
 
     await page.goto(`/analyses/${analysis.id}?view=summary`);
     await expect(title(page)).toHaveText(analysis.repository.fullName);
-    await expect(page.getByRole('main')).toContainText('saved result');
+    await expect(page.getByRole('main')).toContainText('Saved result');
     await expect(page.getByRole('progressbar')).toHaveCount(0);
     expect(eventRequests).toBe(0);
   });

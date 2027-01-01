@@ -359,7 +359,7 @@ export function RevisionChoice({
     return {
       key: item.ref,
       name: item.title === null ? item.ref : item.title || sha,
-      ...(item.title !== null && { under: [sha, when].filter((part) => part !== '').join(' · ') }),
+      ...(item.title !== null && { under: [sha, when].filter((part) => part !== '').join(', ') }),
       ...((state ?? (item.title === null && sha)) && { value: state ?? sha }),
       // A commit is not compared with itself.
       ...((purpose === 'open' || !isOpen) && { onOpen: () => pick(item) }),

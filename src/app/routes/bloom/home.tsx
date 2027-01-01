@@ -119,7 +119,7 @@ function HomeForm({ form }: { readonly form: EntryForm }): ReactNode {
           onChange={(event) => form.setValue(event.target.value)}
         />
         <button type="submit" className="home-send" disabled={!form.canSubmit}>
-          {form.pending ? 'Checking…' : 'Grow it'}
+          {form.pending ? 'Checking…' : 'Analyze'}
         </button>
       </div>
       <p
@@ -273,9 +273,9 @@ function RecentGardens(): ReactNode {
                     </span>
                     <span className="bloom-row-value">
                       <span translate="no">
-                        {row.isCommit ? `commit ${row.shortSha}` : `${row.ref} · ${row.shortSha}`}
+                        {row.isCommit ? `commit ${row.shortSha}` : `${row.ref} at ${row.shortSha}`}
                       </span>
-                      {row.time !== '' && ` · ${row.time}`}
+                      {row.time !== '' && `, ${row.time}`}
                     </span>
                   </Link>
                 </li>
