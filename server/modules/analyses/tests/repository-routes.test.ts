@@ -610,6 +610,20 @@ describe('GET /repositories/:owner/:repo', () => {
     expect(ids).not.toContain(analysisIds[1] ?? '');
   }, 60_000);
 
+  it('lists a new result of the default branch before anybody visits it', async () => {
+    const before = '1'.repeat(40);
+    await seedRepository(
+      'mock',
+      'gitg',
+      [{ status: 'completed', commitSha: before, completedAt: new Date('2026-01-01') }],
+      { metadata: { defaultSha: before } },
+    );
+    const { commitSha } = await waitForAnalysisCompletion(app, await analyze('mock/gitg', 'main'));
+    const listed = (await (await listRepositories()).json()) as ListBody;
+    expect(listed.data[0]?.latestAnalysis.commitSha).toBe(String(commitSha));
+    expect(commitSha).not.toBe(before);
+  }, 30_000);
+
   it('leaves the name of a result that an older analyzer made', async () => {
     const head = await mockHead();
     const { analysisIds } = await seedRepository('mock', 'gitg', [

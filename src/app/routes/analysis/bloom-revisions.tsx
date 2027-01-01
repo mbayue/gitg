@@ -199,7 +199,7 @@ export function RevisionChoice({
     (rested !== typed || more.isFetching);
   const wider = isMoreWanted && !isLooking ? more : null;
   const isCutShort = wider?.data?.hasMore === true;
-  const isComplete = !isLooking && !isCutShort && wider?.isError !== true;
+  const isAllLoaded = kind === 'commit' || list.data?.hasMore !== true;
 
   function pick(item: Pick<RevisionItem, 'ref' | 'sha'>): void {
     if (item.sha !== null && view.commitSha.startsWith(item.sha)) onClose();
@@ -215,10 +215,16 @@ export function RevisionChoice({
   function openTyped(event: FormEvent): void {
     event.preventDefault();
     const exact = matches.find(({ ref }) => ref === typed);
-    if (typed === '' || (isLooking && exact === undefined)) return;
-    const only = exact ?? (isComplete && matches.length === 1 ? matches[0] : undefined);
-    if (only !== undefined) pick(only);
-    else if (unlisted !== null && matches.length === 0) pickUnlisted(unlisted);
+    const only = exact ?? (matches.length === 1 ? matches[0] : undefined);
+    // GitHub only finds names by their start, so others can contain what was typed.
+    const isOnlyOne =
+      isAllLoaded || (wider?.isSuccess && !isCutShort && only?.ref.startsWith(typed));
+    if (exact !== undefined) pick(exact);
+    else if (typed === '' || isLooking) return;
+    // The title of another commit can mention the one that was pasted.
+    else if (unlisted !== null && (matches.length === 0 || kind === 'commit'))
+      pickUnlisted(unlisted);
+    else if (only !== undefined && isOnlyOne) pick(only);
   }
 
   /** The button goes away while it is tried, and would take the focus of a keyboard along. */

@@ -356,7 +356,8 @@ test('a search that fails or finds too much never says that nothing matches', as
 for (const [outcome, answer, said] of [
   ['fails', 502, 'GitHub could not be searched for more branches.'],
   ['finds too much', { items: [], hasMore: true }, 'Too many branches start with “zebra”.'],
-] as const) {
+  ['finds nothing', { items: [], hasMore: false }, 'fix-zebra'],
+] satisfies [string, Partial<RevisionList> | number, string][]) {
   test(`Enter opens no other branch when the search ${outcome}`, async ({ page, request }) => {
     await analyzeMockRepository(request);
     await stubRevisions(page, (query) =>
@@ -384,6 +385,24 @@ for (const [outcome, answer, said] of [
     await expect.poll(() => started).toEqual(['{"ref":"zebra"}']);
   });
 }
+
+test('a pasted commit opens, not one that only mentions it', async ({ page, request }) => {
+  const { analysisId } = await startAnalysis(request, { ref: 'develop' });
+  await waitForAnalysis(request, analysisId);
+  await analyzeMockRepository(request);
+  const other = 'a'.repeat(40);
+  await stubRevisions(page, () => ({
+    items: [{ ref: other, sha: other, title: 'Revert f9e8d7c', committedAt: null }],
+  }));
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await row(page, 'Commits').click();
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('f9e8d7c');
+  await expect(row(page, /^Revert f9e8d7c/)).toBeVisible();
+  await find.press('Enter');
+  await expect(page).toHaveURL(/\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
+});
 
 test('trying again with the keyboard keeps the focus in the choice', async ({ page, request }) => {
   await analyzeMockRepository(request);

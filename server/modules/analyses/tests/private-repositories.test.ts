@@ -477,6 +477,23 @@ describe('private repositories', () => {
     expect(savedBody.data.latestAnalysis).toBeNull();
   }, 60_000);
 
+  it('never stores where the default branch of a private repository is', async () => {
+    const harness = await createHarness();
+    const remembered = async (): Promise<unknown[]> => {
+      const { rows } = await database.pool.query<{ sha: string | null }>(
+        "SELECT metadata->>'defaultSha' AS sha FROM repositories WHERE owner = 'mock' AND name = 'gitg'",
+      );
+      return rows.map(({ sha }) => sha);
+    };
+    await completeAnalysis(harness.app, 'gitg', OWNER_TOKEN);
+    expect(await remembered()).toEqual([null]);
+    const detail = await harness.app.handle(
+      withToken('/api/v1/repositories/mock/gitg', OWNER_TOKEN),
+    );
+    expect(detail.status).toBe(200);
+    expect(await remembered()).toEqual([null]);
+  }, 60_000);
+
   it('stops serving a public analysis once live metadata turns private', async () => {
     const harness = await createHarness();
     harness.visibility.private = false;
