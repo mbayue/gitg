@@ -74,7 +74,7 @@ the happy-path tests never reach. Review every new background path for these:
 - A stubbed request that must stay in flight while the test asserts on it is
   released by the test (a promise the test resolves), never by a timer; a
   timer that is long enough locally expires early on a slower CI runner
-  (`bun run lint:patterns` rejects `setTimeout` with a delay in a spec).
+  (`bun run lint:patterns` rejects the usual forms in `e2e/**/*.e2e.ts`).
 - `getByRole('button', { name: ... })` locators should scope to their landmark or
   anchor with `{ exact: true }` / regex whenever something that opens can
   introduce sibling buttons.

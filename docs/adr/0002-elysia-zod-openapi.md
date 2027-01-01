@@ -1,6 +1,6 @@
 # Elysia API with Zod v4 via Standard Schema, OpenAPI, and Eden Treaty
 
-Status: accepted
+Status: accepted (Eden Treaty is no longer used, see the amendment)
 
 We use **Elysia** on Bun as our HTTP framework under the `/api/v1` base path with **Zod v4** (via Standard Schema) as the single schema library across the entire repository, paired with official plugins `@elysiajs/openapi`, `@elysiajs/eden`, `@elysiajs/static`, and `@elysiajs/cors`. Endpoints address repositories directly by `:owner/:repo` (URL-first, no separate registration step), return a uniform `{ data, meta: { requestId } }` success envelope, and emit **RFC 9457** (`application/problem+json`) error responses.
 

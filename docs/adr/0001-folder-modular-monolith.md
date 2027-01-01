@@ -1,6 +1,6 @@
 # Single-package folder modular monolith
 
-Status: accepted
+Status: accepted (Eden Treaty is no longer used, see the amendment)
 
 We structure `gitg` as a single-package folder modular monolith (`shared/`, `server/engines/`, `server/modules/*`, `server/index.ts`, `server/worker.ts`, `src/`) instead of a multi-package Bun workspace monorepo.
 
