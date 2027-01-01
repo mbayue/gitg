@@ -101,6 +101,7 @@ interface SeedAnalysisInput {
   readonly repositoryId: string;
   readonly status?: AnalysisStatus;
   readonly scope?: string;
+  readonly ref?: string;
   readonly expiresAt?: Date | null;
   readonly completedAt?: Date | null;
 }
@@ -120,7 +121,7 @@ async function seedAnalysis(input: SeedAnalysisInput): Promise<{ id: string; sha
     .values({
       repositoryId: input.repositoryId,
       commitSha: sha,
-      ref: 'main',
+      ref: input.ref ?? 'main',
       scope: input.scope ?? PUBLIC_SCOPE,
       analyzerVersion: ANALYZER_VERSION,
       status,
@@ -301,6 +302,26 @@ describe('analysis cleanup', () => {
     for (const kept of otherCompleted) {
       expect(await analysisExists(kept.id)).toBe(true);
     }
+  }, 30_000);
+
+  it('keeps the newest analysis of the default branch, however many old commits people open', async () => {
+    const service = await startService();
+    const repositoryId = await seedRepository('acme', 'time-travel');
+    const base = Date.now();
+    const at = (minutesAgo: number): Date => new Date(base - minutesAgo * 60_000);
+    const opened: string[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const row = await seedAnalysis({ repositoryId, ref: `v${index}`, completedAt: at(index) });
+      opened.push(row.id);
+    }
+    const sixth = await seedAnalysis({ repositoryId, ref: 'v5', completedAt: at(5) });
+    const newestMain = await seedAnalysis({ repositoryId, completedAt: at(10) });
+    const olderMain = await seedAnalysis({ repositoryId, completedAt: at(20) });
+
+    expect((await service.runCleanup()).prunedPublicAnalyses).toBe(2);
+
+    for (const id of [...opened, newestMain.id]) expect(await analysisExists(id)).toBe(true);
+    for (const { id } of [sixth, olderMain]) expect(await analysisExists(id)).toBe(false);
   }, 30_000);
 
   it('deletes public failed and cancelled analyses older than an hour but keeps recent or active ones', async () => {

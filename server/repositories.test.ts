@@ -714,6 +714,104 @@ describe('private-repository isolation', () => {
   });
 });
 
+describe('GET /api/v1/repositories/:owner/:repo/revisions', () => {
+  interface RevisionsBody {
+    data: { kind: string; defaultBranch: string; items: { ref: string; sha: string | null }[] };
+  }
+
+  /** GitHub with one `Repository`: metadata, and whatever it lists. */
+  function createListing(options: { readonly private?: boolean; readonly lists: unknown }) {
+    const urls: string[] = [];
+    const githubFetch = (async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      urls.push(url);
+      if (!/\/repos\/octo\/hello$/.test(url)) return jsonResponse(options.lists);
+      return new Headers(init?.headers).get('authorization')?.endsWith('wrong') === true
+        ? jsonResponse({ message: 'Not Found' }, 404)
+        : jsonResponse({ default_branch: 'main', private: options.private ?? false });
+    }) as unknown as typeof fetch;
+    return { urls, githubFetch };
+  }
+
+  it('lists the branches, tags and commits of mock/gitg', async () => {
+    const { app } = createTestApp();
+    const list = async (query: string): Promise<string[]> => {
+      const response = await app.handle(
+        request(`/api/v1/repositories/mock/gitg/revisions?${query}`),
+      );
+      expect(response.status).toBe(200);
+      return ((await response.json()) as RevisionsBody).data.items.map(({ ref }) => ref);
+    };
+
+    expect(await list('kind=branch')).toEqual(['main', 'develop']);
+    expect(await list('kind=tag&startsWith=v0')).toEqual(['v0.9.0']);
+    expect(await list('kind=commit&from=develop')).toHaveLength(2);
+    expect(await list('kind=commit')).toHaveLength(1);
+  });
+
+  it('puts the default branch first, also when GitHub left it off the first page', async () => {
+    const names = (...list: string[]) => list.map((name) => ({ name, commit: { sha: SHA } }));
+    for (const lists of [names('a', 'main', 'z'), names('a', 'z')]) {
+      const { app } = createTestApp({ githubFetch: createListing({ lists }).githubFetch });
+      const response = await app.handle(
+        request('/api/v1/repositories/octo/hello/revisions?kind=branch'),
+      );
+      const { items } = ((await response.json()) as RevisionsBody).data;
+      expect(items.map(({ ref }) => ref)).toEqual(['main', 'a', 'z']);
+    }
+  });
+
+  it('hides a private repository without the right token, and never caches its names', async () => {
+    const { urls, githubFetch } = createListing({
+      private: true,
+      lists: [{ name: 'secret-plan', commit: { sha: SHA } }],
+    });
+    const { app, logs } = createTestApp({ githubFetch, env: { GITHUB_TOKEN: 'server-token' } });
+    const path = '/api/v1/repositories/octo/hello/revisions?kind=branch';
+
+    const anonymous = await app.handle(request(path));
+    expect(anonymous.status).toBe(404);
+    expect(await anonymous.text()).not.toContain('secret-plan');
+    expect(urls.every((url) => !url.includes('/branches'))).toBe(true);
+
+    const wrong = await app.handle(request(path, { [GITHUB_TOKEN_HEADER]: 'wrong' }));
+    expect(wrong.status).toBe(404);
+
+    const right = await app.handle(request(path, { [GITHUB_TOKEN_HEADER]: 'right' }));
+    expect(right.status).toBe(200);
+    expect(right.headers.get('cache-control')).toBe('private, no-store');
+    expect(right.headers.get('vary')?.toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
+    expect(JSON.stringify(logs.entries())).not.toContain('secret-plan');
+  });
+
+  it('rejects what is not a kind, a name or the start of one', async () => {
+    const { app } = createTestApp();
+    for (const query of [
+      '',
+      'kind=person',
+      'kind=branch&startsWith=../x',
+      'kind=branch&startsWith=a%0Ab',
+      'kind=commit&from=a..b',
+    ]) {
+      const response = await app.handle(
+        request(`/api/v1/repositories/mock/gitg/revisions?${query}`),
+      );
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('names a missing revision as such, not as a missing repository', async () => {
+    const { app } = createTestApp();
+    for (const path of ['revisions?kind=commit&from=gone', 'files?ref=gone']) {
+      const response = await app.handle(request(`/api/v1/repositories/mock/gitg/${path}`));
+      expect(response.status).toBe(404);
+      expect(((await response.json()) as { type: string }).type).toBe(
+        'https://gitg.xyz/problems/revision-not-found',
+      );
+    }
+  });
+});
+
 describe('OpenAPI documentation', () => {
   it('documents the files route with 200 application/json and non-2xx problem+json', async () => {
     const { app } = createTestApp();

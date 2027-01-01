@@ -51,6 +51,7 @@ let app: ReturnType<typeof createApp>;
 function wrap(base: RepositoryService): RepositoryService {
   return {
     getSnapshot: (query) => base.getSnapshot(query),
+    listRevisions: (query) => base.listRevisions(query),
     async getFile(query) {
       fileQueries.push(query);
       if (query.path === 'fails.ts') {

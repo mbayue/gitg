@@ -78,6 +78,7 @@ function createVisibilityRepositoryService(
 ): RepositoryService {
   return {
     getSnapshot: (query) => base.getSnapshot(query),
+    listRevisions: (query) => base.listRevisions(query),
     getFile: (query) => base.getFile(query),
     async resolveRepository(query) {
       const token = query.token?.trim();

@@ -124,6 +124,22 @@ function rateLimitProblem(error: unknown): ApiProblemError {
   });
 }
 
+export const REVISION_NOT_FOUND_TYPE = 'https://gitg.xyz/problems/revision-not-found';
+
+/** The `404` for a branch, tag or commit that a visible `Repository` does not have. */
+export function revisionNotFound(
+  owner: string,
+  repo: string,
+  ref: string,
+  cause?: unknown,
+): ApiProblemError {
+  return new ApiProblemError(404, `Revision "${ref}" was not found in ${owner}/${repo}.`, {
+    type: REVISION_NOT_FOUND_TYPE,
+    title: 'Revision Not Found',
+    cause,
+  });
+}
+
 export interface MapGitHubErrorOptions {
   /** Whether the caller supplied an explicit BYOK token (`x-github-token`). */
   readonly hasCallerToken?: boolean;

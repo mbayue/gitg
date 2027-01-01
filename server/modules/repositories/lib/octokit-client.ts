@@ -18,14 +18,19 @@ import {
   type GitHubClientFetch,
   type GitHubClientLogger,
   type GitHubRequestOptions,
+  MAX_LISTED_COMMITS,
+  MAX_LISTED_NAMES,
   MAX_RATE_LIMIT_RETRIES,
   MAX_RATE_LIMIT_RETRY_AFTER_SECONDS,
   MAX_TARBALL_BYTES,
   type RepositoryMetadata,
   type ResolvedRevision,
+  type RevisionList,
+  type RevisionListItem,
+  type RevisionListQuery,
   type TarballDownload,
 } from './github-client';
-import { mapGitHubError, upstreamStatus } from './github-errors';
+import { mapGitHubError, revisionNotFound, upstreamStatus } from './github-errors';
 
 const ThrottledOctokit = Octokit.plugin(retry, throttling);
 
@@ -113,6 +118,57 @@ function toRepositoryMetadata(owner: string, repo: string, data: unknown): Repos
     license,
     createdAt: readString(record, 'created_at', ''),
     updatedAt: readString(record, 'updated_at', ''),
+  };
+}
+
+/** An entry of GitHub's list of branches or tags. */
+function toNamedRevision(data: unknown): RevisionListItem {
+  const record = toRecord(data);
+  return {
+    ref: readString(record, 'name', ''),
+    sha: readOptionalString(toRecord(record.commit), 'sha'),
+    title: null,
+    committedAt: null,
+  };
+}
+
+/** An entry of GitHub's search by prefix, which names the full ref. */
+function toMatchingRevision(data: unknown, prefix: string): RevisionListItem {
+  const record = toRecord(data);
+  const object = toRecord(record.object);
+  const ref = readString(record, 'ref', '');
+  return {
+    ref: ref.startsWith(prefix) ? ref.slice(prefix.length) : '',
+    // An annotated tag points at a tag object, whose SHA is not a commit.
+    sha: object.type === 'commit' ? readOptionalString(object, 'sha') : null,
+    title: null,
+    committedAt: null,
+  };
+}
+
+function toCommitRevision(data: unknown): RevisionListItem {
+  const record = toRecord(data);
+  const commit = toRecord(record.commit);
+  const sha = readString(record, 'sha', '');
+  return {
+    ref: sha,
+    sha,
+    title: readString(commit, 'message', '').split('\n', 1)[0]?.trim() ?? '',
+    committedAt: readOptionalString(toRecord(commit.committer), 'date'),
+  };
+}
+
+function toRevisionList(
+  entries: readonly unknown[],
+  limit: number,
+  toItem: (entry: unknown) => RevisionListItem,
+): RevisionList {
+  return {
+    items: entries
+      .slice(0, limit)
+      .map(toItem)
+      .filter(({ ref }) => ref !== ''),
+    hasMore: entries.length >= limit,
   };
 }
 
@@ -239,13 +295,55 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
         return { ref: targetRef, sha: null, empty: true };
       }
       if (status === 404 || status === 422) {
-        throw new ApiProblemError(
-          404,
-          `Revision "${targetRef}" was not found in ${owner}/${repo}.`,
-          { cause: error },
-        );
+        throw revisionNotFound(owner, repo, targetRef, error);
       }
       throw mapGitHubError(error, context, errorMapOptions);
+    }
+  }
+
+  async function listRevisions(
+    owner: string,
+    repo: string,
+    query: RevisionListQuery,
+    requestOptions?: GitHubRequestOptions,
+  ): Promise<RevisionList> {
+    const base = { owner, repo, request: { signal: requestSignal(requestOptions) } };
+    try {
+      if (query.kind === 'commit') {
+        const { data } = await octokit.rest.repos.listCommits({
+          ...base,
+          sha: query.from,
+          per_page: MAX_LISTED_COMMITS,
+        });
+        return toRevisionList(data, MAX_LISTED_COMMITS, toCommitRevision);
+      }
+      if (query.startsWith !== undefined) {
+        const { startsWith } = query;
+        const prefix = query.kind === 'branch' ? 'heads/' : 'tags/';
+        const { data } = await octokit.rest.git.listMatchingRefs({
+          ...base,
+          // A slash at the end is no part of a name yet, so it is checked here.
+          ref: `${prefix}${startsWith.replace(/\/+$/, '')}`,
+        });
+        const named = data.filter(({ ref }) => ref.startsWith(`refs/${prefix}${startsWith}`));
+        return toRevisionList(named, MAX_LISTED_NAMES, (entry) =>
+          toMatchingRevision(entry, `refs/${prefix}`),
+        );
+      }
+      const page = { ...base, per_page: MAX_LISTED_NAMES };
+      const { data } =
+        query.kind === 'branch'
+          ? await octokit.rest.repos.listBranches(page)
+          : await octokit.rest.repos.listTags(page);
+      return toRevisionList(data, MAX_LISTED_NAMES, toNamedRevision);
+    } catch (error) {
+      const status = upstreamStatus(error);
+      // An empty `Repository` has nothing to list.
+      if (status === 409) return { items: [], hasMore: false };
+      if (query.kind === 'commit' && (status === 404 || status === 422)) {
+        throw revisionNotFound(owner, repo, query.from, error);
+      }
+      throw mapGitHubError(error, `revisions of "${owner}/${repo}"`, errorMapOptions);
     }
   }
 
@@ -283,5 +381,5 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
     }
   }
 
-  return { getRepository, resolveRevision, downloadTarball };
+  return { getRepository, resolveRevision, listRevisions, downloadTarball };
 }

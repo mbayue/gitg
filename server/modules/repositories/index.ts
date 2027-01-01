@@ -14,6 +14,7 @@ export {
 } from './lib/classifier';
 export type { GitHubClientFetch } from './lib/github-client';
 export { type ParsedGitHubRepository, parseGitHubUrl } from './lib/github-url';
+export { revisionRoutes } from './lib/revisions-route';
 export {
   GITHUB_TOKEN_HEADER,
   type RepositoryRoutesOptions,
@@ -35,6 +36,8 @@ export {
   type RepositoryFileResult,
   type RepositoryResolution,
   type RepositoryRevision,
+  type RepositoryRevisions,
+  type RepositoryRevisionsQuery,
   type RepositoryService,
   type RepositoryServiceCacheOptions,
   type RepositoryServiceOptions,

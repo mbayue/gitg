@@ -169,6 +169,27 @@ export interface RepositoryAnalysisSummary {
   readonly completedAt: string;
 }
 
+export type RevisionKind = 'branch' | 'tag' | 'commit';
+
+/** One branch, tag or commit that can be opened. */
+export interface RevisionItem {
+  /** The name of the branch or tag, or the full commit SHA. */
+  readonly ref: string;
+  /** The commit it stands for, when GitHub said so. */
+  readonly sha: string | null;
+  /** The first line of the commit message; `null` for a branch or tag. */
+  readonly title: string | null;
+  readonly committedAt: string | null;
+}
+
+/** `GET /api/v1/repositories/:owner/:repo/revisions`. */
+export interface RevisionList {
+  readonly kind: RevisionKind;
+  readonly defaultBranch: string;
+  readonly items: readonly RevisionItem[];
+  readonly hasMore: boolean;
+}
+
 export interface RepositoryDetail {
   readonly repository: AnalysisView['repository'] & {
     readonly url: string;

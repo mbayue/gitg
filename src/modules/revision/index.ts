@@ -1,0 +1,62 @@
+import type { AnalysisView, RevisionItem, RevisionKind } from '@/api/contracts';
+
+/**
+ * Branches, tags and commits as a person sees and picks them. Everything here is
+ * pure; `modules/api` reads the lists.
+ */
+
+const COMMIT_PATTERN = /^[0-9a-f]{7,40}$/i;
+
+type Opened = Pick<AnalysisView, 'ref' | 'commitSha'>;
+
+/** Whether an `Analysis` was opened by its commit, not by the name of a branch or tag. */
+export function isOpenedByCommit({ ref, commitSha }: Opened): boolean {
+  return COMMIT_PATTERN.test(ref) && commitSha.startsWith(ref.toLowerCase());
+}
+
+/** Which `Revision` an `Analysis` shows: `main at commit 7352a0a`, or `commit 7352a0a`. */
+export function revisionText(opened: Opened): string {
+  const commit = `commit ${opened.commitSha.slice(0, 7)}`;
+  return isOpenedByCommit(opened) ? commit : `${opened.ref} at ${commit}`;
+}
+
+/** The entries with `text` in their name or title, or with a commit that starts with it. */
+export function matchRevisions(
+  items: readonly RevisionItem[],
+  text: string,
+): readonly RevisionItem[] {
+  const wanted = text.trim().toLowerCase();
+  if (wanted === '') return items;
+  return items.filter(
+    ({ ref, sha, title }) =>
+      (title ?? ref).toLowerCase().includes(wanted) ||
+      (wanted.length >= 4 && sha?.startsWith(wanted) === true),
+  );
+}
+
+/** Two lists as one, each `Revision` once. */
+export function joinRevisions(
+  first: readonly RevisionItem[],
+  second: readonly RevisionItem[],
+): readonly RevisionItem[] {
+  const known = new Set(first.map(({ ref }) => ref));
+  return [...first, ...second.filter(({ ref }) => !known.has(ref))];
+}
+
+/**
+ * What was typed, when it can be opened although no list has it: an old commit, or
+ * a name from another list. `null` when it is in the list, or cannot be a name.
+ */
+export function typedRevision(
+  matches: readonly RevisionItem[],
+  text: string,
+  kind: RevisionKind,
+): string | null {
+  const typed = text.trim();
+  const isListed = matches.some(
+    ({ ref, sha }) => ref === typed || (COMMIT_PATTERN.test(typed) && sha?.startsWith(typed)),
+  );
+  if (typed === '' || /\s/.test(typed) || isListed) return null;
+  // Words in the search for a commit are about its message.
+  return kind !== 'commit' || COMMIT_PATTERN.test(typed) ? typed : null;
+}

@@ -30,7 +30,6 @@ import {
   type WorkspaceSearch,
   workspaceLocation,
 } from '@/app/workspace-search';
-import { shortSha } from '@/modules/analysis';
 import { type AnswerGarden, communityLabel } from '@/modules/answer';
 import { getAnalysisGraph } from '@/modules/api';
 import {
@@ -54,6 +53,7 @@ import {
   parseGraphBody,
   resolveFocusGraph,
 } from '@/modules/graph';
+import { revisionText } from '@/modules/revision';
 import { useThemeStore } from '@/modules/theme';
 import { FileSheet } from './bloom-code';
 import { FileList } from './bloom-files';
@@ -68,6 +68,7 @@ import {
 } from './bloom-panel';
 import { PictureChoices, PictureLegend } from './bloom-picture';
 import { ReachPanel, useWave } from './bloom-reach';
+import { RevisionChoice, RevisionLine } from './bloom-revisions';
 import { BloomSummary, type SummaryActions } from './bloom-summary';
 
 // Ask brings its own renderer, so it is only downloaded by who opens it.
@@ -143,7 +144,7 @@ export function BloomWorkspace({
           </h1>
           {mode === 'summary' && (
             <p className="bloom-small" translate="no">
-              {view.ref} at commit {shortSha(view.commitSha)}
+              {revisionText(view)}
             </p>
           )}
           {graphQuery.isError ? (
@@ -715,8 +716,24 @@ function Garden({
     [visit, origin, line, scope, trace, file, place],
   );
 
+  // The choice of another branch, tag or commit belongs to where it was opened.
+  const [choosingAt, setChoosingAt] = useState<{ spot: Spot; mode: Mode } | null>(null);
+  const isChoosing =
+    choosingAt?.spot === spot &&
+    choosingAt.mode === mode &&
+    (mode === 'summary' || (mode === 'garden' && openReach === null)) &&
+    file === null &&
+    place.parent === null;
+  const revisionRef = useRef<HTMLButtonElement | null>(null);
+  const closeChoice = useCallback((): void => {
+    setChoosingAt(null);
+    // What had the focus is gone afterwards.
+    revisionRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const back = useCallback((): void => {
-    if (text !== '') setText('');
+    if (isChoosing) closeChoice();
+    else if (text !== '') setText('');
     else if (lit !== null) setLit(lit.place === lit.widest ? null : { ...lit, place: lit.widest });
     else if (mode === 'ask') {
       closeAsk();
@@ -727,7 +744,22 @@ function Garden({
     else if (openReach !== null) showReach({ isOpen: false });
     else if (file !== null) go({ place, file: null });
     else if (place.parent !== null) go({ place: place.parent, file: null });
-  }, [text, lit, mode, closeAsk, file, place, go, openReach, looked, widest, target, showReach]);
+  }, [
+    isChoosing,
+    closeChoice,
+    text,
+    lit,
+    mode,
+    closeAsk,
+    file,
+    place,
+    go,
+    openReach,
+    looked,
+    widest,
+    target,
+    showReach,
+  ]);
 
   const findRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
@@ -917,11 +949,19 @@ function Garden({
       bloom={bloom}
       place={place}
       file={file}
-      view={view}
       paint={paint}
       headingRef={headingRef}
+      revision={
+        <RevisionLine
+          view={view}
+          isOpen={isChoosing}
+          onToggle={() => (isChoosing ? closeChoice() : setChoosingAt({ spot, mode }))}
+          buttonRef={revisionRef}
+        />
+      }
     />
   );
+  const choice = isChoosing ? <RevisionChoice view={view} onClose={closeChoice} /> : null;
   const find = (
     <search>
       <form className="bloom-field" onSubmit={openFirst}>
@@ -1084,7 +1124,8 @@ function Garden({
           </div>
         )}
         {mode === 'summary' && title}
-        {mode === 'summary' && (
+        {mode === 'summary' && choice}
+        {mode === 'summary' && !isChoosing && (
           <BloomSummary
             view={view}
             graph={graph}
@@ -1114,7 +1155,7 @@ function Garden({
               <>
                 {trailRow}
                 {title}
-                {find}
+                {!isChoosing && find}
               </>
             ) : (
               <>
@@ -1125,7 +1166,9 @@ function Garden({
                 {title}
               </>
             )}
-            {found !== null ? (
+            {isChoosing ? (
+              choice
+            ) : found !== null ? (
               <FoundPanel
                 query={query}
                 bloom={bloom}

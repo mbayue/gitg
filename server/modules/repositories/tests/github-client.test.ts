@@ -458,3 +458,103 @@ describe('Octokit retry policy', () => {
     expect(problem.headers?.['retry-after']).toBeUndefined();
   });
 });
+
+describe('createOctokitGitHubClient listRevisions', () => {
+  it('lists branches and tags with the commit each stands for', async () => {
+    const urls: string[] = [];
+    const client = createClient((url) => {
+      urls.push(url);
+      return jsonResponse([{ name: 'release/1.0', commit: { sha: SHA } }]);
+    });
+
+    const expected = {
+      items: [{ ref: 'release/1.0', sha: SHA, title: null, committedAt: null }],
+      hasMore: false,
+    };
+    expect(await client.listRevisions('octo', 'hello', { kind: 'branch' })).toEqual(expected);
+    expect(await client.listRevisions('octo', 'hello', { kind: 'tag' })).toEqual(expected);
+    expect(urls[0]).toContain('/repos/octo/hello/branches?per_page=100');
+    expect(urls[1]).toContain('/repos/octo/hello/tags?per_page=100');
+  });
+
+  it('searches names by their start and never mistakes an annotated tag for a commit', async () => {
+    let requested = '';
+    const client = createClient((url) => {
+      requested = url;
+      return jsonResponse([
+        { ref: 'refs/tags/v1.0', object: { type: 'commit', sha: SHA } },
+        { ref: 'refs/tags/v1.1', object: { type: 'tag', sha: 'f'.repeat(40) } },
+      ]);
+    });
+
+    const list = await client.listRevisions('octo', 'hello', { kind: 'tag', startsWith: 'v1' });
+
+    expect(decodeURIComponent(requested)).toContain('/git/matching-refs/tags/v1');
+    expect(list.items.map(({ ref, sha }) => [ref, sha])).toEqual([
+      ['v1.0', SHA],
+      ['v1.1', null],
+    ]);
+  });
+
+  it('searches inside a folder of names without asking for a path that ends in a slash', async () => {
+    let requested = '';
+    const client = createClient((url) => {
+      requested = url;
+      return jsonResponse(
+        ['feature/door', 'features'].map((name) => ({
+          ref: `refs/heads/${name}`,
+          object: { type: 'commit', sha: SHA },
+        })),
+      );
+    });
+
+    const list = await client.listRevisions('octo', 'hello', {
+      kind: 'branch',
+      startsWith: 'feature/',
+    });
+
+    expect(decodeURIComponent(requested)).toEndWith('/git/matching-refs/heads/feature');
+    expect(list.items.map(({ ref }) => ref)).toEqual(['feature/door']);
+  });
+
+  it('lists the newest commits by the first line of their message, without people', async () => {
+    let requested = '';
+    const client = createClient((url) => {
+      requested = url;
+      return jsonResponse([
+        {
+          sha: SHA,
+          commit: {
+            message: 'Fix the door\n\nIt was stuck.',
+            author: { name: 'Ada', email: 'ada@example.test', date: '2024-01-01T00:00:00Z' },
+            committer: { name: 'Ada', email: 'ada@example.test', date: '2024-01-02T00:00:00Z' },
+          },
+        },
+      ]);
+    });
+
+    expect(
+      await client.listRevisions('octo', 'hello', { kind: 'commit', from: 'feature/door' }),
+    ).toEqual({
+      items: [{ ref: SHA, sha: SHA, title: 'Fix the door', committedAt: '2024-01-02T00:00:00Z' }],
+      hasMore: false,
+    });
+    expect(decodeURIComponent(requested)).toContain('sha=feature/door');
+  });
+
+  it('lists nothing for an empty repository, and says when the starting point is missing', async () => {
+    const empty = createClient(() => errorResponse(409, 'Git Repository is empty.'));
+    expect(await empty.listRevisions('octo', 'hello', { kind: 'commit', from: 'main' })).toEqual({
+      items: [],
+      hasMore: false,
+    });
+
+    const missing = createClient(() => errorResponse(404, 'Not Found'));
+    await expect(
+      missing.listRevisions('octo', 'hello', { kind: 'commit', from: 'gone' }),
+    ).rejects.toMatchObject({
+      status: 404,
+      type: 'https://gitg.xyz/problems/revision-not-found',
+    });
+  });
+});

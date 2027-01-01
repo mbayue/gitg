@@ -4,6 +4,8 @@ import type {
   ProblemDetails,
   RepositoryDetail,
   RepositoryListResponse,
+  RevisionKind,
+  RevisionList,
   StoredGraphBody,
   SuccessEnvelope,
 } from '@/api/contracts';
@@ -47,6 +49,7 @@ export const NETWORK_PROBLEM = 'https://gitg.xyz/problems/network-unreachable';
 export const UNEXPECTED_PROBLEM = 'https://gitg.xyz/problems/unexpected-response';
 
 export const REPOSITORY_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/repository-not-found';
+export const REVISION_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/revision-not-found';
 export const ANALYZE_QUOTA_EXCEEDED_PROBLEM = 'https://gitg.xyz/problems/analyze-quota-exceeded';
 export const ANALYSIS_QUEUE_FULL_PROBLEM = 'https://gitg.xyz/problems/analysis-queue-full';
 export const ANALYSIS_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/analysis-not-found';
@@ -61,6 +64,7 @@ export const ASK_UPSTREAM_FAILURE_PROBLEM = 'https://gitg.xyz/problems/ask-upstr
 /** A stable problem class the screens act on; never derived from server text. */
 export type ProblemKind =
   | 'repository-not-found'
+  | 'revision-not-found'
   | 'analysis-unavailable'
   | 'rate-limit'
   | 'queue-full'
@@ -80,6 +84,8 @@ export function problemKind(type: string | undefined, status: number): ProblemKi
   switch (type) {
     case REPOSITORY_NOT_FOUND_PROBLEM:
       return 'repository-not-found';
+    case REVISION_NOT_FOUND_PROBLEM:
+      return 'revision-not-found';
     case ANALYZE_QUOTA_EXCEEDED_PROBLEM:
       return 'rate-limit';
     case EVENT_STREAM_LIMIT_PROBLEM:
@@ -112,6 +118,8 @@ const GENERIC_PROBLEM_MESSAGE =
 const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
   'https://gitg.xyz/problems/repository-not-found':
     'That repository was not found. Check the spelling, or add a GitHub token if it is private.',
+  [REVISION_NOT_FOUND_PROBLEM]:
+    'This repository has no branch, tag or commit with that name. Check the spelling.',
   'https://gitg.xyz/problems/analyze-quota-exceeded':
     'Too many analyses from this network right now. Try again shortly.',
   'https://gitg.xyz/problems/analysis-queue-full':
@@ -227,6 +235,21 @@ export async function getSavedRepository(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<RepositoryDetail>;
+}
+
+/** `GET /api/v1/repositories/:owner/:repo/revisions` — what can be opened instead. */
+export async function listRevisions(
+  owner: string,
+  repo: string,
+  query: { readonly kind: RevisionKind; readonly startsWith?: string; readonly from?: string },
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<RevisionList>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/revisions?${new URLSearchParams(query)}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<RevisionList>;
 }
 
 /** `GET /api/v1/repositories` — public repositories with a completed analysis. */

@@ -35,6 +35,7 @@ import {
   type GitHubClientFetch,
   type RepositoryService,
   repositoryRoutes,
+  revisionRoutes,
 } from '@server/modules/repositories';
 import { errorHandler } from '@server/plugins/error-handler';
 import { requestTracing } from '@server/plugins/request-tracing';
@@ -250,16 +251,23 @@ export function createApp(deps: AppDependencies) {
       // Elysia cannot infer a generic registrar's result through that callback
       // and would widen `App['~Routes']` to `any`, erasing the Eden Treaty
       // contract the frontend types against.
-      const core = repositoryRoutes(
-        healthRoutes(
-          api.get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
-            response: { 200: apiRootResponseSchema },
-            detail: {
-              summary: 'API root metadata',
-              tags: ['meta'],
-            },
-          }),
-          { checkHealth: deps.checkHealth, now: deps.now },
+      const core = revisionRoutes(
+        repositoryRoutes(
+          healthRoutes(
+            api.get(
+              '/',
+              ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId),
+              {
+                response: { 200: apiRootResponseSchema },
+                detail: {
+                  summary: 'API root metadata',
+                  tags: ['meta'],
+                },
+              },
+            ),
+            { checkHealth: deps.checkHealth, now: deps.now },
+          ),
+          { repositoryService },
         ),
         { repositoryService },
       );

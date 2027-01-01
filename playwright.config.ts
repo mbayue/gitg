@@ -46,6 +46,7 @@ const DARK_JOURNEYS = [
   'bloom-home.e2e.ts',
   'bloom-planting.e2e.ts',
   'bloom-reach.e2e.ts',
+  'bloom-revisions.e2e.ts',
 ].map((file) => `**/${file}`);
 
 export default defineConfig({

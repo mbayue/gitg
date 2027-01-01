@@ -229,7 +229,10 @@ const ANALYSIS_ORPHANED_CODE = 'ANALYSIS_ORPHANED';
 const ORPHAN_GRACE_MS = 60 * 60 * 1000;
 /** Private analyses are readable for one hour after they finish, then never again. */
 const PRIVATE_ANALYSIS_TTL_MS = 60 * 60 * 1000;
-/** How many completed public analyses each repository keeps. */
+/**
+ * How many completed public analyses each repository keeps. The newest one of the
+ * default branch stays on top of these, however many old commits people open.
+ */
 const KEEP_COMPLETED_PUBLIC_ANALYSES = 5;
 /** Public failed/cancelled analyses stay readable for one hour, then are removed. */
 const STALE_PUBLIC_ANALYSIS_TTL_MS = 60 * 60 * 1000;
@@ -1206,17 +1209,24 @@ class AnalysisServiceImpl implements AnalysisService {
           SELECT id
           FROM (
             SELECT
-              id,
+              c.id,
               row_number() OVER (
-                PARTITION BY repository_id
-                ORDER BY completed_at DESC, id DESC
-              ) AS position
-            FROM analyses
-            WHERE scope = ${PUBLIC_SCOPE}
-              AND status = 'completed'
-              AND completed_at IS NOT NULL
+                PARTITION BY c.repository_id
+                ORDER BY c.completed_at DESC, c.id DESC
+              ) AS position,
+              c.ref = r.metadata->>'defaultBranch' AS is_default,
+              row_number() OVER (
+                PARTITION BY c.repository_id, c.ref
+                ORDER BY c.completed_at DESC, c.id DESC
+              ) AS position_in_ref
+            FROM analyses c
+            INNER JOIN repositories r ON r.id = c.repository_id
+            WHERE c.scope = ${PUBLIC_SCOPE}
+              AND c.status = 'completed'
+              AND c.completed_at IS NOT NULL
           ) ranked
           WHERE ranked.position > ${KEEP_COMPLETED_PUBLIC_ANALYSES}
+            AND NOT (COALESCE(ranked.is_default, FALSE) AND ranked.position_in_ref = 1)
         ) doomed
         WHERE a.id = doomed.id
         RETURNING a.id
@@ -1381,8 +1391,16 @@ class AnalysisServiceImpl implements AnalysisService {
         return { kind: 'accepted', row };
       };
 
+      // Someone may have opened this commit by a tag or its SHA first. Under the name
+      // of the default branch it counts as the newest `Analysis` of that branch.
+      const nameDefaultBranch = async (found: IdentityOutcome): Promise<IdentityOutcome> => {
+        if (input.ref !== input.metadata.defaultBranch || found.row.ref === input.ref) return found;
+        await tx.update(analyses).set({ ref: input.ref }).where(eq(analyses.id, found.row.id));
+        return { ...found, row: { ...found.row, ref: input.ref } };
+      };
+
       const fast = classify(await findActive());
-      if (fast !== null) return fast;
+      if (fast !== null) return nameDefaultBranch(fast);
 
       // Serialise the queued-count check and the insert so concurrent creates
       // cannot jointly exceed the cap. Re-read after taking the lock: a
@@ -1391,7 +1409,7 @@ class AnalysisServiceImpl implements AnalysisService {
 
       const recheckedRow = await findActive();
       const rechecked = classify(recheckedRow);
-      if (rechecked !== null) return rechecked;
+      if (rechecked !== null) return nameDefaultBranch(rechecked);
       if (recheckedRow !== undefined) {
         // Only an expired private analysis remains for this identity; delete it
         // (events and graph cascade) so the same commit can be analyzed again.

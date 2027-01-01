@@ -17,10 +17,12 @@ import {
   type GitHubClientFetch,
   type GitHubClientLogger,
   type RepositoryMetadata,
+  type RevisionKind,
+  type RevisionListItem,
 } from './github-client';
 import { createMockGitHubClient, isMockRepository, isMockScenarioRepository } from './mock-client';
 import { createOctokitGitHubClient } from './octokit-client';
-import { safeRelativePathSchema } from './schemas';
+import { revisionRefSchema, safeRelativePathSchema } from './schemas';
 import { extractTarballSnapshot, type Snapshot, type SnapshotFileEntry } from './tarball';
 import type { TreeNode } from './tree';
 
@@ -109,6 +111,29 @@ export interface RepositoryFileResult {
   readonly file: RepositoryFile;
 }
 
+/** Input for {@link RepositoryService.listRevisions}. */
+export interface RepositoryRevisionsQuery {
+  readonly owner: string;
+  readonly repo: string;
+  readonly kind: RevisionKind;
+  /** Branches and tags: only names that start with this. */
+  readonly startsWith?: string;
+  /** Commits: whose history; defaults to the default branch. */
+  readonly from?: string;
+  /** Optional per-request GitHub token (`x-github-token`); trimmed before use. */
+  readonly token?: string;
+}
+
+/** The branches, tags or newest commits a person can open. */
+export interface RepositoryRevisions {
+  readonly kind: RevisionKind;
+  readonly defaultBranch: string;
+  readonly private: boolean;
+  readonly items: readonly RevisionListItem[];
+  /** The `Repository` has more than these. */
+  readonly hasMore: boolean;
+}
+
 /** Optional overrides for the byte-bounded snapshot cache (mainly for fast tests). */
 export interface RepositoryServiceCacheOptions {
   readonly maxEntries?: number;
@@ -148,6 +173,8 @@ export interface RepositoryService {
   getFile(query: RepositoryFileQuery): Promise<RepositoryFileResult>;
   /** Live metadata and resolved SHA for cache lookups, without a tarball download. */
   resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution>;
+  /** Branches, tags or newest commits, with the default branch first. */
+  listRevisions(query: RepositoryRevisionsQuery): Promise<RepositoryRevisions>;
 }
 
 function normalizeToken(token: string | undefined): string | null {
@@ -299,16 +326,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     });
   }
 
-  /** Resolve metadata and SHA through the selected client, enforcing private visibility. */
-  async function resolveIdentity(
-    query: RepositorySnapshotQuery,
+  /** Resolve metadata through the selected client, enforcing private visibility. */
+  async function resolveVisible(
+    query: Pick<RepositorySnapshotQuery, 'owner' | 'repo' | 'token'>,
     signal: AbortSignal,
   ): Promise<{
     readonly callerToken: string | null;
     readonly client: GitHubClient;
     readonly repository: RepositoryMetadata;
-    readonly revision: RepositoryRevision;
-    readonly empty: boolean;
   }> {
     const callerToken = normalizeToken(query.token);
     const effectiveToken = callerToken ?? serverToken;
@@ -325,7 +350,21 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         `GitHub could not find repository "${query.owner}/${query.repo}".`,
       );
     }
+    return { callerToken, client, repository };
+  }
 
+  /** Resolve metadata and SHA, enforcing private visibility. */
+  async function resolveIdentity(
+    query: RepositorySnapshotQuery,
+    signal: AbortSignal,
+  ): Promise<{
+    readonly callerToken: string | null;
+    readonly client: GitHubClient;
+    readonly repository: RepositoryMetadata;
+    readonly revision: RepositoryRevision;
+    readonly empty: boolean;
+  }> {
+    const { callerToken, client, repository } = await resolveVisible(query, signal);
     const requestedRef = normalizeRef(query.ref) ?? repository.defaultBranch;
     const revision = await client.resolveRevision(query.owner, query.repo, requestedRef, {
       signal,
@@ -345,6 +384,40 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       repository: identity.repository,
       revision: identity.revision,
       empty: identity.empty,
+    };
+  }
+
+  async function listRevisions(query: RepositoryRevisionsQuery): Promise<RepositoryRevisions> {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const { client, repository } = await resolveVisible(query, signal);
+    const { defaultBranch } = repository;
+    const startsWith = normalizeRef(query.startsWith);
+    const list = await client.listRevisions(
+      query.owner,
+      query.repo,
+      query.kind === 'commit'
+        ? { kind: 'commit', from: normalizeRef(query.from) ?? defaultBranch }
+        : { kind: query.kind, ...(startsWith !== null && { startsWith }) },
+      { signal },
+    );
+    // A name that gitg would refuse to open is not offered.
+    const items = list.items.filter(({ ref }) => revisionRefSchema.safeParse(ref).success);
+    if (query.kind === 'branch' && startsWith === null && items.length > 0) {
+      // GitHub sorts by name, so the default branch can be missing from the first page.
+      const first = items.find(({ ref }) => ref === defaultBranch) ?? {
+        ref: defaultBranch,
+        sha: null,
+        title: null,
+        committedAt: null,
+      };
+      items.splice(0, items.length, first, ...items.filter(({ ref }) => ref !== defaultBranch));
+    }
+    return {
+      kind: query.kind,
+      defaultBranch,
+      private: repository.private,
+      items,
+      hasMore: list.hasMore,
     };
   }
 
@@ -477,5 +550,5 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
-  return { getSnapshot, getFile, resolveRepository };
+  return { getSnapshot, getFile, resolveRepository, listRevisions };
 }

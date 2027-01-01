@@ -552,6 +552,23 @@ describe('GET /repositories/:owner/:repo', () => {
     ).toBeNull();
   }, 30_000);
 
+  it('counts a commit opened by its tag as the default branch once someone opens that', async () => {
+    const id = await analyze('mock/gitg', 'v1.0.0');
+    await waitForAnalysisCompletion(app, id);
+    const latest = async (): Promise<unknown> => {
+      const response = await app.handle(request('/api/v1/repositories/mock/gitg'));
+      return ((await response.json()) as { data: { latestAnalysis: unknown } }).data.latestAnalysis;
+    };
+    expect(await latest()).toBeNull();
+
+    expect(await analyze('mock/gitg', 'main')).toBe(id);
+    expect(await latest()).toMatchObject({ id, ref: 'main' });
+
+    // The other way around the name of the default branch stays.
+    expect(await analyze('mock/gitg', 'v1.0.0')).toBe(id);
+    expect(await latest()).toMatchObject({ id, ref: 'main' });
+  }, 30_000);
+
   it('returns 404 REPO_NOT_FOUND for an unknown repository', async () => {
     const response = await app.handle(request('/api/v1/repositories/acme/missing'));
     expect(response.status).toBe(404);

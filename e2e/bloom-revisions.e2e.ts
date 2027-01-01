@@ -1,0 +1,166 @@
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type { RevisionItem, RevisionKind, RevisionList } from '@/api/contracts';
+import { analyzeMockRepository, startAnalysis, waitForAnalysis } from './helpers';
+
+/** Opening a `Repository` at another branch, tag or commit (ticket #109). */
+
+const change = (page: Page): Locator =>
+  page.getByRole('button', { name: /(Change branch, tag or commit|Close the choice of)/ });
+const choice = (page: Page): Locator =>
+  page.getByRole('region', { name: 'Branches, tags and commits' });
+const row = (page: Page, name: string | RegExp): Locator =>
+  choice(page).getByRole('button', { name });
+const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
+
+const named = (ref: string, sha: string | null = null): RevisionItem => ({
+  ref,
+  sha,
+  title: null,
+  committedAt: null,
+});
+
+/** Answers with `lists` instead of the server, and remembers what was asked. */
+async function stubRevisions(
+  page: Page,
+  lists: (query: URLSearchParams) => Partial<RevisionList> | number,
+): Promise<string[]> {
+  const asked: string[] = [];
+  await page.route('**/api/v1/repositories/*/*/revisions?*', async (route) => {
+    const { searchParams } = new URL(route.request().url());
+    asked.push(searchParams.toString());
+    const answer = lists(searchParams);
+    if (typeof answer === 'number') {
+      await route.fulfill({ status: answer, json: {} });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        data: {
+          kind: searchParams.get('kind') as RevisionKind,
+          defaultBranch: 'main',
+          items: [],
+          hasMore: false,
+          ...answer,
+        },
+        meta: { requestId: 'stub' },
+      },
+    });
+  });
+  return asked;
+}
+
+test('a branch opens at the address of its commit, and keeps the colours', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  await page.goto('/mock/gitg/graph?colorBy=type');
+  await expect(title(page)).toHaveText('mock/gitg');
+  await expect(change(page)).toHaveAttribute('aria-expanded', 'false');
+  await change(page).click();
+  await expect(change(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(row(page, /^main/)).toContainText('Open now');
+
+  await row(page, /^develop/).click();
+  await expect(page).toHaveURL(/\/mock\/gitg\/commit\/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766/);
+  expect(new URL(page.url()).searchParams.get('colorBy')).toBe('type');
+  await expect(change(page)).toContainText('develop at commit f9e8d7c');
+  // What only `develop` has is there.
+  await page.getByLabel('Find a file or folder').fill('experimental');
+  await expect(page.getByRole('button', { name: /experimental\.py/ })).toBeVisible();
+
+  await page.goBack();
+  await expect(change(page)).toContainText('main at commit b1a2c3d');
+});
+
+test('a commit that is stored opens without a new analysis', async ({ page, request }) => {
+  const { analysisId } = await startAnalysis(request, { ref: 'develop' });
+  await waitForAnalysis(request, analysisId);
+  await analyzeMockRepository(request);
+  let started = 0;
+  page.on('request', (sent) => {
+    if (sent.method() === 'POST' && sent.url().endsWith('/analyze')) started += 1;
+  });
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await row(page, 'Tags').click();
+  await row(page, /^v0\.9\.0/).click();
+  await expect(change(page)).toContainText('at commit f9e8d7c');
+  expect(started).toBe(0);
+});
+
+test('the newest commits are listed by their message', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  await page.goto('/mock/gitg?view=summary');
+  await change(page).click();
+  await row(page, 'Commits').click();
+  await expect(choice(page)).toContainText('The newest on main');
+  await expect(row(page, /^Start the multi-language fixture/)).toContainText('b1a2c3d');
+  // The one that is open only closes the choice.
+  await row(page, /^Start the multi-language fixture/).click();
+  await expect(choice(page)).toBeHidden();
+  await expect(change(page)).toBeFocused();
+});
+
+test('a name that does not exist gets its own message, and nothing else opens', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('release/9');
+  await expect(choice(page)).toContainText('No branch here matches “release/9”.');
+  await find.press('Enter');
+  await expect(choice(page).getByRole('alert')).toHaveText(
+    'This repository has no branch, tag or commit with that name. Check the spelling.',
+  );
+  await expect(change(page)).toContainText('main at commit b1a2c3d');
+  await page.keyboard.press('Escape');
+  await expect(choice(page)).toBeHidden();
+  await expect(change(page)).toBeFocused();
+});
+
+test('Enter never picks one of several, and GitHub is asked for names beyond the first page', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  const first = Array.from({ length: 100 }, (_, index) =>
+    named(`feature/${index}`, 'a'.repeat(40)),
+  );
+  const asked = await stubRevisions(page, (query) =>
+    query.has('startsWith') ? { items: [named('zebra/stripes')] } : { items: first, hasMore: true },
+  );
+  let started = '';
+  await page.route('**/analyze', async (route) => {
+    started = route.request().postData() ?? '';
+    await route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await expect(choice(page)).toContainText('These are the first 100. Type to find others.');
+
+  const find = choice(page).getByRole('searchbox');
+  await find.fill('feature');
+  await find.press('Enter');
+  await find.fill('zebra');
+  await expect(row(page, /^zebra\/stripes/)).toBeVisible();
+  expect(started).toBe('');
+  expect(asked.at(-1)).toBe('kind=branch&startsWith=zebra');
+  await find.press('Enter');
+  await expect.poll(() => started).toBe('{"ref":"zebra/stripes"}');
+});
+
+test('a list that fails says so, and can be tried again', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  let isDown = true;
+  await stubRevisions(page, () => (isDown ? 502 : { items: [named('main')] }));
+  await page.goto('/mock/gitg');
+  await change(page).click();
+  await expect(choice(page).getByText('The branches could not be loaded.')).toBeVisible();
+  isDown = false;
+  await row(page, 'Try again').click();
+  await expect(row(page, /^main/)).toBeVisible();
+});

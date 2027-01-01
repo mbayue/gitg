@@ -10,11 +10,11 @@ import {
   progressStageLabel,
   reconnectMessage,
   repositoryLabel,
-  shortSha,
   wantsTokenAgain,
 } from '@/modules/analysis';
 import type { Mood } from '@/modules/bloom/bloom-canvas';
 import { useCredentialStore } from '@/modules/credential';
+import { revisionText } from '@/modules/revision';
 import { markWatched } from '@/modules/summary';
 import { useAnalysisProgress } from '../analysis/use-analysis-progress';
 import { useAnalyzeAgain } from '../analysis/use-analyze-again';
@@ -61,7 +61,7 @@ export function BloomProgress({ view }: { readonly view: AnalysisView }): ReactN
             )}
           </h1>
           <p translate="no" className="bloom-small mt-2">
-            {name} · {view.ref} at commit {shortSha(view.commitSha)}
+            {name} · {revisionText(view)}
           </p>
         </div>
         {gaveUp && (
@@ -166,7 +166,7 @@ export function BloomStopped({
           : failureExplanation(kind, view.errorCode)}
       </p>
       <p translate="no" className="bloom-small">
-        {repositoryLabel(view)} · {view.ref} at commit {shortSha(view.commitSha)}
+        {repositoryLabel(view)} · {revisionText(view)}
       </p>
       {wantsTokenAgain(view.errorCode) && (
         <TokenField
