@@ -73,7 +73,8 @@ the happy-path tests never reach. Review every new background path for these:
   cache headers — so the test cannot pass while encoding the wrong case.
 - A stubbed request that must stay in flight while the test asserts on it is
   released by the test (a promise the test resolves), never by a timer; a
-  timer that is long enough locally expires early on a slower CI runner.
+  timer that is long enough locally expires early on a slower CI runner
+  (`bun run lint:patterns` rejects `setTimeout` with a delay in a spec).
 - `getByRole('button', { name: ... })` locators should scope to their landmark or
   anchor with `{ exact: true }` / regex whenever something that opens can
   introduce sibling buttons.
@@ -128,11 +129,10 @@ the happy-path tests never reach. Review every new background path for these:
 
 ## Removing code
 
-- A removed screen, component or module was also a fallback for something. List
-  every case it handled besides its main job (a render error, a failed download,
-  a browser without a feature, a lost connection) and name what handles each one
-  now. Try one failure in a browser: a green suite says nothing about a fallback
-  that no test covered.
+- A removed screen, component or module may also have been a fallback. List every
+  case it handled besides its main job (a render error, a failed download, a
+  browser without a feature, a lost connection) and name what handles each one
+  now. Cause each failure that no test covers in a browser.
 - Search `AGENTS.md`, `README.md`, this file, `docs/` and the code comments for the
   name of each removed feature, function and package. Update what describes
   today; an ADR keeps its decision and gets an amendment.

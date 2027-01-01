@@ -80,9 +80,9 @@ const RULES: readonly PatternRule[] = [
   {
     name: 'e2e-no-timed-release',
     glob: 'e2e/**/*.e2e.ts',
-    pattern: /\bsetTimeout\(\s*\w+\s*,/,
+    pattern: /\bsetTimeout\(\s*(?:\w+\s*,|(?:async\s*)?\()/,
     allow: new Set<string>(),
-    fix: 'a timer that is long enough here expires early on a slower CI runner; hold the request with Promise.withResolvers() and resolve it in the test',
+    fix: 'hold the request with Promise.withResolvers() and resolve it in the test',
   },
 ];
 

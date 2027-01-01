@@ -19,4 +19,4 @@ We use **Elysia** on Bun as our HTTP framework under the `/api/v1` base path wit
 
 ## Amendment (2027-01-01)
 
-The frontend does not use Eden Treaty, and `@elysiajs/eden` is removed. Our route registrars are generic, so the client type it infers is not usable. The frontend has a small `fetch` client (`src/modules/api`) typed by `src/api/contracts.ts`, and `src/api/contracts.check.ts` fails the type check when those types differ from the server's Zod schemas.
+The frontend does not use Eden Treaty, and `@elysiajs/eden` is removed. Our route registrars are generic, so the client type it infers is not usable. The frontend has a small `fetch` client (`src/modules/api`), and another one for live progress (`src/modules/progress-stream`). The JSON response types are in `src/api/contracts.ts`, and `src/api/contracts.check.ts` fails the type check when they differ from the server's Zod schemas.

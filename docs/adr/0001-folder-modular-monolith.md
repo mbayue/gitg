@@ -36,3 +36,7 @@ gitg/
 - Eden Treaty (`import type { App } from '@server/app'`) and `@shared/*` imports work directly with zero workspace build steps.
 - API and worker can run in-process during local development and as separate containers from the same Docker image in production.
 - Module boundary discipline must be upheld in code review and lint rules; extracting a package later remains straightforward if a separate deployable ever requires it.
+
+## Amendment (2027-01-01)
+
+The frontend does not use Eden Treaty; see the amendment of [ADR 0002](./0002-elysia-zod-openapi.md).
