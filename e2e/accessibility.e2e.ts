@@ -89,6 +89,7 @@ const faintTexts = (page: Page): Promise<readonly Contrast[]> =>
       return colour[3] === 1 ? colour : over(colour, backgroundOf(element.parentElement));
     };
     const faint: { text: string; ratio: number }[] = [];
+    let measured = 0;
     for (const element of document.querySelectorAll('.bloom *')) {
       const text = [...element.childNodes]
         .filter((node) => node.nodeType === Node.TEXT_NODE)
@@ -98,12 +99,14 @@ const faintTexts = (page: Page): Promise<readonly Contrast[]> =>
       // What is switched off has no required contrast, and hidden text has no colour to see.
       const isVisible = element.checkVisibility({ opacityProperty: true });
       if (text === '' || !isVisible || element.closest(':disabled, .sr-only') !== null) continue;
+      measured += 1;
       const background = backgroundOf(element);
       const ink = luminance(over(parse(getComputedStyle(element).color), background));
       const paper = luminance(background);
       const ratio = (Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05);
       if (ratio < 4.5) faint.push({ text, ratio });
     }
+    if (measured === 0) throw new Error('there is no text to measure');
     return faint;
   });
 
@@ -197,7 +200,11 @@ test('the garden and Ask can be used with the keyboard alone, and read by day an
   await expect(title(page)).toHaveText('Ask gitg');
   await page.getByRole('button', { name: 'Which files are the most connected?' }).click();
   await expect(page.getByRole('region', { name: 'Most connected files' })).toBeVisible();
-  const ask = await collectFocus(page, 14);
+  await page.getByRole('link', { name: 'gitg home' }).focus();
+  const ask = await collectFocus(page, 30);
+  const names = ask.map((stop) => stop.name);
+  expect(names).toContain('Ask a question about this analysis');
+  expect(names).toContain('How do files group into communities?');
   expect(ask.filter((stop) => !stop.indicated)).toEqual([]);
   expect(await faintTexts(page)).toEqual([]);
   await page.getByRole('button', { name: /colours$/ }).click();

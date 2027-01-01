@@ -85,11 +85,9 @@ const diamond = makeGraph(
 );
 
 describe('computeBlastRadius and traceShortestPaths', () => {
-  it('computes direct vs transitive counts, hop groups, and deepest dependent', () => {
+  it('computes hop groups and the deepest dependent', () => {
     const analysis = computeBlastRadius(diamond, 'core');
 
-    expect(analysis.directCount).toBe(2);
-    expect(analysis.transitiveCount).toBe(2);
     expect(analysis.maxDepth).toBe(3);
     expect(analysis.hopGroups.map((group) => [group.hop, group.nodes.map((n) => n.key)])).toEqual([
       [1, ['midA', 'midB']],
@@ -178,7 +176,7 @@ describe('computeBlastRadius and traceShortestPaths', () => {
     const elapsed = performance.now() - start;
 
     expect(index.hasNonFileImportTargets).toBe(true);
-    expect(analysis.directCount).toBe(2001);
+    expect(analysis.hopGroups[0]?.nodes).toHaveLength(2001);
     expect(elapsed).toBeLessThan(250);
   });
 });

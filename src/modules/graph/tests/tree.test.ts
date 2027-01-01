@@ -12,7 +12,7 @@ const graph = parseGraphBody(FIXTURE);
 
 describe('buildFileTree and ancestorFolderPaths', () => {
   it('builds a sorted directory hierarchy from file nodes only', () => {
-    const model = buildFileTree(graph, 'gitg');
+    const model = buildFileTree(graph);
     expect(model.totalFiles).toBe(5);
     expect(model.allFolderPaths).toEqual(['src']);
     expect(model.root.folders.map((folder) => folder.path)).toEqual(['src']);
@@ -39,7 +39,7 @@ describe('buildFileTree and ancestorFolderPaths', () => {
 
 describe('filterFileTree and flattenFileTree', () => {
   it('filters by query text', () => {
-    const model = buildFileTree(graph, 'gitg');
+    const model = buildFileTree(graph);
     const queryFiltered = filterFileTree(model.root, { query: 'test' });
     expect(queryFiltered?.visibleCount).toBe(1);
     const flatQuery = flattenFileTree(queryFiltered, new Set(), true);
@@ -76,7 +76,7 @@ describe('filterFileTree and flattenFileTree', () => {
       },
     });
 
-    const model = buildFileTree(deepGraph, 'deep');
+    const model = buildFileTree(deepGraph);
     expect(model.totalFiles).toBe(2);
     expect(model.allFolderPaths).toHaveLength(2040);
 
@@ -87,7 +87,7 @@ describe('filterFileTree and flattenFileTree', () => {
   });
 
   it('respects collapsed vs expanded folders when flattening', () => {
-    const model = buildFileTree(graph, 'gitg');
+    const model = buildFileTree(graph);
     const unfiltered = filterFileTree(model.root, { query: '' });
 
     const collapsed = flattenFileTree(unfiltered, new Set());

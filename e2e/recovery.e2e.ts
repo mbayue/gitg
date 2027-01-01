@@ -334,10 +334,11 @@ test.describe('private access', () => {
     page,
   }) => {
     const analysisId = fixtures.privateRunning;
+    const late = Promise.withResolvers<void>();
     await page.route(`**/api/v1/analyses/${analysisId}`, async (route) => {
       if (route.request().headers()['x-github-token'] === WRONG_TOKEN) {
-        // Deliberately late: the old credential's result must not come back.
-        await new Promise((resolve) => setTimeout(resolve, 700));
+        // Late until the test lets it go: the old credential's result must not come back.
+        await late.promise;
       }
       await route.continue();
     });
@@ -353,6 +354,7 @@ test.describe('private access', () => {
     // neutral page is the only thing left when it does.
     await expect(page.getByRole('status')).toHaveText('Loading the analysis…');
     await expect(page.getByText('private-running')).toHaveCount(0);
+    late.resolve();
     await expect(title(page)).toHaveText('This result isn’t available');
     await expect(page.getByText('private-running')).toHaveCount(0);
   });

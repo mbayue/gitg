@@ -50,6 +50,21 @@ export function BloomFrame({
   );
 }
 
+/** What the router shows for a screen that broke or could not be downloaded. It draws nothing itself. */
+export function BloomBroken(): ReactNode {
+  return (
+    <BloomFrame>
+      <main id="main" tabIndex={-1} className="bloom-panel" data-message="">
+        <h1 className="bloom-title">This page didn’t load</h1>
+        <p className="bloom-lead">Something went wrong here. Reload the page to try again.</p>
+        <button type="button" className="home-go self-start" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </main>
+    </BloomFrame>
+  );
+}
+
 /** The page before anything has grown, in its colours. */
 export function BloomWait({ children }: { readonly children: ReactNode }): ReactNode {
   return (

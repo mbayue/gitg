@@ -21,8 +21,6 @@ export interface BlastRadiusAnalysis {
   readonly depths: ReadonlyMap<string, number>;
   /** Shortest-path predecessors at `depth - 1` for each downstream node. */
   readonly parents: ReadonlyMap<string, readonly string[]>;
-  readonly directCount: number;
-  readonly transitiveCount: number;
   readonly maxDepth: number;
   readonly hopGroups: readonly HopGroup[];
   readonly deepestNode: StoredGraphNode | null;
@@ -93,8 +91,6 @@ function emptyAnalysis(originId: string): BlastRadiusAnalysis {
     seedIds: new Set(),
     depths: new Map(),
     parents: new Map(),
-    directCount: 0,
-    transitiveCount: 0,
     maxDepth: 0,
     hopGroups: [],
     deepestNode: null,
@@ -211,14 +207,10 @@ export function computeBlastRadius(
     frontier = next;
   }
 
-  let directCount = 0;
-  let transitiveCount = 0;
   const buckets = new Map<number, StoredGraphNode[]>();
 
   for (const [nodeId, nodeDepth] of depths) {
     if (nodeDepth === 0) continue;
-    if (nodeDepth === 1) directCount += 1;
-    else transitiveCount += 1;
     const node = idx.byKey.get(nodeId);
     if (node === undefined) continue;
     const list = buckets.get(nodeDepth) ?? [];
@@ -244,8 +236,6 @@ export function computeBlastRadius(
     seedIds: seeds,
     depths,
     parents,
-    directCount,
-    transitiveCount,
     maxDepth: maxReached,
     hopGroups,
     deepestNode: deepestTransitive ?? deepestAny,

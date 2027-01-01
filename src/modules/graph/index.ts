@@ -17,14 +17,12 @@ export {
   resolveFocusGraph,
 } from './focus';
 export {
-  type CommunityAreaStat,
   computeGraphInsights,
   type GraphInsights,
 } from './insights';
 export {
   complexityScoreOf,
   formatFileClassLabel,
-  GRAPH_FILE_CLASS_LABELS,
   GRAPH_FILE_CLASSES,
   type GraphFileClass,
   isGraphFileClass,
@@ -39,8 +37,6 @@ export {
 export {
   ancestorFolderPaths,
   buildFileTree,
-  type FileTreeFolder,
-  type FileTreeModel,
   type FlatTreeRow,
   filterFileTree,
   flattenFileTree,

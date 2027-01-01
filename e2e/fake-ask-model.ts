@@ -5,7 +5,7 @@ import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
  * builds or imports it: only `e2e/server.ts` passes it to `createApp`.
  *
  * Only typed questions reach the model: starters, table rows, follow-up chips
- * and Inspector actions are gitg-written templates that make no model call.
+ * and the actions of an answer are gitg-written templates that make no model call.
  * Each typed question the journeys need is matched by its text in the user
  * turn and gets its own fixed `Answer program`: a two-part question gets a
  * `FocusGraph` plus two tables, "blast radius" a `FocusGraph` plus a table,

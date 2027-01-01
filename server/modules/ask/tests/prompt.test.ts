@@ -55,7 +55,7 @@ describe('the Ask system prompt', () => {
     expect(text).toContain('BlastRadiusTable');
     expect(text).toContain('CommunityTable');
     expect(text).toContain('FileKindBreakdown');
-    expect(text).toContain('Every row tap flies the graph without another model call');
+    expect(text).toContain('Every row tap goes to its file without another model call');
   });
 
   it('teaches fixed question templates and forbids free text', () => {

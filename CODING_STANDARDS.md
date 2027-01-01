@@ -80,8 +80,8 @@ the happy-path tests never reach. Review every new background path for these:
 
 ## Frontend data
 
-- An effect that creates a long-lived renderer or worker (the stage
-  that draws Bloom, a code editor, a layout worker) lists only the data it renders in its deps and
+- An effect that creates a long-lived renderer (the stage that draws Bloom, a
+  code editor) lists only the data it renders in its deps and
   reads callback props through a ref. Callers pass inline arrows, so a
   callback in the deps tears the renderer down and rebuilds it every render.
 - An engine that sizes itself from the viewport cannot trust only a
@@ -91,7 +91,7 @@ the happy-path tests never reach. Review every new background path for these:
   a layout; reconcile from a timer or observer callback instead.
 - When refactoring conditional Tailwind class strings, keep base utilities
   that apply below a variant breakpoint in every branch (`place-items-center`
-  alongside `fit:place-items-stretch`); a shared base class must not disappear
+  alongside `lg:place-items-stretch`); a shared base class must not disappear
   silently.
 - TanStack Query sets `isError` when a background refetch fails while data is
   still cached. Before swapping a working view for an error view, check
@@ -109,10 +109,9 @@ the happy-path tests never reach. Review every new background path for these:
   function, with unit tests for a list that is loading, failed, cut off and
   complete; also check that the remote search matches capitals the way the local
   filter does.
-- Derive renderer and camera-framing node visibility from the active filter
-  (`isNodeVisible` / `isNodeShown`), never from hardcoded kind checks
-  (`kind === 'file' || kind === 'package'`), so filter-default changes and URL
-  params stay in sync.
+- Derive what the picture shows and lights up from the active filter, never from
+  hardcoded kind checks (`kind === 'file' || kind === 'package'`), so
+  filter-default changes and URL params stay in sync.
 - Test URL-backed filter parsers and serializers for default, `'all'`, array,
   and invalid inputs so every reachable UI state round-trips cleanly; key
   pagination and scroll-reset effects on collection identity or entity ID, never

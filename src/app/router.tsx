@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { z } from 'zod/v4-mini';
 import { useCredentialStore } from '@/modules/credential';
+import { BloomBroken } from './bloom-frame';
 import { BloomHome, BloomNotFound } from './routes/bloom/screens';
 import { workspaceSearchSchema } from './workspace-search';
 
@@ -39,7 +40,7 @@ const analysisRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/analysis-screen'), 'AnalysisScreen'),
 });
 
-// The parent owns the workspace so switching views preserves the graph store.
+// The parent owns the workspace so switching views keeps the flowers.
 const repositoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/$owner/$repo',
@@ -66,6 +67,7 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  defaultErrorComponent: BloomBroken,
   stringifySearch: (search) =>
     defaultStringifySearch(search).replace(/([?&](?:node|trace)=)[^&]*/g, (value) =>
       value.replaceAll('%2F', '/'),

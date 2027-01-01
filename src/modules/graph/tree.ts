@@ -1,5 +1,4 @@
 import type { ParsedGraph } from './data';
-import { hubDegree } from './focus';
 
 /**
  * Pure directory tree model built from the real `ParsedGraph` file nodes.
@@ -15,7 +14,6 @@ export interface FileTreeFile {
   readonly dir: string;
   readonly community: number | undefined;
   readonly fileClass: string | undefined;
-  readonly degree: number;
   readonly importsIn: number;
   readonly importsOut: number;
 }
@@ -30,7 +28,6 @@ export interface FileTreeFolder {
 
 export interface FileTreeModel {
   readonly root: FileTreeFolder;
-  readonly rootLabel: string;
   readonly totalFiles: number;
   readonly allFolderPaths: readonly string[];
 }
@@ -63,9 +60,9 @@ function compareStrings(a: string, b: string): number {
 }
 
 /** Builds a sorted collapsible directory tree from every `file` node in `graph`. */
-export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): FileTreeModel {
+export function buildFileTree(graph: ParsedGraph): FileTreeModel {
   const root: MutableFolder = {
-    name: repoName,
+    name: '',
     path: '',
     folders: new Map(),
     files: [],
@@ -105,7 +102,6 @@ export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): File
       dir,
       community: node.attributes.community,
       fileClass: node.attributes.fileClass,
-      degree: hubDegree(node),
       importsIn: node.attributes.importsIn ?? 0,
       importsOut: node.attributes.importsOut ?? 0,
     });
@@ -153,14 +149,9 @@ export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): File
     files: [],
     fileCount: 0,
   };
-  const rootLabel =
-    finalized.folders.length === 1 && finalized.files.length === 0
-      ? `${finalized.folders[0]?.name ?? repoName}/`
-      : `${repoName}/`;
 
   return {
     root: finalized,
-    rootLabel,
     totalFiles,
     allFolderPaths,
   };

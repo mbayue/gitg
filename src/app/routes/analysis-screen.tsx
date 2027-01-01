@@ -19,7 +19,10 @@ const BloomWorkspace = lazy(() =>
   import('./analysis/bloom-workspace').then((module) => ({ default: module.BloomWorkspace })),
 );
 
-/** Shared graph links with graph-only params open Graph; bare URLs default to Summary. */
+/**
+ * Which page the title and the address name. What a person sees without a `view`
+ * is the garden; `bloom-workspace` decides that.
+ */
 function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
   if (search.view !== undefined) return search.view === 'files' ? 'graph' : search.view;
   if (

@@ -1,6 +1,6 @@
 # M5 story coverage
 
-> **Historical.** This describes the screens and tests from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). Some of the specs named here are gone: the sky and the old graph with their stories, the others because the `bloom-*` specs and the ones beside them now test the same story in Bloom.
+> **Historical.** This describes the screens and tests from before Bloom ([ADR 0013](../../adr/0013-canvas-flowers-for-the-graph.md)). Some of the specs named here are gone. The sky, the old graph, the count-up (30) and the type sizes (24) went with their stories; the others because the `bloom-*` specs and the ones beside them now test the same story in Bloom. The table is not kept up to date.
 
 Every user story in Spec #39, mapped to the browser journey or check that
 proves it. `bun run test:e2e` runs each file in the `desktop` (1440x900) and
@@ -63,7 +63,7 @@ automated assertion.
 | 51 | `e2e/shell.e2e.ts` deep-link refresh; `e2e/journeys.e2e.ts` deep link with content | |
 | 52 | `e2e/sky.e2e.ts` pause/resume and coarser phone grid; `sky` engine unit tests | Frame-rate measurement on a phone is a manual release check. |
 
-Nothing is uncovered. The manual items are properties that a headless assertion
+Nothing was uncovered then. The manual items are properties that a headless assertion
 cannot judge: the exact stage-dot styling, the count-up motion itself (its
 final values and reduced-motion path are automated), tap-target sizes beyond the
 44 px recent rows, the dev-server check through the Vite proxy, and phone

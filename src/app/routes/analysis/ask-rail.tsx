@@ -115,7 +115,6 @@ export function AskRail({
   onFocusGraph,
   onSelectNode,
   onOpenBlastView,
-  onActivity,
   garden,
 }: {
   readonly view: AnalysisView;
@@ -129,7 +128,6 @@ export function AskRail({
    * radius answer's action). Omitted on surfaces with no such view.
    */
   readonly onOpenBlastView?: (nodeId: string) => void;
-  readonly onActivity?: () => void;
   readonly garden: AnswerGarden;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
@@ -187,9 +185,7 @@ export function AskRail({
     // grows and the sheet scrolls. Wait a frame so a focus banner the answer
     // raises above the rail has already shifted the layout.
     const frame = requestAnimationFrame(() => {
-      const outer = element.closest<HTMLElement>(
-        '[data-rail-scroller], [data-short-rail-scroller]',
-      );
+      const outer = element.closest<HTMLElement>('[data-rail-scroller]');
       const scroller =
         outer !== null && getComputedStyle(outer).overflowY === 'auto' ? outer : element;
       const last = element.lastElementChild;
@@ -209,7 +205,6 @@ export function AskRail({
   const askLocal = useCallback(
     (asked: string, localProgram: string, namesStoredTarget: boolean): void => {
       const id = nextId.current++;
-      onActivity?.();
       setNotice(null);
       setEntries((current) => [
         ...current,
@@ -224,7 +219,7 @@ export function AskRail({
       ]);
       announce(`Answer ready for “${asked}”.`);
     },
-    [announce, onActivity],
+    [announce],
   );
 
   const askTemplate = useCallback(
@@ -279,7 +274,6 @@ export function AskRail({
       controllersRef.current.get(id)?.abort();
       const controller = new AbortController();
       controllersRef.current.set(id, controller);
-      onActivity?.();
       setNotice(null);
       announce(`Thinking about “${trimmed}”…`);
 
@@ -365,7 +359,7 @@ export function AskRail({
         if (controllersRef.current.get(id) === controller) controllersRef.current.delete(id);
       }
     },
-    [announce, onActivity, view.id],
+    [announce, view.id],
   );
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
@@ -417,7 +411,6 @@ export function AskRail({
           value={question}
           maxLength={MAX_QUESTION_LENGTH}
           autoComplete="off"
-          onFocus={() => onActivity?.()}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about this repository…"
           aria-describedby={

@@ -5,9 +5,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { AnalysisView } from '@/api/contracts';
 import {
   AnswerFactsProvider,
+  type AnswerGarden,
   answerLibrary,
   dependencyNameMatches,
-  dependencyQuestion,
   filterDependencies,
   filterPackages,
   limitRows,
@@ -17,6 +17,24 @@ import {
 } from '@/modules/answer';
 import { analysis, largeView, TABLE_VIEW, TRUNCATED_VIEW } from './fixtures';
 import { GARDEN, rowsOf } from './garden-fixture';
+
+/** What each row of this program asks when a person uses it. */
+function questionsOf(program: string): string[] {
+  const asked: string[] = [];
+  const garden: AnswerGarden = {
+    ...GARDEN,
+    rows: ({ items, rowOf }) => {
+      for (const item of items) rowOf(item).onUse?.();
+      return null;
+    },
+  };
+  renderToStaticMarkup(
+    <AnswerFactsProvider view={TABLE_VIEW} garden={garden} ask={(question) => asked.push(question)}>
+      <Renderer response={program} library={answerLibrary} />
+    </AnswerFactsProvider>,
+  );
+  return asked;
+}
 
 function render(program: string, view: AnalysisView = TABLE_VIEW): string {
   return renderToStaticMarkup(<Wrapper program={program} view={view} />);
@@ -200,20 +218,18 @@ describe('row totals, truncation and row questions', () => {
   });
 
   it('lets a dependency row lead to the packages that depend on it', () => {
-    const html = render(
-      'root = Stack([rows])\nrows = DependencyTable(null, null, "pip", null, 10)',
-    );
+    const program = 'root = Stack([rows])\nrows = DependencyTable(null, null, "pip", null, 10)';
 
-    expect(rowsOf(html)[0]).toStartWith('Django | ');
-    expect(dependencyQuestion('Django')).toBe('Which packages depend on Django?');
+    expect(rowsOf(render(program))[0]).toStartWith('Django | ');
+    expect(questionsOf(program)[0]).toBe('Which packages depend on Django?');
   });
 
   it('leads with the owning package when filtered by dependency name', () => {
-    const html = render(
-      'root = Stack([rows])\nrows = DependencyTable("django", null, null, null, 10)',
-    );
+    const program = 'root = Stack([rows])\nrows = DependencyTable("django", null, null, null, 10)';
 
-    expect(rowsOf(html)[0]).toStartWith('service | ');
+    expect(rowsOf(render(program))[0]).toStartWith('service | ');
+    // Not the question this list already answers.
+    expect(questionsOf(program)).toEqual(['What does service depend on?']);
   });
 });
 

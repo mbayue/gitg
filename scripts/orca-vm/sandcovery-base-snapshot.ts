@@ -73,7 +73,7 @@ docker stop gitg-postgres >/dev/null`,
   );
 
   logSandcovery(
-    'Cloning repository, installing dependencies, and verifying Playwright Chromium + WebGL...',
+    'Cloning repository, installing dependencies, and verifying Playwright Chromium...',
   );
   await execInSandbox(
     client,
@@ -84,7 +84,7 @@ git clone --depth=1 ${qRepo} ${qRoot}
 cd ${qRoot}
 bun install --frozen-lockfile
 bunx playwright install chromium
-bun -e "import { chromium } from '@playwright/test'; const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); const p = await b.newPage(); const gl = await p.evaluate(() => Boolean(document.createElement('canvas').getContext('webgl'))); await b.close(); if (!gl) throw new Error('WebGL unavailable'); console.log('PLAYWRIGHT_WEBGL_OK');"`,
+bun -e "import { chromium } from '@playwright/test'; const b = await chromium.launch(); const p = await b.newPage(); const canvas = await p.evaluate(() => Boolean(document.createElement('canvas').getContext('2d'))); await b.close(); if (!canvas) throw new Error('Canvas unavailable'); console.log('PLAYWRIGHT_CANVAS_OK');"`,
     600,
   );
 

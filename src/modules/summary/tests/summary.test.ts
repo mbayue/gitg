@@ -45,12 +45,9 @@ function analysis(overrides: Partial<AnalysisView> = {}): AnalysisView {
 }
 
 describe('summary view model', () => {
-  it('reads the repository, revision and short SHA from the stored analysis', () => {
+  it('reads the completion time from the stored analysis', () => {
     const model = summaryView(analysis(), { pageLoadedAt: PAGE_LOADED_AT });
 
-    expect(model.repository).toBe('mock/gitg');
-    expect(model.revision).toBe('main');
-    expect(model.shortSha).toBe('b1a2c3d');
     expect(model.completedAt).toBe('2026-12-11T14:36:03.788Z');
   });
 

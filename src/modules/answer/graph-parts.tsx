@@ -355,7 +355,7 @@ export interface FocusGraphViewProps {
  * Builds the `FocusGraphDirection` for one stage direction against the
  * loaded graph. A blast radius with no target seeds from the top hub; an
  * unknown community resolves to nothing, which the caller renders as the
- * calm miss note instead of moving the camera.
+ * calm miss note instead of lighting up petals.
  */
 export function buildFocusDirection(
   graph: Parameters<typeof findGraphNode>[0],

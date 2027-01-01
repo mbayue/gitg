@@ -10,7 +10,6 @@ import { useCredentialStore } from '@/modules/credential';
  * whether a private result exists.
  */
 export interface Unavailable {
-  readonly heading: string;
   /** Missing, expired or private: a token can open it. */
   readonly unavailable: boolean;
   /** The start of a commit SHA that fits several commits. */
@@ -39,13 +38,6 @@ export function useUnavailable(error: unknown, repository: boolean): Unavailable
   const unavailable =
     error instanceof ApiError &&
     (error.status === 404 || (repository && [401, 403].includes(error.status)));
-  const heading = unavailable
-    ? repository
-      ? 'Repository unavailable'
-      : 'Analysis unavailable'
-    : repository
-      ? 'Could not load this repository'
-      : 'Could not load this analysis';
 
   async function applyToken(token: string): Promise<void> {
     setToken(token);
@@ -64,7 +56,6 @@ export function useUnavailable(error: unknown, repository: boolean): Unavailable
   }
 
   return {
-    heading,
     unavailable,
     ambiguous,
     unreachable: error instanceof ApiError && error.code === NETWORK_PROBLEM,
