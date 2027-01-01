@@ -32,7 +32,7 @@ Opening a completed analysis shows four views. What is open, lit up or coloured 
 - **Summary:** Repository facts, packages, key files, communities, the longest import chain and parser diagnostics.
 - **Ask gitg:** Available on public repositories (hidden automatically whenever a GitHub token is active). Free-form questions send only the question, the answer it follows up on (its question and program, never a name gitg read from the repository) and a compact non-identifying repository digest (ecosystems, dependency kinds, diagnostic codes — never file paths, symbol names, raw messages, counts, or tokens) to OpenUI Gateway (`THESYS_API_KEY`). Answers are cached for 24 hours behind per-IP quotas and a process-level daily cap.
 
-For the 60-second `colinhacks/zod` walkthrough and cache-warm script, see [docs/design/m6/demo.md](./docs/design/m6/demo.md).
+The 60-second `colinhacks/zod` walkthrough in [docs/design/m6/demo.md](./docs/design/m6/demo.md) shows the graph from before Bloom (`?bloom=off`).
 
 ## Quick Start
 
@@ -130,7 +130,7 @@ gitg/
 ```
 
 - **Backend:** Bun `1.4.x` · Elysia · Zod v4 · `@elysiajs/openapi` · `@elysiajs/cors` · `@elysiajs/static` · PostgreSQL + `pgvector` · Drizzle ORM · `pg-boss` · `@octokit/rest` · `web-tree-sitter` · `graphology` · Vercel `ai` SDK · `pino` · Biome
-- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · Motion · `react-resizable-panels` · `@tanstack/react-virtual` · Zustand · Canvas 2D (Bloom) · Sigma.js v4 (until #97 removes it) · `@openuidev/react-lang`
+- **Frontend:** React 19 · Vite · TanStack Router · TanStack Query · Tailwind CSS 4 · shadcn/ui (Base UI) · Motion · `react-resizable-panels` · Zustand · Canvas 2D (Bloom) · Sigma.js v4 (until #97 removes it) · `@openuidev/react-lang`
 
 ## Scripts & Verification
 
@@ -155,7 +155,7 @@ gitg/
 
 ### Browser E2E suite (`Playwright`)
 
-`bun run test:e2e` builds `dist/`, boots `e2e/server.ts` on `:4173` against `gitg_test` using the deterministic `mock/gitg` fixture (zero network calls), and runs Playwright across `desktop` (`1440×900`) and `mobile` (`390×844`) viewports:
+`bun run test:e2e` builds `dist/`, boots `e2e/server.ts` on `:4173` against `gitg_test` using the deterministic `mock/gitg` fixture (zero network calls), and runs Playwright across `desktop` (`1440×900`) and `mobile` (`390×844`) viewports, with the main journeys again in the dark theme (`desktop-dark`, `mobile-dark`):
 
 ```sh
 bunx playwright install chromium   # once per machine
@@ -165,7 +165,7 @@ bun run test:e2e
 Visual acceptance captures from `e2e/visual-acceptance.e2e.ts` write to `m5-final-shots` inside `$TEMP` (or the OS temp directory), never into the repository.
 
 > [!NOTE]
-> Running the full ~250-test WebGL Playwright suite locally can saturate laptop CPUs; target individual specs locally (`bun run build && bunx playwright test e2e/shell.e2e.ts`) or use Sandcovery via [docs/agents/workflow.md](./docs/agents/workflow.md#local-environment-gotchas) for full multi-project runs.
+> Agents run every test on Sandcovery, including single specs, because the Playwright suite can saturate laptop CPUs. See [docs/agents/workflow.md](./docs/agents/workflow.md#local-environment-gotchas) for the commands.
 
 ## Deployment
 

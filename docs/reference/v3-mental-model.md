@@ -1,5 +1,7 @@
 # gitSdm Mental Model
 
+> **Archived.** This describes `gitSdm` v3, the app before gitg. The files it describes are not the ones in this repository. For gitg, start with [AGENTS.md](../../AGENTS.md), [GLOSSARY.md](../../GLOSSARY.md) and [docs/adr/](../adr/).
+
 A map for returning to this codebase after time away. Read this before touching code. It explains the shape of the system, not every implementation detail.
 
 ---
