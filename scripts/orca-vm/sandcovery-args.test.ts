@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { countTestsRun, readVerifyArgs } from './sandcovery-args';
+import { countTestsRun, readOldRun, readVerifyArgs } from './sandcovery-args';
 
 const COMMITTED = new Set(['e2e/bloom.e2e.ts', 'server/app.test.ts', 'server/app.ts']);
 const read = (...args: string[]) => readVerifyArgs(args, (path) => COMMITTED.has(path));
@@ -14,6 +14,8 @@ describe('readVerifyArgs', () => {
     });
     expect(read('--spec', 'server/app.test.ts').run).toBe('bun-file');
     expect(read('--slug', 'ec2/4x8').slug).toBe('ec2/4x8');
+    expect(read('--spec', 'server/app.test.ts').old).toBeUndefined();
+    expect(read('--spec', 'server/app.test.ts', '--old', 'HEAD~1').old).toBe('HEAD~1');
   });
 
   it('reads --spec=file and Windows paths', () => {
@@ -31,6 +33,9 @@ describe('readVerifyArgs', () => {
       ['--spec', 'e2e/bloom.e2e.ts', '--spec', 'server/app.test.ts'],
       ['--check', '--spec', 'e2e/bloom.e2e.ts'],
       ['--specs', 'e2e/bloom.e2e.ts'],
+      ['--old', 'HEAD~1'],
+      ['--check', '--old', 'HEAD~1'],
+      ['--spec', 'e2e/bloom.e2e.ts', '--old', ''],
       ['e2e/bloom.e2e.ts'],
     ]) {
       expect(() => read(...args)).toThrow();
@@ -45,5 +50,22 @@ describe('countTestsRun', () => {
     expect(countTestsRun(' 12 pass\n 0 fail\nRan 12 tests across 1 file.\n')).toBe(12);
     expect(countTestsRun('Running 4 tests using 1 worker\n  4 skipped\n')).toBe(0);
     expect(countTestsRun('')).toBe(0);
+  });
+});
+
+describe('readOldRun', () => {
+  it('wants a test that ran and failed', () => {
+    expect(readOldRun(' 2 pass\n 1 fail\n', ['1'])).toBe('failed as expected');
+    // One project can leave the file out.
+    expect(readOldRun('  1 failed\n  18 passed (57s)\n', ['1', '0'])).toBe('failed as expected');
+    expect(readOldRun(' 3 pass\n 0 fail\n', ['0'])).toBe('passed');
+  });
+
+  it('does not take a run that broke for a test that failed', () => {
+    expect(readOldRun(' 0 pass\n 1 fail\n 1 error\n', ['1'])).toBe('did not run');
+    expect(readOldRun('', ['1'])).toBe('did not run');
+    expect(readOldRun('  1 failed\n', ['error: timed out'])).toBe('did not run');
+    expect(readOldRun('  1 failed\n', ['1', 'unknown'])).toBe('did not run');
+    expect(readOldRun('  1 failed\n', [])).toBe('did not run');
   });
 });
