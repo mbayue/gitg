@@ -116,7 +116,7 @@ export function BloomProgress({ view }: { readonly view: AnalysisView }): ReactN
         </ol>
         <p>You can leave this page. Come back to this link and it picks up where it left off.</p>
         <ChangeToken />
-        <Link to="/" className="bloom-link bloom-back self-start">
+        <Link to="/" className="bloom-link self-start">
           Choose another repository
         </Link>
       </main>

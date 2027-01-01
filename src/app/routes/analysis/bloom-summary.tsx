@@ -172,7 +172,7 @@ function CopyLink(): ReactNode {
 
   return (
     <>
-      <button type="button" className="bloom-link bloom-back" onClick={() => void onCopy()}>
+      <button type="button" className="bloom-link" onClick={() => void onCopy()}>
         {state === 'copied' ? 'Link copied' : state === 'failed' ? 'Copy unavailable' : 'Copy link'}
       </button>
       <span aria-live="polite" className="sr-only">
@@ -330,7 +330,7 @@ function LongestChain({
       </ol>
       <button
         type="button"
-        className="bloom-link bloom-back"
+        className="bloom-link"
         onClick={() => actions.openRoute(origin.key, target.key)}
       >
         Show this route

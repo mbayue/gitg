@@ -88,91 +88,103 @@ function knownTypes(bloom: Bloom): readonly FileType[] {
   return GRAPH_FILE_CLASSES.filter((type) => filesOfTypes(bloom, [type]).size > 0);
 }
 
-/** How the garden is planted and what the colours of its petals mean (Spec #87, ticket #92). */
-export function PictureChoices({
+/**
+ * How the garden is planted and what the colours of its petals mean (Spec #87, ticket #92),
+ * next to the flowers that they change.
+ */
+export function PictureMenus({
   bloom,
   isRoot,
   coloring,
   isComparing,
-  types,
   onPlant,
   onColor,
-  onPickType,
 }: {
   readonly bloom: Bloom;
   readonly isRoot: boolean;
   readonly coloring: Coloring;
   /** The colours say what is different from another commit, until that ends. */
   readonly isComparing: boolean;
-  /** The only types that stay lit; `null` for all of them. */
-  readonly types: ReadonlySet<FileType> | null;
   readonly onPlant: (planting: Planting) => void;
   readonly onColor: (coloring: Coloring) => void;
-  readonly onPickType: (type: FileType | null) => void;
 }): ReactNode {
-  const known = useMemo(() => knownTypes(bloom), [bloom]);
   const [announcement, setAnnouncement] = useState('');
   const nameOf = (planting: Planting): string =>
     planting === 'folder' && bloom.root.petals <= MAX_PETALS
       ? 'The repository'
       : PLANTINGS[planting];
+  const canPlant = isRoot && bloom.plantings.length > 1;
+  if (!canPlant && isComparing) return null;
   return (
-    <>
-      <div className="bloom-choices">
-        {isRoot && bloom.plantings.length > 1 && (
-          <Choice
-            name="plant"
-            label="Each flower is"
-            value={bloom.planting}
-            options={bloom.plantings.map((planting) => [planting, nameOf(planting)] as const)}
-            onChoose={(next) => {
-              const label =
-                next === 'folder' && bloom.root.petals <= MAX_PETALS ? 'repository' : next;
-              setAnnouncement(`Planted by ${label}.`);
-              onPlant(next);
-            }}
-          />
-        )}
-        {!isComparing && (
-          <Choice
-            name="colorBy"
-            label="Petal colours"
-            value={coloring}
-            options={[
-              ['flower', COLORINGS.flower],
-              ['type', COLORINGS.type],
-              ['complexity', COLORINGS.complexity],
-            ]}
-            onChoose={(next) => {
-              setAnnouncement(`Petal colours: ${COLORINGS[next].toLowerCase()}.`);
-              onColor(next);
-            }}
-          />
-        )}
-      </div>
-      {/* Also for a single type: a link can name one that is not here, and `All types` clears it. */}
-      {!isComparing && coloring !== 'flower' && known.length > 0 && (
-        <fieldset className="bloom-choice">
-          <legend>Light up</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {[null, ...known].map((type) => (
-              <button
-                key={type ?? 'all'}
-                type="button"
-                className="sum-choice"
-                aria-pressed={type === null ? types === null : types?.has(type) === true}
-                onClick={() => onPickType(type)}
-              >
-                {type === null ? 'All types' : formatFileClassLabel(type)}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+    <section aria-label="Picture" className="bloom-menus">
+      {canPlant && (
+        <Choice
+          name="plant"
+          label="Each flower is"
+          value={bloom.planting}
+          options={bloom.plantings.map((planting) => [planting, nameOf(planting)] as const)}
+          onChoose={(next) => {
+            const label =
+              next === 'folder' && bloom.root.petals <= MAX_PETALS ? 'repository' : next;
+            setAnnouncement(`Planted by ${label}.`);
+            onPlant(next);
+          }}
+        />
+      )}
+      {!isComparing && (
+        <Choice
+          name="colorBy"
+          label="Petal colours"
+          value={coloring}
+          options={[
+            ['flower', COLORINGS.flower],
+            ['type', COLORINGS.type],
+            ['complexity', COLORINGS.complexity],
+          ]}
+          onChoose={(next) => {
+            setAnnouncement(`Petal colours: ${COLORINGS[next].toLowerCase()}.`);
+            onColor(next);
+          }}
+        />
       )}
       <p role="status" className="sr-only">
         {announcement}
       </p>
-    </>
+    </section>
+  );
+}
+
+/** Picks which files stay lit, in the picture and in the list below this. */
+export function TypeChoice({
+  bloom,
+  types,
+  onPick,
+}: {
+  readonly bloom: Bloom;
+  /** The only types that stay lit; `null` for all of them. */
+  readonly types: ReadonlySet<FileType> | null;
+  readonly onPick: (type: FileType | null) => void;
+}): ReactNode {
+  const known = useMemo(() => knownTypes(bloom), [bloom]);
+  // Also for a single type: a link can name one that is not here, and `All types` clears it.
+  if (known.length === 0) return null;
+  return (
+    <fieldset className="bloom-types">
+      <legend>Light up</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {[null, ...known].map((type) => (
+          <button
+            key={type ?? 'all'}
+            type="button"
+            className="sum-choice"
+            aria-pressed={type === null ? types === null : types?.has(type) === true}
+            onClick={() => onPick(type)}
+          >
+            {type === null ? 'All types' : formatFileClassLabel(type)}
+          </button>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

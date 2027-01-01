@@ -92,6 +92,7 @@
       28px +
       env(safe-area-inset-bottom) +
       var(--bloom-note, 0px) +
+      var(--bloom-menus, 0px) +
       var(--bloom-legend, 0px)
     );
     left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
@@ -181,6 +182,9 @@
   .bloom:has(.bloom-legend) {
     --bloom-legend: 40px;
   }
+  .bloom:has(.bloom-menus) {
+    --bloom-menus: 36px;
+  }
   @media (min-width: 1000px) and (max-width: 1439px) {
     .bloom:has(.bloom-panel:is([data-file], [data-wide])):has(.bloom-legend) {
       --bloom-legend: 66px;
@@ -236,18 +240,20 @@
     font-weight: 700;
     overflow-wrap: anywhere;
     text-align: left;
+    /* Every word that can be pressed has a line under it, and nothing else does. */
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
   }
-  .bloom-action:hover,
+  .bloom-action:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
   .bloom-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .bloom-back {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .bloom-back:hover {
     text-decoration-thickness: 2px;
+  }
+  .bloom-link:disabled {
+    text-decoration: none;
   }
   .bloom-trail {
     font-size: 16px;
@@ -470,7 +476,7 @@
   .files-line {
     justify-content: space-between;
   }
-  .files-top > .bloom-back,
+  .files-top > .bloom-link,
   .files-top > .bloom-trail {
     margin-bottom: 0;
     font-size: 16px;
@@ -894,22 +900,37 @@
   .bloom:has(.bloom-panel:is([data-file], [data-list], [data-wide])) .bloom-legend-files {
     display: none;
   }
-  .bloom-choices {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-    gap: 12px;
+  /* How the flowers are planted and coloured: under them, above what the colours mean. */
+  .bloom-menus {
+    position: absolute;
+    z-index: 3;
+    right: 0;
+    bottom: 0;
+    left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
+    display: flex;
+    justify-content: center;
+    gap: 20px;
+    /* The stems end here, not behind the words. */
+    background: var(--bloom-bg);
+    padding: 6px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 0;
+  }
+  :where(.bloom:has(.bloom-legend)) .bloom-menus {
+    bottom: calc(env(safe-area-inset-bottom) + var(--bloom-legend, 0px));
+    padding-bottom: 2px;
   }
   .bloom-choice {
-    display: grid;
+    display: flex;
     min-width: 0;
-    gap: 4px;
+    align-items: center;
+    gap: 8px;
   }
-  .bloom-choice :is(label, legend) {
+  :is(.bloom-choice label, .bloom-types legend) {
+    flex: none;
     font-size: 15px;
     font-weight: 700;
   }
   /* A legend stays outside the grid, so its gap does not reach it. */
-  .bloom-choice legend {
+  .bloom-types legend {
     margin-bottom: 4px;
   }
   .bloom-choice select {
@@ -1290,6 +1311,17 @@
     }
   }
 
+  /* A phone on its side has room for what is chosen, not for its heading. */
+  @media (max-width: 999px) and (max-height: 520px) {
+    .bloom-menus label {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+
   /* Phones and small windows: the flowers on top, the words below. Keep this
      query identical to `COMPACT_QUERY` in `bloom-frame.tsx`. A phone on
      its side is low but wide, so it keeps them next to each other. */
@@ -1313,7 +1345,13 @@
       height: calc(var(--bloom-stage) - var(--bloom-note, 0px) - var(--bloom-legend, 0px));
     }
     .bloom-panel {
-      top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 8px);
+      top: calc(
+        var(--bloom-head) +
+        env(safe-area-inset-top) +
+        var(--bloom-stage) +
+        var(--bloom-menus, 0px) +
+        8px
+      );
       right: env(safe-area-inset-right);
       bottom: 0;
       left: env(safe-area-inset-left);
@@ -1337,6 +1375,10 @@
     .bloom:has(.bloom-legend) {
       --bloom-legend: 44px;
     }
+    /* The panel moves down for the menus, so the flowers keep their size. */
+    .bloom:has(.bloom-menus) {
+      --bloom-menus: 66px;
+    }
     .bloom:has(.bloom-panel[data-wide]) {
       --bloom-stage: min(84vw, 36dvh);
     }
@@ -1354,8 +1396,42 @@
       transform: translateY(-100%);
       font-size: 16px;
     }
+    .bloom-menus {
+      top: calc(
+        var(--bloom-head) +
+        env(safe-area-inset-top) +
+        var(--bloom-stage) -
+        var(--bloom-legend, 0px)
+      );
+      right: 0;
+      bottom: auto;
+      left: 0;
+      gap: 12px;
+      padding: 0 max(20px, calc(50% - 300px)) 8px;
+    }
+    /* Down to the panel, under the legend, so no stem shows in between. */
+    :where(.bloom:has(.bloom-legend)) .bloom-menus {
+      z-index: 1;
+      padding-bottom: 52px;
+    }
+    .bloom-choice select {
+      padding: 0 8px;
+    }
+    .bloom-choice {
+      flex: 1;
+      max-width: 50%;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+    }
     .bloom-legend {
-      top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 8px);
+      top: calc(
+        var(--bloom-head) +
+        env(safe-area-inset-top) +
+        var(--bloom-stage) +
+        var(--bloom-menus, 0px) +
+        8px
+      );
       right: max(8px, env(safe-area-inset-right));
       bottom: auto;
       left: max(8px, env(safe-area-inset-left));

@@ -13,6 +13,7 @@ interface Probe {
   readonly frameTimes: readonly number[];
   readonly flowers: readonly { readonly x: number; readonly y: number }[];
   readonly petals: readonly { readonly x: number; readonly y: number; readonly file: number }[];
+  readonly markedSeeds: readonly number[];
 }
 
 const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
@@ -287,6 +288,18 @@ test.describe('a garden', () => {
     await page.waitForTimeout(300);
     expect((await probe(page)).frames).toBe(frames);
   });
+});
+
+test('marks the seed of an open file without imports in its flower', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  await page.goto(`/analyses/${analysis.id}?node=file:README.md`);
+  await expect(title(page)).toHaveText('README.md');
+  await expect.poll(async () => (await probe(page)).markedSeeds.length).toBe(1);
+
+  // A file with imports has its petal instead.
+  await page.goto(`/analyses/${analysis.id}?node=file:src/App.tsx`);
+  await expect(title(page)).toHaveText('App.tsx');
+  expect((await settled(page)).markedSeeds).toEqual([]);
 });
 
 test('offers another try when the graph does not load', async ({ page, request }) => {

@@ -70,7 +70,7 @@ import {
   PlacePanel,
   Rows,
 } from './bloom-panel';
-import { PictureChoices, PictureLegend } from './bloom-picture';
+import { PictureLegend, PictureMenus, TypeChoice } from './bloom-picture';
 import { ReachPanel, useWave } from './bloom-reach';
 import {
   BackToDefault,
@@ -985,7 +985,7 @@ function Garden({
     onlyBack !== undefined ? (
       <button
         type="button"
-        className={`bloom-link bloom-back ${isFile ? '' : '-mb-4 self-start'}`}
+        className={`bloom-link ${isFile ? '' : '-mb-4 self-start'}`}
         onClick={() => {
           setText('');
           returnToPlace(onlyBack.place);
@@ -1008,7 +1008,7 @@ function Garden({
               )}
               <button
                 type="button"
-                className="bloom-link bloom-back"
+                className="bloom-link"
                 onClick={() => {
                   setText('');
                   returnToPlace(step.place);
@@ -1027,8 +1027,8 @@ function Garden({
         </ol>
       </nav>
     ) : null;
-  const choices = (
-    <PictureChoices
+  const menus = mode === 'garden' && !isFile && openReach === null && (
+    <PictureMenus
       bloom={bloom}
       isRoot={place.parent === null}
       coloring={coloring}
@@ -1057,14 +1057,19 @@ function Garden({
           state: true,
         })
       }
+    />
+  );
+  const typeChoice = coloring !== 'flower' && (
+    <TypeChoice
+      bloom={bloom}
       types={types}
-      onPickType={(type) =>
+      onPick={(type) =>
         void navigate({
           to: '.',
           search: (previous: WorkspaceSearch) => ({
             ...previous,
             // A link can name types without colours; `All types` must not change those.
-            colorBy: coloring === 'flower' ? undefined : coloring,
+            colorBy: coloring,
             classes: type ?? undefined,
           }),
           replace: true,
@@ -1205,6 +1210,7 @@ function Garden({
         }}
         onPointFile={(next) => pointAt(next, 'picture')}
       />
+      {menus}
       {(mode === 'ask' || mode === 'summary') && (
         <section aria-label="Lit up" className="bloom-lit" data-on={lit === null ? undefined : ''}>
           <p role="status">
@@ -1217,7 +1223,7 @@ function Garden({
           {lit !== null && (
             <button
               type="button"
-              className="bloom-link bloom-back lit-clear"
+              className="bloom-link lit-clear"
               onClick={() => {
                 back();
                 // This button may be gone afterwards.
@@ -1248,18 +1254,10 @@ function Garden({
               </h1>
               {file !== null ? (
                 <>
-                  <button
-                    type="button"
-                    className="bloom-link bloom-back"
-                    onClick={() => readFile(file)}
-                  >
+                  <button type="button" className="bloom-link" onClick={() => readFile(file)}>
                     Read the code
                   </button>
-                  <button
-                    type="button"
-                    className="bloom-link bloom-back"
-                    onClick={() => returnToPlace(place)}
-                  >
+                  <button type="button" className="bloom-link" onClick={() => returnToPlace(place)}>
                     Close file
                   </button>
                 </>
@@ -1293,7 +1291,7 @@ function Garden({
               Ask <span translate="no">gitg</span>
             </h1>
             {(file !== null || place.parent !== null) && (
-              <button type="button" className="bloom-link bloom-back" onClick={closeAsk}>
+              <button type="button" className="bloom-link" onClick={closeAsk}>
                 Open{' '}
                 <span translate="no">{file === null ? place.name : bloom.files[file]?.label}</span>
               </button>
@@ -1398,7 +1396,7 @@ function Garden({
                 {reachPanel}
                 <button
                   type="button"
-                  className="bloom-link bloom-back"
+                  className="bloom-link"
                   onClick={() => showReach({ isOpen: false })}
                 >
                   {isComparison ? 'Back to the changes' : 'Back to the files'}
@@ -1413,7 +1411,6 @@ function Garden({
                 graph={graph}
                 paint={paint}
                 actions={actions}
-                choices={choices}
                 changes={changes}
                 read={read}
                 reachCount={place.parent === null && isComparison ? (reach?.count ?? null) : null}
@@ -1428,7 +1425,7 @@ function Garden({
                 view={view}
                 paint={paint}
                 actions={actions}
-                choices={choices}
+                choices={typeChoice}
                 only={ofTypes}
                 reachCount={place.parent === null || reach === null ? null : reach.count}
                 onOpenReach={() => showReach({})}

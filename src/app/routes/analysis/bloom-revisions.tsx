@@ -167,12 +167,12 @@ export function CompareLine({
           </span>
         )}{' '}
         <span className="revision-change">
-          {isOpen ? 'Close' : compare === undefined ? 'Compare with another' : 'Change'}
+          {isOpen ? 'Close' : compare === undefined ? 'Compare' : 'Change'}
           <span className="sr-only">
             {isOpen
               ? ' the choice of what to compare with'
               : compare === undefined
-                ? ' branch, tag or commit'
+                ? ' with another branch, tag or commit'
                 : ' what it is compared with'}
           </span>
         </span>
@@ -417,11 +417,7 @@ export function RevisionChoice({
           <p role="alert" className="mb-2">
             The {words?.many} could not be loaded.
           </p>
-          <button
-            type="button"
-            className="bloom-link bloom-back"
-            onClick={(event) => tryAgain(event, list)}
-          >
+          <button type="button" className="bloom-link" onClick={(event) => tryAgain(event, list)}>
             Try again
           </button>
         </div>
@@ -452,7 +448,7 @@ export function RevisionChoice({
               </p>
               <button
                 type="button"
-                className="bloom-link bloom-back"
+                className="bloom-link"
                 onClick={(event) => tryAgain(event, more)}
               >
                 Search again
@@ -464,7 +460,7 @@ export function RevisionChoice({
       {unlisted !== null && !isLooking && message === null && (
         <button
           type="button"
-          className="bloom-link bloom-back"
+          className="bloom-link"
           onClick={(event) => {
             keepFocus(event);
             // A commit can be stored already, a name is only known to GitHub.

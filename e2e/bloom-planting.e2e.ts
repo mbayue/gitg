@@ -227,6 +227,15 @@ test('leaves room for the legend on every screen', async ({ page, request }) => 
       true,
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    // The menus stand between the flowers and the legend, and only in the garden.
+    if (query === '') {
+      for (const menu of [planting(page), colours(page)]) {
+        const box = await menu.boundingBox();
+        if (box === null) throw new Error('a menu is not on the page');
+        expect(box.y).toBeGreaterThanOrEqual(area.bottom - 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(words.y + 1);
+      }
+    } else await expect(colours(page)).toHaveCount(0);
   }
 });
 

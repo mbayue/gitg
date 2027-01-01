@@ -414,7 +414,7 @@ export function PlacePanel({
   only,
 }: PanelProps & {
   readonly place: Place;
-  /** Where a person chooses how the picture looks. */
+  /** Where a person chooses which files are lit up. */
   readonly choices: ReactNode;
   /** The files that are lit up; `null` when all of them are. */
   readonly only: ReadonlySet<number> | null;

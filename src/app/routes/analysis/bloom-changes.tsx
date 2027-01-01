@@ -239,7 +239,6 @@ export function ChangesPanel({
   graph,
   changes,
   read,
-  choices,
   reachCount,
   onOpenReach,
   onOpenGone,
@@ -249,8 +248,6 @@ export function ChangesPanel({
   readonly graph: ParsedGraph;
   readonly changes: RepositoryChanges;
   readonly read: BloomChanges;
-  /** Where a person chooses how the garden is planted. */
-  readonly choices: ReactNode;
   /** Files that everything different can reach; `null` when that is not worked out here. */
   readonly reachCount: number | null;
   readonly onOpenReach: () => void;
@@ -377,7 +374,6 @@ export function ChangesPanel({
           moreLabel={`List all ${NUMBER_FORMAT.format(fallen.length)}`}
         />
       </Section>
-      {choices}
       <ConnectedFlowers {...{ bloom, paint, actions, place }} />
     </>
   );

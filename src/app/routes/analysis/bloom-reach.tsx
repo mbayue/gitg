@@ -129,7 +129,7 @@ export function ReachPanel(props: Shared): ReactNode {
         {target === null ? <ReachWords {...props} /> : <RouteWords {...props} target={target} />}
       </p>
       {seeAll !== null && (
-        <button type="button" className="bloom-link bloom-back" onClick={seeAll}>
+        <button type="button" className="bloom-link" onClick={seeAll}>
           {target === null ? 'See everything it reaches' : 'See both ends'}
         </button>
       )}
@@ -455,7 +455,7 @@ function RouteSteps(props: Shared & { readonly target: number }): ReactNode {
           </button>
         </div>
       )}
-      <button type="button" className="bloom-link bloom-back" onClick={view.actions.closeRoute}>
+      <button type="button" className="bloom-link" onClick={view.actions.closeRoute}>
         Back to the blast radius
       </button>
     </>
