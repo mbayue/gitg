@@ -3,8 +3,8 @@ import { forgetSlowRepository } from './helpers';
 
 /**
  * The home page, a running analysis and every message in Bloom (Spec #87,
- * ticket #95). They do what today's screens do, which `entry`, `progress`,
- * `recent` and `recovery` test against the real API, so states here are stubs.
+ * ticket #95). `entry`, `journeys`, `recent` and `recovery` test them against the
+ * real API, so states here are stubs.
  */
 
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -517,11 +517,4 @@ test('a repository that nobody grew yet starts from its own address', async ({ p
   await send(page).click();
   await expect(page.getByRole('alert')).not.toBeEmpty();
   expect(starts).toBe(1);
-});
-
-test('today’s words take over when the new screens cannot be downloaded', async ({ page }) => {
-  await page.route('**/assets/screens-*.js', (route) => route.abort());
-  await page.goto('/');
-  await expect(field(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Analyze' })).toBeVisible();
 });

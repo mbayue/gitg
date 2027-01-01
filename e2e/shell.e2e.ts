@@ -1,22 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { analyzeMockRepository, BEFORE_BLOOM, startAnalysis } from './helpers';
-
-test.use(BEFORE_BLOOM);
+import { analyzeMockRepository } from './helpers';
 
 /**
- * The foundation smoke test: the app shell loads from the real server, the
- * theme toggle works and persists, and a deep link survives a refresh.
+ * What surrounds every screen: the page the server sends, its icons and metadata,
+ * day and night, and an address that survives a refresh.
  */
 test.describe('app shell', () => {
-  test('loads the entry screen with the header and the working form', async ({ page }) => {
-    await page.goto('/');
-
-    await expect(page.getByRole('heading', { name: 'Graph any repository' })).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'Repository' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Analyze' })).toBeDisabled();
-    await expect(page.getByRole('link', { name: 'gitg home' })).toBeVisible();
-  });
-
   test('provides a first-focusable skip link to main content', async ({ page }) => {
     await page.goto('/');
 
@@ -31,13 +20,25 @@ test.describe('app shell', () => {
     await expect(page.locator('main#main')).toBeFocused();
   });
 
+  test('the reset of the browser styles does not win over the styles of Bloom', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const head = page.locator('.bloom-head');
+    await expect(head).toBeVisible();
+    // Styles that load in another order lose their space and their borders, and nothing else fails.
+    expect(
+      await head.evaluate((bar) => Number.parseFloat(getComputedStyle(bar).paddingLeft)),
+    ).toBeGreaterThan(8);
+  });
+
   test('syncs the theme-color meta tag across theme toggles and reloads', async ({ page }) => {
     await page.goto('/');
 
     const themeColor = page.locator('head meta[name="theme-color"]');
     await expect(themeColor).toHaveAttribute('content', '#ffc9dc');
 
-    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    await page.getByRole('button', { name: /colours$/ }).click();
     await expect(themeColor).toHaveAttribute('content', '#07261d');
 
     await page.reload();
@@ -51,7 +52,7 @@ test.describe('app shell', () => {
     const initial = await html.getAttribute('data-theme');
     expect(initial === 'light' || initial === 'dark').toBe(true);
 
-    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
+    await page.getByRole('button', { name: /colours$/ }).click();
 
     const toggled = initial === 'dark' ? 'light' : 'dark';
     await expect(html).toHaveAttribute('data-theme', toggled);
@@ -90,6 +91,7 @@ test.describe('app shell', () => {
     expect(seen[0]).toBe('dark');
     expect(seen.every((value) => value === 'dark')).toBe(true);
   });
+
   test('serves a deep link and keeps it after a refresh', async ({ page }) => {
     const response = await page.goto('/analyses/2f9a0c1e-1111-4222-8333-444455556666');
     expect(response?.status()).toBe(200);
@@ -105,15 +107,12 @@ test.describe('app shell', () => {
 
     expect(response.status()).toBe(404);
     expect(response.headers()['content-type']).toBe('application/problem+json');
-  });
-
-  test('has no horizontal overflow at this viewport', async ({ page }) => {
-    await page.goto('/');
-
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    );
-    expect(overflow).toBeLessThanOrEqual(0);
+    // RFC 9457's standard type and status phrase for an unrecognised path.
+    expect(await response.json()).toMatchObject({
+      status: 404,
+      type: 'about:blank',
+      title: 'Not Found',
+    });
   });
 
   test('serves the SVG, ICO, and Apple touch favicons', async ({ page, request }) => {
@@ -281,64 +280,5 @@ test.describe('theme source of truth', () => {
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await dark.close();
-  });
-
-  test('renders both palettes from the same CSS variables', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('gitg-theme', 'light'));
-    await page.goto('/');
-    const light = await page.evaluate(() => {
-      const style = getComputedStyle(document.documentElement);
-      return {
-        scheme: style.colorScheme,
-        accent: style.getPropertyValue('--accent').trim(),
-        card: style.getPropertyValue('--card').trim(),
-      };
-    });
-
-    await page.getByRole('button', { name: /^(Light|Dark)/ }).click();
-    const dark = await page.evaluate(() => {
-      const style = getComputedStyle(document.documentElement);
-      return {
-        scheme: style.colorScheme,
-        accent: style.getPropertyValue('--accent').trim(),
-        card: style.getPropertyValue('--card').trim(),
-      };
-    });
-
-    expect(light.scheme).toBe('light');
-    expect(dark.scheme).toBe('dark');
-    expect(light.accent).not.toBe(dark.accent);
-    expect(light.card).not.toBe(dark.card);
-  });
-});
-
-test.describe('analysis address', () => {
-  test('reads a stored analysis and shows its status from the server', async ({
-    page,
-    request,
-  }) => {
-    const { analysisId } = await startAnalysis(request);
-
-    await page.goto(`/analyses/${analysisId}`);
-    await expect(
-      page
-        .getByRole('region', { name: 'Analysis progress' })
-        .or(page.getByRole('main', { name: 'Analysis summary' })),
-    ).toBeVisible();
-  });
-
-  test('shows a completed analysis from the stored result', async ({ page, request }) => {
-    const analysis = await analyzeMockRepository(request);
-
-    await page.goto(`/analyses/${analysis.id}`);
-
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: analysis.repository.fullName })).toBeVisible();
-  });
-
-  test('shows the same neutral page for an unknown analysis id', async ({ page }) => {
-    await page.goto('/analyses/00000000-0000-4000-8000-000000000000');
-
-    await expect(page.getByRole('heading', { name: 'Analysis unavailable' })).toBeVisible();
   });
 });

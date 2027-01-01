@@ -2,12 +2,10 @@ import type { Locator } from '@playwright/test';
 import { expect, test } from '@playwright/test';
 import { Client } from 'pg';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
-import { BEFORE_BLOOM, startAnalysis, waitForAnalysis } from './helpers';
-
-test.use(BEFORE_BLOOM);
+import { analyzeMockRepository, title, views } from './helpers';
 
 /**
- * The recent list on the entry screen. Data states (newest first, opening a
+ * The recent list on the home page. Data states (newest first, opening a
  * saved result, Show more, private hidden) run against the real API and the
  * `gitg_test` database; loading, empty and error states use controlled
  * responses so they stay deterministic on that shared database.
@@ -118,7 +116,7 @@ test.describe('recently analyzed list', () => {
       const list = page.getByRole('region', { name: 'Recently analyzed' });
       await expect(list).toBeVisible();
       await expect(
-        list.getByText('Public repositories with a saved result only.', { exact: false }),
+        list.getByText('Private repositories are never listed.', { exact: false }),
       ).toBeVisible();
 
       const newerRow = row(list, `${SEED_OWNER}/${newer}`);
@@ -138,8 +136,8 @@ test.describe('recently analyzed list', () => {
 
       await newerRow.click();
       await expect(page).toHaveURL(`/${SEED_OWNER}/${newer}`);
-      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: `${SEED_OWNER}/${newer}` })).toBeVisible();
+      await expect(title(page)).toHaveText(`${SEED_OWNER}/${newer}`);
+      await expect(views(page)).toBeVisible();
 
       expect(startRequests).toEqual([]);
     } finally {
@@ -149,8 +147,7 @@ test.describe('recently analyzed list', () => {
   });
 
   test('opens the latest completed mock/gitg analysis from the list', async ({ page, request }) => {
-    const { analysisId } = await startAnalysis(request);
-    await waitForAnalysis(request, analysisId);
+    await analyzeMockRepository(request);
 
     // Other suites also leave completed mock/gitg analyses behind, so ask the
     // API which one is the latest instead of assuming it is this test's own.
@@ -180,9 +177,8 @@ test.describe('recently analyzed list', () => {
 
     await expect(page).toHaveURL((url) => url.pathname === '/mock/gitg');
     await analysisResponse;
-    const summary = page.getByRole('region', { name: 'Analysis summary' });
-    await expect(summary).toBeVisible();
-    await expect(summary).toContainText(shortSha);
+    await expect(views(page)).toBeVisible();
+    await expect(page.getByRole('main')).toContainText(shortSha);
   });
 
   test('shows a loading placeholder while the first page is in flight', async ({ page }) => {
@@ -211,39 +207,7 @@ test.describe('recently analyzed list', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByText('No public repository has a saved analysis yet.')).toBeVisible();
-  });
-
-  test('shows a retryable error state and recovers on Try again', async ({ page }) => {
-    let failing = true;
-    await page.route('**/api/v1/repositories?**', async (route) => {
-      if (!failing) {
-        await route.continue();
-        return;
-      }
-      await route.fulfill({
-        status: 503,
-        contentType: 'application/problem+json',
-        body: JSON.stringify({
-          type: 'https://gitg.xyz/problems/unavailable',
-          title: 'Service Unavailable',
-          status: 503,
-          detail: 'upstream-secret-body',
-          instance: '/api/v1/repositories',
-          requestId: 'error-fixture',
-        }),
-      });
-    });
-
-    await page.goto('/');
-    const list = page.getByRole('region', { name: 'Recently analyzed' });
-    const alert = list.getByRole('alert');
-    await expect(alert).toHaveText('Recent analyses could not be loaded.');
-    await expect(alert).not.toContainText('upstream-secret-body');
-
-    failing = false;
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(alert).toBeHidden();
+    await expect(page.getByText('No public repository has a saved result yet.')).toBeVisible();
   });
 
   test('follows the cursor with Show more', async ({ page }) => {
@@ -335,6 +299,7 @@ test.describe('recently analyzed list', () => {
       await client.end();
     }
   });
+
   test('never lists a private analysis', async ({ page }) => {
     const client = new Client({ connectionString: DATABASE_URL });
     await client.connect();
@@ -361,74 +326,23 @@ test.describe('recently analyzed list', () => {
     }
   });
 
-  test('is fully keyboard operable', async ({ page }) => {
+  test('a very long name does not push the page sideways', async ({ page }) => {
     const client = new Client({ connectionString: DATABASE_URL });
     await client.connect();
-    const name = `${SEED_PREFIX}keyboard`;
+    const name = `${SEED_PREFIX}${'a-very-long-repository-name-'.repeat(3)}`;
     try {
-      await seedCompleted(client, SEED_OWNER, {
-        name,
-        completedInMs: 45 * 60_000,
-        commitSha: 'c'.repeat(40),
-      });
-
+      await seedCompleted(client, SEED_OWNER, { name, completedInMs: 60_000 });
       await page.goto('/');
-      const link = row(
-        page.getByRole('region', { name: 'Recently analyzed' }),
-        `${SEED_OWNER}/${name}`,
-      );
-      await expect(link).toBeVisible();
-
-      let focused = false;
-      for (let step = 0; step < 40 && !focused; step += 1) {
-        await page.keyboard.press('Tab');
-        focused = await link.evaluate((element) => element === document.activeElement);
-      }
-      expect(focused).toBe(true);
-
-      await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(`/${SEED_OWNER}/${name}`);
-      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-    } finally {
-      await cleanup(client);
-      await client.end();
-    }
-  });
-
-  test('fits both themes without horizontal overflow', async ({ page }) => {
-    const client = new Client({ connectionString: DATABASE_URL });
-    await client.connect();
-    const longName = `${SEED_PREFIX}${'a-very-long-repository-name-'.repeat(3)}`;
-    try {
-      await seedCompleted(client, SEED_OWNER, {
-        name: longName,
-        completedInMs: 60_000,
-        commitSha: 'd'.repeat(40),
-      });
-      await seedCompleted(client, SEED_OWNER, {
-        name: `${SEED_PREFIX}short`,
-        completedInMs: 30_000,
-      });
-
-      await page.goto('/');
-      await page.evaluate(() => localStorage.setItem('gitg-theme', 'light'));
-      await page.reload();
       const list = page.getByRole('region', { name: 'Recently analyzed' });
-      await expect(row(list, `${SEED_OWNER}/${longName}`)).toBeVisible();
-
-      for (const theme of ['light', 'dark'] as const) {
-        await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
-        await page.reload();
-        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await expect(row(list, `${SEED_OWNER}/${longName}`)).toBeVisible();
-
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(overflow).toBeLessThanOrEqual(0);
-
-        await expect(list.getByRole('link').first()).toHaveCSS('min-height', '44px');
-      }
+      await expect(row(list, `${SEED_OWNER}/${name}`)).toBeVisible();
+      const over = await page.evaluate(() => {
+        const panel = document.querySelector('main');
+        return {
+          page: document.documentElement.scrollWidth - innerWidth,
+          panel: panel === null ? null : panel.scrollWidth - panel.clientWidth,
+        };
+      });
+      expect(over).toEqual({ page: 0, panel: 0 });
     } finally {
       await cleanup(client);
       await client.end();

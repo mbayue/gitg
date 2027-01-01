@@ -3,7 +3,7 @@ import type { AnalysisView, StoredGraphBody } from '@/api/contracts';
 import { analyzeMockRepository } from './helpers';
 
 /**
- * Bloom behind its hidden setting (Spec #87, tickets #88 to #90): one flower
+ * The workspace of Bloom (Spec #87, tickets #88 to #90): one flower
  * from the real `mock/gitg` graph, and a garden from a stubbed large one.
  */
 
@@ -100,49 +100,6 @@ async function openGarden(page: Page, analysis: AnalysisView, query = ''): Promi
 }
 
 const nodeParam = (page: Page): string | null => new URL(page.url()).searchParams.get('node');
-
-test.describe('the design before Bloom', () => {
-  test('is gone for everyone, who download nothing of it', async ({ page, request }) => {
-    const analysis = await analyzeMockRepository(request);
-    const requested: string[] = [];
-    page.on('request', (sent) => requested.push(new URL(sent.url()).pathname));
-    await page.goto('/');
-    await expect(title(page)).toHaveText(/in bloom/);
-    await page.goto(`/analyses/${analysis.id}?view=graph`);
-    await expect(picture(page)).toBeVisible();
-    await expect(page.getByRole('main')).not.toContainText('today’s site');
-    expect(requested.filter((path) => /graph-workspace|\/inter-/.test(path))).toEqual([]);
-  });
-
-  test('is still behind the address, for this browser only, until its code goes', async ({
-    page,
-    request,
-  }) => {
-    const analysis = await analyzeMockRepository(request);
-    const requested: string[] = [];
-    page.on('request', (sent) => requested.push(new URL(sent.url()).pathname));
-    await page.goto(`/analyses/${analysis.id}?bloom=off`);
-    await expect(page.getByText('Files indexed')).toBeVisible();
-    expect(requested.filter((path) => /\/screens-|bloom-workspace/.test(path))).toEqual([]);
-    await expect(picture(page)).toHaveCount(0);
-    expect(new URL(page.url()).searchParams.has('bloom')).toBe(false);
-    await page.goto('/');
-    await expect(title(page)).not.toHaveText(/in bloom/);
-
-    // It has no file list, so it shows its graph for a link to one.
-    await page.goto(`/analyses/${analysis.id}?view=files`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
-
-    await page.goto(`/analyses/${analysis.id}?bloom=on`);
-    await expect(picture(page)).toBeVisible();
-    // The checks for what is not downloaded look for these names, so the names must be real.
-    for (const name of ['graph-workspace-', 'screens-', 'bloom-workspace-']) {
-      expect(requested.some((path) => path.startsWith(`/assets/${name}`))).toBe(true);
-    }
-    await page.goto('/');
-    await expect(title(page)).toHaveText(/in bloom/);
-  });
-});
 
 test.describe('one flower', () => {
   test('opens every file from the list, with its imports, and keeps it in the address', async ({
