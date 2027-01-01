@@ -15,7 +15,7 @@ A Git branch, tag or commit of a `Repository`, resolved to an immutable commit S
 _Avoid_: Version, commit-ref
 
 **Change**:
-A file that is new, edited, moved or removed between two commits of a `Repository`, told from the blob SHA that Git gives its contents. `Bloom` lights up its `Petal`; a removed file is a fallen petal.
+A file that is new, edited, moved or removed between two commits of a `Repository`, told from its path and the blob SHA that Git gives its contents. `Bloom` lights up its `Petal`; a removed file is a fallen petal.
 _Avoid_: Diff, patch, delta
 
 **Snapshot**:

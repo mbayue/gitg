@@ -89,6 +89,7 @@ function ImportChanges({
     queryFn: ({ signal }) => getAnalysis(started ?? '', { token: currentToken(), signal }),
     enabled: started !== null,
     refetchInterval: ({ state }) => {
+      if (state.status === 'error') return false;
       const status = state.data?.data.status;
       return status === 'completed' || status === 'failed' || status === 'cancelled'
         ? false
@@ -136,11 +137,12 @@ function ImportChanges({
       </p>
     );
   }
-  if (id !== null && before.isError) {
+  const unread = id !== null && before.isError ? before : running.isError ? running : null;
+  if (unread !== null) {
     return (
       <p>
         The imports could not be compared.{' '}
-        <button type="button" className="bloom-inline" onClick={() => void before.refetch()}>
+        <button type="button" className="bloom-inline" onClick={() => void unread.refetch()}>
           Try again
         </button>
       </p>

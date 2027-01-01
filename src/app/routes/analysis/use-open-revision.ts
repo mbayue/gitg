@@ -64,7 +64,7 @@ export function useOpenRevision(
         to: '/analyses/$analysisId',
         params: { analysisId },
         search: { ...picture, view: 'graph' },
-        state: { afterAnalysis: 'commit' },
+        state: { afterAnalysis: 'commit', isAnotherCommit: true },
       });
     } catch (error) {
       if (!isGone.current) setMessage(startFailure(error).message);

@@ -54,11 +54,13 @@ export function AnalysisScreen(): ReactNode {
   const { analysisId } = useParams({ from: '/analyses/$analysisId' });
   const search = useSearch({ from: '/analyses/$analysisId' });
   const afterAnalysis = useLocation({ select: (location) => location.state.afterAnalysis });
+  const isAnotherCommit = useLocation({ select: ({ state }) => state.isAnotherCommit });
   return (
     <AnalysisResult
       analysisId={analysisId}
       activeView={defaultWorkspaceView(search)}
       afterAnalysis={afterAnalysis}
+      isAnotherCommit={isAnotherCommit}
     />
   );
 }
@@ -68,6 +70,7 @@ export function AnalysisResult({
   activeView,
   address,
   afterAnalysis,
+  isAnotherCommit,
   repositoryPrivate,
   repositoryDescription,
 }: {
@@ -75,6 +78,7 @@ export function AnalysisResult({
   activeView: WorkspaceView;
   address?: RepositoryAddress;
   afterAnalysis?: 'latest' | 'commit' | undefined;
+  isAnotherCommit?: boolean | undefined;
   repositoryPrivate?: boolean;
   repositoryDescription?: string | null;
 }): ReactNode {
@@ -171,6 +175,7 @@ export function AnalysisResult({
       <Navigate
         {...repositoryLocation(target, activeView)}
         search={{ ...search, view: undefined }}
+        {...(isAnotherCommit && { state: { isAnotherCommit } })}
         replace
       />
     );

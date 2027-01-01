@@ -10,7 +10,10 @@ import type { ParsedGraph } from '@/modules/graph';
 /** A file that only the other commit has, drawn as a fallen petal. */
 export interface FallenFile {
   readonly path: string;
-  /** A file that still is where this one was, to tell its flower; `null` when none is. */
+  /**
+   * A file that still is where this one was, to tell its flower. `null` when none is: a file
+   * of another folder would put it in a flower it was never in.
+   */
   readonly near: number | null;
 }
 

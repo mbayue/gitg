@@ -700,7 +700,8 @@ describe('createOctokitGitHubClient listFiles', () => {
       status: 502,
     });
     expect(isCancelled).toBe(true);
-    expect(sent).toBeLessThan(2 * MAX_FILE_LIST_BYTES);
+    // One chunk goes over the limit, and the stream has the next one ready.
+    expect(sent).toBeLessThanOrEqual(MAX_FILE_LIST_BYTES + 2 * chunk.byteLength);
   });
 
   it('says when the commit is missing', async () => {

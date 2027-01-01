@@ -129,6 +129,42 @@ test('imports are only compared after asking, when the other commit has no analy
   expect(started).toEqual([JSON.stringify({ ref: FIRST })]);
 });
 
+test('an analysis for the imports that cannot be followed says so', async ({ page, request }) => {
+  const { id } = await analyzeMockRepository(request);
+  await page.route(`**/api/v1/repositories/mock/gitg?saved=${FIRST}`, async (route) => {
+    const body = await (await route.fetch()).json();
+    await route.fulfill({
+      json: { ...body, data: { ...body.data, latestAnalysis: null } },
+    });
+  });
+  const other = '00000000-0000-4000-8000-000000000000';
+  await page.route('**/analyze', (route) =>
+    route.fulfill({
+      status: 202,
+      json: { data: { analysisId: other, status: 'queued' }, meta: { requestId: 'stub' } },
+    }),
+  );
+  let isDown = true;
+  await page.route(`**/api/v1/analyses/${other}`, async (route) => {
+    if (isDown) await route.fulfill({ status: 502, json: {} });
+    else
+      await route.fulfill({
+        response: await route.fetch({ url: route.request().url().replace(other, id) }),
+      });
+  });
+  await page.route(`**/api/v1/analyses/${other}/graph`, async (route) => {
+    await route.fulfill({
+      response: await route.fetch({ url: route.request().url().replace(other, id) }),
+    });
+  });
+  await page.goto(COMPARED);
+  await page.getByRole('button', { name: 'Compare the imports too' }).click();
+  await expect(panel(page)).toContainText('The imports could not be compared.');
+  isDown = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(panel(page)).toContainText('The imports between files are the same.');
+});
+
 test('waiting and failing have their own words, and a failure can be tried again', async ({
   page,
   request,

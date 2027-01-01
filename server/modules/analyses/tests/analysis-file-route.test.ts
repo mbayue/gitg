@@ -52,7 +52,9 @@ function wrap(base: RepositoryService): RepositoryService {
   return {
     getSnapshot: (query) => base.getSnapshot(query),
     listRevisions: (query) => base.listRevisions(query),
-    compareRevisions: (query) => base.compareRevisions(query),
+    compareRevisions() {
+      throw new Error('changes are not used by file route tests');
+    },
     async getFile(query) {
       fileQueries.push(query);
       if (query.path === 'fails.ts') {

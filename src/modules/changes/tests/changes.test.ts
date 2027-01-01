@@ -82,6 +82,12 @@ describe('readChanges', () => {
     ]);
   });
 
+  it('does not put a removed file in a flower it was never in', () => {
+    const nested = growBloom(graphOf(['src/app.ts']), 'nested');
+    const gone = changesOf([{ path: 'tools/gone.sh', change: 'removed', from: null }]);
+    expect(readChanges(nested, gone).fallen).toEqual([{ path: 'tools/gone.sh', near: null }]);
+  });
+
   it('counts the changes of one place', () => {
     const read = readChanges(
       bloom,
