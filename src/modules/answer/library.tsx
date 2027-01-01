@@ -104,13 +104,7 @@ export const Stat = defineComponent({
     if (facts === null) return <MissingAnalysis />;
     const value = statValue(facts.view, props.metric);
     return (
-      <div
-        className={
-          facts.garden === undefined
-            ? 'rounded-[var(--radius-sm)] border border-[var(--wb-line)] px-4 py-3'
-            : undefined
-        }
-      >
+      <div>
         <p className="text-[var(--wb-muted)] text-sm">{statLabel(props.metric)}</p>
         <p className="text-display font-semibold leading-tight tracking-[-0.02em]">
           {value === null ? (
@@ -134,7 +128,7 @@ export const Heading = defineComponent({
   props: z.object({ text: headingLabel }),
   component: ({ props }) => {
     const text = readLabel(headingLabel, props.text);
-    const isTitled = useAnswerFacts()?.garden?.isTitled === true;
+    const isTitled = useAnswerFacts()?.garden.isTitled === true;
     if (text === null || isTitled) return null;
     return (
       <h3 className="font-semibold text-[1.125rem] tracking-[-0.01em] [overflow-wrap:anywhere]">
@@ -186,41 +180,24 @@ export const FollowUps = defineComponent({
     // so the label check and the `questionKey` dedupe name the same question.
     const asked = facts?.asked;
     const questions = asked === undefined ? resolved : resolved.filter((q) => !asked.has(q.label));
-    if (questions.length === 0) return null;
+    if (facts === null || questions.length === 0) return null;
     const askNext = ({ kind, target, label }: (typeof questions)[number]): void => {
-      if (facts?.askTemplate === undefined) facts?.ask(label);
+      if (facts.askTemplate === undefined) facts.ask(label);
       else facts.askTemplate({ kind, ...(target !== undefined ? { target } : {}) });
     };
-    if (facts?.garden !== undefined) {
-      return (
-        <section aria-label="Ask next">
-          <p>Ask next</p>
-          {facts.garden.rows({
-            items: questions,
-            first: questions.length,
-            rowOf: (question) => ({
-              key: questionKey(question),
-              name: question.label,
-              onUse: () => askNext(question),
-            }),
-          })}
-        </section>
-      );
-    }
     return (
-      <ul className="flex flex-wrap gap-2">
-        {questions.map((question) => (
-          <li key={questionKey(question)}>
-            <button
-              type="button"
-              onClick={() => askNext(question)}
-              className="inline-flex min-h-11 max-w-full items-center rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3 py-1.5 text-left text-[var(--wb-ink)] text-sm [overflow-wrap:anywhere] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
-            >
-              {question.label}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <section aria-label="Ask next">
+        <p>Ask next</p>
+        {facts.garden.rows({
+          items: questions,
+          first: questions.length,
+          rowOf: (question) => ({
+            key: questionKey(question),
+            name: question.label,
+            onUse: () => askNext(question),
+          }),
+        })}
+      </section>
     );
   },
 });
@@ -335,13 +312,13 @@ export const DiagnosticGroups = defineComponent({
 });
 
 /**
- * Stage direction. It names what to show on the Sigma graph; the browser
+ * Stage direction. It names what to show on the graph; the browser
  * resolves which nodes match. It renders nothing itself on a hit.
  */
 export const FocusGraph = defineComponent({
   name: 'FocusGraph',
   description:
-    'Point the Sigma graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
+    'Point the graph at one slice: the most connected files (hubs), the blast radius of a named file, a named package, a named folder, a file class, a community, files with diagnostics, or isolated files. It never writes coordinates or counts. Copy any target name only from the question; an unmatched target leaves the graph as it is.',
   props: z.object({
     kind: z
       .enum([
@@ -380,7 +357,7 @@ export const FocusGraph = defineComponent({
 export const ImportersTable = defineComponent({
   name: 'ImportersTable',
   description:
-    'The files that directly import one file, read from the graph. Answer "what imports X" or "who uses X" with this component and name X copied from the question. Tapping a row flies the graph straight to that file.',
+    'The files that directly import one file, read from the graph. Answer "what imports X" or "who uses X" with this component and name X copied from the question. Tapping a row goes straight to that file.',
   props: z.object({
     target: pathSelector.describe(
       'The file whose direct importers to list, copied from the question.',
@@ -394,7 +371,7 @@ export const ImportersTable = defineComponent({
 export const HubFilesTable = defineComponent({
   name: 'HubFilesTable',
   description:
-    'Files ranked by how many imports touch them, most connected first, read from the graph. Every count is read, never written. Tapping a row flies the graph straight to that file.',
+    'Files ranked by how many imports touch them, most connected first, read from the graph. Every count is read, never written. Tapping a row goes straight to that file.',
   props: z.object({
     fileClass: selector.describe(
       'Only files of this class, e.g. source or test. Omit for every class.',
@@ -408,7 +385,7 @@ export const HubFilesTable = defineComponent({
 export const BlastRadiusTable = defineComponent({
   name: 'BlastRadiusTable',
   description:
-    'Files impacted by one file, grouped by how many import hops away they are, read from the graph. Name the file copied from the question, or omit it to use the most connected file. Tapping a row flies the graph straight to that file.',
+    'Files impacted by one file, grouped by how many import hops away they are, read from the graph. Name the file copied from the question, or omit it to use the most connected file. Tapping a row goes straight to that file.',
   props: z.object({
     target: pathSelector.describe('The file to measure impact from, copied from the question.'),
     maxDepth: z
@@ -511,8 +488,8 @@ export const answerPromptOptions: PromptOptions = {
   additionalRules: [
     'Answer only with A) the components below. Never write a number and never state a fact; every count, name and path is read by the component.',
     'Use Stat for every count. Use PackageTable or DependencyTable for rows. Use Note when the analysis cannot answer.',
-    'The Sigma graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
-    'Use HubFilesTable for the most connected files, ImportersTable for the files that directly import one file, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap flies the graph without another model call.',
+    'The graph is already on screen. FocusGraph points it at one slice (hubs, the blast radius of a named file, a package, a folder, a file class, a community, diagnostics, or isolated files) and names what to show, never where to draw it; a program with none leaves the graph as it is.',
+    'Use HubFilesTable for the most connected files, ImportersTable for the files that directly import one file, BlastRadiusTable for what depends on a file grouped by import hops, CommunityTable for communities with their hub files, and FileKindBreakdown for file counts by kind. Every row tap works without another model call.',
     'FollowUps takes fixed question templates, never free text: a kind (hubs, communities, file-kinds, packages, shared-deps, diagnostics, blast-radius, importers or package-deps) plus the target copied from the question for blast-radius, importers and package-deps.',
     'Copy a target name only from the question or the previous answer; never invent one. A target the graph does not hold is dropped.',
     'Use FilterBy above a DependencyTable, PackageTable or HubFilesTable when the person may want to narrow it. Start its $variable at an empty string to show everything, or at the value the question names. A $variable is only for FilterBy; never use operators, conditions or functions.',

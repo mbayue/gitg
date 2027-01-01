@@ -23,62 +23,28 @@ import {
   selectImporterRows,
 } from './graph-facts';
 import { EmptyState, MissingAnalysis, TruncationNote } from './parts';
-import { Cell, CountNote, HeadCell } from './tables';
+import { CountNote } from './tables';
 
 /**
  * The graph-backed `Answer component`s and the `FocusGraph` stage
  * direction. Every row is read from the loaded `ParsedGraph` snapshot by
  * the selectors in `graph-facts.ts`; the model only chooses the component
  * and an optional selector copied from the question (ADR 0009). Row taps
- * fly the Sigma camera through the `selectGraphNode`/`focusGraph` seams
- * and never call the Ask API.
+ * go through the `selectGraphNode`/`focusGraph` seams and never call the
+ * Ask API.
  */
 
 /** The calm line a missed `FocusGraph` target and a missing blast seed share. */
-export const NO_MATCHING_NODES = 'No matching nodes were found in the graph.';
-
-/**
- * A graph table row: the whole row is the target (tap anywhere), focusable,
- * so Enter or Space on a keyboard does the same thing.
- */
-function GraphRow({
-  label,
-  onAction,
-  children,
-}: {
-  readonly label: string;
-  readonly onAction: () => void;
-  readonly children: ReactNode;
-}): ReactNode {
-  return (
-    <tr
-      tabIndex={0}
-      aria-label={label}
-      onClick={onAction}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onAction();
-        }
-      }}
-      className="cursor-pointer border-[var(--wb-line)] border-b align-top transition-[background-color] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-accent-soft)] focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:-outline-offset-2"
-    >
-      {children}
-    </tr>
-  );
-}
+export const NO_MATCHING_NODES = 'Nothing in this repository matches that.';
 
 /** A file in the garden: its petal, its own name there, and its path where that says more. */
 function fileRow(
   facts: AnswerFacts,
   { nodeId, label, path }: Pick<HubFileRow, 'nodeId' | 'label' | 'path'>,
 ): Pick<AnswerRow, 'key' | 'name' | 'under' | 'nodeId'> {
-  const name = facts.garden?.fileName(nodeId) ?? label;
+  const name = facts.garden.fileName(nodeId) ?? label;
   return { key: nodeId, name, nodeId, ...(path !== name && { under: path }) };
 }
-
-const noMatch = (facts: AnswerFacts): string =>
-  facts.garden === undefined ? NO_MATCHING_NODES : 'Nothing in this repository matches that.';
 
 /** A hub row tap: select the file on the graph. Zero Ask calls. */
 export function focusHubRow(facts: AnswerFacts, row: HubFileRow): void {
@@ -153,7 +119,7 @@ export function HubFilesTableView({
       <CountNote shown={window.rows.length} total={window.total} noun="files" singular="file" />
       {window.total === 0 ? (
         <EmptyState>No files match this filter.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: all,
           first: window.rows.length,
@@ -163,51 +129,6 @@ export function HubFilesTableView({
             onUse: () => focusHubRow(facts, row),
           }),
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell>File</HeadCell>
-                <HeadCell hiddenInNarrow>Path</HeadCell>
-                <HeadCell alignRight>Imported by</HeadCell>
-                <HeadCell alignRight>Imports</HeadCell>
-                <HeadCell hiddenInNarrow alignRight>
-                  Community
-                </HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {window.rows.map((row) => (
-                <GraphRow
-                  key={row.nodeId}
-                  label={`Select ${row.path}`}
-                  onAction={() => focusHubRow(facts, row)}
-                >
-                  <Cell strong>
-                    <span translate="no">{row.label}</span>
-                    <span
-                      translate="no"
-                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
-                    >
-                      {row.path}
-                    </span>
-                  </Cell>
-                  <Cell hiddenInNarrow>
-                    <span translate="no" className="[overflow-wrap:anywhere]">
-                      {row.path}
-                    </span>
-                  </Cell>
-                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
-                  <Cell alignRight>{row.importsOut.toLocaleString()}</Cell>
-                  <Cell hiddenInNarrow alignRight>
-                    {row.community === undefined ? '—' : row.community}
-                  </Cell>
-                </GraphRow>
-              ))}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );
@@ -235,53 +156,32 @@ export function BlastRadiusTableView({
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
   if (result.missingTarget || result.seed === null) {
-    return <EmptyState>{noMatch(facts)}</EmptyState>;
+    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
   }
   const window = limitRows(result.rows, limit ?? undefined);
   const direct = result.rows.reduce((count, row) => (row.hop === 1 ? count + 1 : count), 0);
-  const transitive = result.total - direct;
   const seedName = fileRow(facts, result.seed).name;
 
   return (
     <section aria-label={`Blast radius of ${result.seed.label}`} className="flex flex-col gap-2">
       <TruncationNote view={facts.view} />
-      {facts.garden !== undefined ? (
-        <p className="[overflow-wrap:anywhere]">
-          A change to <strong translate="no">{seedName}</strong> can reach{' '}
-          <strong>{plural(result.total, 'other file')}</strong>
-          {result.total === 0 ? '.' : `, ${direct.toLocaleString()} of them directly.`}
-        </p>
-      ) : (
-        <>
-          <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
-            Impacted by{' '}
-            <span translate="no" className="font-mono">
-              {result.seed.path}
-            </span>
-          </p>
-          <p className="text-sm text-[var(--wb-muted)]">
-            {direct.toLocaleString()} direct · {transitive.toLocaleString()} transitive
-          </p>
-          <CountNote
-            shown={window.rows.length}
-            total={result.total}
-            noun="impacted files"
-            singular="impacted file"
-          />
-        </>
-      )}
+      <p className="[overflow-wrap:anywhere]">
+        A change to <strong translate="no">{seedName}</strong> can reach{' '}
+        <strong>{plural(result.total, 'other file')}</strong>
+        {result.total === 0 ? '.' : `, ${direct.toLocaleString()} of them directly.`}
+      </p>
       {facts.openBlastView !== undefined && (
         <button
           type="button"
           onClick={() => openBlastView(facts, result)}
           className="inline-flex min-h-11 items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 text-sm font-medium text-[var(--wb-ink)] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
         >
-          {facts.garden === undefined ? 'Open blast radius view' : 'Watch it spread'}
+          Watch it spread
         </button>
       )}
       {result.total === 0 ? (
         <EmptyState>No other files import it, even indirectly.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: result.rows,
           first: window.rows.length,
@@ -291,45 +191,6 @@ export function BlastRadiusTableView({
             onUse: () => focusBlastRow(facts, row),
           }),
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell alignRight>Hop</HeadCell>
-                <HeadCell>File</HeadCell>
-                <HeadCell hiddenInNarrow>Path</HeadCell>
-                <HeadCell alignRight>Imported by</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {window.rows.map((row) => (
-                <GraphRow
-                  key={row.nodeId}
-                  label={`Select ${row.path}`}
-                  onAction={() => focusBlastRow(facts, row)}
-                >
-                  <Cell alignRight>{row.hop}</Cell>
-                  <Cell strong>
-                    <span translate="no">{row.label}</span>
-                    <span
-                      translate="no"
-                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
-                    >
-                      {row.path}
-                    </span>
-                  </Cell>
-                  <Cell hiddenInNarrow>
-                    <span translate="no" className="[overflow-wrap:anywhere]">
-                      {row.path}
-                    </span>
-                  </Cell>
-                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
-                </GraphRow>
-              ))}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );
@@ -364,83 +225,25 @@ export function ImportersTableView({
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return <EmptyState>The graph is still loading.</EmptyState>;
   if (result.missingTarget || result.seed === null) {
-    return <EmptyState>{noMatch(facts)}</EmptyState>;
+    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
   }
   const window = limitRows(result.rows, limit ?? undefined);
 
   return (
     <section aria-label={`Files that import ${result.seed.label}`} className="flex flex-col gap-2">
       <TruncationNote view={facts.view} />
-      {facts.garden !== undefined ? (
-        <p className="[overflow-wrap:anywhere]">
-          <strong>{plural(result.total, 'file')}</strong>{' '}
-          {result.total === 1 ? 'imports' : 'import'}{' '}
-          <strong translate="no">{fileRow(facts, result.seed).name}</strong>.
-        </p>
-      ) : (
-        <>
-          <p className="text-[var(--wb-muted)] text-sm [overflow-wrap:anywhere]">
-            Files that import{' '}
-            <span translate="no" className="font-mono">
-              {result.seed.path}
-            </span>
-          </p>
-          <CountNote shown={window.rows.length} total={window.total} noun="files" singular="file" />
-        </>
-      )}
+      <p className="[overflow-wrap:anywhere]">
+        <strong>{plural(result.total, 'file')}</strong> {result.total === 1 ? 'imports' : 'import'}{' '}
+        <strong translate="no">{fileRow(facts, result.seed).name}</strong>.
+      </p>
       {window.total === 0 ? (
         <EmptyState>No other files import it directly.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: result.rows,
           first: window.rows.length,
           rowOf: (row) => ({ ...fileRow(facts, row), onUse: () => focusImporterRow(facts, row) }),
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell>File</HeadCell>
-                <HeadCell hiddenInNarrow>Path</HeadCell>
-                <HeadCell alignRight>Imported by</HeadCell>
-                <HeadCell alignRight>Imports</HeadCell>
-                <HeadCell hiddenInNarrow alignRight>
-                  Community
-                </HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {window.rows.map((row) => (
-                <GraphRow
-                  key={row.nodeId}
-                  label={`Select ${row.path}`}
-                  onAction={() => focusImporterRow(facts, row)}
-                >
-                  <Cell strong>
-                    <span translate="no">{row.label}</span>
-                    <span
-                      translate="no"
-                      className="mt-0.5 block font-normal text-sm text-[var(--wb-muted)] [overflow-wrap:anywhere] @md:hidden"
-                    >
-                      {row.path}
-                    </span>
-                  </Cell>
-                  <Cell hiddenInNarrow>
-                    <span translate="no" className="[overflow-wrap:anywhere]">
-                      {row.path}
-                    </span>
-                  </Cell>
-                  <Cell alignRight>{row.importsIn.toLocaleString()}</Cell>
-                  <Cell alignRight>{row.importsOut.toLocaleString()}</Cell>
-                  <Cell hiddenInNarrow alignRight>
-                    {row.community === undefined ? '—' : row.community}
-                  </Cell>
-                </GraphRow>
-              ))}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );
@@ -466,7 +269,7 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
       />
       {window.total === 0 ? (
         <EmptyState>No communities were recorded in this graph.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: all,
           first: window.rows.length,
@@ -477,7 +280,7 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
               .join(' and ');
             return {
               key: String(row.community),
-              name: communityName(facts.garden?.fileName(row.hubNodeId) ?? row.hubLabel),
+              name: communityName(facts.garden.fileName(row.hubNodeId) ?? row.hubLabel),
               ...(kinds !== '' && { under: `Mostly ${kinds}` }),
               value: plural(row.fileCount, 'file'),
               petalOf: row.hubNodeId,
@@ -486,35 +289,6 @@ export function CommunityTableView({ limit }: { readonly limit?: number | null }
             };
           },
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell>Community</HeadCell>
-                <HeadCell alignRight>Files</HeadCell>
-                <HeadCell>Hub file</HeadCell>
-                <HeadCell hiddenInNarrow>Top kinds</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {window.rows.map((row) => (
-                <GraphRow
-                  key={row.community}
-                  label={`Focus community ${row.community}`}
-                  onAction={() => focusCommunityRow(facts, row)}
-                >
-                  <Cell strong>Community {row.community}</Cell>
-                  <Cell alignRight>{row.fileCount.toLocaleString()}</Cell>
-                  <Cell>
-                    <span translate="no">{row.hubLabel}</span>
-                  </Cell>
-                  <Cell hiddenInNarrow>{row.topFileClasses.join(', ')}</Cell>
-                </GraphRow>
-              ))}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );
@@ -533,7 +307,7 @@ export function FileKindBreakdownView(): ReactNode {
       <TruncationNote view={facts.view} />
       {rows.length === 0 ? (
         <EmptyState>No files were recorded in this graph.</EmptyState>
-      ) : facts.garden !== undefined ? (
+      ) : (
         facts.garden.rows({
           items: rows,
           first: rows.length,
@@ -545,43 +319,6 @@ export function FileKindBreakdownView(): ReactNode {
             onUse: () => focusFileKindRow(facts, row),
           }),
         })
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="text-[var(--wb-muted)]">
-                <HeadCell>Kind</HeadCell>
-                <HeadCell alignRight>Files</HeadCell>
-                <HeadCell hiddenInNarrow>Share</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <GraphRow
-                  key={row.fileClass}
-                  label={`Focus ${row.fileClass} files`}
-                  onAction={() => focusFileKindRow(facts, row)}
-                >
-                  <Cell strong>
-                    <span translate="no">{row.fileClass}</span>
-                  </Cell>
-                  <Cell alignRight>{row.count.toLocaleString()}</Cell>
-                  <Cell hiddenInNarrow>
-                    <span className="flex items-center gap-2">
-                      <span className="h-2 w-24 overflow-hidden rounded-full bg-[var(--wb-surface)]">
-                        <span
-                          className="block h-full rounded-full bg-[var(--wb-accent)]"
-                          style={{ width: `${row.share}%` }}
-                        />
-                      </span>
-                      <span className="tabular-nums">{row.share}%</span>
-                    </span>
-                  </Cell>
-                </GraphRow>
-              ))}
-            </tbody>
-          </table>
-        </div>
       )}
     </section>
   );
@@ -618,7 +355,7 @@ export interface FocusGraphViewProps {
  * Builds the `FocusGraphDirection` for one stage direction against the
  * loaded graph. A blast radius with no target seeds from the top hub; an
  * unknown community resolves to nothing, which the caller renders as the
- * calm miss note instead of moving the camera.
+ * calm miss note instead of lighting up petals.
  */
 export function buildFocusDirection(
   graph: Parameters<typeof findGraphNode>[0],
@@ -697,16 +434,10 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
   if (facts === null) return <MissingAnalysis />;
   if (graph === null) return null;
   if (kind === 'fileClass' && (target ?? '').trim() === '') {
-    return (
-      <EmptyState>
-        {facts.garden !== undefined
-          ? 'Choose a file class to light it up.'
-          : 'Choose a file class to show it on the graph.'}
-      </EmptyState>
-    );
+    return <EmptyState>Choose a file class to light it up.</EmptyState>;
   }
   if (direction === null || !hit || resolved === null) {
-    return <EmptyState>{noMatch(facts)}</EmptyState>;
+    return <EmptyState>{NO_MATCHING_NODES}</EmptyState>;
   }
   // A surface with no graph to move offers no action, never a dead button.
   const focusGraph = facts.focusGraph;
@@ -717,7 +448,7 @@ export function FocusGraphView({ kind, target, community, limit }: FocusGraphVie
       onClick={() => focusGraph({ direction })}
       className="inline-flex min-h-11 max-w-full items-center self-start rounded-[var(--radius-sm)] border border-[var(--wb-line-strong)] bg-[var(--wb-surface)] px-3.5 py-1.5 text-left text-sm font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere] transition-[background-color,border-color,transform] duration-[140ms] ease-[var(--ease)] hover:bg-[var(--wb-panel)] active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-[var(--wb-accent)] focus-visible:outline-offset-2"
     >
-      {facts.garden !== undefined ? 'Light up' : 'Show on the graph'}: {label}
+      Light up: {label}
     </button>
   );
 }

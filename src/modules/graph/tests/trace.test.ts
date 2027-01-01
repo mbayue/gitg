@@ -1,18 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import type { StoredGraphBody } from '@/api/contracts';
 import {
+  buildReverseImportIndex,
   computeBlastRadius,
-  defaultGraphFilter,
   parseGraphBody,
   traceShortestPaths,
 } from '@/modules/graph';
-import {
-  buildReverseImportIndex,
-  computeGraphVisualState,
-  computeLayeredCoordinates,
-  isEdgeInScope,
-  resolveTraceHighlights,
-} from '../trace';
 import { node } from './graph-fixture';
 
 type StoredEdge = StoredGraphBody['graph']['edges'][number];
@@ -92,11 +85,9 @@ const diamond = makeGraph(
 );
 
 describe('computeBlastRadius and traceShortestPaths', () => {
-  it('computes direct vs transitive counts, hop groups, and deepest dependent', () => {
+  it('computes hop groups and the deepest dependent', () => {
     const analysis = computeBlastRadius(diamond, 'core');
 
-    expect(analysis.directCount).toBe(2);
-    expect(analysis.transitiveCount).toBe(2);
     expect(analysis.maxDepth).toBe(3);
     expect(analysis.hopGroups.map((group) => [group.hop, group.nodes.map((n) => n.key)])).toEqual([
       [1, ['midA', 'midB']],
@@ -106,7 +97,7 @@ describe('computeBlastRadius and traceShortestPaths', () => {
     expect(analysis.deepestNode?.key).toBe('leaf');
   });
 
-  it('enumerates multiple equal-length shortest chains and separates primary vs alternate edges', () => {
+  it('enumerates multiple equal-length shortest chains', () => {
     const analysis = computeBlastRadius(diamond, 'core');
     const chains = traceShortestPaths(diamond, analysis, 'leaf', 6);
 
@@ -114,22 +105,9 @@ describe('computeBlastRadius and traceShortestPaths', () => {
       ['core', 'midA', 'app', 'leaf'],
       ['core', 'midB', 'app', 'leaf'],
     ]);
-
-    const first = resolveTraceHighlights(diamond, chains, 0);
-    expect(first.activeChain).toEqual(['core', 'midA', 'app', 'leaf']);
-    expect([...first.primaryEdges].sort()).toEqual(['e-app-midA', 'e-leaf-app', 'e-midA-core']);
-    expect([...first.altEdges].sort()).toEqual(['e-app-midB', 'e-midB-core']);
-    expect(first.altNodes.has('midB')).toBe(true);
-    expect(first.stepByNode.get('core')).toBe(0);
-    expect(first.stepByNode.get('leaf')).toBe(3);
-
-    const second = resolveTraceHighlights(diamond, chains, 1);
-    expect(second.activeChain).toEqual(['core', 'midB', 'app', 'leaf']);
-    expect([...second.primaryEdges].sort()).toEqual(['e-app-midB', 'e-leaf-app', 'e-midB-core']);
-    expect([...second.altEdges].sort()).toEqual(['e-app-midA', 'e-midA-core']);
   });
 
-  it('resolves containment-ancestor imports cleanly in chains and highlights', () => {
+  it('resolves containment-ancestor imports cleanly in chains', () => {
     const monorepo = makeGraph(
       [
         node('pkg-ui', 'package', 'packages/ui'),
@@ -150,25 +128,9 @@ describe('computeBlastRadius and traceShortestPaths', () => {
 
     const chains = traceShortestPaths(monorepo, analysis, 'app-page', 4);
     expect(chains).toEqual([['ui-index', 'app-main', 'app-page']]);
-
-    const trace = resolveTraceHighlights(monorepo, chains, 0);
-    expect([...trace.primaryEdges].sort()).toEqual(['e-app-pkg-ui', 'e-page-main']);
-    expect(trace.ancestorNodes.has('pkg-ui')).toBe(true);
-
-    const visual = computeGraphVisualState(monorepo, {
-      scope: 'impact',
-      selectedNodeId: 'ui-index',
-      hoveredNodeId: null,
-      focusedIds: [],
-      blastAnalysis: analysis,
-      trace,
-    });
-    expect(isEdgeInScope(imports('app-main', 'pkg-ui', 'e-app-pkg-ui'), visual.scopeNodes)).toBe(
-      true,
-    );
   });
 
-  it('traces chains deeper than 600 hops and normalizes non-finite or fractional activeIndex', () => {
+  it('traces chains deeper than 600 hops', () => {
     const hopCount = 650;
     const chainNodes = Array.from({ length: hopCount + 1 }, (_, i) =>
       node(`f${i}`, 'file', `src/f${i}.ts`),
@@ -184,15 +146,6 @@ describe('computeBlastRadius and traceShortestPaths', () => {
     expect(chains[0]).toHaveLength(hopCount + 1);
     expect(chains[0]?.[0]).toBe('f0');
     expect(chains[0]?.[hopCount]).toBe(`f${hopCount}`);
-
-    const diamondAnalysis = computeBlastRadius(diamond, 'core');
-    const diamondChains = traceShortestPaths(diamond, diamondAnalysis, 'leaf', 6);
-    expect(resolveTraceHighlights(diamond, diamondChains, Number.NaN).activeChain).toEqual(
-      diamondChains[0] ?? null,
-    );
-    expect(resolveTraceHighlights(diamond, diamondChains, 1.9).activeChain).toEqual(
-      diamondChains[1] ?? null,
-    );
   });
 
   it('computes high-fan-in and deep-ancestor blast radius in bounded time', () => {
@@ -223,79 +176,7 @@ describe('computeBlastRadius and traceShortestPaths', () => {
     const elapsed = performance.now() - start;
 
     expect(index.hasNonFileImportTargets).toBe(true);
-    expect(analysis.directCount).toBe(2001);
+    expect(analysis.hopGroups[0]?.nodes).toHaveLength(2001);
     expect(elapsed).toBeLessThan(250);
-  });
-});
-
-describe('computeLayeredCoordinates', () => {
-  it('places hop columns strictly left-to-right with finite coordinates', () => {
-    const analysis = computeBlastRadius(diamond, 'core');
-    const layered = computeLayeredCoordinates(diamond, analysis, defaultGraphFilter());
-
-    expect(layered.columns.map((col) => [col.hop, col.label, col.count])).toEqual([
-      [0, 'Selected', 1],
-      [1, '1 hop', 2],
-      [2, '2 hops', 1],
-      [3, '3 hops', 1],
-    ]);
-
-    const x0 = layered.coordinates.get('core')?.x ?? 0;
-    const x1 = layered.coordinates.get('midA')?.x ?? 0;
-    const x2 = layered.coordinates.get('app')?.x ?? 0;
-    const x3 = layered.coordinates.get('leaf')?.x ?? 0;
-    expect(x0).toBeLessThan(x1);
-    expect(x1).toBeLessThan(x2);
-    expect(x2).toBeLessThan(x3);
-  });
-});
-
-describe('computeGraphVisualState', () => {
-  it('splits outgoing imports from incoming dependents on selection', () => {
-    const emptyTrace = resolveTraceHighlights(diamond, [], 0);
-    const state = computeGraphVisualState(diamond, {
-      scope: 'all',
-      selectedNodeId: 'core',
-      hoveredNodeId: null,
-      focusedIds: [],
-      blastAnalysis: null,
-      trace: emptyTrace,
-    });
-
-    expect(state.active).toBe(true);
-    expect([...state.outgoingEdges]).toEqual(['e-core-util']);
-    expect([...state.incomingEdges].sort()).toEqual(['e-midA-core', 'e-midB-core']);
-    expect([...state.outgoingNodes]).toEqual(['util']);
-    expect([...state.incomingNodes].sort()).toEqual(['midA', 'midB']);
-    expect(state.litNodes.has('util')).toBe(true);
-    expect(state.litNodes.has('midA')).toBe(true);
-    expect(state.litNodes.has('leaf')).toBe(false);
-  });
-
-  it('isolates neighborhood in near scope and blast radius in impact scope', () => {
-    const analysis = computeBlastRadius(diamond, 'core');
-    const emptyTrace = resolveTraceHighlights(diamond, [], 0);
-
-    const near = computeGraphVisualState(diamond, {
-      scope: 'near',
-      selectedNodeId: 'core',
-      hoveredNodeId: null,
-      focusedIds: [],
-      blastAnalysis: analysis,
-      trace: emptyTrace,
-    });
-    expect([...(near.scopeNodes ?? [])].sort()).toEqual(['core', 'midA', 'midB', 'util']);
-
-    const impact = computeGraphVisualState(diamond, {
-      scope: 'impact',
-      selectedNodeId: 'core',
-      hoveredNodeId: null,
-      focusedIds: [],
-      blastAnalysis: analysis,
-      trace: emptyTrace,
-    });
-    expect([...(impact.scopeNodes ?? [])].sort()).toEqual(['app', 'core', 'leaf', 'midA', 'midB']);
-    expect(impact.stepDownEdges.has('e-midA-core')).toBe(true);
-    expect(impact.stepDownEdges.has('e-leaf-app')).toBe(true);
   });
 });

@@ -31,7 +31,7 @@ import { useCredentialStore } from '@/modules/credential';
 import type { ParsedGraph } from '@/modules/graph';
 
 /**
- * The docked Ask rail of the Graph workspace. Typed `Question`s stream an
+ * Ask beside the flowers. Typed `Question`s stream an
  * `Answer program` from the model; fixed starters, follow-up chips and
  * table-row taps are answered locally with gitg-written programs and cost
  * no model call, so they keep working while Ask is rate-limited or
@@ -99,11 +99,11 @@ function rateLimitedMessage(retryAfterSeconds: number | null): string {
 }
 
 /** The rail-level notice for a failed Ask call, or `null` to show it on the entry. */
-function globalNotice(error: ApiError, surface: 'graph' | 'garden'): string | null {
+function globalNotice(error: ApiError): string | null {
   const kind = problemKind(error.code, error.status);
   if (kind === 'rate-limit') return rateLimitedMessage(error.retryAfterSeconds);
   if (kind === 'ask-unavailable') {
-    return `Ask is not available right now. You can keep exploring the ${surface}.`;
+    return 'Ask is not available right now. You can keep exploring the garden.';
   }
   return null;
 }
@@ -115,7 +115,6 @@ export function AskRail({
   onFocusGraph,
   onSelectNode,
   onOpenBlastView,
-  onActivity,
   garden,
 }: {
   readonly view: AnalysisView;
@@ -129,12 +128,9 @@ export function AskRail({
    * radius answer's action). Omitted on surfaces with no such view.
    */
   readonly onOpenBlastView?: (nodeId: string) => void;
-  readonly onActivity?: () => void;
-  /** Given when the rail stands beside flowers instead of the graph. */
-  readonly garden?: AnswerGarden;
+  readonly garden: AnswerGarden;
 }): ReactNode {
   const hasToken = useCredentialStore((state) => state.hasToken);
-  const surface = garden === undefined ? 'graph' : 'garden';
   const [entries, setEntries] = useState<readonly RailAnswer[]>([]);
   const [question, setQuestion] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -185,13 +181,10 @@ export function AskRail({
     if (revealRef.current.id !== latest.id) revealRef.current = { id: latest.id, done: false };
     if (revealRef.current.done) return;
     const reveal = revealRef.current;
-    // On desktop the answer list scrolls itself; in the mobile sheet the list
-    // grows and the sheet scrolls. Wait a frame so a focus banner the answer
-    // raises above the rail has already shifted the layout.
+    // The panel beside the flowers can scroll instead of the list of answers. Wait
+    // a frame, so that what the answer adds above the rail has moved the layout.
     const frame = requestAnimationFrame(() => {
-      const outer = element.closest<HTMLElement>(
-        '[data-rail-scroller], [data-short-rail-scroller]',
-      );
+      const outer = element.closest<HTMLElement>('[data-rail-scroller]');
       const scroller =
         outer !== null && getComputedStyle(outer).overflowY === 'auto' ? outer : element;
       const last = element.lastElementChild;
@@ -211,7 +204,6 @@ export function AskRail({
   const askLocal = useCallback(
     (asked: string, localProgram: string, namesStoredTarget: boolean): void => {
       const id = nextId.current++;
-      onActivity?.();
       setNotice(null);
       setEntries((current) => [
         ...current,
@@ -226,7 +218,7 @@ export function AskRail({
       ]);
       announce(`Answer ready for “${asked}”.`);
     },
-    [announce, onActivity],
+    [announce],
   );
 
   const askTemplate = useCallback(
@@ -281,7 +273,6 @@ export function AskRail({
       controllersRef.current.get(id)?.abort();
       const controller = new AbortController();
       controllersRef.current.set(id, controller);
-      onActivity?.();
       setNotice(null);
       announce(`Thinking about “${trimmed}”…`);
 
@@ -346,7 +337,7 @@ export function AskRail({
           return;
         }
         if (error instanceof ApiError) {
-          const failure = globalNotice(error, surface);
+          const failure = globalNotice(error);
           if (failure !== null) {
             setEntries((current) => current.filter((entry) => entry.id !== id));
             setNotice({ message: failure });
@@ -367,7 +358,7 @@ export function AskRail({
         if (controllersRef.current.get(id) === controller) controllersRef.current.delete(id);
       }
     },
-    [announce, onActivity, surface, view.id],
+    [announce, view.id],
   );
 
   function onSubmit(event: FormEvent<HTMLFormElement>): void {
@@ -392,8 +383,8 @@ export function AskRail({
         className="@container flex h-full min-h-0 flex-col [@media(max-height:520px)]:h-auto"
       >
         <p className="rounded-[var(--radius-sm)] border border-[var(--wb-line)] bg-[var(--wb-surface)] px-3.5 py-3 text-sm text-[var(--wb-muted)]">
-          Ask gitg is public-only, so it is hidden while a GitHub token is in use. The {surface}{' '}
-          still works.
+          Ask gitg is public-only, so it is hidden while a GitHub token is in use. The garden still
+          works.
         </p>
         <span aria-live="polite" aria-atomic="true" className="sr-only">
           {live}
@@ -419,7 +410,6 @@ export function AskRail({
           value={question}
           maxLength={MAX_QUESTION_LENGTH}
           autoComplete="off"
-          onFocus={() => onActivity?.()}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Ask about this repository…"
           aria-describedby={
@@ -527,15 +517,9 @@ export function AskRail({
             <p className="text-sm text-[var(--wb-muted)]">
               {entry.source === 'gitg' ? 'Instant answer' : 'AI answer'}
             </p>
-            {garden !== undefined ? (
-              <h2 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
-                {entry.question}
-              </h2>
-            ) : (
-              <h3 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
-                {entry.question}
-              </h3>
-            )}
+            <h2 className="mt-0.5 text-body font-medium text-[var(--wb-ink)] [overflow-wrap:anywhere]">
+              {entry.question}
+            </h2>
             {entry.status === 'streaming' && (
               <p className="mt-1.5 flex items-center gap-2 text-sm text-[var(--wb-muted)]">
                 <span
@@ -576,7 +560,7 @@ export function AskRail({
                   askTemplate={askTemplate}
                   askTableRow={askTableRow}
                   asked={askedQuestions}
-                  {...(garden ? { garden: { ...garden, isTitled: entry.source === 'gitg' } } : {})}
+                  garden={{ ...garden, isTitled: entry.source === 'gitg' }}
                   {...(onFocusGraph ? { focusGraph: onFocusGraph } : {})}
                   selectGraphNode={onSelectNode}
                   {...(onOpenBlastView ? { openBlastView: onOpenBlastView } : {})}

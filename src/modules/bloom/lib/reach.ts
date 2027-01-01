@@ -59,12 +59,13 @@ export interface ReachFinder {
   readonly routesTo: (reach: Reach, file: number) => readonly Route[];
 }
 
-/** As many as today's site offers. */
+/** More routes than this are more than a person compares. */
 const MAX_ROUTES = 6;
 
 /**
- * Answers what a change can reach. It counts exactly like today's site, folder
- * and package imports included, because it asks the same `computeBlastRadius`.
+ * Answers what a change can reach, folder and package imports included. It asks
+ * `computeBlastRadius`, as the Summary does; Ask walks the same imports with
+ * `blastRadiusHops`, so a change to one must be made to the other.
  */
 export function reachFinder(graph: ParsedGraph, bloom: Bloom): ReachFinder {
   const index = buildReverseImportIndex(graph);

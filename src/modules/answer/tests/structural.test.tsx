@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AnswerFactsProvider, answerLibrary } from '@/modules/answer';
 import { analysisView } from './fixtures';
+import { GARDEN } from './garden-fixture';
 
 /**
  * Golden programs for the structural components. The schema rejects a digit
@@ -19,7 +20,7 @@ function render(program: string): string {
 
 function Program({ program }: { readonly program: string }): ReactElement {
   return (
-    <AnswerFactsProvider view={VIEW} ask={() => undefined}>
+    <AnswerFactsProvider view={VIEW} garden={GARDEN} ask={() => undefined}>
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>
   );
@@ -73,6 +74,20 @@ describe('Heading and Note label rule', () => {
 
     expect(html).toContain('A title');
     expect(html).not.toContain('xxxxxxxxxx');
+  });
+
+  it('leaves out a Heading under a question that gitg worded itself', () => {
+    const html = renderToStaticMarkup(
+      <AnswerFactsProvider view={VIEW} garden={{ ...GARDEN, isTitled: true }} ask={() => undefined}>
+        <Renderer
+          response={'root = Stack([h, n])\nh = Heading("Diagnostics")\nn = Note("All clear")'}
+          library={answerLibrary}
+        />
+      </AnswerFactsProvider>,
+    );
+
+    expect(html).toContain('All clear');
+    expect(html).not.toContain('Diagnostics');
   });
 
   it('parses a valid label without errors', () => {

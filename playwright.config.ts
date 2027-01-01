@@ -11,14 +11,12 @@ import { resolveTestDatabaseUrl } from './server/test-helpers';
  */
 const PORT = Number(process.env.E2E_PORT ?? 4173);
 
-/** Sigma draws through WebGL; SwiftShader renders it without a GPU. */
-const WEBGL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 /**
- * SwiftShader is far too slow for the flowers of Bloom, which are drawn on a 2D canvas:
- * the frames pile up until the next test cannot open its page. Without it, the browser
- * draws them itself and keeps up.
+ * The flowers are drawn on a 2D canvas. Without a graphics card the browser would send
+ * that through SwiftShader, which is far too slow: the frames pile up until the next
+ * test cannot open its page. With this flag the browser draws them itself and keeps up.
  */
-const GRAPHICS_ARGS = [...WEBGL_ARGS, '--disable-accelerated-2d-canvas'];
+const GRAPHICS_ARGS = ['--disable-accelerated-2d-canvas'];
 const DESKTOP = {
   ...devices['Desktop Chrome'],
   viewport: { width: 1440, height: 900 },
@@ -30,14 +28,10 @@ const MOBILE = {
   launchOptions: { args: GRAPHICS_ARGS },
 };
 /**
- * The graph workspace and Bloom journeys again in the dark theme (the app follows the
- * system colour scheme until a choice is saved). Specs that already loop over
- * both themes, or that are not about the workspace, run light only.
+ * The journeys through the flowers again by night (the app follows the system colour
+ * scheme until a choice is saved). The other specs run by day only.
  */
 const DARK_JOURNEYS = [
-  'graph.e2e.ts',
-  'graph-controls.e2e.ts',
-  'inspector.e2e.ts',
   'ask-rail.e2e.ts',
   'bloom-ask.e2e.ts',
   'bloom.e2e.ts',

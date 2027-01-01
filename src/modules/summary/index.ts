@@ -1,5 +1,4 @@
 import type { AnalysisDiagnostic, AnalysisView } from '@/api/contracts';
-import { shortSha } from '@/modules/analysis';
 
 /**
  * The summary screen's pure view model. It maps the stored analysis to exactly
@@ -38,9 +37,6 @@ ull when the stored analysis carries no file count. */
 }
 
 export interface SummaryModel {
-  readonly repository: string;
-  readonly revision: string;
-  readonly shortSha: string;
   /** ISO completion time, or `null` if the analysis has not completed. */
   readonly completedAt: string | null;
   readonly counts: SummaryCounts;
@@ -104,9 +100,6 @@ export function summaryView(view: AnalysisView, options: SummaryOptions): Summar
   const completedMs = view.completedAt === null ? null : Date.parse(view.completedAt);
 
   return {
-    repository: view.repository.fullName,
-    revision: view.ref,
-    shortSha: shortSha(view.commitSha),
     completedAt: view.completedAt,
     counts: {
       files: view.counts?.files ?? null,

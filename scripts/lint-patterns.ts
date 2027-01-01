@@ -36,7 +36,7 @@ const RULES: readonly PatternRule[] = [
     glob: 'src/**/*.tsx',
     pattern: /(?<![\w-])href=["'{`]*\/(?!\/)/,
     allow: new Set<string>(),
-    fix: 'an in-app <a href="/..."> reloads the SPA, drops the in-memory token and restarts the sky; use Link from @tanstack/react-router',
+    fix: 'an in-app <a href="/..."> reloads the SPA, and drops the in-memory token; use Link from @tanstack/react-router',
   },
   {
     name: 'no-tab-in-source',
@@ -75,7 +75,7 @@ const RULES: readonly PatternRule[] = [
     glob: 'src/**/*.tsx',
     pattern: /^(?!.*\bwb-scroll\b).*\boverflow(?:-y)?-auto\b/,
     allow: new Set<string>(),
-    fix: 'add the shared wb-scroll class so scrollbars match the thin translucent workbench style',
+    fix: 'add the shared wb-scroll class so scrollbars match the thin translucent style of the site',
   },
 ];
 

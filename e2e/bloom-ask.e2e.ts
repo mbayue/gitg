@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { StoredGraphBody } from '@/api/contracts';
 import { analyzeMockRepository } from './helpers';
+import { completedAnalysis, stubAnalysis } from './view-fixtures';
 
 /** Summary and Ask in Bloom (Spec #87, ticket #96), beside the flower of the `mock/gitg` graph. */
 
@@ -100,6 +101,43 @@ test('the Summary has every stored fact, and leads into the flower', async ({ pa
   await expect(view(page, 'Summary')).toHaveAttribute('aria-current', 'page');
   await diagnostics.getByRole('button', { name: 'src/App.tsx' }).click();
   await expect(title(page)).toHaveText('App.tsx');
+});
+
+/** How far the words beside the flowers stick out sideways; the page itself hides it. */
+const sticksOut = (page: Page): Promise<number> =>
+  page.getByRole('main').evaluate((panel) => panel.scrollWidth - panel.clientWidth);
+
+const LONG_NAME = 'averylongnamewithoutanyplacetobreak'.repeat(5);
+
+test('a large Summary starts short, opens in steps, and fits with long names', async ({ page }) => {
+  const view = {
+    ...completedAnalysis(),
+    packages: Array.from({ length: 60 }, (_, index) => ({
+      ecosystem: 'npm',
+      manager: 'bun',
+      name: `@fixture/${LONG_NAME}-${index}`,
+      rootPath: `packages/${LONG_NAME}-${index}`,
+      manifestPath: `packages/${LONG_NAME}-${index}/package.json`,
+    })),
+    diagnostics: Array.from({ length: 900 }, (_, index) => ({
+      path: `packages/${LONG_NAME}/file-${index}.js`,
+      code: 'source_parse_partial',
+      message: `Parsed ${LONG_NAME} ${index}`,
+    })),
+  };
+  await stubAnalysis(page, view);
+  await page.goto(`/analyses/${view.id}?view=summary`);
+  const packages = page.getByRole('region', { name: 'Packages' });
+  const diagnostics = page.getByRole('region', { name: 'Diagnostics' });
+  await expect(packages.getByRole('listitem')).toHaveCount(6);
+  await expect(diagnostics.getByRole('listitem')).toHaveCount(4);
+  expect(await sticksOut(page)).toBe(0);
+
+  await packages.getByRole('button', { name: 'List all 60 packages' }).click();
+  await expect(packages.getByRole('listitem')).toHaveCount(60);
+  await diagnostics.getByRole('button', { name: 'Show more of 900' }).click();
+  await expect(diagnostics.getByRole('listitem')).toHaveCount(104);
+  expect(await sticksOut(page)).toBe(0);
 });
 
 test('a stage direction lights up its petals when applied, and says so', async ({
@@ -284,7 +322,7 @@ test('a list in an answer follows its filter, and says whose dependency each row
           ...analysis,
           dependencies: [
             ...kinds.map((kind, index) => dependency(`packages/${index}`, 'react', kind)),
-            dependency('packages/0', 'vite', 'dev'),
+            dependency('packages/0', LONG_NAME, 'dev'),
           ],
         },
         meta: { requestId: 'e2e' },
@@ -328,4 +366,6 @@ test('a list in an answer follows its filter, and says whose dependency each row
   await expect(short.getByRole('listitem')).toHaveCount(1);
   await short.getByRole('button', { name: 'Show all 5' }).click();
   await expect(short.getByRole('listitem').filter({ hasText: 'packages/2 · npm' })).toHaveCount(1);
+  await expect(short.getByText(LONG_NAME)).toBeVisible();
+  expect(await sticksOut(page)).toBe(0);
 });

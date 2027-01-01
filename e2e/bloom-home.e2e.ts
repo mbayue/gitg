@@ -3,8 +3,8 @@ import { forgetSlowRepository } from './helpers';
 
 /**
  * The home page, a running analysis and every message in Bloom (Spec #87,
- * ticket #95). They do what today's screens do, which `entry`, `progress`,
- * `recent` and `recovery` test against the real API, so states here are stubs.
+ * ticket #95). `entry`, `journeys`, `recent` and `recovery` test them against the
+ * real API, so states here are stubs.
  */
 
 const ID = '11111111-2222-4333-8444-555555555555';
@@ -125,6 +125,32 @@ test('an example fills the box and shows its flowers, and starts nothing', async
   expect(starts).toEqual([]);
 });
 
+test('works without its picture in a browser that refuses to draw', async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.goto('/');
+  // The picture arrives after the words, and must not take them away.
+  await expect(page.getByRole('img', { name: /^facebook\/react as/ })).toBeAttached();
+  await expect(title(page)).toHaveText('See your repository in bloom');
+  await field(page).fill('mock/gitg');
+  await send(page).click();
+  await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByLabel('Find a file or folder')).toBeVisible();
+});
+
+test('a screen that cannot be downloaded says so, and can be asked for again', async ({ page }) => {
+  await page.route('**/assets/analysis-screen-*.js', (route) => route.abort());
+  await openAnalysis(page, {});
+  await expect(title(page)).toHaveText('This page didn’t load');
+  await expectToFit(page);
+  // No empty place for flowers above the words.
+  expect((await page.getByRole('main').boundingBox())?.y).toBeLessThan(120);
+  await page.unroute('**/assets/analysis-screen-*.js');
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(title(page)).toHaveText('Growing gitg');
+});
+
 test('says how to write a repository, and / goes to the box', async ({ page }) => {
   await page.goto('/');
   await expect(title(page)).toBeVisible();
@@ -208,7 +234,9 @@ test('keeps the repository in the box while it is being checked', async ({ page 
   await expect(field(page)).toBeFocused();
   await expect(example(page, 'honojs/hono')).toBeDisabled();
   answer();
-  await expect(page.locator('#repository-error')).toContainText('queue is full');
+  const problem = page.locator('#repository-error');
+  await expect(problem).toContainText('queue is full');
+  await expect(problem).not.toContainText(UPSTREAM_MARKER);
   await expect(field(page)).toBeEditable();
   await expect(example(page, 'honojs/hono')).toBeEnabled();
 });
@@ -221,6 +249,7 @@ test('a limit counts down, and an example does not get around it', async ({ page
   await send(page).click();
   const problem = page.locator('#repository-error');
   await expect(problem).toContainText(/Try again in \d seconds?/);
+  await expect(problem).not.toContainText(UPSTREAM_MARKER);
   await example(page, 'honojs/hono').click();
   await expect(send(page)).toBeDisabled();
   await expect(problem).toContainText('The wait is over', { timeout: 6_000 });
@@ -517,11 +546,4 @@ test('a repository that nobody grew yet starts from its own address', async ({ p
   await send(page).click();
   await expect(page.getByRole('alert')).not.toBeEmpty();
   expect(starts).toBe(1);
-});
-
-test('today’s words take over when the new screens cannot be downloaded', async ({ page }) => {
-  await page.route('**/assets/screens-*.js', (route) => route.abort());
-  await page.goto('/');
-  await expect(field(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Analyze' })).toBeVisible();
 });

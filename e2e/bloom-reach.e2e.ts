@@ -226,7 +226,7 @@ test('opens the route of a link shared before Bloom', async ({ page, request }) 
   await expect(stops(page)).toHaveText([/api\.ts/, /App\.tsx/, /main\.tsx/]);
   await expect(panel(page)).toContainText('reaches main.tsx in 2 steps');
 
-  // Today's site shows a route when only its two ends are in the link.
+  // An old link shows a route also when only its two ends are in the link.
   await page.goto('/mock/gitg/graph?node=src/lib/api.ts&trace=src/main.tsx');
   await expect(stops(page)).toHaveCount(3);
 

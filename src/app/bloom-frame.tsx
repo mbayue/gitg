@@ -1,8 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { useShellMode } from '@/app/shell-mode';
 import { useThemeStore } from '@/modules/theme';
-import '@/styles/bloom.css';
 
 /** The flowers move above the words here; `styles/bloom.css` has the same limit. */
 export const COMPACT_QUERY = '(max-width: 719px), (max-width: 999px) and (min-height: 521px)';
@@ -30,7 +28,6 @@ export function BloomFrame({
   readonly head?: ReactNode;
   readonly children: ReactNode;
 }): ReactNode {
-  useShellMode('workbench');
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
   return (
@@ -50,5 +47,41 @@ export function BloomFrame({
       </header>
       {children}
     </div>
+  );
+}
+
+/** What the router shows for a screen that broke or could not be downloaded. It draws nothing itself. */
+export function BloomBroken(): ReactNode {
+  return (
+    <BloomFrame>
+      {/* On a small screen the words take the place that flowers have elsewhere. */}
+      <main
+        id="main"
+        tabIndex={-1}
+        className="bloom-panel top-[calc(var(--bloom-head)+env(safe-area-inset-top)+8px)]"
+        data-message=""
+      >
+        <h1 className="bloom-title">This page didn’t load</h1>
+        <p role="alert" className="bloom-lead">
+          Something went wrong here. Reload the page to try again.
+        </p>
+        <button type="button" className="home-go self-start" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </main>
+    </BloomFrame>
+  );
+}
+
+/** The page before anything has grown, in its colours. */
+export function BloomWait({ children }: { readonly children: ReactNode }): ReactNode {
+  return (
+    <main
+      id="main"
+      tabIndex={-1}
+      className="grid min-h-dvh place-items-center bg-[var(--bloom-bg)] p-6 font-[Figtree_Variable,Figtree,system-ui] font-medium text-[var(--bloom-ink)]"
+    >
+      <p role="status">{children}</p>
+    </main>
   );
 }

@@ -40,7 +40,7 @@ describe('the Ask system prompt', () => {
   it('teaches stage directions that name what to show, never where', () => {
     const text = askSystemPrompt();
 
-    expect(text).toContain('The Sigma graph is already on screen');
+    expect(text).toContain('The graph is already on screen');
     expect(text).toContain('FocusGraph points it at one slice');
     expect(text).toContain('hubs, the blast radius of a named file');
     expect(text).toContain('never where to draw it');
@@ -55,7 +55,7 @@ describe('the Ask system prompt', () => {
     expect(text).toContain('BlastRadiusTable');
     expect(text).toContain('CommunityTable');
     expect(text).toContain('FileKindBreakdown');
-    expect(text).toContain('Every row tap flies the graph without another model call');
+    expect(text).toContain('Every row tap works without another model call');
   });
 
   it('teaches fixed question templates and forbids free text', () => {

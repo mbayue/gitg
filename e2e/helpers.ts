@@ -1,4 +1,4 @@
-import { type APIRequestContext, expect } from '@playwright/test';
+import { type APIRequestContext, expect, type Locator, type Page } from '@playwright/test';
 import { Client } from 'pg';
 import type { AnalysisView } from '@/api/contracts';
 import { resolveTestDatabaseUrl } from '../server/test-helpers';
@@ -8,21 +8,15 @@ import { resolveTestDatabaseUrl } from '../server/test-helpers';
  * writing its own polling loop or its own analysis fixtures.
  */
 
-/**
- * For `test.use`: the design before Bloom, which stays behind `?bloom=off` until
- * ticket #97 removes it together with the specs that use this.
- */
-export const BEFORE_BLOOM = {
-  storageState: {
-    cookies: [],
-    origins: [
-      {
-        origin: `http://127.0.0.1:${process.env.E2E_PORT ?? 4173}`,
-        localStorage: [{ name: 'gitg-bloom', value: 'off' }],
-      },
-    ],
-  },
-};
+export const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
+export const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
+/** The links between the views of a completed analysis; nothing else has them. */
+export const views = (page: Page): Locator => page.getByRole('navigation', { name: 'Views' });
+export const repositoryField = (page: Page): Locator =>
+  page.getByRole('textbox', { name: 'Repository' });
+/** The button that starts an analysis, also while it is being checked. */
+export const growButton = (page: Page): Locator =>
+  page.getByRole('button', { name: /^(Grow it|Checking…)$/ });
 
 export interface StartAnalysisOptions {
   readonly owner?: string;

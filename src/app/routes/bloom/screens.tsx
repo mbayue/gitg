@@ -26,7 +26,7 @@ export { BloomHome } from './home';
 
 /**
  * The messages of Bloom (Spec #87, ticket #95). Each says what happened and what
- * to do next. What they know and do comes from the same hooks as today's screens.
+ * to do next. What they know and do comes from the hooks beside the workspace.
  */
 
 const TOKEN_NOTE = 'The token stays in this tab’s memory and is gone when you refresh.';

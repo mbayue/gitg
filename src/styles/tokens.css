@@ -1,81 +1,16 @@
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-@import "@fontsource-variable/inter";
 @import "@fontsource/caprasimo";
 @import "@fontsource-variable/figtree";
-
-/* shadcn/ui resolves its dark variant from the theme attribute, not a class. */
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
-/* A desktop window tall enough for a one-screen layout with scrolling panels. */
-@custom-variant fit (@media (min-width: 64rem) and (min-height: 47.5rem));
+/* After Tailwind, which says that its reset comes before the layers of Bloom. */
+@import "./bloom.css";
 
 /*
- * Design tokens. One source of truth for both palettes: components only ever
- * use these variables (directly or through Tailwind's theme mapping), never a
- * raw colour. Values follow the committed M5 design reference.
+ * Design tokens: the colours of Bloom (ADR 0013) by day and by night, and the
+ * text sizes. Components only ever use these variables, never a raw colour.
+ * The canvas reads the same tokens.
  */
 :root {
   color-scheme: light;
-  --bg: #e9f4ee;
-  --sky-horizon: #ffe8a8;
-  --fg: #0b1f2a;
-  --fg-muted: #0f2733;
-  --card: #ffffff;
-  /* Opaque card colour for sticky headers, so rows never show through. */
-  --card-solid: #ffffff;
-  /* Panel scrollbars: a thumb on a transparent track, so the track never
-     paints a solid strip over the card surface. */
-  --scroll-thumb: rgba(15, 30, 40, 0.28);
-  --card-line: rgba(15, 30, 40, 0.12);
-  --card-ink: #17181a;
-  --card-muted: #5a5f66;
-  --field: #eef1f0;
-  --pill: rgba(255, 255, 255, 0.62);
-  --pill-line: rgba(255, 255, 255, 0.8);
-  --pill-hover: rgba(255, 255, 255, 0.92);
-  --chrome: rgba(255, 255, 255, 0.7);
-  --accent: #0f766e;
-  --accent-ink: #ffffff;
-  --accent-soft: #dff0ec;
-  /* The logo's "g" sits on the sky, not a card: white reads on the day sky. */
-  --brand-mark: #ffffff;
-  --danger: #b42318;
-  --danger-soft: #fdecea;
-  --warn: #7a4f00;
-  --warn-soft: #fbf1dc;
-  --ok: #0f766e;
-  --disabled: #dfe6e4;
-  --shadow: 0 24px 60px -24px rgba(8, 40, 70, 0.45);
-  /* The plate behind an Island label keeps its text AA against every sea stop;
-     the translucent edge reads as a chart annotation, not a button. */
-  --label-plate: rgba(255, 255, 255, 0.82);
-  --label-plate-line: rgba(15, 30, 40, 0.12);
-
-  /* Workbench architectural palette (graph canvas & docked workspace, light). */
-  --wb-bg: #f4f7f6;
-  --wb-canvas: #f9fbfa;
-  --wb-panel: #ffffff;
-  --wb-panel-alt: #f3f7f6;
-  --wb-surface: #eef2f1;
-  --wb-line: #d6e0de;
-  --wb-line-strong: #617471;
-  --wb-ink: #0f1d24;
-  --wb-muted: #4b5d66;
-  --wb-accent: var(--accent);
-  --wb-accent-ink: #ffffff;
-  --wb-accent-soft: #e2f2ef;
-  --wb-edge-out: #1d4ed8;
-  --wb-edge-out-soft: rgba(37, 99, 235, 0.12);
-  --wb-edge-in: #92400e;
-  --wb-edge-in-soft: rgba(217, 119, 6, 0.13);
-  --wb-edge-trace: #92400e;
-  --wb-edge-trace-soft: rgba(217, 119, 6, 0.14);
-  --wb-edge-trace-line: rgba(180, 83, 9, 0.36);
-  --wb-dot: color-mix(in srgb, var(--accent) 15%, var(--wb-canvas));
-  --wb-shadow: 0 8px 24px -14px rgb(4 13 20 / 28%);
-
-  /* Bloom (ADR 0013), day. The canvas reads the same tokens. */
   --bloom-bg: #ffc9dc;
   --bloom-ink: #4a0a2a;
   --bloom-pop: #ff4b1f;
@@ -92,95 +27,16 @@
   --bloom-stem: #1f6b45;
   --bloom-leaf: #2f8a57;
 
-  --radius-sm: 10px;
-  --radius-md: 16px;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-
   /* Three-step text scale: body, small, display. */
   --text-sm: 0.8125rem;
   --text-body: 0.9375rem;
   --text-display: 1.75rem;
-  /* shadcn/ui semantic slots, mapped onto the tokens above. */
-  --background: var(--bg);
-  --foreground: var(--fg);
-  --card-foreground: var(--card-ink);
-  --popover: var(--card);
-  --popover-foreground: var(--card-ink);
-  --primary: var(--accent);
-  --primary-foreground: var(--accent-ink);
-  --secondary: var(--field);
-  --secondary-foreground: var(--card-ink);
-  --muted: var(--field);
-  --muted-foreground: var(--card-muted);
-  --accent-foreground: var(--card-ink);
-  --destructive: var(--danger);
-  --border: var(--card-line);
-  --input: var(--card-line);
-  --ring: var(--accent);
-  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
+  --font-sans: "Figtree Variable", Figtree, system-ui, sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #040d14;
-  --sky-horizon: #d8ece6;
-  --fg: #f4f9f8;
-  --fg-muted: #d3e6e8;
-  --card: #061119;
-  --card-solid: #061119;
-  --scroll-thumb: rgba(216, 236, 230, 0.24);
-  --card-line: rgba(255, 255, 255, 0.13);
-  --card-ink: #e9f1f2;
-  --card-muted: #a7b8bd;
-  --field: #10222d;
-  --pill: rgba(6, 17, 25, 0.78);
-  --pill-line: rgba(255, 255, 255, 0.16);
-  --pill-hover: rgba(6, 17, 25, 0.94);
-  --chrome: rgba(6, 17, 25, 0.6);
-  --accent: #2dd4bf;
-  --accent-ink: #04201c;
-  --accent-soft: #0f2e33;
-  --brand-mark: #2dd4bf;
-  --danger: #ff8f85;
-  --danger-soft: #3a1c1a;
-  --warn: #f2c15c;
-  --warn-soft: #33290f;
-  --ok: #2dd4bf;
-  --disabled: #10222d;
-  --shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.6);
-  --label-plate: rgba(6, 17, 25, 0.84);
-  --label-plate-line: rgba(255, 255, 255, 0.16);
-
-  /* Workbench architectural palette (graph canvas & docked workspace, dark). */
-  --wb-bg: var(--bg);
-  --wb-canvas: var(--bg);
-  --wb-panel: #0c1b26;
-  --wb-panel-alt: #102230;
-  --wb-surface: #122634;
-  --wb-line: #1d3444;
-  --wb-line-strong: #648ba3;
-  --wb-ink: #eef5f6;
-  --wb-muted: #9db4bf;
-  --wb-accent: var(--accent);
-  --wb-accent-ink: #04201c;
-  --wb-accent-soft: #103138;
-  --wb-edge-out: #67b3ff;
-  --wb-edge-out-soft: rgba(103, 179, 255, 0.14);
-  --wb-edge-in: #ffbe7f;
-  --wb-edge-in-soft: rgba(245, 166, 91, 0.14);
-  --wb-edge-trace: #ffd173;
-  --wb-edge-trace-soft: rgba(255, 209, 115, 0.13);
-  --wb-edge-trace-line: rgba(255, 209, 115, 0.38);
-  --wb-dot: color-mix(in srgb, var(--accent) 15%, var(--wb-canvas));
-  --wb-shadow: 0 8px 24px -14px rgb(0 0 0 / 60%);
-
-  /* Bloom (ADR 0013), night. */
   --bloom-bg: #07261d;
   --bloom-ink: #ffe6ee;
   --bloom-pop: #ff6a3d;
@@ -198,50 +54,10 @@
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --color-bg: var(--bg);
-  --color-fg: var(--fg);
-  --color-fg-muted: var(--fg-muted);
-  --color-card: var(--card);
-  --color-card-line: var(--card-line);
-  --color-card-ink: var(--card-ink);
-  --color-card-muted: var(--card-muted);
-  --color-field: var(--field);
-  --color-pill: var(--pill);
-  --color-pill-line: var(--pill-line);
-  --color-pill-hover: var(--pill-hover);
-  --color-chrome: var(--chrome);
-  --color-accent: var(--accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-accent-soft: var(--accent-soft);
-  --color-danger: var(--danger);
-  --color-danger-soft: var(--danger-soft);
-  --color-warn: var(--warn);
-  --color-warn-soft: var(--warn-soft);
-  --color-ok: var(--ok);
-  --color-disabled: var(--disabled);
-
-  --radius-sm: var(--radius-sm);
-  --radius-md: var(--radius-md);
   --font-sans: var(--font-sans);
   --text-sm: var(--text-sm);
   --text-body: var(--text-body);
   --text-display: var(--text-display);
-  --shadow-card: var(--shadow);
 }
 
 @layer base {
@@ -254,7 +70,7 @@
 
   body {
     background: var(--bloom-bg);
-    color: var(--fg);
+    color: var(--bloom-ink);
     font-family: var(--font-sans);
     font-size: var(--text-body);
     line-height: 1.5;
@@ -263,7 +79,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--bloom-ink);
     outline-offset: 2px;
   }
 
@@ -275,12 +91,10 @@
     }
   }
 
-  /* The graph workspace fills the viewport and pans on wheel and trackpad
-     gestures, so while it is mounted a swipe on the canvas must not bounce the
-     page or navigate history. Every other page keeps the browser's overscroll
-     and swipe gestures; the workspace panels use `overscroll-contain`. */
+  /* The flowers fill the window, so a swipe on them must not bounce the page
+     or navigate history. The ask panel uses `overscroll-contain`. */
   @media (pointer: fine) {
-    html:has(.wb-shell, .bloom) {
+    html:has(.bloom) {
       overscroll-behavior: none;
     }
   }
@@ -293,28 +107,7 @@
   }
 }
 
-.hero-sky-mist {
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--bg) 78%, transparent),
-    color-mix(in srgb, var(--bg) 42%, transparent) 55%,
-    transparent 100%
-  );
-}
-
-[data-theme="dark"] .hero-sky-mist {
-  background: none;
-}
-
 .wb-scroll {
   scrollbar-width: thin;
-  scrollbar-color: var(--scroll-thumb) transparent;
-}
-
-.wb-scroll-strip {
-  scrollbar-width: none;
-}
-
-.wb-scroll-strip::-webkit-scrollbar {
-  display: none;
+  scrollbar-color: color-mix(in srgb, var(--bloom-ink) 28%, transparent) transparent;
 }

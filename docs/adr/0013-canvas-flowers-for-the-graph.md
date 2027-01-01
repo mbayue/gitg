@@ -2,7 +2,7 @@
 
 Status: accepted
 
-gitg draws a `Repository` as a flower, with one petal for each file (Bloom, #87). A picture of a few hundred petals that keep their place does not need a force layout or WebGL, so we draw it ourselves with **Canvas 2D** and stop using Sigma.js once Bloom covers what today's graph does. This supersedes the renderer half of [ADR 0006](./0006-sigma-graphology-renderer-adapter.md). Its other decisions stand: CodeMirror 6 for reading code, shareable state in the address, small Zustand stores for the rest.
+gitg draws a `Repository` as a flower, with one petal for each file (Bloom, #87). A picture of a few hundred petals that keep their place does not need a force layout or WebGL, so we draw it ourselves with **Canvas 2D** instead of Sigma.js. This supersedes the renderer half of [ADR 0006](./0006-sigma-graphology-renderer-adapter.md). Its other decisions stand: CodeMirror 6 for reading code, shareable state in the address, small Zustand stores for the rest.
 
 ## What keeps it quick
 
@@ -22,4 +22,4 @@ With facebook/react (7,353 files) the prototype spent about 0.7 ms of script on 
 
 - A canvas says nothing to a screen reader and cannot be reached with a keyboard. Everything a petal does must also be possible from a list, a button or the find box.
 - Hit testing, labels and motion are our code, covered by tests through the module's entry points.
-- Bloom is the site for everyone (#97). Until the code of the design before it is removed, `?bloom=off` brings that design back for one browser and `?bloom=on` leaves it again. Its graph is only downloaded when it is asked for; its small screens stay in the first download, as a fallback for when Bloom's cannot be downloaded.
+- Bloom is the whole site (#97). The design before it, its Sigma.js graph and the `?bloom` setting are gone. Addresses shared before Bloom still open the same `Repository`, commit and file; parts of them that only the old graph knew are ignored.

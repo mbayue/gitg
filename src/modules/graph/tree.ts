@@ -1,6 +1,4 @@
-import type { StoredGraphNode } from '@/api/contracts';
 import type { ParsedGraph } from './data';
-import { hubDegree } from './focus';
 
 /**
  * Pure directory tree model built from the real `ParsedGraph` file nodes.
@@ -13,12 +11,6 @@ export interface FileTreeFile {
   readonly key: string;
   readonly name: string;
   readonly path: string;
-  readonly dir: string;
-  readonly community: number | undefined;
-  readonly fileClass: string | undefined;
-  readonly degree: number;
-  readonly importsIn: number;
-  readonly importsOut: number;
 }
 
 export interface FileTreeFolder {
@@ -31,7 +23,6 @@ export interface FileTreeFolder {
 
 export interface FileTreeModel {
   readonly root: FileTreeFolder;
-  readonly rootLabel: string;
   readonly totalFiles: number;
   readonly allFolderPaths: readonly string[];
 }
@@ -64,9 +55,9 @@ function compareStrings(a: string, b: string): number {
 }
 
 /** Builds a sorted collapsible directory tree from every `file` node in `graph`. */
-export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): FileTreeModel {
+export function buildFileTree(graph: ParsedGraph): FileTreeModel {
   const root: MutableFolder = {
-    name: repoName,
+    name: '',
     path: '',
     folders: new Map(),
     files: [],
@@ -79,7 +70,6 @@ export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): File
     const rawPath = node.attributes.path;
     const parts = rawPath.split('/').filter((segment) => segment.length > 0);
     const name = parts.at(-1) ?? node.attributes.label;
-    const dir = parts.slice(0, -1).join('/');
 
     let current = root;
     let prefix = '';
@@ -103,12 +93,6 @@ export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): File
       key: node.key,
       name,
       path: rawPath,
-      dir,
-      community: node.attributes.community,
-      fileClass: node.attributes.fileClass,
-      degree: hubDegree(node),
-      importsIn: node.attributes.importsIn ?? 0,
-      importsOut: node.attributes.importsOut ?? 0,
     });
   }
 
@@ -154,14 +138,9 @@ export function buildFileTree(graph: ParsedGraph, repoName = 'repository'): File
     files: [],
     fileCount: 0,
   };
-  const rootLabel =
-    finalized.folders.length === 1 && finalized.files.length === 0
-      ? `${finalized.folders[0]?.name ?? repoName}/`
-      : `${repoName}/`;
 
   return {
     root: finalized,
-    rootLabel,
     totalFiles,
     allFolderPaths,
   };
@@ -186,17 +165,12 @@ export interface FilteredTreeFolder extends FileTreeFolder {
   readonly visibleCount: number;
 }
 
-/** Filters the directory tree by text query and optional blast-radius membership. */
+/** Filters the directory tree by text query. */
 export function filterFileTree(
   folder: FileTreeFolder,
-  options: {
-    readonly query: string;
-    readonly blastRadiusOnly?: boolean;
-    readonly depths?: ReadonlyMap<string, number>;
-  },
+  options: { readonly query: string },
 ): FilteredTreeFolder | null {
   const needle = options.query.trim().toLowerCase();
-  const blastOnly = options.blastRadiusOnly === true && options.depths !== undefined;
 
   const order: FileTreeFolder[] = [];
   const stack: FileTreeFolder[] = [folder];
@@ -215,7 +189,6 @@ export function filterFileTree(
     if (current === undefined) continue;
 
     const matchedFiles = current.files.filter((file) => {
-      if (blastOnly && !options.depths?.has(file.key)) return false;
       if (needle.length === 0) return true;
       return file.path.toLowerCase().includes(needle) || file.name.toLowerCase().includes(needle);
     });
@@ -301,77 +274,4 @@ export function flattenFileTree(
   }
 
   return rows;
-}
-
-/** Counts downstream affected files (`depth > 0`) per folder path in one O(N) bottom-up pass. */
-export function countAffectedByFolder(
-  root: FileTreeFolder,
-  depths: ReadonlyMap<string, number>,
-): ReadonlyMap<string, number> {
-  const counts = new Map<string, number>();
-  if (depths.size === 0) return counts;
-
-  const order: FileTreeFolder[] = [];
-  const stack: FileTreeFolder[] = [root];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === undefined) break;
-    order.push(current);
-    for (const sub of current.folders) {
-      stack.push(sub);
-    }
-  }
-
-  for (let i = order.length - 1; i >= 0; i -= 1) {
-    const folder = order[i];
-    if (folder === undefined) continue;
-    let total = 0;
-    for (const file of folder.files) {
-      if ((depths.get(file.key) ?? 0) > 0) total += 1;
-    }
-    for (const sub of folder.folders) {
-      total += counts.get(sub.path) ?? 0;
-    }
-    if (total > 0) counts.set(folder.path, total);
-  }
-
-  return counts;
-}
-
-/** Helper to derive a readable display label for a community cluster from its file paths. */
-export function communityAreaLabel(community: number, members: readonly StoredGraphNode[]): string {
-  const segmentCounts = new Map<string, number>();
-  for (const node of members) {
-    const parts = node.attributes.path.split('/').filter((seg) => seg.length > 0);
-    if (parts.length < 2) continue;
-    // Prefer the second segment when files live under `src/` or `server/` so
-    // areas read as `graph`, `answer`, `analysis` rather than all saying `src`.
-    const candidate =
-      (parts[0] === 'src' ||
-        parts[0] === 'server' ||
-        parts[0] === 'packages' ||
-        parts[0] === 'apps') &&
-      parts.length >= 3
-        ? parts[1]
-        : parts[0];
-    if (candidate === undefined || candidate.length === 0) continue;
-    segmentCounts.set(candidate, (segmentCounts.get(candidate) ?? 0) + 1);
-  }
-
-  let bestSegment: string | null = null;
-  let bestCount = 0;
-  for (const [segment, count] of segmentCounts) {
-    if (
-      count > bestCount ||
-      (count === bestCount && bestSegment !== null && segment < bestSegment)
-    ) {
-      bestSegment = segment;
-      bestCount = count;
-    }
-  }
-
-  if (bestSegment !== null && bestCount >= Math.max(2, Math.ceil(members.length * 0.3))) {
-    return `${bestSegment}`;
-  }
-  return `Community ${community}`;
 }

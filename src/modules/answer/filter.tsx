@@ -121,9 +121,7 @@ export function FilterView({
                   : 'border-[var(--wb-line-strong)] bg-[var(--wb-surface)] text-[var(--wb-ink)] hover:bg-[var(--wb-panel)]'
               }`}
             >
-              {by === 'file-class' && facts?.garden !== undefined
-                ? formatFileClassLabel(choice.label)
-                : choice.label}
+              {by === 'file-class' ? formatFileClassLabel(choice.label) : choice.label}
             </button>
           );
         })}

@@ -1,6 +1,6 @@
 # The package and folder overview is a dithered World, not a Sigma graph
 
-Status: superseded (restores ADR 0006)
+Status: superseded (restores ADR 0006). The sky and the Sigma.js graph are gone too, see [ADR 0013](./0013-canvas-flowers-for-the-graph.md).
 
 M5.5 stages every `Answer` on a `World`: at most 12 `Islands` and their `Bridges`, drawn on the existing 6px Bayer-dithered sky canvas and served as a small deterministic projection of the graph snapshot (`GET /api/v1/analyses/:id/world`). Sigma.js stays the renderer for the file-level graph in M6; the `World` is the overview above it, not a second file graph.
 

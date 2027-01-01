@@ -10,7 +10,6 @@ describe('computeGraphInsights', () => {
 
     expect(insights.totalFiles).toBe(5);
     expect(insights.totalImports).toBe(3);
-    expect(insights.totalLoc).toBeNull();
     expect(insights.maxBlastRadius).toBe(3);
     expect(insights.mostConnected[0]?.nodeId).toBe('file-a');
     expect(insights.largestBlastRadius[0]).toEqual(
@@ -34,7 +33,6 @@ describe('computeGraphInsights', () => {
       'file-b',
       'file-c',
     ]);
-    expect(insights.starterNode?.key).toBe('file-a');
   });
 
   it('handles an empty graph cleanly without inventing metrics', () => {
@@ -46,12 +44,10 @@ describe('computeGraphInsights', () => {
 
     expect(insights.totalFiles).toBe(0);
     expect(insights.totalImports).toBe(0);
-    expect(insights.totalLoc).toBeNull();
     expect(insights.maxBlastRadius).toBe(0);
     expect(insights.mostConnected).toEqual([]);
     expect(insights.largestBlastRadius).toEqual([]);
     expect(insights.areas).toEqual([]);
     expect(insights.longestChain).toBeNull();
-    expect(insights.starterNode).toBeNull();
   });
 });

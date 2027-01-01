@@ -112,7 +112,6 @@ export {
   type PackageTableProps,
   packageLabel,
   packageNameQuestion,
-  packageQuestion,
   type SharedDependency,
   sharedDependencies,
 } from './tables';

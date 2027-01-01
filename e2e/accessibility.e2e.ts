@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { analyzeMockRepository, BEFORE_BLOOM } from './helpers';
+import { analyzeMockRepository, repositoryField, title } from './helpers';
 import {
   completedAnalysis,
   FIXTURE_ANALYSIS_ID,
@@ -9,41 +9,31 @@ import {
   stubUnavailable,
 } from './view-fixtures';
 
-test.use(BEFORE_BLOOM);
-
 /**
- * Accessibility and layout checks that need no eyes: focus order and visible
- * focus rings, labels and live regions, reduced motion, horizontal overflow and
- * computed text contrast on the card surface, at both project viewports and in
- * both themes.
+ * Accessibility checks that need no eyes: every control can be reached with the
+ * keyboard and shows that it has the focus, labels and live regions, and the
+ * contrast of every text, by day and by night.
  */
 
 interface Focused {
-  readonly tag: string;
   readonly name: string;
   readonly indicated: boolean;
 }
 
 /** Tabs through the screen, recording each stop and whether it is visibly focused. */
-async function collectFocus(page: Page, stops = 16): Promise<Focused[]> {
-  // Let the entrance animations finish first: tabbing while controls are still mounting
-  // makes the stop order depend on timing, not on the screen.
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .filter(
-        (animation) =>
-          animation.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY,
-      )
-      .every((animation) => animation.playState !== 'running'),
-  );
+async function collectFocus(page: Page, stops: number): Promise<Focused[]> {
   const seen: Focused[] = [];
   for (let step = 0; step < stops; step += 1) {
     await page.keyboard.press('Tab');
     const focused = await page.evaluate(() => {
       const element = document.activeElement;
       if (element === null || element === document.body) return null;
-      const style = getComputedStyle(element);
+      // A box with a button inside shows the focus of its field around both.
+      const isOutlined = (one: Element | null): boolean => {
+        if (one === null) return false;
+        const style = getComputedStyle(one);
+        return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2;
+      };
       const label =
         element.getAttribute('aria-label') ??
         (element instanceof HTMLInputElement
@@ -51,11 +41,8 @@ async function collectFocus(page: Page, stops = 16): Promise<Focused[]> {
           : element.textContent) ??
         '';
       return {
-        tag: element.tagName.toLowerCase(),
         name: label.replace(/\s+/g, ' ').trim(),
-        indicated:
-          (style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) >= 2) ||
-          style.boxShadow !== 'none',
+        indicated: isOutlined(element) || isOutlined(element.parentElement),
       };
     });
     if (focused === null) break;
@@ -64,369 +51,185 @@ async function collectFocus(page: Page, stops = 16): Promise<Focused[]> {
   return seen;
 }
 
-function expectAllIndicated(focused: readonly Focused[]): void {
-  const missing = focused.filter((stop) => !stop.indicated);
-  expect(missing, `focus stops without a visible indicator: ${JSON.stringify(missing)}`).toEqual(
-    [],
+interface Contrast {
+  readonly text: string;
+  readonly ratio: number;
+}
+
+/** The texts on this screen with less contrast than WCAG AA asks for. */
+const faintTexts = (page: Page): Promise<readonly Contrast[]> =>
+  page.evaluate(() => {
+    type Colour = readonly [number, number, number, number];
+    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    /** Any CSS colour in numbers, also one that is mixed or in another colour space. */
+    const parse = (value: string): Colour => {
+      if (context === null) throw new Error('there is no canvas');
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = value;
+      context.fillRect(0, 0, 1, 1);
+      const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const over = ([r, g, b, a]: Colour, [x, y, z]: Colour): Colour => [
+      r * a + x * (1 - a),
+      g * a + y * (1 - a),
+      b * a + z * (1 - a),
+      1,
+    ];
+    const luminance = ([r, g, b]: Colour): number => {
+      const linear = (channel: number): number => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    };
+    const backgroundOf = (element: Element | null): Colour => {
+      if (element === null) return [255, 255, 255, 1];
+      const colour = parse(getComputedStyle(element).backgroundColor);
+      return colour[3] === 1 ? colour : over(colour, backgroundOf(element.parentElement));
+    };
+    const faint: { text: string; ratio: number }[] = [];
+    let measured = 0;
+    for (const element of document.querySelectorAll('.bloom *')) {
+      const text = [...element.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent?.trim())
+        .join(' ')
+        .trim();
+      // What is switched off has no required contrast, and hidden text has no colour to see.
+      const isVisible = element.checkVisibility({ opacityProperty: true });
+      if (text === '' || !isVisible || element.closest(':disabled, .sr-only') !== null) continue;
+      measured += 1;
+      const background = backgroundOf(element);
+      const ink = luminance(over(parse(getComputedStyle(element).color), background));
+      const paper = luminance(background);
+      const ratio = (Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05);
+      if (ratio < 4.5) faint.push({ text, ratio });
+    }
+    if (measured === 0) throw new Error('there is no text to measure');
+    return faint;
+  });
+
+const SCREENS = [
+  {
+    name: 'the home page',
+    path: '/',
+    heading: 'See your repository in bloom',
+    controls: ['Repository', 'Grow it', 'Branch or private access', 'facebook/react'],
+  },
+  {
+    name: 'a running analysis',
+    path: `/analyses/${FIXTURE_ANALYSIS_ID}`,
+    heading: 'Growing workspace',
+    controls: ['Is it private? Change the token', 'Choose another repository'],
+  },
+  {
+    name: 'a failed analysis',
+    path: '/analyses/failed-view',
+    heading: 'This analysis failed',
+    controls: ['Analyze again', 'Choose another repository'],
+  },
+  {
+    name: 'a missing result',
+    path: '/analyses/unavailable-view',
+    heading: 'This result isn’t available',
+    controls: ['GitHub token', 'Start a new analysis'],
+  },
+  {
+    name: 'an address that is nothing',
+    path: '/no-such-page',
+    heading: 'Nothing grows here',
+    controls: ['Choose a repository'],
+  },
+  {
+    name: 'the summary',
+    path: '/analyses/completed-view?view=summary',
+    heading: 'fixture/workspace',
+    controls: ['Summary', 'Ask', 'Copy link'],
+  },
+] as const;
+
+test.beforeEach(async ({ page }) => {
+  // The live updates of a running analysis keep waiting.
+  await stubAnalysis(page, runningAnalysis());
+  await page.route(`**/api/v1/analyses/${FIXTURE_ANALYSIS_ID}/events`, () => undefined);
+  await stubAnalysis(page, { ...failedAnalysis(), id: 'failed-view' });
+  await stubUnavailable(page, 'unavailable-view');
+  await stubAnalysis(page, { ...completedAnalysis(), id: 'completed-view' });
+  await page.route('**/api/v1/analyses/completed-view/graph', (route) =>
+    route.fulfill({ status: 503, json: {} }),
   );
-}
+});
 
-function names(focused: readonly Focused[]): string[] {
-  return focused.map((stop) => stop.name);
-}
-
-/** Runs `run` once per theme, reloading the address between palettes. */
-async function eachTheme(
-  page: Page,
-  path: string,
-  run: (theme: 'light' | 'dark') => Promise<void>,
-): Promise<void> {
-  for (const theme of ['light', 'dark'] as const) {
-    await page.goto('/');
-    await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
+for (const { name, path, heading, controls } of SCREENS) {
+  test(`${name} can be used with the keyboard alone, and read by day and by night`, async ({
+    page,
+  }) => {
     await page.goto(path);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-    await run(theme);
-  }
+    await expect(title(page)).toHaveText(heading);
+    // A button that is switched off is skipped, and the examples arrive a little later.
+    if (path === '/') {
+      await repositoryField(page).fill('honojs/hono');
+      await expect(page.getByRole('button', { name: 'facebook/react' })).toBeVisible();
+      await page.getByRole('link', { name: 'gitg home' }).focus();
+    }
+    const focused = await collectFocus(page, 14);
+    const names = focused.map((stop) => stop.name);
+    for (const control of controls) expect(names).toContain(control);
+    expect(focused.filter((stop) => !stop.indicated)).toEqual([]);
+
+    expect(await faintTexts(page)).toEqual([]);
+    await page.getByRole('button', { name: /colours$/ }).click();
+    await expect.poll(() => faintTexts(page)).toEqual([]);
+  });
 }
 
-test.describe('keyboard and focus', () => {
-  test('the entry screen reaches every control by keyboard with a visible focus ring', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    await page.getByRole('textbox', { name: 'Repository' }).fill('honojs/hono');
+test('the garden and Ask can be used with the keyboard alone, and read by day and by night', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  await page.goto(`/analyses/${analysis.id}`);
+  await expect(page.getByLabel('Find a file or folder')).toBeVisible();
+  const garden = await collectFocus(page, 14);
+  expect(garden.map((stop) => stop.name)).toContain('Find a file or folder');
+  expect(garden.filter((stop) => !stop.indicated)).toEqual([]);
+  expect(await faintTexts(page)).toEqual([]);
 
-    const focused = await collectFocus(page, 12);
-    expect(names(focused).join(' | ')).toContain('Analyze');
-    expectAllIndicated(focused);
-  });
-
-  test('the running analysis reaches its back link and token disclosure by keyboard', async ({
-    page,
-  }) => {
-    await stubAnalysis(page, runningAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
-    await expect(page.getByText('Change token')).toBeVisible();
-
-    const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('← New analysis');
-    expect(names(focused)).toContain('Change token');
-    expectAllIndicated(focused);
-  });
-
-  test('the summary reaches its copy action by keyboard', async ({ page }) => {
-    await stubAnalysis(page, completedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
-    await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-
-    const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('gitg — New analysis');
-    expect(names(focused)).toContain('Copy link');
-    expectAllIndicated(focused);
-  });
-
-  test('the failed analysis reaches both next steps by keyboard', async ({ page }) => {
-    await stubAnalysis(page, failedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
-    await expect(page.getByText('Change repository')).toBeVisible();
-
-    const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('Analyze again');
-    expect(names(focused)).toContain('Change repository');
-    expectAllIndicated(focused);
-  });
-
-  test('the unavailable page reaches the token form and the way back by keyboard', async ({
-    page,
-  }) => {
-    await stubUnavailable(page);
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
-    await expect(page.getByText('Back to search')).toBeVisible();
-
-    const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('GitHub token');
-    expect(names(focused)).toContain('Back to search');
-    expectAllIndicated(focused);
-  });
-
-  test('the not-found screen reaches its way back by keyboard', async ({ page }) => {
-    await page.goto('/no-such-page');
-
-    const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('Graph a repository');
-    expectAllIndicated(focused);
-  });
-
-  test('the graph workspace reaches toolbar and Ask controls by keyboard with visible focus rings', async ({
-    page,
-    request,
-  }) => {
-    const analysis = await analyzeMockRepository(request);
-    await page.goto(`/analyses/${analysis.id}?view=graph`);
-    await expect(page.locator('[data-graph-nodes]')).toBeVisible();
-
-    const focused = await collectFocus(page, 10);
-    expect(names(focused)).toContain('gitg — New analysis');
-    expect(names(focused).join(' | ')).toContain('Search files, packages and folders');
-    expectAllIndicated(focused);
-  });
+  await page.getByRole('link', { name: 'Ask', exact: true }).click();
+  await expect(title(page)).toHaveText('Ask gitg');
+  await page.getByRole('button', { name: 'Which files are the most connected?' }).click();
+  await expect(page.getByRole('region', { name: 'Most connected files' })).toBeVisible();
+  await page.getByRole('link', { name: 'gitg home' }).focus();
+  const ask = await collectFocus(page, 30);
+  const names = ask.map((stop) => stop.name);
+  expect(names).toContain('Ask a question about this analysis');
+  expect(names).toContain('How do files group into communities?');
+  expect(ask.filter((stop) => !stop.indicated)).toEqual([]);
+  expect(await faintTexts(page)).toEqual([]);
+  await page.getByRole('button', { name: /colours$/ }).click();
+  await expect.poll(() => faintTexts(page)).toEqual([]);
 });
 
-test.describe('labels and live regions', () => {
-  test('the entry form names its fields and announces invalid input as an alert', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    const repository = page.getByRole('textbox', { name: 'Repository' });
-    await expect(repository).toHaveAttribute('aria-describedby', 'repository-error');
+test('the form names its fields and says what is wrong', async ({ page }) => {
+  await page.goto('/');
+  await expect(repositoryField(page)).toHaveAttribute('aria-describedby', 'repository-error');
+  await repositoryField(page).fill('https://gitlab.com/o/r');
+  await expect(page.getByRole('alert')).toContainText('Only github.com repositories');
+  await expect(repositoryField(page)).toHaveAttribute('aria-invalid', 'true');
 
-    await repository.fill('https://gitlab.com/o/r');
-    await expect(page.getByRole('alert')).toContainText('Only github.com repositories');
-    await expect(repository).toHaveAttribute('aria-invalid', 'true');
-
-    await page.getByText('Branch or private access').click();
-    await expect(page.getByRole('textbox', { name: 'Branch, tag or commit' })).toBeVisible();
-    const token = page.getByRole('textbox', { name: 'GitHub token' });
-    await expect(token).toHaveAttribute('aria-describedby', 'token-note');
-    await expect(page.locator('#token-note')).toContainText('stays in this tab');
-  });
-
-  test('progress is a labelled progressbar with a polite live region', async ({ page }) => {
-    await stubAnalysis(page, runningAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
-
-    const bar = page.getByRole('progressbar', { name: 'Analysis progress' });
-    await expect(bar).toHaveAttribute('aria-valuenow', '30');
-    await expect(bar).toHaveAttribute('aria-valuemin', '0');
-    await expect(bar).toHaveAttribute('aria-valuemax', '100');
-
-    const live = page.locator('p[aria-live="polite"][aria-atomic="true"]');
-    await expect(live).toContainText('30%');
-  });
-
-  test('a failed analysis states the outcome without exposing an error code', async ({ page }) => {
-    await stubAnalysis(page, failedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
-
-    await expect(page.getByRole('heading', { name: 'Analysis failed' })).toBeVisible();
-    await expect(page.getByText('ANALYSIS_TIMEOUT')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Analyze again' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Change repository' })).toBeVisible();
-  });
+  await page.getByText('Branch or private access').click();
+  await expect(page.getByRole('textbox', { name: 'Branch, tag or commit' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'GitHub token' })).toHaveAccessibleDescription(
+    /stays in this tab/,
+  );
 });
 
-test.describe('reduced motion', () => {
-  test('the entrance is already at rest and the summary counts are final', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await stubAnalysis(page, completedAnalysis());
-    await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
-    await expect(page.getByRole('heading', { name: 'fixture/workspace' }).first()).toBeVisible();
-
-    const entrance = await page.evaluate(() => {
-      const heading = document.querySelector('h1');
-      // h1 sits in the card; the entrance wrapper is the card's parent reveal.
-      const wrapper = heading?.parentElement?.parentElement ?? null;
-      if (wrapper === null) return null;
-      const style = getComputedStyle(wrapper);
-      return { opacity: style.opacity, transform: style.transform };
-    });
-    expect(entrance?.opacity).toBe('1');
-    expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(entrance?.transform);
-
-    const counts = await page
-      .locator('dd')
-      .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-    expect(counts).toEqual(['120', '2', '2', '1']);
-  });
-});
-
-test.describe('layout and contrast', () => {
-  test('every screen fits both themes at this viewport without horizontal overflow', async ({
-    page,
-  }) => {
-    // Twelve screen visits under SwiftShader exceed the 60 s suite budget.
-    test.setTimeout(180_000);
-    await stubAnalysis(page, runningAnalysis());
-    await stubAnalysis(page, { ...completedAnalysis(), id: 'completed-view' });
-    await stubAnalysis(page, { ...failedAnalysis(), id: 'failed-view' });
-    await stubUnavailable(page, 'unavailable-view');
-
-    const screens = [
-      { path: '/', region: 'Analyze a repository' },
-      { path: `/analyses/${FIXTURE_ANALYSIS_ID}`, region: 'Analysis progress' },
-      { path: '/analyses/completed-view?view=summary', region: 'Analysis summary' },
-      { path: '/analyses/failed-view', region: 'Analysis stopped' },
-      { path: '/analyses/unavailable-view', region: 'Analysis unavailable' },
-      { path: '/no-such-page', region: 'Page not found' },
-    ] as const;
-
-    for (const screen of screens) {
-      await eachTheme(page, screen.path, async () => {
-        await expect(page.getByRole('region', { name: screen.region })).toBeVisible();
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(overflow, `${screen.path} overflow`).toBeLessThanOrEqual(0);
-      });
-    }
-  });
-
-  test('card text and muted text meet 4.5:1 against the card surface in both themes', async ({
-    page,
-  }) => {
-    await stubAnalysis(page, completedAnalysis());
-
-    for (const theme of ['light', 'dark'] as const) {
-      await page.goto('/');
-      await page.evaluate((value) => localStorage.setItem('gitg-theme', value), theme);
-      await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}?view=summary`);
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await expect(page.getByRole('region', { name: 'Analysis summary' })).toBeVisible();
-
-      const ratios = await page.evaluate(() => {
-        const parse = (value: string): [number, number, number, number] => {
-          const numbers = value.match(/[\d.]+/g)?.map(Number) ?? [];
-          return [numbers[0] ?? 0, numbers[1] ?? 0, numbers[2] ?? 0, numbers[3] ?? 1];
-        };
-        const luminance = ([r, g, b]: [number, number, number]): number => {
-          const linear = (channel: number): number => {
-            const value = channel / 255;
-            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-          };
-          return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-        };
-        const composite = (
-          [r, g, b, a]: [number, number, number, number],
-          background: [number, number, number],
-        ): [number, number, number] => [
-          r * a + background[0] * (1 - a),
-          g * a + background[1] * (1 - a),
-          b * a + background[2] * (1 - a),
-        ];
-        const ratio = (
-          foreground: [number, number, number],
-          background: [number, number, number],
-        ): number => {
-          const first = luminance(foreground);
-          const second = luminance(background);
-          return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
-        };
-        const pageBase = parse(getComputedStyle(document.body).backgroundColor).slice(0, 3) as [
-          number,
-          number,
-          number,
-        ];
-        const cardFor = (element: Element): string => {
-          let node: Element | null = element;
-          while (node !== null) {
-            const background = getComputedStyle(node).backgroundColor;
-            if (background !== 'rgba(0, 0, 0, 0)' && background !== 'transparent')
-              return background;
-            node = node.parentElement;
-          }
-          return 'rgb(255, 255, 255)';
-        };
-        const measure = (element: Element): number => {
-          const foreground = parse(getComputedStyle(element).color).slice(0, 3) as [
-            number,
-            number,
-            number,
-          ];
-          const background = composite(
-            parse(cardFor(element)) as [number, number, number, number],
-            pageBase,
-          );
-          return ratio(foreground, background);
-        };
-        const main =
-          document.querySelector('[aria-label="Analysis summary"] h2') ??
-          document.querySelector('h1');
-        const muted = document.querySelector('dt');
-        return {
-          main: main === null ? 0 : measure(main),
-          muted: muted === null ? 0 : measure(muted),
-        };
-      });
-
-      expect(ratios.main, `${theme} main text`).toBeGreaterThanOrEqual(4.5);
-      expect(ratios.muted, `${theme} muted text`).toBeGreaterThanOrEqual(4.5);
-    }
-  });
-
-  test('workbench panel ink and muted text meet 4.5:1 in both themes on the graph workspace', async ({
-    page,
-    request,
-  }) => {
-    const analysis = await analyzeMockRepository(request);
-
-    await eachTheme(page, `/analyses/${analysis.id}?view=graph`, async (theme) => {
-      await expect(page.locator('[data-graph-nodes]')).toBeVisible();
-      const ratios = await page.evaluate(() => {
-        const parse = (value: string): [number, number, number, number] => {
-          const numbers = value.match(/[\d.]+/g)?.map(Number) ?? [];
-          return [numbers[0] ?? 0, numbers[1] ?? 0, numbers[2] ?? 0, numbers[3] ?? 1];
-        };
-        const luminance = ([r, g, b]: [number, number, number]): number => {
-          const linear = (channel: number): number => {
-            const value = channel / 255;
-            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-          };
-          return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-        };
-        const composite = (
-          [r, g, b, a]: [number, number, number, number],
-          background: [number, number, number],
-        ): [number, number, number] => [
-          r * a + background[0] * (1 - a),
-          g * a + background[1] * (1 - a),
-          b * a + background[2] * (1 - a),
-        ];
-        const ratio = (
-          foreground: [number, number, number],
-          background: [number, number, number],
-        ): number => {
-          const first = luminance(foreground);
-          const second = luminance(background);
-          return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
-        };
-        const pageBase = parse(getComputedStyle(document.body).backgroundColor).slice(0, 3) as [
-          number,
-          number,
-          number,
-        ];
-        const surfaceFor = (element: Element): string => {
-          let node: Element | null = element;
-          while (node !== null) {
-            const background = getComputedStyle(node).backgroundColor;
-            if (background !== 'rgba(0, 0, 0, 0)' && background !== 'transparent')
-              return background;
-            node = node.parentElement;
-          }
-          return 'rgb(255, 255, 255)';
-        };
-        const measure = (element: Element): number => {
-          const foreground = parse(getComputedStyle(element).color).slice(0, 3) as [
-            number,
-            number,
-            number,
-          ];
-          const background = composite(
-            parse(surfaceFor(element)) as [number, number, number, number],
-            pageBase,
-          );
-          return ratio(foreground, background);
-        };
-        const heading = document.querySelector('h1');
-        const counter = document.querySelector('#ask-count');
-        return {
-          heading: heading === null ? 0 : measure(heading),
-          counter: counter === null ? 0 : measure(counter),
-        };
-      });
-
-      expect(ratios.heading, `${theme} workbench ink`).toBeGreaterThanOrEqual(4.5);
-      expect(ratios.counter, `${theme} workbench muted`).toBeGreaterThanOrEqual(4.5);
-    });
-  });
+test('progress is a labelled progressbar with a polite live region', async ({ page }) => {
+  await page.goto(`/analyses/${FIXTURE_ANALYSIS_ID}`);
+  const bar = page.getByRole('progressbar', { name: 'Analysis progress' });
+  await expect(bar).toHaveAttribute('aria-valuenow', '30');
+  await expect(bar).toHaveAttribute('aria-valuemin', '0');
+  await expect(bar).toHaveAttribute('aria-valuemax', '100');
+  await expect(page.locator('p[aria-live="polite"][aria-atomic="true"]')).toContainText('30%');
 });

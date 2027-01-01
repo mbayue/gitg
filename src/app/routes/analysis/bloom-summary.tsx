@@ -33,8 +33,8 @@ export interface SummaryActions {
 }
 
 /**
- * The Summary in Bloom (Spec #87, ticket #96): every fact of today's Summary,
- * beside the flowers it is about. Without a graph it still shows what the
+ * The Summary in Bloom (Spec #87, ticket #96): every fact about the
+ * repository, beside the flowers it is about. Without a graph it still shows what the
  * stored `Analysis` says.
  */
 export function BloomSummary({

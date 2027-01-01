@@ -72,7 +72,8 @@ export function BloomCanvas({
   // The stage lives as long as the repository; everything else is told to it.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (canvas === null) return undefined;
+    // A browser can refuse to draw. Everything else on the page works without the picture.
+    if (canvas === null || canvas.getContext('2d') === null) return undefined;
     const stage = new Stage(canvas, bloom, () => events.current);
     stageRef.current = stage;
     (canvas as HTMLCanvasElement & { __gitgBloom?: Stage }).__gitgBloom = stage;

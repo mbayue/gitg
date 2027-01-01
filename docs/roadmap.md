@@ -40,7 +40,7 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 
 ### M5 — Frontend Foundation, Design System & Repo Entry
 - Designed **from scratch** using `gemini-frontend-design` and audited with `web-design-guidelines` (never copying `gitSdm` v3 screens).
-- React 19 + Vite + TanStack Router (type-safe URL search params) + TanStack Query + `@elysiajs/eden` (Eden Treaty) + Tailwind CSS 4 + shadcn/ui (Base UI preset) + `react-resizable-panels` + isolated Zustand stores + light/dark themes.
+- React 19 + Vite + TanStack Router (type-safe URL search params) + TanStack Query + `@elysiajs/eden` (Eden Treaty) + Tailwind CSS 4 + Base UI + isolated Zustand stores + light/dark themes.
 - Repo input / entry screen, recently analyzed repos, live SSE analysis progress view, and clean loading/empty/error states.
 - **Done when:** Type-safe SPA connects end-to-end to `/api/v1` and passes visual verification on desktop and `390x844` mobile.
 

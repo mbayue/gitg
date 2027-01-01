@@ -5,47 +5,14 @@ import {
   createRouter,
   defaultStringifySearch,
   lazyRouteComponent,
-  Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { z } from 'zod/v4-mini';
 import { useCredentialStore } from '@/modules/credential';
-import { SkyCanvas } from '@/modules/sky';
-import { inBloom } from './bloom-screens';
-import { EntryScreen } from './routes/entry-screen';
-import { NotFoundScreen } from './routes/not-found-screen';
-import { ShellModeProvider, useShellModeValue } from './shell-mode';
-import { SiteHeader } from './site-header';
+import { BloomBroken } from './bloom-frame';
+import { BloomHome, BloomNotFound } from './routes/bloom/screens';
 import { workspaceSearchSchema } from './workspace-search';
-
-function ShellFrame(): ReactNode {
-  const mode = useShellModeValue();
-
-  return (
-    <>
-      {mode !== 'workbench' && <SkyCanvas />}
-      {mode === 'sky' && (
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-[var(--radius-sm)] focus:border focus:border-[var(--card-line)] focus:bg-[var(--card-solid)] focus:px-3.5 focus:py-2.5 focus:text-sm focus:font-medium focus:text-[var(--card-ink)] focus:shadow-[var(--shadow)]"
-        >
-          Skip to content
-        </a>
-      )}
-      {mode === 'sky' && <SiteHeader />}
-      <Outlet />
-    </>
-  );
-}
-
-function Shell(): ReactNode {
-  return (
-    <ShellModeProvider>
-      <ShellFrame />
-    </ShellModeProvider>
-  );
-}
 
 /**
  * Search parameters the entry screen accepts. A value of the wrong shape is dropped
@@ -57,13 +24,13 @@ const entrySearchSchema = z.object({
   ref: z.catch(z.optional(z.string()), undefined),
 });
 
-const rootRoute = createRootRoute({ component: Shell });
+const rootRoute = createRootRoute();
 
 const entryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   validateSearch: entrySearchSchema,
-  component: inBloom(EntryScreen, (screens) => screens.BloomHome),
+  component: BloomHome,
 });
 
 const analysisRoute = createRoute({
@@ -73,7 +40,7 @@ const analysisRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/analysis-screen'), 'AnalysisScreen'),
 });
 
-// The parent owns the workspace so switching views preserves the graph store.
+// The parent owns the workspace so switching views keeps the flowers.
 const repositoryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/$owner/$repo',
@@ -87,7 +54,7 @@ const commitGraphRoute = createRoute({ getParentRoute: () => commitRoute, path: 
 const notFoundRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$',
-  component: inBloom(NotFoundScreen, (screens) => screens.BloomNotFound),
+  component: BloomNotFound,
 });
 
 const routeTree = rootRoute.addChildren([
@@ -100,6 +67,7 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  defaultErrorComponent: BloomBroken,
   stringifySearch: (search) =>
     defaultStringifySearch(search).replace(/([?&](?:node|trace)=)[^&]*/g, (value) =>
       value.replaceAll('%2F', '/'),

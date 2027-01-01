@@ -26,9 +26,8 @@ export interface AnswerRowList<Item> {
 }
 
 /**
- * What Bloom gives an `Answer` that stands beside its flowers (ADR 0013). With
- * it the tables become lists of petals, and files get the names they have in
- * the garden. Without it an `Answer` looks the way it does beside the graph.
+ * What Bloom gives an `Answer` that stands beside its flowers (ADR 0013): its
+ * rows become lists of petals, and files get the names they have in the garden.
  */
 export interface AnswerGarden {
   /** The question above the `Answer` is gitg's own, so a heading would only repeat it. */

@@ -22,7 +22,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 ## Stack at a glance
 
 - **Backend:** Bun + Elysia + Zod v4 + `@elysiajs/openapi` + `@elysiajs/eden` + `@elysiajs/static` + PostgreSQL + `pgvector` + Drizzle ORM + `pg-boss` + `@octokit/rest` + `web-tree-sitter` + Vercel `ai` SDK.
-- **Frontend:** React 19 + Vite + TanStack Router + TanStack Query + Tailwind CSS 4 + shadcn/ui (Base UI) + Motion + `react-resizable-panels` + isolated Zustand stores + `graphology` + Canvas 2D for Bloom ([ADR 0013](./docs/adr/0013-canvas-flowers-for-the-graph.md)) + Sigma.js v4 (until #97 removes it) + CodeMirror 6.
+- **Frontend:** React 19 + Vite + TanStack Router + TanStack Query + Tailwind CSS 4 + Base UI + isolated Zustand stores + Canvas 2D for Bloom ([ADR 0013](./docs/adr/0013-canvas-flowers-for-the-graph.md)) + CodeMirror 6.
 - **Roadmap:** 10-milestone backend-first plan (`M1–M10`). See `docs/roadmap.md`.
 
 ## Test seams
@@ -30,7 +30,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 1. **Pure engines (`server/engines/parser`, `server/engines/graph`):** Pure `bun:test` unit tests, zero I/O.
 2. **Ingestion (`server/modules/repositories`):** `bun:test` with injected `fetch` into `@octokit/rest` and synthetic in-memory tarballs (zero network).
 3. **API + DB integration:** `app.handle(new Request(...))` against a `gitg_test` Postgres (`pgvector` + `pg-boss`).
-4. **Graph & E2E:** Playwright offline against `mock/gitg` (Reset, Fit View, filters, layout switches, CodeMirror jump-to-line).
+4. **Graph & E2E:** Playwright offline against `mock/gitg` (flowers, file types and colours, blast radius, Ask, CodeMirror jump-to-line).
 
 ## Agent skills
 
