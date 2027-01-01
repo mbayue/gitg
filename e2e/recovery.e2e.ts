@@ -337,7 +337,7 @@ test.describe('private access', () => {
     const late = Promise.withResolvers<void>();
     await page.route(`**/api/v1/analyses/${analysisId}`, async (route) => {
       if (route.request().headers()['x-github-token'] === WRONG_TOKEN) {
-        // Late until the test lets it go: the old credential's result must not come back.
+        // Waits until the test lets it go: the old credential's result must be gone before that.
         await late.promise;
       }
       await route.continue();

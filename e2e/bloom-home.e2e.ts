@@ -130,6 +130,8 @@ test('works without its picture in a browser that refuses to draw', async ({ pag
     HTMLCanvasElement.prototype.getContext = () => null;
   });
   await page.goto('/');
+  // The picture arrives after the words, and must not take them away.
+  await expect(page.getByRole('img', { name: /^facebook\/react as/ })).toBeAttached();
   await expect(title(page)).toHaveText('See your repository in bloom');
   await field(page).fill('mock/gitg');
   await send(page).click();
@@ -142,6 +144,8 @@ test('a screen that cannot be downloaded says so, and can be asked for again', a
   await openAnalysis(page, {});
   await expect(title(page)).toHaveText('This page didn’t load');
   await expectToFit(page);
+  // No empty place for flowers above the words.
+  expect((await page.getByRole('main').boundingBox())?.y).toBeLessThan(120);
   await page.unroute('**/assets/analysis-screen-*.js');
   await page.getByRole('button', { name: 'Reload' }).click();
   await expect(title(page)).toHaveText('Growing gitg');

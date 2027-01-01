@@ -11,11 +11,6 @@ export interface FileTreeFile {
   readonly key: string;
   readonly name: string;
   readonly path: string;
-  readonly dir: string;
-  readonly community: number | undefined;
-  readonly fileClass: string | undefined;
-  readonly importsIn: number;
-  readonly importsOut: number;
 }
 
 export interface FileTreeFolder {
@@ -75,7 +70,6 @@ export function buildFileTree(graph: ParsedGraph): FileTreeModel {
     const rawPath = node.attributes.path;
     const parts = rawPath.split('/').filter((segment) => segment.length > 0);
     const name = parts.at(-1) ?? node.attributes.label;
-    const dir = parts.slice(0, -1).join('/');
 
     let current = root;
     let prefix = '';
@@ -99,11 +93,6 @@ export function buildFileTree(graph: ParsedGraph): FileTreeModel {
       key: node.key,
       name,
       path: rawPath,
-      dir,
-      community: node.attributes.community,
-      fileClass: node.attributes.fileClass,
-      importsIn: node.attributes.importsIn ?? 0,
-      importsOut: node.attributes.importsOut ?? 0,
     });
   }
 

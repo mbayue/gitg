@@ -181,9 +181,8 @@ export function AskRail({
     if (revealRef.current.id !== latest.id) revealRef.current = { id: latest.id, done: false };
     if (revealRef.current.done) return;
     const reveal = revealRef.current;
-    // On desktop the answer list scrolls itself; in the mobile sheet the list
-    // grows and the sheet scrolls. Wait a frame so a focus banner the answer
-    // raises above the rail has already shifted the layout.
+    // The panel beside the flowers can scroll instead of the list of answers. Wait
+    // a frame, so that what the answer adds above the rail has moved the layout.
     const frame = requestAnimationFrame(() => {
       const outer = element.closest<HTMLElement>('[data-rail-scroller]');
       const scroller =

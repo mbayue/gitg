@@ -13,7 +13,6 @@ export {
   type FocusGraphDirection,
   type FocusGraphOptions,
   type FocusGraphResult,
-  hubDegree,
   resolveFocusGraph,
 } from './focus';
 export {

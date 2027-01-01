@@ -54,9 +54,17 @@ export function BloomFrame({
 export function BloomBroken(): ReactNode {
   return (
     <BloomFrame>
-      <main id="main" tabIndex={-1} className="bloom-panel" data-message="">
+      {/* On a small screen the words take the place that flowers have elsewhere. */}
+      <main
+        id="main"
+        tabIndex={-1}
+        className="bloom-panel top-[calc(var(--bloom-head)+env(safe-area-inset-top)+8px)]"
+        data-message=""
+      >
         <h1 className="bloom-title">This page didn’t load</h1>
-        <p className="bloom-lead">Something went wrong here. Reload the page to try again.</p>
+        <p role="alert" className="bloom-lead">
+          Something went wrong here. Reload the page to try again.
+        </p>
         <button type="button" className="home-go self-start" onClick={() => location.reload()}>
           Reload
         </button>

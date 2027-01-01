@@ -14,13 +14,14 @@ import {
   packageLabel,
   packageNameQuestion,
   sharedDependencies,
+  type TableRowRequest,
 } from '@/modules/answer';
 import { analysis, largeView, TABLE_VIEW, TRUNCATED_VIEW } from './fixtures';
 import { GARDEN, rowsOf } from './garden-fixture';
 
-/** What each row of this program asks when a person uses it. */
-function questionsOf(program: string): string[] {
-  const asked: string[] = [];
+/** What each row of this program asks when a person uses it, as Ask receives it. */
+function requestsOf(program: string): TableRowRequest[] {
+  const asked: TableRowRequest[] = [];
   const garden: AnswerGarden = {
     ...GARDEN,
     rows: ({ items, rowOf }) => {
@@ -29,7 +30,12 @@ function questionsOf(program: string): string[] {
     },
   };
   renderToStaticMarkup(
-    <AnswerFactsProvider view={TABLE_VIEW} garden={garden} ask={(question) => asked.push(question)}>
+    <AnswerFactsProvider
+      view={TABLE_VIEW}
+      garden={garden}
+      ask={() => undefined}
+      askTableRow={(request) => asked.push(request)}
+    >
       <Renderer response={program} library={answerLibrary} />
     </AnswerFactsProvider>,
   );
@@ -221,7 +227,10 @@ describe('row totals, truncation and row questions', () => {
     const program = 'root = Stack([rows])\nrows = DependencyTable(null, null, "pip", null, 10)';
 
     expect(rowsOf(render(program))[0]).toStartWith('Django | ');
-    expect(questionsOf(program)[0]).toBe('Which packages depend on Django?');
+    expect(requestsOf(program)[0]).toEqual({
+      kind: 'dependency-dependents',
+      dependencyName: 'Django',
+    });
   });
 
   it('leads with the owning package when filtered by dependency name', () => {
@@ -229,7 +238,7 @@ describe('row totals, truncation and row questions', () => {
 
     expect(rowsOf(render(program))[0]).toStartWith('service | ');
     // Not the question this list already answers.
-    expect(questionsOf(program)).toEqual(['What does service depend on?']);
+    expect(requestsOf(program)).toEqual([{ kind: 'package-dependencies', packageName: 'service' }]);
   });
 });
 
