@@ -64,7 +64,12 @@ export function BackToDefault({
   )
     return null;
   return (
-    <Link {...workspaceLocation('', { owner, repo }, mode, picture)} className="revision-back">
+    <Link
+      {...workspaceLocation('', { owner, repo }, mode, picture)}
+      // An address without a view opens the garden.
+      search={mode === 'summary' ? { ...picture, view: 'summary' } : picture}
+      className="revision-back"
+    >
       <span>
         Back to <span translate="no">{repository.defaultBranch}</span>
       </span>

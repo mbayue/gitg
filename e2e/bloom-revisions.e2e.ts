@@ -208,3 +208,32 @@ test('a list that fails says so, and can be tried again', async ({ page, request
   await row(page, 'Try again').click();
   await expect(row(page, /^main/)).toBeVisible();
 });
+
+test('the way back stays in the summary, and a long name of a branch fits', async ({
+  page,
+  request,
+}) => {
+  const { analysisId } = await startAnalysis(request, { ref: 'develop' });
+  await waitForAnalysis(request, analysisId);
+  await analyzeMockRepository(request);
+  const long = 'a_branch_name_without_a_place_to_break_'.repeat(3);
+  let name = long;
+  await page.route('**/api/v1/repositories/mock/gitg?saved=latest', async (route) => {
+    const body = await (await route.fetch()).json();
+    body.data.repository.defaultBranch = name;
+    body.data.latestAnalysis.ref = name;
+    await route.fulfill({ json: body });
+  });
+  const address = '/mock/gitg/commit/f9e8d7c6b5a4938271605f4e3d2c1b0a99887766?view=summary';
+  await page.goto(address);
+  const back = page.getByRole('link', { name: `Back to ${long}` });
+  await expect(back).toBeVisible();
+  const panel = page.locator('.bloom-panel');
+  expect(await panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+
+  name = 'main';
+  await page.goto(address);
+  await page.getByRole('link', { name: 'Back to main' }).click();
+  await expect(change(page)).toContainText('main at commit b1a2c3d');
+  expect(new URL(page.url()).searchParams.get('view')).toBe('summary');
+});
