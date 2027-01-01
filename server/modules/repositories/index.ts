@@ -5,6 +5,14 @@
  */
 
 export {
+  type ChangedFile,
+  compareFiles,
+  FILE_CHANGES,
+  type FileChange,
+  MAX_LISTED_CHANGES,
+} from './lib/changes';
+export { changesRoutes, type RepositoryChangesBody } from './lib/changes-route';
+export {
   classifyFile,
   FILE_CLASSES,
   type FileClass,
@@ -31,6 +39,8 @@ export {
   createRepositoryService,
   PRIVATE_SNAPSHOT_TTL_MS,
   PUBLIC_SNAPSHOT_TTL_MS,
+  type RepositoryChanges,
+  type RepositoryChangesQuery,
   type RepositoryFile,
   type RepositoryFileQuery,
   type RepositoryFileResult,

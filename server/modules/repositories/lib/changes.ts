@@ -1,0 +1,96 @@
+/**
+ * What is different between the files of two commits. Git names the contents of a
+ * file by their SHA, so the two lists are enough and no file is ever read.
+ */
+
+import type { CommitFile, CommitFiles } from './github-client';
+import { isSafeRelativePath } from './schemas';
+import { isNoisePath } from './tarball';
+
+export const FILE_CHANGES = ['new', 'edited', 'moved', 'removed'] as const;
+export type FileChange = (typeof FILE_CHANGES)[number];
+
+export interface ChangedFile {
+  /** Where the file is now, or where it was when it is removed. */
+  readonly path: string;
+  readonly change: FileChange;
+  /** Where a moved file was before; `null` for every other change. */
+  readonly from: string | null;
+}
+
+/** More changed files than this are not listed. A `Snapshot` has at most half as many. */
+export const MAX_LISTED_CHANGES = 20_000;
+
+/** The files a `Snapshot` would have, so that nothing is counted that gitg never shows. */
+function shownFiles(files: readonly CommitFile[]): Map<string, string> {
+  return new Map(
+    files
+      .filter(({ path }) => isSafeRelativePath(path) && !isNoisePath(path))
+      .map(({ path, blob }) => [path, blob]),
+  );
+}
+
+const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+
+/**
+ * A new file with the contents of a removed one has moved. When several have the
+ * same contents, such as empty ones, a file goes with one of its own name first.
+ */
+function findMoves(
+  added: readonly (readonly [path: string, blob: string])[],
+  removed: readonly (readonly [path: string, blob: string])[],
+): Map<string, string> {
+  const left = new Map<string, Map<string, string[]>>();
+  for (const [path, blob] of removed) {
+    const names = left.get(blob) ?? new Map<string, string[]>();
+    left.set(blob, names);
+    const paths = names.get(nameOf(path)) ?? [];
+    names.set(nameOf(path), paths);
+    paths.push(path);
+  }
+  // `pop` takes from the end, and the first path should go first.
+  for (const names of left.values()) for (const paths of names.values()) paths.reverse();
+
+  const moves = new Map<string, string>();
+  const take = (path: string, names: Map<string, string[]> | undefined, name: string): boolean => {
+    const from = names?.get(name)?.pop();
+    if (names === undefined || from === undefined) return false;
+    if (names.get(name)?.length === 0) names.delete(name);
+    moves.set(path, from);
+    return true;
+  };
+  const renamed = added.filter(([path, blob]) => !take(path, left.get(blob), nameOf(path)));
+  for (const [path, blob] of renamed) {
+    const names = left.get(blob);
+    const [name] = names?.keys() ?? [];
+    if (name !== undefined) take(path, names, name);
+  }
+  return moves;
+}
+
+/**
+ * Every changed file, sorted by path. A file that an incomplete list does not have
+ * can still be there, so it is never called new, moved or removed because of that.
+ */
+export function compareFiles(before: CommitFiles, after: CommitFiles): readonly ChangedFile[] {
+  const old = shownFiles(before.files);
+  const now = shownFiles(after.files);
+  const added = before.isComplete ? [...now].filter(([path]) => !old.has(path)) : [];
+  const removed = after.isComplete ? [...old].filter(([path]) => !now.has(path)) : [];
+  const moves = findMoves(added, removed);
+  const sources = new Set(moves.values());
+
+  const changed: ChangedFile[] = [];
+  for (const [path] of added) {
+    const from = moves.get(path) ?? null;
+    changed.push({ path, change: from === null ? 'new' : 'moved', from });
+  }
+  for (const [path, blob] of now) {
+    const was = old.get(path);
+    if (was !== undefined && was !== blob) changed.push({ path, change: 'edited', from: null });
+  }
+  for (const [path] of removed) {
+    if (!sources.has(path)) changed.push({ path, change: 'removed', from: null });
+  }
+  return changed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}

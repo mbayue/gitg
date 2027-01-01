@@ -6,12 +6,14 @@
  */
 
 export {
+  type CommitFiles,
   DEFAULT_GITHUB_TIMEOUT_MS,
   DO_NOT_RETRY_STATUSES,
   type GitHubClient,
   type GitHubClientFetch,
   type GitHubClientLogger,
   type GitHubRequestOptions,
+  MAX_FILE_LIST_BYTES,
   MAX_MATCHING_REFS_BYTES,
   MAX_RATE_LIMIT_RETRIES,
   MAX_RATE_LIMIT_RETRY_AFTER_SECONDS,

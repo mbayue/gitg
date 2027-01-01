@@ -33,7 +33,8 @@ function defaultWorkspaceView(search: WorkspaceSearch): WorkspaceView {
     search.sizeBy !== undefined ||
     search.scope !== undefined ||
     search.trace !== undefined ||
-    search.layout !== undefined
+    search.layout !== undefined ||
+    search.compare !== undefined
   ) {
     return 'graph';
   }

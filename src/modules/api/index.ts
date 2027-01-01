@@ -2,6 +2,7 @@ import type {
   AnalysisFile,
   AnalysisView,
   ProblemDetails,
+  RepositoryChanges,
   RepositoryDetail,
   RepositoryListResponse,
   RevisionKind,
@@ -250,6 +251,21 @@ export async function listRevisions(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<RevisionList>;
+}
+
+/** `GET /api/v1/repositories/:owner/:repo/changes` — what is different at `head`. */
+export async function compareRevisions(
+  owner: string,
+  repo: string,
+  query: { readonly base: string; readonly head: string },
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<RepositoryChanges>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/changes?${new URLSearchParams(query)}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<RepositoryChanges>;
 }
 
 /** `GET /api/v1/repositories` — public repositories with a completed analysis. */

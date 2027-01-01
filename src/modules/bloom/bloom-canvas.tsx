@@ -11,6 +11,7 @@ export type { Mood };
 
 /** Sharper than this costs time and cannot be seen. */
 const MAX_RATIO = 2;
+const NONE: readonly never[] = [];
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 /**
@@ -26,6 +27,7 @@ export function BloomCanvas({
   file,
   found,
   picked,
+  fallen = NONE,
   spread,
   dye,
   mood = null,
@@ -43,6 +45,8 @@ export function BloomCanvas({
   readonly found: ReadonlySet<number> | null;
   /** Files a person chose to light up, such as from an `Answer`. */
   readonly picked: ReadonlySet<number> | null;
+  /** Files that are gone, each with one that grew next to it. */
+  readonly fallen?: readonly (number | null)[];
   /** What a change to the open file reaches, instead of its own imports. */
   readonly spread: Spread | null;
   /** `null` gives petals the colours of their flower. */
@@ -134,8 +138,8 @@ export function BloomCanvas({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stage needs its first scene.
   useEffect(() => {
-    stageRef.current?.show({ place, file, found, picked, spread, dye, mood });
-  }, [bloom, place, file, found, picked, spread, dye, mood]);
+    stageRef.current?.show({ place, file, found, picked, fallen, spread, dye, mood });
+  }, [bloom, place, file, found, picked, fallen, spread, dye, mood]);
 
   const pointOf = (event: {
     target: EventTarget | null;

@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Bloom, Paint } from '@/modules/bloom';
+import type { Bloom, Paint, PetalChange } from '@/modules/bloom';
 import {
   ancestorFolderPaths,
   buildFileTree,
@@ -66,6 +66,21 @@ function tiesOf(bloom: Bloom, file: number): string | null {
   return imports > 0 ? `imports ${NUMBER_FORMAT.format(imports)}` : null;
 }
 
+/** How many changed files are below each folder, by its path. */
+function changedBelow(
+  bloom: Bloom,
+  changeOf: ReadonlyMap<number, PetalChange>,
+): ReadonlyMap<string, number> {
+  const below = new Map<string, number>();
+  for (const file of changeOf.keys()) {
+    const path = bloom.files[file]?.path ?? '';
+    for (const folder of ancestorFolderPaths(path)) {
+      below.set(folder, (below.get(folder) ?? 0) + 1);
+    }
+  }
+  return below;
+}
+
 /**
  * Every folder and file as a list (Spec #87, ticket #93), tied to the picture:
  * a file opened on one side is open on the other. It follows the tree pattern
@@ -75,6 +90,7 @@ export function FileList({
   graph,
   bloom,
   paint,
+  changeOf,
   file,
   folder,
   query,
@@ -90,6 +106,8 @@ export function FileList({
   readonly graph: ParsedGraph;
   readonly bloom: Bloom;
   readonly paint: Paint;
+  /** What is different from the commit it is compared with; `null` without a comparison. */
+  readonly changeOf: ReadonlyMap<number, PetalChange> | null;
   /** The open file. */
   readonly file: number | null;
   /** Path of the folder whose flower is open, without an open file. */
@@ -125,6 +143,10 @@ export function FileList({
   const around = useMemo(
     () => new Set(openFile === undefined ? [] : ancestorFolderPaths(openFile.path)),
     [openFile],
+  );
+  const below = useMemo(
+    () => (changeOf === null ? new Map<string, number>() : changedBelow(bloom, changeOf)),
+    [bloom, changeOf],
   );
 
   const [firstRow, setFirstRow] = useState(0);
@@ -359,7 +381,10 @@ export function FileList({
             const at = row.kind === 'file' ? bloom.fileByKey(row.file.key) : undefined;
             const isOpenFile = at !== undefined && at === file;
             const isAround = row.kind === 'folder' && !row.isOpen && around.has(row.folder.path);
+            const change = at === undefined ? undefined : changeOf?.get(at);
             const ties = at === undefined ? null : tiesOf(bloom, at);
+            const changed =
+              row.kind === 'folder' && !isFiltered ? (below.get(row.folder.path) ?? 0) : 0;
             return (
               <div
                 key={row.key}
@@ -403,8 +428,12 @@ export function FileList({
                 </span>
                 {isAround && <span className="files-here">open file inside</span>}
                 <span className="bloom-row-value">
-                  {row.kind === 'folder' ? (
+                  {change !== undefined ? (
+                    <strong>{change}</strong>
+                  ) : row.kind === 'folder' ? (
                     <>
+                      {changed > 0 && <strong>{NUMBER_FORMAT.format(changed)} changed</strong>}
+                      {changed > 0 && ' of '}
                       {NUMBER_FORMAT.format(row.visibleCount)}
                       <span className="sr-only">{row.visibleCount === 1 ? ' file' : ' files'}</span>
                     </>

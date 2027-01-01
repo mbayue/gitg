@@ -57,6 +57,20 @@ describe('workspaceSearchSchema', () => {
     expect(loc.search.node).toBe('src/App.tsx');
   });
 
+  it('keeps the commit that the open one is compared with, and nothing that is not one', () => {
+    const compare = '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567';
+    for (const sha of [compare, '0A1B2C3']) {
+      const search = workspaceSearchSchema.parse({ compare: sha });
+      expect(search.compare).toBe(sha);
+      expect(pictureSearch(search)).toEqual({ compare: sha });
+      const { search: kept } = workspaceLocation('analysis-1', undefined, 'files', search);
+      expect(kept.compare).toBe(sha);
+    }
+    for (const wrong of ['main', '0a1b2c', `${compare}0`, ['0a1b2c3'], 1234567]) {
+      expect(workspaceSearchSchema.parse({ compare: wrong }).compare).toBeUndefined();
+    }
+  });
+
   it('keeps the file list in the address, together with the open file', () => {
     const search = workspaceSearchSchema.parse({ view: 'files', node: 'file:src/a.ts' });
     expect(search.view).toBe('files');

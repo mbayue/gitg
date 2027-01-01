@@ -12,12 +12,17 @@ import { throttling } from '@octokit/plugin-throttling';
 import { Octokit } from '@octokit/rest';
 import { ApiProblemError } from '@server/lib/http/problem';
 import {
+  type CommitFile,
+  type CommitFiles,
+  type CommitRelation,
+  type CommitSplit,
   DEFAULT_GITHUB_TIMEOUT_MS,
   DO_NOT_RETRY_STATUSES,
   type GitHubClient,
   type GitHubClientFetch,
   type GitHubClientLogger,
   type GitHubRequestOptions,
+  MAX_FILE_LIST_BYTES,
   MAX_LISTED_COMMITS,
   MAX_LISTED_NAMES,
   MAX_MATCHING_REFS_BYTES,
@@ -147,16 +152,35 @@ function toMatchingRevision(data: unknown, prefix: string): RevisionListItem {
   };
 }
 
-function toCommitRevision(data: unknown): RevisionListItem {
-  const record = toRecord(data);
-  const commit = toRecord(record.commit);
-  const sha = readString(record, 'sha', '');
+/** The first line of the message of a commit, and when it was made. */
+function describeCommit(data: unknown): { title: string; committedAt: string | null } {
+  const commit = toRecord(toRecord(data).commit);
   return {
-    ref: sha,
-    sha,
     title: readString(commit, 'message', '').split('\n', 1)[0]?.trim() ?? '',
     committedAt: readOptionalString(toRecord(commit.committer), 'date'),
   };
+}
+
+function toCommitRevision(data: unknown): RevisionListItem {
+  const sha = readString(toRecord(data), 'sha', '');
+  return { ref: sha, sha, ...describeCommit(data) };
+}
+
+/** What GitHub calls `status` in a comparison. */
+const RELATIONS: ReadonlyMap<unknown, CommitRelation> = new Map(
+  (['identical', 'ahead', 'behind', 'diverged'] as const).map((relation) => [relation, relation]),
+);
+
+/** Git's modes for a file, with and without the right to run it. */
+const FILE_MODES: ReadonlySet<unknown> = new Set(['100644', '100755']);
+
+/** A regular file in a list of GitHub; folders, symlinks and submodules are `null`. */
+function toCommitFile(data: unknown): CommitFile | null {
+  const record = toRecord(data);
+  const path = readString(record, 'path', '');
+  const blob = readString(record, 'sha', '');
+  const isFile = record.type === 'blob' && FILE_MODES.has(record.mode);
+  return isFile && path !== '' && blob !== '' ? { path, blob } : null;
 }
 
 function toRevisionList(
@@ -193,21 +217,20 @@ function toReadableStream(data: unknown): ReadableStream<Uint8Array> | null {
   return null;
 }
 
-/** Reads a JSON array, or `null` when it is longer than `maxBytes`. */
-async function readBoundedArray(
+/** Reads a JSON body, or `undefined` when it is longer than `maxBytes`. */
+async function readBoundedJson(
   stream: ReadableStream<Uint8Array>,
   maxBytes: number,
-): Promise<readonly unknown[] | null> {
+): Promise<unknown> {
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   // Leaving the loop early cancels the stream.
   for await (const chunk of stream) {
     bytes += chunk.byteLength;
-    if (bytes > maxBytes) return null;
+    if (bytes > maxBytes) return undefined;
     chunks.push(chunk);
   }
-  const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  return Array.isArray(body) ? body : [];
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
 /** Discards an oversized response body so it is never buffered or extracted. */
@@ -345,8 +368,9 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
           ref: `${prefix}${startsWith.replace(/\/+$/, '')}`,
         });
         const stream = toReadableStream(response.data);
-        const refs = stream === null ? [] : await readBoundedArray(stream, MAX_MATCHING_REFS_BYTES);
-        if (refs === null) return { items: [], hasMore: true };
+        const body = stream === null ? [] : await readBoundedJson(stream, MAX_MATCHING_REFS_BYTES);
+        if (body === undefined) return { items: [], hasMore: true };
+        const refs: readonly unknown[] = Array.isArray(body) ? body : [];
         const named = refs.filter((entry) =>
           readString(toRecord(entry), 'ref', '').startsWith(`refs/${prefix}${startsWith}`),
         );
@@ -368,6 +392,76 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
         throw revisionNotFound(owner, repo, query.from, error);
       }
       throw mapGitHubError(error, `revisions of "${owner}/${repo}"`, errorMapOptions);
+    }
+  }
+
+  async function findSplit(
+    owner: string,
+    repo: string,
+    first: string,
+    second: string,
+    requestOptions?: GitHubRequestOptions,
+  ): Promise<CommitSplit> {
+    try {
+      const { data } = await octokit.rest.repos.compareCommitsWithBasehead({
+        owner,
+        repo,
+        basehead: `${first}...${second}`,
+        // The first page also has the patches of 300 files, which nothing here reads.
+        page: 2,
+        per_page: 1,
+        request: { signal: requestSignal(requestOptions) },
+      });
+      const record = toRecord(data);
+      const relation = RELATIONS.get(record.status);
+      const sha = readOptionalString(toRecord(record.merge_base_commit), 'sha');
+      if (relation === undefined || sha === null) {
+        throw new ApiProblemError(502, `GitHub did not compare two commits of "${owner}/${repo}".`);
+      }
+      return { relation, sha, ...describeCommit(record.base_commit) };
+    } catch (error) {
+      if (error instanceof ApiProblemError) throw error;
+      // GitHub answers the same for two histories that share no commit.
+      if (upstreamStatus(error) === 404) {
+        return { relation: 'unrelated', sha: null, title: null, committedAt: null };
+      }
+      throw mapGitHubError(error, `a comparison in "${owner}/${repo}"`, errorMapOptions);
+    }
+  }
+
+  async function listFiles(
+    owner: string,
+    repo: string,
+    sha: string,
+    requestOptions?: GitHubRequestOptions,
+  ): Promise<CommitFiles> {
+    try {
+      const response = await octokit.rest.git.getTree({
+        owner,
+        repo,
+        tree_sha: sha,
+        recursive: '1',
+        request: { parseSuccessResponseBody: false, signal: requestSignal(requestOptions) },
+      });
+      const stream = toReadableStream(response.data);
+      const body = stream === null ? undefined : await readBoundedJson(stream, MAX_FILE_LIST_BYTES);
+      if (body === undefined) {
+        throw new ApiProblemError(
+          502,
+          `GitHub sent no usable list of files of "${owner}/${repo}".`,
+        );
+      }
+      const { tree, truncated } = toRecord(body);
+      const entries: readonly unknown[] = Array.isArray(tree) ? tree : [];
+      return {
+        files: entries.map(toCommitFile).filter((file) => file !== null),
+        isComplete: truncated !== true,
+      };
+    } catch (error) {
+      if (error instanceof ApiProblemError) throw error;
+      const status = upstreamStatus(error);
+      if (status === 404 || status === 422) throw revisionNotFound(owner, repo, sha, error);
+      throw mapGitHubError(error, `the files of "${owner}/${repo}"`, errorMapOptions);
     }
   }
 
@@ -405,5 +499,12 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
     }
   }
 
-  return { getRepository, resolveRevision, listRevisions, downloadTarball };
+  return {
+    getRepository,
+    resolveRevision,
+    listRevisions,
+    findSplit,
+    listFiles,
+    downloadTarball,
+  };
 }

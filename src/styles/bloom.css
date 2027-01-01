@@ -406,6 +406,34 @@
   .bloom-panel[data-file] .bloom-title {
     font-size: 32px;
   }
+  /* The same signs as on the petals of changed files. */
+  .bloom-petal[data-mark] {
+    position: relative;
+  }
+  .bloom-petal[data-mark="line"]::after {
+    position: absolute;
+    inset: 4px 3px 4px 6px;
+    border-radius: 2px;
+    background: rgb(60 10 0 / 0.85);
+    content: "";
+  }
+  .bloom-petal[data-mark="dots"]::after {
+    position: absolute;
+    inset: 3px 3px 3px 6px;
+    background:
+      radial-gradient(circle, rgb(60 10 0 / 0.85) 1.5px, transparent 2px) 0 50% / 4.5px 4px repeat-x;
+    content: "";
+  }
+  .bloom-petal[data-mark="fallen"] {
+    transform: rotate(-16deg);
+  }
+  /* The name stays where it is when the changes arrive below it. */
+  .bloom-panel[data-compared] {
+    justify-content: flex-start;
+  }
+  .bloom-heading-count {
+    font-weight: 500;
+  }
   .bloom-title .bloom-petal {
     display: inline-block;
     width: 34px;

@@ -88,6 +88,10 @@ function createVisibilityRepositoryService(
       requireAccess(query.token);
       return { ...(await base.listRevisions(query)), private: visibility.private };
     },
+    async compareRevisions(query) {
+      requireAccess(query.token);
+      return { ...(await base.compareRevisions(query)), private: visibility.private };
+    },
     getFile: (query) => base.getFile(query),
     async resolveRepository(query) {
       requireAccess(query.token);

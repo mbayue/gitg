@@ -10,7 +10,11 @@ import { currentToken } from '@/modules/credential';
  * Opens the `Repository` of `view` at another `Revision`, at the address of that
  * commit. One that is already analyzed opens without using the visitor's quota.
  */
-export function useOpenRevision(view: AnalysisView): {
+export function useOpenRevision(
+  view: AnalysisView,
+  /** Compares what opens with this commit SHA, instead of with the one it was compared with. */
+  compare?: string,
+): {
   /** The `Revision` that is being opened. */
   readonly opening: string | null;
   /** Why the last one could not be opened. */
@@ -21,7 +25,8 @@ export function useOpenRevision(view: AnalysisView): {
 } {
   const navigate = useNavigate();
   const startAnalysis = useStartAnalysis();
-  const picture = pictureSearch(useSearch({ strict: false }));
+  const kept = pictureSearch(useSearch({ strict: false }));
+  const picture = { ...kept, ...(compare !== undefined && { compare }) };
   const [opening, setOpening] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // Who left the list meanwhile is not taken anywhere.
@@ -46,7 +51,10 @@ export function useOpenRevision(view: AnalysisView): {
         if (stored !== null) {
           // `sha` can be the short one that somebody typed.
           const address = { owner, repo, sha: stored.commitSha };
-          await navigate(workspaceLocation('', address, 'graph', picture));
+          await navigate({
+            ...workspaceLocation('', address, 'graph', picture),
+            state: { isAnotherCommit: true },
+          });
           return;
         }
       }

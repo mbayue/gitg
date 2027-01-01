@@ -1,5 +1,5 @@
 import { type Flower, type Petal, TAU } from './flower';
-import type { PetalDye } from './paint';
+import type { PetalDye, PetalMark } from './paint';
 import { colorIndex, petalColors, swatch } from './palette';
 
 /** The `--bloom-*` tokens the canvas draws with. */
@@ -12,6 +12,8 @@ export interface BloomTheme {
   readonly outgoing: string;
   readonly stem: string;
   readonly leaf: string;
+  /** A petal on the ground, dry and brown. */
+  readonly fallen: string;
 }
 
 /** How one flower is drawn right now. */
@@ -48,6 +50,7 @@ export function wrapAngle(angle: number): number {
 interface Shapes {
   readonly petals: readonly Path2D[];
   readonly rib: Path2D;
+  readonly marks: Readonly<Record<PetalMark, Path2D>>;
   readonly leaf: Path2D;
 }
 
@@ -62,10 +65,18 @@ function getShapes(): Shapes {
       new Path2D('M0 0C.3-.06.5-.5.86-.52Q1.05-.36.93 0Q1.05.36.86.52C.5.5.3.06 0 0Z'),
     ],
     rib: new Path2D('M.05 0Q.5-.05.86 0Q.5.05.05 0Z'),
+    marks: {
+      line: new Path2D('M.3 0Q.6-.13.9 0Q.6.13.3 0Z'),
+      dots: new Path2D(
+        'M.4 0L.48-.16L.56 0L.48.16ZM.58 0L.66-.16L.74 0L.66.16ZM.76 0L.84-.16L.92 0L.84.16Z',
+      ),
+    },
     leaf: new Path2D('M0 0C.25-.42.7-.36 1-.05C.7.16.3.2 0 0Z'),
   };
   return shapes;
 }
+
+const MARK_COLOR = 'rgba(60, 10, 0, 0.85)';
 
 /** Which colour a petal has: of its file, or of its place in the flower. */
 const indexOf = (flower: Flower, petal: Petal, dye: PetalDye | null): number =>
@@ -106,7 +117,7 @@ export function drawPetals(
   dye: PetalDye | null,
   ratio: number,
 ): void {
-  const { petals: outlines, rib } = getShapes();
+  const { petals: outlines, rib, marks } = getShapes();
   const outline = outlines[flower.species < 0 ? 0 : flower.species % outlines.length];
   if (outline === undefined) return;
   const start = view.radius * HEART;
@@ -136,8 +147,17 @@ export function drawPetals(
     ctx.fillStyle = fills[indexOf(flower, petal, dye)] ?? '';
     ctx.fill(outline);
     if (view.radius > 60) {
-      ctx.fillStyle = 'rgba(40, 0, 25, 0.28)';
-      ctx.fill(rib);
+      const mark = dye?.markOf?.(petal.file) ?? null;
+      if (mark === null) {
+        ctx.fillStyle = 'rgba(40, 0, 25, 0.28)';
+        ctx.fill(rib);
+      } else {
+        // On a wide petal a mark as wide as the petal would not look like a line.
+        const slim = Math.min(1, (length * 0.5) / width);
+        ctx.scale(1, slim);
+        ctx.fillStyle = MARK_COLOR;
+        ctx.fill(marks[mark]);
+      }
     }
   }
   ctx.globalAlpha = 1;
@@ -305,6 +325,32 @@ export function drawSeeds(
     }
   }
   ctx.globalAlpha = 1;
+}
+
+/** Radians a fallen petal can lie off level, to either side. */
+const FALLEN_TILT = 0.7;
+
+/** A petal that lies on the ground, for a file that is gone. `seed` picks how it fell. */
+export function drawFallen(
+  ctx: CanvasRenderingContext2D,
+  theme: BloomTheme,
+  { x, y, length }: { readonly x: number; readonly y: number; readonly length: number },
+  seed: number,
+): void {
+  const outline = getShapes().petals[seed % 3];
+  if (outline === undefined) return;
+  const turn = Math.sin(seed * 12.9) * FALLEN_TILT + (seed % 2) * Math.PI;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.scale(length, length * 0.5);
+  ctx.translate(-0.5, 0);
+  ctx.fillStyle = theme.fallen;
+  ctx.fill(outline);
+  ctx.fillStyle = theme.ink;
+  ctx.globalAlpha *= 0.45;
+  ctx.fill(getShapes().rib);
+  ctx.restore();
 }
 
 export interface StemPlace {

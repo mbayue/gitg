@@ -19,12 +19,15 @@ export { type FoundFiles, findFiles, isQuery } from './lib/find';
 export type { Flower, Petal, PetalGroup } from './lib/flower';
 export { type Neighbour, neighboursOf } from './lib/neighbours';
 export {
+  type ChangedPetals,
   type Coloring,
   type Dye,
   type FileType,
   filesOfTypes,
   type LegendEntry,
   type Paint,
+  type PetalChange,
+  type PetalMark,
   paintOf,
   typeName,
 } from './lib/paint';

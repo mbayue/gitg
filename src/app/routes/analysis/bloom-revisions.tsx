@@ -26,6 +26,7 @@ import {
   typedRevision,
 } from '@/modules/revision';
 import { type Row, Rows } from './bloom-panel';
+import { useCompareRevision } from './use-changes';
 import { useOpenRevision } from './use-open-revision';
 
 const KINDS: readonly {
@@ -54,7 +55,8 @@ export function BackToDefault({
   readonly mode: 'summary' | 'graph';
 }): ReactNode {
   const epoch = useCredentialStore((state) => state.epoch);
-  const picture = pictureSearch(useSearch({ strict: false }));
+  // The comparison was about the commit that this leaves.
+  const { compare: _, ...picture } = pictureSearch(useSearch({ strict: false }));
   const { owner, repo } = view.repository;
   const latest = useQuery({
     queryKey: ['repository', `${owner}/${repo}`, epoch, 'latest'],
@@ -128,6 +130,62 @@ export function RevisionLine({
   );
 }
 
+/** Starts a comparison with another `Revision`, changes it, and ends it. */
+export function CompareLine({
+  view,
+  address,
+  compare,
+  isOpen,
+  onToggle,
+  buttonRef,
+}: {
+  readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  /** The commit SHA that the open one is compared with. */
+  readonly compare: string | undefined;
+  readonly isOpen: boolean;
+  readonly onToggle: () => void;
+  readonly buttonRef: RefObject<HTMLButtonElement | null>;
+}): ReactNode {
+  const { compare: _, ...picture } = pictureSearch(useSearch({ strict: false }));
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="revision-line"
+        aria-expanded={isOpen}
+        onClick={onToggle}
+      >
+        {isOpen && compare === undefined && <span>Compare with another</span>}
+        {compare !== undefined && (
+          <span>
+            Compared with{' '}
+            <span translate="no" className="bloom-code">
+              {shortSha(compare)}
+            </span>
+          </span>
+        )}{' '}
+        <span className="revision-change">
+          {isOpen ? 'Close' : compare === undefined ? 'Compare with another' : 'Change'}
+          <span className="sr-only">
+            {isOpen
+              ? ' the choice of what to compare with'
+              : compare === undefined
+                ? ' branch, tag or commit'
+                : ' what it is compared with'}
+          </span>
+        </span>
+      </button>
+      {compare !== undefined && !isOpen && (
+        <Link {...workspaceLocation(view.id, address, 'graph', picture)} className="revision-back">
+          Stop<span className="max-[480px]:sr-only">&nbsp;comparing</span>
+        </Link>
+      )}
+    </>
+  );
+}
+
 function useRested(text: string): string {
   const [rested, setRested] = useState(text);
   useEffect(() => {
@@ -155,19 +213,60 @@ function useRevisions(
   });
 }
 
-/** The branches, tags and newest commits of a `Repository`, to open it at one of them. */
+export type RevisionPurpose = 'open' | 'compare';
+
+const PURPOSES: Readonly<
+  Record<
+    RevisionPurpose,
+    {
+      readonly label: string;
+      readonly older: string;
+      readonly verb: string;
+      readonly busy: string;
+      readonly chosen: string;
+    }
+  >
+> = {
+  open: {
+    label: 'Branches, tags and commits',
+    older: 'Paste an older commit SHA to open it.',
+    verb: 'Open',
+    busy: 'Opening',
+    chosen: 'Open now',
+  },
+  compare: {
+    label: 'Branches, tags and commits to compare with',
+    older: 'Paste an older commit SHA to compare with it.',
+    verb: 'Compare with',
+    busy: 'Comparing with',
+    chosen: 'Compared now',
+  },
+};
+
+/** The branches, tags and newest commits of a `Repository`, to open it at one or compare with it. */
 export function RevisionChoice({
   view,
+  address,
+  purpose,
+  compare,
   onClose,
 }: {
   readonly view: AnalysisView;
+  readonly address: RepositoryAddress | undefined;
+  readonly purpose: RevisionPurpose;
+  /** The commit SHA that the open one is compared with. */
+  readonly compare: string | undefined;
   readonly onClose: () => void;
 }): ReactNode {
   const [kind, setKind] = useState<RevisionKind>('branch');
   const [text, setText] = useState('');
   const findId = useId();
   const findRef = useRef<HTMLInputElement>(null);
-  const { opening, message, forget, open } = useOpenRevision(view);
+  const openRevision = useOpenRevision(view);
+  const compareRevision = useCompareRevision(view, address);
+  const { opening, message, forget, open } = purpose === 'open' ? openRevision : compareRevision;
+  const say = PURPOSES[purpose];
+  const chosen = purpose === 'open' ? view.commitSha : compare?.toLowerCase();
   const words = KINDS.find((entry) => entry.kind === kind) ?? KINDS[0];
   const from = isOpenedByCommit(view) ? undefined : view.ref;
   const list = useRevisions(view, {
@@ -207,7 +306,7 @@ export function RevisionChoice({
     (wider?.isSuccess && !isCutShort && matches.every(({ ref }) => ref.startsWith(typed)));
 
   function pick(item: Pick<RevisionItem, 'ref' | 'sha'>): void {
-    if (item.sha !== null && view.commitSha.startsWith(item.sha)) onClose();
+    if (item.sha !== null && chosen?.startsWith(item.sha)) onClose();
     else void open(item);
   }
 
@@ -245,19 +344,30 @@ export function RevisionChoice({
   const rowOf = (item: RevisionItem): Row => {
     const sha = item.sha === null ? '' : shortSha(item.sha);
     const isOpening = opening !== null && (opening === item.ref || opening === item.sha);
-    const state = isOpening ? 'Opening…' : item.sha === view.commitSha ? 'Open now' : undefined;
+    const isOpen = item.sha === view.commitSha;
+    const isChosen = chosen !== undefined && item.sha?.startsWith(chosen) === true;
+    const state = isOpening
+      ? purpose === 'open'
+        ? 'Opening…'
+        : 'Comparing…'
+      : isChosen
+        ? say.chosen
+        : isOpen
+          ? PURPOSES.open.chosen
+          : undefined;
     const when = item.committedAt === null ? '' : formatRelativeTime(item.committedAt, now);
     return {
       key: item.ref,
       name: item.title === null ? item.ref : item.title || sha,
       ...(item.title !== null && { under: [sha, when].filter((part) => part !== '').join(' · ') }),
       ...((state ?? (item.title === null && sha)) && { value: state ?? sha }),
-      onOpen: () => pick(item),
+      // A commit is not compared with itself.
+      ...((purpose === 'open' || !isOpen) && { onOpen: () => pick(item) }),
     };
   };
 
   return (
-    <section aria-label="Branches, tags and commits" className="revision-choice">
+    <section aria-label={say.label} className="revision-choice">
       <fieldset className="flex flex-wrap gap-1.5">
         <legend className="sr-only">Show</legend>
         {KINDS.map((entry) => (
@@ -321,8 +431,8 @@ export function RevisionChoice({
         <div aria-busy={opening !== null}>
           {kind === 'commit' && (
             <p className="bloom-small mb-2">
-              The newest on <span translate="no">{from ?? list.data.defaultBranch}</span>. Paste an
-              older commit SHA to open it.
+              The newest on <span translate="no">{from ?? list.data.defaultBranch}</span>.{' '}
+              {say.older}
             </p>
           )}
           <Rows
@@ -362,8 +472,7 @@ export function RevisionChoice({
           }}
         >
           <span>
-            {opening === unlisted ? 'Opening ' : 'Open '}
-            <span translate="no">{unlisted}</span>
+            {opening === unlisted ? say.busy : say.verb} <span translate="no">{unlisted}</span>
             {opening === unlisted && '…'}
           </span>
         </button>

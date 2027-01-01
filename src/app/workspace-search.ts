@@ -19,6 +19,8 @@ export const workspaceSearchSchema = z.object({
   scope: z.catch(z.optional(z.enum(['all', 'near', 'impact'])), undefined),
   trace: z.catch(z.optional(z.string()), undefined),
   layout: z.catch(z.optional(z.enum(['map', 'layers'])), undefined),
+  /** The commit SHA that the open one is compared with. */
+  compare: z.catch(z.optional(z.string().check(z.regex(/^[0-9a-f]{7,40}$/i))), undefined),
 });
 
 export type WorkspaceView = 'summary' | 'graph';
@@ -30,10 +32,12 @@ export const pictureSearch = ({
   plant,
   colorBy,
   classes,
-}: WorkspaceSearch): Pick<WorkspaceSearch, 'plant' | 'colorBy' | 'classes'> => ({
+  compare,
+}: WorkspaceSearch): Pick<WorkspaceSearch, 'plant' | 'colorBy' | 'classes' | 'compare'> => ({
   ...(plant && { plant }),
   ...(colorBy && { colorBy }),
   ...(classes && { classes }),
+  ...(compare && { compare }),
 });
 
 export interface RepositoryAddress {

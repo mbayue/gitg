@@ -81,6 +81,12 @@ export const revisionRefSchema = z
   )
   .optional();
 
+/** A full commit SHA, which always means the same commit. */
+export const commitShaSchema = z
+  .string()
+  .regex(/^[0-9a-f]{40}$/i, 'must be a full commit SHA')
+  .transform((value) => value.toLowerCase());
+
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:/;
 
 function isSafeRelativePath(path: string): boolean {

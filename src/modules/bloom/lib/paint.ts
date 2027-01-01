@@ -14,16 +14,29 @@ import type { GardenFlower } from './places';
 /** What the colour of a petal stands for. */
 export type Coloring = 'flower' | 'type' | 'complexity';
 
+/** How a file is different from another commit. */
+export type PetalChange = 'new' | 'edited' | 'moved';
+
+/** Files that are different from another commit; `key` names the two commits. */
+export interface ChangedPetals {
+  readonly key: string;
+  readonly changeOf: ReadonlyMap<number, PetalChange>;
+}
+
+/** Drawn on a petal, so that its colour is not the only sign. */
+export type PetalMark = 'line' | 'dots';
+
 /** Gives every file a colour of its own, whatever flower it is in. */
 export interface PetalDye {
   readonly key: string;
   /** Which colour of the palette a file has. */
   readonly indexOf: (file: number) => number;
+  readonly markOf?: (file: number) => PetalMark | null;
 }
 
 /** A dye that says something about a file. */
 export interface Dye extends PetalDye {
-  readonly key: Exclude<Coloring, 'flower'>;
+  readonly shows: Exclude<Coloring, 'flower'> | 'change';
 }
 
 /** Takes the colour out of a flower. */
@@ -34,6 +47,7 @@ export interface LegendEntry {
   readonly key: string;
   readonly label: string;
   readonly color: string;
+  readonly mark?: PetalMark | null;
   /** How many of the files in sight have it. */
   readonly files: number;
 }
@@ -90,18 +104,38 @@ function heatOf({ complexity }: BloomFile): number {
   return FIRST_HEAT + Math.max(0, above);
 }
 
+const CHANGE_COLORS: Readonly<Record<PetalChange, number>> = { new: 6, edited: 1, moved: 4 };
+const CHANGE_MARKS: Readonly<Record<PetalChange, PetalMark | null>> = {
+  new: null,
+  edited: 'line',
+  moved: 'dots',
+};
+
+function dyeOfChanges({ key, changeOf }: ChangedPetals): Dye {
+  const read = <Value>(from: Readonly<Record<PetalChange, Value>>, file: number): Value | null => {
+    const change = changeOf.get(file);
+    return change === undefined ? null : from[change];
+  };
+  return {
+    key,
+    shows: 'change',
+    indexOf: (file) => read(CHANGE_COLORS, file) ?? UNKNOWN_COLOR,
+    markOf: (file) => read(CHANGE_MARKS, file),
+  };
+}
+
 function dyeOf(bloom: Bloom, coloring: Coloring): Dye | null {
   if (coloring === 'flower') return null;
   const colors = Uint8Array.from(bloom.files, (file) =>
     coloring === 'type' ? TYPE_COLORS[typeOf(file)] : heatOf(file),
   );
-  return { key: coloring, indexOf: (file) => colors[file] ?? UNKNOWN_COLOR };
+  return { key: coloring, shows: coloring, indexOf: (file) => colors[file] ?? UNKNOWN_COLOR };
 }
 
-type LegendStep = Pick<LegendEntry, 'key' | 'label'> & { readonly index: number };
+type LegendStep = Pick<LegendEntry, 'key' | 'label' | 'mark'> & { readonly index: number };
 
 /** Every colour in the order it is explained. */
-const LEGENDS: Readonly<Record<Dye['key'], readonly LegendStep[]>> = {
+const LEGENDS: Readonly<Record<Dye['shows'], readonly LegendStep[]>> = {
   type: GRAPH_FILE_CLASSES.map((type) => ({
     key: type,
     label: formatFileClassLabel(type),
@@ -118,6 +152,12 @@ const LEGENDS: Readonly<Record<Dye['key'], readonly LegendStep[]>> = {
     }),
     { key: 'unknown', label: 'Not measured', index: UNKNOWN_COLOR },
   ],
+  change: [
+    { key: 'new', label: 'New', index: CHANGE_COLORS.new },
+    { key: 'edited', label: 'Edited', index: CHANGE_COLORS.edited, mark: CHANGE_MARKS.edited },
+    { key: 'moved', label: 'Moved', index: CHANGE_COLORS.moved, mark: CHANGE_MARKS.moved },
+    { key: 'same', label: 'Not changed', index: UNKNOWN_COLOR },
+  ],
 };
 
 function countColors(files: Iterable<number>, dye: Dye): Map<number, number> {
@@ -129,8 +169,14 @@ function countColors(files: Iterable<number>, dye: Dye): Map<number, number> {
   return counts;
 }
 
-export function paintOf(bloom: Bloom, coloring: Coloring, dark: boolean): Paint {
-  const dye = dyeOf(bloom, coloring);
+/** With `changes`, the colours say what is different and `coloring` waits. */
+export function paintOf(
+  bloom: Bloom,
+  coloring: Coloring,
+  dark: boolean,
+  changes: ChangedPetals | null = null,
+): Paint {
+  const dye = changes === null ? dyeOf(bloom, coloring) : dyeOfChanges(changes);
   const used = dye === null ? null : countColors(bloom.files.keys(), dye);
   return {
     dark,
@@ -148,9 +194,9 @@ export function paintOf(bloom: Bloom, coloring: Coloring, dark: boolean): Paint 
     legendOf: (files) => {
       if (dye === null) return [];
       const here = countColors(files, dye);
-      return LEGENDS[dye.key].flatMap(({ key, label, index }) =>
+      return LEGENDS[dye.shows].flatMap(({ key, label, index, mark = null }) =>
         used?.has(index) === true
-          ? [{ key, label, color: swatch(index, dark), files: here.get(index) ?? 0 }]
+          ? [{ key, label, color: swatch(index, dark), mark, files: here.get(index) ?? 0 }]
           : [],
       );
     },

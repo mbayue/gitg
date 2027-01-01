@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   createOctokitGitHubClient,
   DEFAULT_GITHUB_TIMEOUT_MS,
+  MAX_FILE_LIST_BYTES,
   MAX_MATCHING_REFS_BYTES,
   MAX_TARBALL_BYTES,
   type OctokitGitHubClientOptions,
@@ -583,6 +584,128 @@ describe('createOctokitGitHubClient listRevisions', () => {
     await expect(
       missing.listRevisions('octo', 'hello', { kind: 'commit', from: 'gone' }),
     ).rejects.toMatchObject({
+      status: 404,
+      type: 'https://gitg.xyz/problems/revision-not-found',
+    });
+  });
+});
+
+describe('createOctokitGitHubClient findSplit', () => {
+  const OTHER = 'f'.repeat(40);
+  const comparison = (status: string) => ({
+    status,
+    base_commit: {
+      sha: SHA,
+      commit: {
+        message: 'Fix the door\n\nIt was stuck.',
+        committer: { date: '2024-01-02T00:00:00Z' },
+      },
+    },
+    merge_base_commit: { sha: OTHER },
+  });
+
+  it('tells how two commits stand, without asking for the patches', async () => {
+    for (const relation of ['identical', 'ahead', 'behind', 'diverged'] as const) {
+      let requested = '';
+      const client = createClient((url) => {
+        requested = url;
+        return jsonResponse(comparison(relation));
+      });
+      expect(await client.findSplit('octo', 'hello', SHA, OTHER)).toEqual({
+        relation,
+        sha: OTHER,
+        title: 'Fix the door',
+        committedAt: '2024-01-02T00:00:00Z',
+      });
+      const { pathname, searchParams } = new URL(requested);
+      expect(decodeURIComponent(pathname)).toBe(`/repos/octo/hello/compare/${SHA}...${OTHER}`);
+      expect(searchParams.get('page')).toBe('2');
+      expect(searchParams.get('per_page')).toBe('1');
+    }
+  });
+
+  it('calls two histories that share no commit unrelated', async () => {
+    const client = createClient(() => errorResponse(404, 'No common ancestor'));
+    expect(await client.findSplit('octo', 'hello', SHA, OTHER)).toEqual({
+      relation: 'unrelated',
+      sha: null,
+      title: null,
+      committedAt: null,
+    });
+  });
+
+  it('does not pass on an answer that it cannot read', async () => {
+    const client = createClient(() => jsonResponse(comparison('sideways')));
+    expect(await captureProblem(client.findSplit('octo', 'hello', SHA, OTHER))).toMatchObject({
+      status: 502,
+    });
+  });
+});
+
+describe('createOctokitGitHubClient listFiles', () => {
+  const entry = (path: string, mode: string, type = 'blob') => ({ path, mode, type, sha: SHA });
+
+  it('lists regular files by their blob SHA, and nothing else', async () => {
+    let requested = '';
+    const client = createClient((url) => {
+      requested = url;
+      return jsonResponse({
+        tree: [
+          entry('src', '040000', 'tree'),
+          entry('src/a.ts', '100644'),
+          entry('run.sh', '100755'),
+          entry('link', '120000'),
+          entry('vendored', '160000', 'commit'),
+        ],
+        truncated: false,
+      });
+    });
+    expect(await client.listFiles('octo', 'hello', SHA)).toEqual({
+      files: [
+        { path: 'src/a.ts', blob: SHA },
+        { path: 'run.sh', blob: SHA },
+      ],
+      isComplete: true,
+    });
+    expect(requested).toContain(`/git/trees/${SHA}?recursive=1`);
+  });
+
+  it('says when GitHub left files out', async () => {
+    const client = createClient(() =>
+      jsonResponse({ tree: [entry('a.ts', '100644')], truncated: true }),
+    );
+    expect(await client.listFiles('octo', 'hello', SHA)).toMatchObject({ isComplete: false });
+  });
+
+  it('stops reading a list that is too long', async () => {
+    let sent = 0;
+    let isCancelled = false;
+    const chunk = new Uint8Array(1024 * 1024).fill(32);
+    const client = createClient(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              sent += chunk.byteLength;
+              controller.enqueue(chunk);
+            },
+            cancel() {
+              isCancelled = true;
+            },
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        ),
+    );
+    expect(await captureProblem(client.listFiles('octo', 'hello', SHA))).toMatchObject({
+      status: 502,
+    });
+    expect(isCancelled).toBe(true);
+    expect(sent).toBeLessThan(2 * MAX_FILE_LIST_BYTES);
+  });
+
+  it('says when the commit is missing', async () => {
+    const client = createClient(() => errorResponse(404, 'Not Found'));
+    await expect(client.listFiles('octo', 'hello', SHA)).rejects.toMatchObject({
       status: 404,
       type: 'https://gitg.xyz/problems/revision-not-found',
     });

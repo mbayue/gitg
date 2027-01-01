@@ -54,8 +54,8 @@ describe.each([
     }
   });
 
-  it('keeps the import lines and seeds visible on the page', () => {
-    for (const line of ['in', 'out', 'seed']) {
+  it('keeps the import lines, seeds and fallen petals visible on the page', () => {
+    for (const line of ['in', 'out', 'seed', 'fallen']) {
       expect(contrast(tokens.get(line), tokens.get('bg'))).toBeGreaterThanOrEqual(3);
     }
   });

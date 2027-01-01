@@ -55,6 +55,7 @@ function withVisibility(base: RepositoryService, visibility: Visibility): Reposi
   return {
     getSnapshot: (query) => base.getSnapshot(query),
     listRevisions: (query) => base.listRevisions(query),
+    compareRevisions: (query) => base.compareRevisions(query),
     getFile: (query) => base.getFile(query),
     async resolveRepository(query) {
       const token = query.token?.trim();

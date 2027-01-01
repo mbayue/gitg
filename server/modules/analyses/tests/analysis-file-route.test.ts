@@ -52,6 +52,7 @@ function wrap(base: RepositoryService): RepositoryService {
   return {
     getSnapshot: (query) => base.getSnapshot(query),
     listRevisions: (query) => base.listRevisions(query),
+    compareRevisions: (query) => base.compareRevisions(query),
     async getFile(query) {
       fileQueries.push(query);
       if (query.path === 'fails.ts') {

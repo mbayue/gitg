@@ -26,6 +26,7 @@
   --bloom-out: #4422c4;
   --bloom-stem: #1f6b45;
   --bloom-leaf: #2f8a57;
+  --bloom-fallen: #8a4a2b;
 
   /* Three-step text scale: body, small, display. */
   --text-sm: 0.8125rem;
@@ -51,6 +52,7 @@
   --bloom-out: #8fd0ff;
   --bloom-stem: #3f8f68;
   --bloom-leaf: #2c7552;
+  --bloom-fallen: #d09a72;
 }
 
 @theme inline {

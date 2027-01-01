@@ -4,6 +4,7 @@ import {
   type BloomTheme,
   type Curve,
   clamp,
+  drawFallen,
   drawImports,
   drawPetals,
   drawSeeds,
@@ -53,6 +54,11 @@ export interface Scene {
   readonly found: ReadonlySet<number> | null;
   /** Files that a person chose to light up, petal by petal and also in a garden. */
   readonly picked: ReadonlySet<number> | null;
+  /**
+   * Files that are gone, as petals on the ground. Each has a file that grew next to it, to
+   * lie under its flower, or `null`.
+   */
+  readonly fallen: readonly (number | null)[];
   /** What a change to the open file reaches, instead of its own imports. */
   readonly spread: Spread | null;
   /** `null` gives petals the colours of their flower. */
@@ -164,6 +170,11 @@ const AT_REST = 0.002;
 /** How strongly anything shows that a search or a change does not touch. */
 const GHOST = { dark: 0.28, light: 0.15 };
 const ghostOf = (theme: BloomTheme): number => (theme.dark ? GHOST.dark : GHOST.light);
+
+/** More petals on the ground than this cannot be told apart; the page has every name. */
+const MAX_FALLEN = 60;
+/** How far below the free area fallen petals lie, where there is nothing else. */
+const GROUND = { wide: 14, compact: -4 };
 
 const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -653,6 +664,7 @@ export class Stage {
     ctx.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
     this.#routeSegments = 0;
 
+    if (this.#travel === null) this.#drawGround(scene, theme, size);
     let waiting = false;
     if (this.#travel !== null) waiting = this.#drawTravel(this.#travel, theme, startedAt, elapsed);
     else if (scene.place.garden !== null) waiting = this.#drawPlace(scene.place, theme, startedAt);
@@ -667,6 +679,25 @@ export class Stage {
       this.#still ||
       (scene.mood !== null && this.#travel === null && this.#open?.isAtRest === true);
     if (!isAtRest || waiting) this.refresh();
+  }
+
+  /** The files that are gone, under the flower they were in. */
+  #drawGround({ place, fallen }: Scene, theme: BloomTheme, { area, compact }: StageSize): void {
+    if (fallen.length === 0) return;
+    const spots = place.garden === null ? [] : this.#spotsOf(place);
+    const y = area.y + area.height + (compact ? GROUND.compact : GROUND.wide);
+    const length = compact ? 16 : 24;
+    fallen.slice(0, MAX_FALLEN).forEach((near, index) => {
+      const spot = spots[place.garden?.flowerOf[near ?? -1] ?? -1];
+      const middle = spot?.x ?? area.x + area.width / 2;
+      const reach = spot?.radius ?? Math.min(area.width, area.height) * 0.42;
+      // No two of a small number lie on top of each other, and most lie close to the stem.
+      const share = ((index + 0.5) * 0.618034) % 1;
+      const aside = Math.sign(share - 0.5) * Math.abs(share * 2 - 1) ** 1.4 * reach;
+      const x = clamp(middle + aside, area.x + length, area.x + area.width - length);
+      const up = ((index * 0.754878) % 1) * length * (1 - Math.abs(aside / reach));
+      drawFallen(this.#ctx, theme, { x, y: y - up, length }, index);
+    });
   }
 
   /** Between a garden and one of its flowers. Returns whether pictures are still missing. */

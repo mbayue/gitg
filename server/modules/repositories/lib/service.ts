@@ -10,8 +10,10 @@
 
 import { ApiProblemError } from '@server/lib/http/problem';
 import { createSnapshotCache } from './cache';
+import { type ChangedFile, compareFiles, MAX_LISTED_CHANGES } from './changes';
 import type { FileClass } from './classifier';
 import {
+  type CommitRelation,
   DEFAULT_GITHUB_TIMEOUT_MS,
   type GitHubClient,
   type GitHubClientFetch,
@@ -21,6 +23,7 @@ import {
   type RevisionKind,
   type RevisionListItem,
 } from './github-client';
+import { revisionNotFound } from './github-errors';
 import { createMockGitHubClient, isMockRepository, isMockScenarioRepository } from './mock-client';
 import { createOctokitGitHubClient } from './octokit-client';
 import { revisionRefSchema, safeRelativePathSchema } from './schemas';
@@ -135,6 +138,39 @@ export interface RepositoryRevisions {
   readonly hasMore: boolean;
 }
 
+/** Input for {@link RepositoryService.compareRevisions}. */
+export interface RepositoryChangesQuery {
+  readonly owner: string;
+  readonly repo: string;
+  /** The branch, tag or commit to compare with. */
+  readonly base: string;
+  /** The full commit SHA that is open. */
+  readonly head: string;
+  /** Optional per-request GitHub token (`x-github-token`); trimmed before use. */
+  readonly token?: string;
+}
+
+/** What is different at one commit, compared with another `Revision`. */
+export interface RepositoryChanges {
+  readonly private: boolean;
+  /** How `head` stands to `base`: `ahead` when it is newer, `behind` when it is older. */
+  readonly relation: CommitRelation;
+  readonly base: {
+    readonly sha: string;
+    readonly title: string | null;
+    readonly committedAt: string | null;
+  };
+  /**
+   * The commit whose files are compared with those of `head`. It is where the two split when
+   * both went on after that, so a file that only `base` got later does not look removed.
+   */
+  readonly from: string;
+  readonly head: string;
+  readonly files: readonly ChangedFile[];
+  /** `false` when there are more files than could be compared or listed. */
+  readonly isComplete: boolean;
+}
+
 /** Optional overrides for the byte-bounded snapshot cache (mainly for fast tests). */
 export interface RepositoryServiceCacheOptions {
   readonly maxEntries?: number;
@@ -176,6 +212,8 @@ export interface RepositoryService {
   resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution>;
   /** Branches, tags or newest commits, with the default branch first. */
   listRevisions(query: RepositoryRevisionsQuery): Promise<RepositoryRevisions>;
+  /** Which files are new, edited, moved or removed, from the two lists of files alone. */
+  compareRevisions(query: RepositoryChangesQuery): Promise<RepositoryChanges>;
 }
 
 function normalizeToken(token: string | undefined): string | null {
@@ -427,6 +465,35 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
+  async function compareRevisions(query: RepositoryChangesQuery): Promise<RepositoryChanges> {
+    const { owner, repo, head } = query;
+    const signal = AbortSignal.timeout(timeoutMs);
+    const { client, repository } = await resolveVisible(query, signal);
+    const base = await client.resolveRevision(owner, repo, query.base, { signal });
+    if (base.sha === null) throw revisionNotFound(owner, repo, query.base);
+    const split = await client.findSplit(owner, repo, base.sha, head, { signal });
+    const from = split.relation === 'diverged' ? (split.sha ?? base.sha) : base.sha;
+    const common = {
+      private: repository.private,
+      relation: split.relation,
+      base: { sha: base.sha, title: split.title, committedAt: split.committedAt },
+      from,
+      head,
+    };
+    if (from === head) return { ...common, files: [], isComplete: true };
+
+    const [before, after] = await Promise.all([
+      client.listFiles(owner, repo, from, { signal }),
+      client.listFiles(owner, repo, head, { signal }),
+    ]);
+    const files = compareFiles(before, after);
+    return {
+      ...common,
+      files: files.slice(0, MAX_LISTED_CHANGES),
+      isComplete: before.isComplete && after.isComplete && files.length <= MAX_LISTED_CHANGES,
+    };
+  }
+
   async function loadSnapshot(query: RepositorySnapshotQuery): Promise<LoadedSnapshot> {
     // One deadline for the whole snapshot: metadata, ref resolution, tarball
     // download and extraction together stay within `timeoutMs`.
@@ -556,5 +623,5 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
-  return { getSnapshot, getFile, resolveRepository, listRevisions };
+  return { getSnapshot, getFile, resolveRepository, listRevisions, compareRevisions };
 }

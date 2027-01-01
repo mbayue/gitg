@@ -367,7 +367,7 @@ function resolveEntryPath(name: string, root: { name: string | null }): string {
 }
 
 /** Exclude generated, vendored, cached, and VCS directories anywhere in a path. */
-function isNoisePath(relative: string): boolean {
+export function isNoisePath(relative: string): boolean {
   const segments = relative.split('/');
   for (let index = 0; index < segments.length - 1; index++) {
     const segment = segments[index];

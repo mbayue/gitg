@@ -190,6 +190,29 @@ export interface RevisionList {
   readonly hasMore: boolean;
 }
 
+export type FileChange = 'new' | 'edited' | 'moved' | 'removed';
+
+/** `GET /api/v1/repositories/:owner/:repo/changes`: what is different at `head`. */
+export interface RepositoryChanges {
+  /** How `head` stands to `base`: `ahead` when it is newer, `behind` when it is older. */
+  readonly relation: 'identical' | 'ahead' | 'behind' | 'diverged' | 'unrelated';
+  readonly base: {
+    readonly sha: string;
+    readonly title: string | null;
+    readonly committedAt: string | null;
+  };
+  /** The commit whose files are compared: `base`, or where the two split. */
+  readonly from: string;
+  readonly head: string;
+  readonly files: {
+    readonly path: string;
+    readonly change: FileChange;
+    /** Where a moved file was before. */
+    readonly from: string | null;
+  }[];
+  readonly isComplete: boolean;
+}
+
 export interface RepositoryDetail {
   readonly repository: AnalysisView['repository'] & {
     readonly url: string;
