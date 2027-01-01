@@ -81,6 +81,11 @@ the happy-path tests never reach. Review every new background path for these:
 
 ## Frontend data
 
+- Cache revision-specific results indefinitely only when every revision in the
+  key is a full commit SHA. Resolve branch names, tags and abbreviated SHAs
+  again on selection. Check that selecting a moved branch shows its new tip
+  while a shared link pinned to the original commit still opens that commit.
+
 - An effect that creates a long-lived renderer (the stage that draws Bloom, a
   code editor) lists only the data it renders in its deps and
   reads callback props through a ref. Callers pass inline arrows, so a
@@ -153,6 +158,11 @@ the happy-path tests never reach. Review every new background path for these:
   with `Object.hasOwn(...)` whenever indexing by untrusted strings (filenames,
   extensions, headers) so prototype properties (`constructor`, `toString`)
   never leak.
+- **Consistent file limits:** When a feature lists, counts or compares files,
+  use the snapshot’s eligibility rules, ranking and limit. Distinguish a file
+  outside the visible set from one absent from the repository. Check both
+  directions of a move across the cutoff, an unchanged file promoted into
+  view, and the incomplete-result warning when either side is limited.
 - **Bounded work on untrusted input:** Every loop over attacker-controlled
   content or collections (archive entries, files, imports, manifest keys,
   globs, export maps, workspace walks) has a named cap applied *while

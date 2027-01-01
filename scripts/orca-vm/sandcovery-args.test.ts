@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { countTestsRun, readOldRun, readVerifyArgs } from './sandcovery-args';
+import { countTestsRun, projectSummary, readOldRun, readVerifyArgs } from './sandcovery-args';
 
 const COMMITTED = new Set(['e2e/bloom.e2e.ts', 'server/app.test.ts', 'server/app.ts']);
 const read = (...args: string[]) => readVerifyArgs(args, (path) => COMMITTED.has(path));
@@ -50,6 +50,18 @@ describe('countTestsRun', () => {
     expect(countTestsRun(' 12 pass\n 0 fail\nRan 12 tests across 1 file.\n')).toBe(12);
     expect(countTestsRun('Running 4 tests using 1 worker\n  4 skipped\n')).toBe(0);
     expect(countTestsRun('')).toBe(0);
+  });
+});
+
+describe('projectSummary', () => {
+  it('distinguishes skipped projects from failed runs and counts executed tests', () => {
+    expect(projectSummary('', '0')).toBe('skipped (0 tests run)');
+    expect(projectSummary('  3 skipped\n', '0')).toBe('skipped (0 tests run)');
+    expect(projectSummary('  1 passed (1s)\n', '0')).toBe('1 test run');
+    expect(projectSummary('  2 passed\n  1 skipped\n', '0')).toBe('2 tests run');
+    expect(projectSummary('  1 failed\n  2 passed\n', '1')).toBe('3 tests reported (run failed)');
+    expect(projectSummary('', 'unknown')).toBe('0 tests reported (run failed)');
+    expect(projectSummary('  1 failed\n', '1')).toBe('1 test reported (run failed)');
   });
 });
 
