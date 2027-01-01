@@ -31,11 +31,15 @@ export function fallenIn(changes: BloomChanges, place: Place): readonly FallenFi
 export function changeOfFile(
   changes: BloomChanges | null,
   file: number | null,
-  compare: string | undefined,
+  comparison: RepositoryChanges | undefined,
 ): string | undefined {
   const change = file === null ? undefined : changes?.changeOf.get(file);
-  if (file === null || change === undefined || compare === undefined) return undefined;
-  const since = `since commit ${shortSha(compare)}`;
+  if (file === null || change === undefined || comparison === undefined) return undefined;
+  const prefix =
+    comparison.relation === 'behind' || comparison.relation === 'unrelated'
+      ? 'compared with'
+      : 'since';
+  const since = `${prefix} commit ${shortSha(comparison.from)}`;
   if (change !== 'moved') return `${change === 'new' ? 'New' : 'Edited'} ${since}`;
   return `Moved here from ${changes?.movedFrom.get(file) ?? ''} ${since}`;
 }
@@ -75,6 +79,7 @@ function ImportChanges({
   const { from } = changes;
   const epoch = useCredentialStore((state) => state.epoch);
   const startAnalysis = useStartAnalysis();
+  const [starting, setStarting] = useState(false);
   const [started, setStarted] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const saved = useQuery({
@@ -114,6 +119,8 @@ function ImportChanges({
   );
 
   async function analyze(): Promise<void> {
+    if (starting) return;
+    setStarting(true);
     setMessage(null);
     setStarted(null);
     try {
@@ -121,6 +128,8 @@ function ImportChanges({
       setStarted(analysisId);
     } catch (error) {
       setMessage(startFailure(error).message);
+    } finally {
+      setStarting(false);
     }
   }
 
@@ -149,7 +158,7 @@ function ImportChanges({
     );
   }
   if (saved.isPending || id !== null) return <p role="status">Comparing the imports…</p>;
-  if (started !== null && status !== 'failed' && status !== 'cancelled') {
+  if (starting || (started !== null && status !== 'failed' && status !== 'cancelled')) {
     return <p role="status">Analyzing commit {shortSha(from)} to compare the imports…</p>;
   }
   return (

@@ -66,6 +66,30 @@ test('a commit is compared by choosing it, and the address shows the same again'
   expect(new URL(page.url()).searchParams.has('compare')).toBe(false);
 });
 
+test('choosing a typed branch again resolves its current commit', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  const other = 'd'.repeat(40);
+  let tip = FIRST;
+  await page.route('**/api/v1/repositories/*/*/changes?*', async (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set('base', FIRST);
+    const body = await (await route.fetch({ url: url.href })).json();
+    body.data.base.sha = tip;
+    body.data.from = tip;
+    await route.fulfill({ json: body });
+  });
+  await page.goto(`/mock/gitg/commit/${MAIN}/graph`);
+  for (const sha of [FIRST, other]) {
+    tip = sha;
+    await compare(page).click();
+    await choice(page).getByRole('searchbox').fill('moving-branch');
+    await choice(page).getByRole('button', { name: 'Compare with moving-branch' }).click();
+    await expect(page).toHaveURL(new RegExp(`compare=${sha}`));
+    await page.getByRole('link', { name: /^Stop/ }).click();
+    await expect(compare(page)).toContainText('Compare with another');
+  }
+});
+
 test('every change has a word in the panel, the picture, the file and the file list', async ({
   page,
   request,
@@ -118,15 +142,23 @@ test('imports are only compared after asking, when the other commit has no analy
       json: { ...body, data: { ...body.data, latestAnalysis: null } },
     });
   });
+  const held = Promise.withResolvers<void>();
   const started: (string | null)[] = [];
   await page.route('**/analyze', async (route) => {
     started.push(route.request().postData());
+    await held.promise;
     await route.fulfill({ status: 503, json: {} });
   });
   await page.goto(COMPARED);
   await expect(panel(page)).toContainText('counts as one of your analyses');
   expect(started).toEqual([]);
   await page.getByRole('button', { name: 'Compare the imports too' }).click();
+  try {
+    await expect(panel(page)).toContainText('Analyzing commit 0a1b2c3 to compare the imports');
+    await expect(page.getByRole('button', { name: 'Compare the imports too' })).toHaveCount(0);
+  } finally {
+    held.resolve();
+  }
   await expect(panel(page).getByRole('alert').filter({ hasText: /\S/ })).toBeVisible();
   expect(started).toEqual([JSON.stringify({ ref: FIRST })]);
 });
@@ -212,6 +244,8 @@ test('two branches are compared from where they split', async ({ page, request }
   await expect(panel(page)).toContainText(
     'This and commit 0a1b2c3 both went on after commit ccccccc.',
   );
+  await section(page, 'Moved 1').getByRole('button').click();
+  await expect(panel(page)).toContainText('Moved here from src/old/engine.rs since commit ccccccc');
 });
 
 test('nothing different is said in words', async ({ page, request }) => {

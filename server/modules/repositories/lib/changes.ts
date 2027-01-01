@@ -5,7 +5,7 @@
 
 import type { CommitFile, CommitFiles } from './github-client';
 import { isSafeRelativePath } from './schemas';
-import { isNoisePath } from './tarball';
+import { candidateRank, compareCandidateRanks, isNoisePath, MAX_FILES } from './tarball';
 
 export const FILE_CHANGES = ['new', 'edited', 'moved', 'removed'] as const;
 export type FileChange = (typeof FILE_CHANGES)[number];
@@ -18,11 +18,19 @@ export interface ChangedFile {
   readonly from: string | null;
 }
 
-/** More changed files than this are not listed. A `Snapshot` has at most half as many. */
-export const MAX_LISTED_CHANGES = 20_000;
+/** Keep full membership so a change in ranking alone never creates a deletion or addition. */
+function visibleFiles(files: Map<string, string>): [string, string][] {
+  const paths = [...files];
+  if (paths.length <= MAX_FILES) return paths;
+  return paths
+    .map((entry) => ({ entry, rank: candidateRank(entry[0]) }))
+    .sort((a, b) => compareCandidateRanks(a.rank, b.rank))
+    .slice(0, MAX_FILES)
+    .map((item) => item.entry);
+}
 
 /** The files a `Snapshot` would have, so that nothing is counted that gitg never shows. */
-function shownFiles(files: readonly CommitFile[]): Map<string, string> {
+function eligibleFiles(files: readonly CommitFile[]): Map<string, string> {
   return new Map(
     files
       .filter(({ path }) => isSafeRelativePath(path) && !isNoisePath(path))
@@ -72,11 +80,16 @@ function findMoves(
  * Every changed file, sorted by path. A file that an incomplete list does not have
  * can still be there, so it is never called new, moved or removed because of that.
  */
-export function compareFiles(before: CommitFiles, after: CommitFiles): readonly ChangedFile[] {
-  const old = shownFiles(before.files);
-  const now = shownFiles(after.files);
-  const added = before.isComplete ? [...now].filter(([path]) => !old.has(path)) : [];
-  const removed = after.isComplete ? [...old].filter(([path]) => !now.has(path)) : [];
+export function compareFiles(
+  before: CommitFiles,
+  after: CommitFiles,
+): { files: readonly ChangedFile[]; isComplete: boolean } {
+  const old = eligibleFiles(before.files);
+  const now = eligibleFiles(after.files);
+  const current = visibleFiles(now);
+  const previous = visibleFiles(old);
+  const added = before.isComplete ? current.filter(([path]) => !old.has(path)) : [];
+  const removed = after.isComplete ? previous.filter(([path]) => !now.has(path)) : [];
   const moves = findMoves(added, removed);
   const sources = new Set(moves.values());
 
@@ -85,12 +98,16 @@ export function compareFiles(before: CommitFiles, after: CommitFiles): readonly 
     const from = moves.get(path) ?? null;
     changed.push({ path, change: from === null ? 'new' : 'moved', from });
   }
-  for (const [path, blob] of now) {
+  for (const [path, blob] of current) {
     const was = old.get(path);
     if (was !== undefined && was !== blob) changed.push({ path, change: 'edited', from: null });
   }
   for (const [path] of removed) {
     if (!sources.has(path)) changed.push({ path, change: 'removed', from: null });
   }
-  return changed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return {
+    isComplete:
+      before.isComplete && after.isComplete && old.size <= MAX_FILES && now.size <= MAX_FILES,
+    files: changed.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
+  };
 }

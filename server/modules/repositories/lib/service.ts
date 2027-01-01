@@ -10,7 +10,7 @@
 
 import { ApiProblemError } from '@server/lib/http/problem';
 import { createSnapshotCache } from './cache';
-import { type ChangedFile, compareFiles, MAX_LISTED_CHANGES } from './changes';
+import { type ChangedFile, compareFiles } from './changes';
 import type { FileClass } from './classifier';
 import {
   type CommitRelation,
@@ -486,12 +486,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       client.listFiles(owner, repo, from, { signal }),
       client.listFiles(owner, repo, head, { signal }),
     ]);
-    const files = compareFiles(before, after);
-    return {
-      ...common,
-      files: files.slice(0, MAX_LISTED_CHANGES),
-      isComplete: before.isComplete && after.isComplete && files.length <= MAX_LISTED_CHANGES,
-    };
+    return { ...common, ...compareFiles(before, after) };
   }
 
   async function loadSnapshot(query: RepositorySnapshotQuery): Promise<LoadedSnapshot> {

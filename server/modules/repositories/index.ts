@@ -9,7 +9,6 @@ export {
   compareFiles,
   FILE_CHANGES,
   type FileChange,
-  MAX_LISTED_CHANGES,
 } from './lib/changes';
 export { changesRoutes, type RepositoryChangesBody } from './lib/changes-route';
 export {

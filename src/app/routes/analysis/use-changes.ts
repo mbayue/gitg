@@ -22,7 +22,8 @@ function changesQuery(view: AnalysisView, base: string, epoch: number) {
     queryFn: async ({ signal }) =>
       (await compareRevisions(owner, repo, { base, head }, { token: currentToken(), signal })).data,
     retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
+    // A typed branch, tag or short SHA must be resolved again on selection.
+    staleTime: /^[a-f0-9]{40}$/i.test(base) ? Number.POSITIVE_INFINITY : 0,
   });
 }
 

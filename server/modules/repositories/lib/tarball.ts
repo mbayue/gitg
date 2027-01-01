@@ -116,7 +116,11 @@ interface RetainedEntry {
   readonly depth: number;
 }
 
-function compareCandidateRanks(a: CandidateRank, b: CandidateRank): number {
+export function candidateRank(path: string, classification = classifyFile(path)): CandidateRank {
+  return { path, tier: priorityTier(classification), depth: path.split('/').length - 1 };
+}
+
+export function compareCandidateRanks(a: CandidateRank, b: CandidateRank): number {
   if (a.tier !== b.tier) return a.tier - b.tier;
   if (a.depth !== b.depth) return a.depth - b.depth;
   if (a.path < b.path) return -1;
@@ -217,11 +221,7 @@ export async function extractTarballSnapshot(
     }
 
     const classification = classifyFile(path);
-    const rank: CandidateRank = {
-      path,
-      tier: priorityTier(classification),
-      depth: path.split('/').length - 1,
-    };
+    const rank = candidateRank(path, classification);
 
     const alreadyRetained = retainedByPath.has(path);
     if (!alreadyRetained && retainedByPath.size >= maxFiles) {

@@ -1063,7 +1063,7 @@ function Garden({
           />
         </div>
       }
-      change={changeOfFile(read, file, compare)}
+      change={changeOfFile(read, file, changes)}
     />
   );
   const choice =
