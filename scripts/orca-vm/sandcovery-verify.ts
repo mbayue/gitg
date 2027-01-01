@@ -67,6 +67,10 @@ if (oldCommit !== null && git(['merge-base', oldCommit, 'HEAD']) !== oldCommit) 
   throw new Error(`--old ${old} is not part of the history of this branch.`);
 }
 
+if (oldCommit !== null && oldCommit === git(['rev-parse', 'HEAD'])) {
+  throw new Error('--old needs a commit before the fix, not the one that is checked out.');
+}
+
 const state = readSandcoveryState();
 if (!state.snapshotId) {
   throw new Error(
