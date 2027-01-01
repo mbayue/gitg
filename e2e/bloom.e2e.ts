@@ -135,6 +135,10 @@ test.describe('the design before Bloom', () => {
 
     await page.goto(`/analyses/${analysis.id}?bloom=on`);
     await expect(picture(page)).toBeVisible();
+    // The checks for what is not downloaded look for these names, so the names must be real.
+    for (const name of ['graph-workspace-', 'screens-', 'bloom-workspace-']) {
+      expect(requested.some((path) => path.startsWith(`/assets/${name}`))).toBe(true);
+    }
     await page.goto('/');
     await expect(title(page)).toHaveText(/in bloom/);
   });

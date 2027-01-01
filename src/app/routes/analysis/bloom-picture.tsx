@@ -143,7 +143,8 @@ export function PictureChoices({
           }}
         />
       </div>
-      {coloring !== 'flower' && known.length > 1 && (
+      {/* Also for a single type: a link can name one that is not here, and `All types` clears it. */}
+      {coloring !== 'flower' && known.length > 0 && (
         <fieldset className="bloom-choice">
           <legend>Light up</legend>
           <div className="flex flex-wrap gap-1.5">

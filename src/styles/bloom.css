@@ -798,6 +798,10 @@
     font-size: 15px;
     font-weight: 700;
   }
+  /* A legend stays outside the grid, so its gap does not reach it. */
+  .bloom-choice legend {
+    margin-bottom: 4px;
+  }
   .bloom-choice select {
     width: 100%;
     min-width: 0;

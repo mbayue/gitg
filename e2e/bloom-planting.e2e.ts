@@ -265,17 +265,22 @@ test('lights up one file type, and the address keeps it', async ({ page, request
   await expect(lit(page, 'No files of this type here.')).toBeVisible();
 
   await all.click();
-  await expect(page.getByText(/lit up/)).toHaveCount(0);
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('No files of this type here.')).toHaveCount(0);
   expect(param(page, 'classes')).toBeNull();
 
   // Complexity colours can light up one type too; the colours of flowers let go of it.
   await tests.click();
+  await expect(lit(page, '10 files lit up.')).toBeVisible();
   await colours(page).selectOption('By complexity');
+  await expect(legend(page, 'Complexity, out of 100')).toBeVisible();
   await expect(tests).toHaveAttribute('aria-pressed', 'true');
   await expect(lit(page, '10 files lit up.')).toBeVisible();
   await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
   await expect(colours(page)).toHaveValue('complexity');
   await tests.click();
+  await expect(tests).toHaveAttribute('aria-pressed', 'true');
   await colours(page).selectOption('By flower');
   await expect(lights(page)).toHaveCount(0);
   expect(param(page, 'classes')).toBeNull();
@@ -297,4 +302,30 @@ test('a link from before Bloom still lights up its file types', async ({ page, r
   await page.goto(`${new URL(page.url()).pathname}?classes=nonsense`);
   await expect(picture(page)).toBeVisible();
   await expect(colours(page)).toHaveValue('flower');
+});
+
+test('a link to a type that is not here can be cleared, also with only one type', async ({
+  page,
+  request,
+}) => {
+  const analysis = await analyzeMockRepository(request);
+  const body = monorepo(analysis);
+  const nodes = body.graph.nodes.map((node) =>
+    node.attributes.kind === 'file'
+      ? { ...node, attributes: { ...node.attributes, fileClass: 'source' } }
+      : node,
+  );
+  await page.route(`**/api/v1/analyses/${analysis.id}/graph`, (route) =>
+    route.fulfill({ json: { ...body, graph: { ...body.graph, nodes } } }),
+  );
+  await page.goto(`/analyses/${analysis.id}?classes=test`);
+  await expect(lit(page, 'No files of this type here.')).toBeVisible();
+  await expect(lights(page).getByRole('button')).toHaveText(['All types', 'Source']);
+
+  const all = lights(page).getByRole('button', { name: 'All types' });
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(all).toBeFocused();
+  await expect(page.getByText('No files of this type here.')).toHaveCount(0);
+  expect(param(page, 'classes')).toBeNull();
 });
