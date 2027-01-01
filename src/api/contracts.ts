@@ -215,6 +215,9 @@ export interface RepositoryChanges {
 
 /** `GET /api/v1/repositories/:owner/:repo/files?path=`: one file at any commit. */
 export interface RepositoryFile {
+  readonly mode: 'file';
+  readonly repository: RepositoryDetail['repository'];
+  readonly revision: { readonly ref: string; readonly sha: string | null };
   readonly file: AnalysisFile['file'];
 }
 

@@ -500,7 +500,10 @@ function Garden({
   const reach = useMemo(
     () =>
       isComparison && read !== null
-        ? finder.reachOfFiles([...read.changeOf.keys()])
+        ? // Files that are gone are in no flower, so nothing can spread from them.
+          read.changeOf.size === 0
+          ? null
+          : finder.reachOfFiles([...read.changeOf.keys()])
         : /^(file|folder|package):/.test(origin)
           ? finder.reachOf(origin)
           : null,

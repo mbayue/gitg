@@ -247,6 +247,14 @@ test('two branches are compared from where they split', async ({ page, request }
   await expect(panel(page)).toContainText('Moved here from src/old/engine.rs since commit ccccccc');
 });
 
+test('a comparison with only removed files has no blast radius', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  await stubChanges(page, { files: [{ path: 'src/old.rs', change: 'removed', from: null }] });
+  await page.goto(`${COMPARED}&scope=impact`);
+  await expect(section(page, 'Removed 1')).toBeVisible();
+  await expect(panel(page)).not.toContainText(/blast radius/i);
+});
+
 test('nothing different is said in words', async ({ page, request }) => {
   await analyzeMockRepository(request);
   await stubChanges(page, { files: [] });

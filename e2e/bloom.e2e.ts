@@ -19,6 +19,8 @@ interface Probe {
 const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
 const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
 const findBox = (page: Page): Locator => page.getByLabel('Find a file or folder');
+/** Not the line under the flowers, which says how they are planted and coloured. */
+const findResult = (page: Page): Locator => page.locator('.bloom-panel').getByRole('status');
 
 const probe = (page: Page): Promise<Probe> =>
   picture(page).evaluate((canvas) =>
@@ -199,7 +201,7 @@ test.describe('a garden', () => {
     await page.keyboard.press('/');
     await expect(findBox(page)).toBeFocused();
     await page.keyboard.type('client/part-0.ts');
-    await expect(page.getByRole('status')).toHaveText('1 file matches');
+    await expect(findResult(page)).toHaveText('1 file matches');
     await page.keyboard.press('Enter');
     await expect(title(page)).toBeFocused();
     await expect(title(page)).toHaveText('client/part-0.ts');
@@ -232,7 +234,7 @@ test.describe('a garden', () => {
   test('finds files and folders, and says when nothing matches', async ({ page, request }) => {
     await openGarden(page, await analyzeMockRepository(request));
     await findBox(page).fill('shared');
-    await expect(page.getByRole('status')).toHaveText('100 files match, and 1 folder');
+    await expect(findResult(page)).toHaveText('100 files match, and 1 folder');
     await page
       .getByRole('region', { name: 'Matching folders' })
       .getByRole('button', { name: /^shared\// })
@@ -240,7 +242,7 @@ test.describe('a garden', () => {
     await expect(title(page)).toHaveText('shared');
     await expect(findBox(page)).toHaveValue('');
     await findBox(page).fill('nothing-like-this');
-    await expect(page.getByRole('status')).toHaveText('No file or folder matches.');
+    await expect(findResult(page)).toHaveText('No file or folder matches.');
     await page.keyboard.press('Escape');
     await expect(findBox(page)).toHaveValue('');
     await expect(title(page)).toHaveText('shared');

@@ -34,7 +34,7 @@ All of them are `--bloom-*` tokens in `src/styles/tokens.css`. Components never 
 | `--bloom-out` | `#4422c4` | `#8fd0ff` | Threads of files that this one imports |
 
 - **Night is its own palette:** dark green with pale pink ink, not the day colours turned around.
-- **Petal colours** are in `src/modules/bloom/lib/palette.ts`. They run from a deep base to a light tip. The colours for folders and file types are the same by day and by night. Those for complexity change, because they stand on different paper.
+- **Petal colours** are in `src/modules/bloom/lib/palette.ts`. They run from a deep base to a light tip. The petals of folders and file types look the same by day and by night. Those for complexity change, because they stand on different paper. One flat colour for a petal, as in a list or a legend, is the base by day and the tip by night.
 - **Colour never speaks alone.** An edited petal also has a line on it, a moved one has dots and a removed one is tilted. A legend under the flower names the colours when they stand for something other than folders.
 - Text needs a contrast of at least 4.5 to 1. Ink has 10.7 by day and 13.7 by night.
 

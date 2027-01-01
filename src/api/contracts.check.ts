@@ -12,7 +12,7 @@ import type {
 import type {
   RepositoryChangesBody,
   RepositoryRevisionsBody,
-  repositoryFileSchema,
+  repositoryFileResponseSchema,
 } from '@server/modules/repositories';
 import type { z } from 'zod';
 import type {
@@ -59,8 +59,8 @@ const expectRepositoryList: Exact<RepositoryListResponse, RepositoryListBody> = 
 const expectRevisions: Exact<RevisionList, RepositoryRevisionsBody['data']> = true;
 const expectChanges: Exact<RepositoryChanges, RepositoryChangesBody['data']> = true;
 const expectRepositoryFile: Exact<
-  RepositoryFile['file'],
-  z.infer<typeof repositoryFileSchema>
+  RepositoryFile,
+  z.infer<typeof repositoryFileResponseSchema>['data']
 > = true;
 const expectProblem: Exact<ProblemDetails, z.infer<typeof problemDetailsSchema>> = true;
 const expectGraphBody: Exact<StoredGraphBody, GraphBody> = true;

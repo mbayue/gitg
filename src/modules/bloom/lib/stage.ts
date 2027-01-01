@@ -677,6 +677,7 @@ export class Stage {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
     this.#routeSegments = 0;
+    this.#markedSeeds = [];
 
     if (this.#travel === null) this.#drawGround(scene, theme, size);
     let waiting = false;
@@ -1814,7 +1815,6 @@ export class Stage {
     const { flower } = open;
     const start = view.radius * HEART;
     const reach = view.radius - start;
-    this.#markedSeeds = [];
 
     const what = scene.spread === null ? 'import' : 'file';
     this.#doors.forEach((door, index) => {

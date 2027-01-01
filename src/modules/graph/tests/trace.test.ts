@@ -130,6 +130,29 @@ describe('computeBlastRadius and traceShortestPaths', () => {
     expect(chains).toEqual([['ui-index', 'app-main', 'app-page']]);
   });
 
+  it('keeps a route from every changed file of an imported package', () => {
+    const monorepo = makeGraph(
+      [
+        node('pkg-ui', 'package', 'packages/ui'),
+        node('button', 'file', 'packages/ui/button.ts'),
+        node('input', 'file', 'packages/ui/input.ts'),
+        node('app-main', 'file', 'packages/app/main.ts'),
+      ],
+      [
+        contains('pkg-ui', 'button'),
+        contains('pkg-ui', 'input'),
+        imports('app-main', 'pkg-ui', 'e-app-pkg-ui'),
+      ],
+    );
+
+    const analysis = computeBlastRadius(monorepo, ['button', 'input']);
+    expect(analysis.depths.get('app-main')).toBe(1);
+    expect(traceShortestPaths(monorepo, analysis, 'app-main', 6)).toEqual([
+      ['button', 'app-main'],
+      ['input', 'app-main'],
+    ]);
+  });
+
   it('traces chains deeper than 600 hops', () => {
     const hopCount = 650;
     const chainNodes = Array.from({ length: hopCount + 1 }, (_, i) =>
