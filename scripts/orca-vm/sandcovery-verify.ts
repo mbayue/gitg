@@ -63,7 +63,9 @@ const {
 // Only the history of this branch is sent, so the older commit has to be part of it.
 const oldCommit =
   old === undefined ? null : git(['rev-parse', '--verify', '--end-of-options', `${old}^{commit}`]);
-if (oldCommit !== null) git(['merge-base', '--is-ancestor', oldCommit, 'HEAD']);
+if (oldCommit !== null && git(['merge-base', oldCommit, 'HEAD']) !== oldCommit) {
+  throw new Error(`--old ${old} is not part of the history of this branch.`);
+}
 
 const state = readSandcoveryState();
 if (!state.snapshotId) {
