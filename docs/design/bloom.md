@@ -62,6 +62,8 @@ On wide windows the largest titles grow with the window. Labels on the canvas ar
 - **Wide:** words on the left in a panel of 340 to 440px (wider for a file, Ask and Summary), the flower on the right in all the room that is left.
 - **Phones and small windows:** the flower on top, the words below. The query is `COMPACT_QUERY` in `src/app/bloom-frame.tsx`, and `bloom.css` has to use the same one.
 - **A phone on its side** keeps words and flower next to each other.
+- **Under the name of the `Repository`** comes what matters most now. In a comparison that is the title of the pull request and how many files changed, then the two commits.
+- **Names in the picture** stand beside petals, not on top of them. A folder without room is shortened from its start, such as "…/analyses", and a name that still has no room is left out.
 - What changes the picture stands under the picture: the two menus, then the legend.
 - No cards, boxes or shadows to group things. Space and a heading do that. Only code and the file tree lie on a sheet.
 

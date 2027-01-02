@@ -51,3 +51,4 @@ export {
   reachFinder,
   type Spread,
 } from './lib/reach';
+export { type Box, endOfPath, isCrossed } from './lib/room';

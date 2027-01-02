@@ -254,6 +254,7 @@ export function BloomTitle({
   gone,
   paint,
   headingRef,
+  lead,
   revision,
   change,
 }: {
@@ -266,6 +267,8 @@ export function BloomTitle({
   readonly headingRef: RefObject<HTMLHeadingElement | null>;
   /** Says which branch, tag or commit is open, under the name of the `Repository`. */
   readonly revision: ReactNode;
+  /** What matters most about the whole `Repository` now, between its name and the commit. */
+  readonly lead: ReactNode;
   /** How the open file is different from the commit it is compared with. */
   readonly change?: string | undefined;
 }): ReactNode {
@@ -316,12 +319,10 @@ export function BloomTitle({
           {under !== null && (
             <span translate="no">
               <PathText text={under} />
+              {facts !== '' && ', '}
             </span>
           )}
-          <span>
-            {under !== null && facts !== '' && ', '}
-            {facts}
-          </span>
+          <span>{facts}</span>
         </p>
         {change !== undefined && <p className="bloom-small font-bold">{change}</p>}
       </div>
@@ -343,6 +344,7 @@ export function BloomTitle({
           <PathText text={under} />
         </p>
       )}
+      {place.parent === null && lead}
       {place.parent === null && revision}
     </div>
   );

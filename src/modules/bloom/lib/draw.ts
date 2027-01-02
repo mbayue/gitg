@@ -109,6 +109,23 @@ export function seenAngle(view: FlowerView, angle: number): { angle: number; sca
   };
 }
 
+/** Where a petal points, and how long and wide it is drawn. */
+export function petalSize(
+  flower: Flower,
+  view: FlowerView,
+  petal: Petal,
+): { readonly angle: number; readonly length: number; readonly width: number } {
+  const start = view.radius * HEART;
+  const { angle, scale } = seenAngle(view, petal.angle);
+  const length = (view.radius - start) * petal.length * view.openness(petal);
+  const width = clamp(
+    flower.step * (start + length * 0.75) * 2.7 * scale ** 0.8,
+    view.radius * 0.018,
+    view.radius * (flower.petals.length < 24 ? 0.3 : 0.13),
+  );
+  return { angle, length, width };
+}
+
 export function drawPetals(
   ctx: CanvasRenderingContext2D,
   flower: Flower,
@@ -121,18 +138,9 @@ export function drawPetals(
   const outline = outlines[flower.species < 0 ? 0 : flower.species % outlines.length];
   if (outline === undefined) return;
   const start = view.radius * HEART;
-  const reach = view.radius - start;
-  const widest = view.radius * (flower.petals.length < 24 ? 0.3 : 0.13);
   for (const petal of flower.drawOrder) {
-    const open = view.openness(petal);
-    if (open < 0.02) continue;
-    const { angle, scale } = seenAngle(view, petal.angle);
-    const length = reach * petal.length * open;
-    const width = clamp(
-      flower.step * (start + length * 0.75) * 2.7 * scale ** 0.8,
-      view.radius * 0.018,
-      widest,
-    );
+    if (view.openness(petal) < 0.02) continue;
+    const { angle, length, width } = petalSize(flower, view, petal);
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     ctx.globalAlpha = view.alpha(petal);

@@ -132,6 +132,11 @@
     align-items: center;
     column-gap: 16px;
   }
+  .changes-lead {
+    display: grid;
+    gap: 8px;
+    margin-block: 10px 4px;
+  }
   .revision-back {
     display: flex;
     min-width: 0;
@@ -1566,15 +1571,17 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* On one line if it fits. Otherwise the path has a line of its own. */
     .bloom-path {
       display: flex;
+      flex-wrap: wrap;
       white-space: pre;
     }
     .bloom-path wbr {
       display: none;
     }
     .bloom-path > :first-child {
-      min-width: 0;
+      max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
     }

@@ -1,6 +1,7 @@
 import type { Area } from './arrange';
 import type { BloomTheme } from './draw';
 import { clamp } from './draw';
+import type { Box } from './room';
 
 const FAMILY = "'Figtree Variable', Figtree, sans-serif";
 
@@ -23,8 +24,18 @@ export interface LabelPlace {
   readonly bottom: number;
 }
 
-/** Left, top, right, bottom. */
-type Box = readonly [number, number, number, number];
+/** A point that a label can stand at, and on which side of it. */
+export interface LabelSpot {
+  readonly x: number;
+  readonly y: number;
+  readonly side: LabelSide;
+}
+
+/** How far from its point a label may be moved to stay inside the picture. */
+const FARTHEST_MOVE = 24;
+
+const sizeOf = ({ size, pill }: LabelStyle): { padding: number; height: number } =>
+  pill ? { padding: 10, height: size + 14 } : { padding: 2, height: size + 4 };
 
 /** Writes labels on the canvas, and skips the ones that would cover another. */
 export class LabelBoard {
@@ -78,8 +89,7 @@ export class LabelBoard {
   ): LabelPlace | null {
     const { ctx, bounds } = this;
     this.#setFont(style);
-    const padding = style.pill ? 10 : 2;
-    const height = style.pill ? style.size + 14 : style.size + 4;
+    const { padding, height } = sizeOf(style);
     const width = ctx.measureText(text).width + padding * 2;
     const start = side === 'middle' ? x - width / 2 : side === 'left' ? x - width : x;
     const left = clamp(start, bounds.x, Math.max(bounds.x, bounds.x + bounds.width - width));
@@ -118,6 +128,38 @@ export class LabelBoard {
     if (defer) this.#deferred.push(() => this.#paint(text, place, style));
     else this.#paint(text, place, style);
     return place;
+  }
+
+  /**
+   * Writes the first of the texts that has room at one of the spots: inside the picture, off
+   * the other labels, and off what `isCovering` says must stay in sight.
+   */
+  writeBeside(
+    texts: readonly string[],
+    spots: readonly LabelSpot[],
+    style: LabelStyle,
+    isCovering: (box: Box) => boolean,
+    farthest = FARTHEST_MOVE,
+  ): boolean {
+    const { ctx, bounds } = this;
+    this.#setFont(style);
+    const { padding, height } = sizeOf(style);
+    for (const text of texts) {
+      const width = ctx.measureText(text).width + padding * 2;
+      for (const { x, y, side } of spots) {
+        const start = side === 'middle' ? x - width / 2 : side === 'left' ? x - width : x;
+        const left = clamp(start, bounds.x, Math.max(bounds.x, bounds.x + bounds.width - width));
+        const top = clamp(y - height / 2, bounds.y, bounds.y + bounds.height - height);
+        if (Math.hypot(left - start, top + height / 2 - y) > farthest) continue;
+        const place = { left, right: left + width, top, bottom: top + height };
+        const box: Box = [left - 3, top, left + width + 3, top + height];
+        if (this.#coveredBy(box) !== undefined || isCovering(box)) continue;
+        this.#taken.push(box);
+        this.#paint(text, place, style);
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Paint reserved labels above connector lines. */
