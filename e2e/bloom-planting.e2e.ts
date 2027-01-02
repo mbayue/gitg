@@ -156,7 +156,7 @@ test('colours by type or complexity, says what the colours mean, and says both i
   await page.getByLabel('Find a file or folder').fill('app/part-2.test');
   await page.keyboard.press('Enter');
   await expect(title(page)).toHaveText('app/part-2.test.ts');
-  await expect(page.getByText('38 lines · Test · complexity 1 of 100')).toBeVisible();
+  await expect(page.getByText('38 lines, test, complexity 1 of 100')).toBeVisible();
   expect(await markColor(title(page))).toBe(testColor);
   await expect(types).toHaveCount(3);
 
@@ -172,7 +172,7 @@ test('colours by type or complexity, says what the colours mean, and says both i
   await expect(steps).toHaveText(['0 to 2', '35 or more', 'Not measured']);
   await page.getByLabel('Find a file or folder').fill('README');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Doc · complexity not measured')).toBeVisible();
+  await expect(page.getByText('Doc, complexity not measured')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await colours(page).selectOption('By flower');
@@ -227,6 +227,15 @@ test('leaves room for the legend on every screen', async ({ page, request }) => 
       true,
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    // The menus stand between the flowers and the legend, and only in the garden.
+    if (query === '') {
+      for (const menu of [planting(page), colours(page)]) {
+        const box = await menu.boundingBox();
+        if (box === null) throw new Error('a menu is not on the page');
+        expect(box.y).toBeGreaterThanOrEqual(area.bottom - 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(words.y + 1);
+      }
+    } else await expect(colours(page)).toHaveCount(0);
   }
 });
 

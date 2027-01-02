@@ -13,11 +13,14 @@ interface Probe {
   readonly frameTimes: readonly number[];
   readonly flowers: readonly { readonly x: number; readonly y: number }[];
   readonly petals: readonly { readonly x: number; readonly y: number; readonly file: number }[];
+  readonly markedSeeds: readonly number[];
 }
 
 const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
 const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
 const findBox = (page: Page): Locator => page.getByLabel('Find a file or folder');
+/** Not the line under the flowers, which says how they are planted and coloured. */
+const findResult = (page: Page): Locator => page.locator('.bloom-panel').getByRole('status');
 
 const probe = (page: Page): Promise<Probe> =>
   picture(page).evaluate((canvas) =>
@@ -198,7 +201,7 @@ test.describe('a garden', () => {
     await page.keyboard.press('/');
     await expect(findBox(page)).toBeFocused();
     await page.keyboard.type('client/part-0.ts');
-    await expect(page.getByRole('status')).toHaveText('1 file matches');
+    await expect(findResult(page)).toHaveText('1 file matches');
     await page.keyboard.press('Enter');
     await expect(title(page)).toBeFocused();
     await expect(title(page)).toHaveText('client/part-0.ts');
@@ -231,7 +234,7 @@ test.describe('a garden', () => {
   test('finds files and folders, and says when nothing matches', async ({ page, request }) => {
     await openGarden(page, await analyzeMockRepository(request));
     await findBox(page).fill('shared');
-    await expect(page.getByRole('status')).toHaveText('100 files match, and 1 folder');
+    await expect(findResult(page)).toHaveText('100 files match, and 1 folder');
     await page
       .getByRole('region', { name: 'Matching folders' })
       .getByRole('button', { name: /^shared\// })
@@ -239,7 +242,7 @@ test.describe('a garden', () => {
     await expect(title(page)).toHaveText('shared');
     await expect(findBox(page)).toHaveValue('');
     await findBox(page).fill('nothing-like-this');
-    await expect(page.getByRole('status')).toHaveText('No file or folder matches.');
+    await expect(findResult(page)).toHaveText('No file or folder matches.');
     await page.keyboard.press('Escape');
     await expect(findBox(page)).toHaveValue('');
     await expect(title(page)).toHaveText('shared');
@@ -287,6 +290,18 @@ test.describe('a garden', () => {
     await page.waitForTimeout(300);
     expect((await probe(page)).frames).toBe(frames);
   });
+});
+
+test('marks the seed of an open file without imports in its flower', async ({ page, request }) => {
+  const analysis = await analyzeMockRepository(request);
+  await page.goto(`/analyses/${analysis.id}?node=file:README.md`);
+  await expect(title(page)).toHaveText('README.md');
+  await expect.poll(async () => (await probe(page)).markedSeeds.length).toBe(1);
+
+  // A file with imports has its petal instead.
+  await page.goto(`/analyses/${analysis.id}?node=file:src/App.tsx`);
+  await expect(title(page)).toHaveText('App.tsx');
+  expect((await settled(page)).markedSeeds).toEqual([]);
 });
 
 test('offers another try when the graph does not load', async ({ page, request }) => {

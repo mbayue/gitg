@@ -25,6 +25,7 @@ import { type Flower, type Petal, TAU } from './flower';
 import { LabelBoard, type LabelSide, type LabelStyle } from './labels';
 import { type Neighbour, neighboursOf } from './neighbours';
 import { FADED, type PetalDye } from './paint';
+import { swatch } from './palette';
 import type { GardenFlower, Place } from './places';
 import {
   flowersOutside,
@@ -146,6 +147,8 @@ const PICTURE_BUDGET_MS = 9;
 const PICTURE_MARGIN = 1.03;
 /** How far seeds reach, as a share of the radius. */
 const SEED_REACH = 0.78;
+/** Radius of the ring around the seed of the open file, in pixels. */
+const SEED_MARK = 9;
 const FULL_LENS = 4.5;
 /** How far a petal opens, as a share of its length. */
 const OPENNESS: Readonly<Record<PetalLight, number>> = { focus: 1.12, near: 1, dim: 0.42 };
@@ -212,11 +215,12 @@ export class Stage {
   #scene: Scene | null = null;
   #closeUp: {
     open: OpenFlower;
-    focus: Petal;
+    file: number;
     size: StageSize;
     spread: Spread | null;
     circle: Circle;
   } | null = null;
+  #markedSeeds: number[] = [];
   #size: StageSize | null = null;
   #theme: BloomTheme | null = null;
   #still = false;
@@ -363,6 +367,8 @@ export class Stage {
     readonly petals: readonly (Point & { readonly file: number })[];
     /** The file whose petal is lit up. */
     readonly lit: number | null;
+    /** Files whose seed has a ring around it. */
+    readonly markedSeeds: readonly number[];
     /** Files here that stand out: a change reaches them, or they are on a route, or picked. */
     readonly reached: readonly number[];
     readonly routeSegments: number;
@@ -390,6 +396,7 @@ export class Stage {
       flowers: this.#standing.map(({ x, y }) => ({ x, y })),
       petals,
       lit: this.#hovered?.file ?? null,
+      markedSeeds: this.#markedSeeds,
       reached:
         place?.files.filter((file) =>
           spread == null ? (picked?.has(file) ?? false) : isLit(spread, file),
@@ -505,14 +512,19 @@ export class Stage {
    * An open file folds the petals it is not tied to, so on a small screen the
    * flower grows into the room they leave, down to the file's name.
    */
-  #closeUpOf(open: OpenFlower, focus: Petal, light: ((petal: Petal) => PetalLight) | null): Circle {
+  #closeUpOf(
+    open: OpenFlower,
+    file: number,
+    focus: Petal | null,
+    light: ((petal: Petal) => PetalLight) | null,
+  ): Circle {
     const size = this.#size;
     const usual = this.#circleFor(open.place);
     const spread = this.#scene?.spread ?? null;
     const cached = this.#closeUp;
     if (
       cached?.open === open &&
-      cached.focus === focus &&
+      cached.file === file &&
       cached.size === size &&
       cached.spread === spread
     )
@@ -521,13 +533,15 @@ export class Stage {
     const { area } = size;
     const view: FlowerView = {
       ...this.#viewOf(open, 1, { x: 0, y: 0, radius: 1 }),
-      turn: Math.PI / 2 - focus.angle,
-      lens: lensOf(open.flower),
+      // A seed is in the heart, and does not turn the flower.
+      turn: focus === null ? open.turn : Math.PI / 2 - focus.angle,
+      lens: focus === null ? 0 : lensOf(open.flower),
       lensAngle: Math.PI / 2,
     };
-    let up = HEART;
-    let down = HEART;
-    let aside = HEART;
+    const core = coreOf(open.flower);
+    let up = core;
+    let down = core;
+    let aside = core;
     for (const petal of open.flower.petals) {
       const { angle } = seenAngle(view, petal.angle);
       const tip = HEART + (1 - HEART) * petal.length * OPENNESS[light(petal)];
@@ -547,7 +561,7 @@ export class Stage {
       y: area.y + CLOSE_UP_TOP + spare / 2 + radius * up,
       radius,
     };
-    this.#closeUp = { open, focus, size, spread, circle };
+    this.#closeUp = { open, file, size, spread, circle };
     return circle;
   }
 
@@ -663,6 +677,7 @@ export class Stage {
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
     this.#routeSegments = 0;
+    this.#markedSeeds = [];
 
     if (this.#travel === null) this.#drawGround(scene, theme, size);
     let waiting = false;
@@ -1383,8 +1398,8 @@ export class Stage {
     const focus = scene.file === null ? null : (open.flower.petalOf.get(scene.file) ?? null);
     const light = this.#lightOf(open, focus);
     const target =
-      size.compact && focus !== null && scene.spread?.route == null
-        ? this.#closeUpOf(open, focus, light)
+      size.compact && isHere(open.flower, scene.file) && scene.spread?.route == null
+        ? this.#closeUpOf(open, scene.file, focus, light)
         : this.#circleFor(open.place);
     open.circle = this.#towards(open.circle ?? target, target, elapsed);
     this.#aim(open, focus, elapsed);
@@ -1751,15 +1766,36 @@ export class Stage {
     board: LabelBoard,
     { flower, openness }: OpenFlower,
     view: FlowerView,
-    focus: Petal,
+    file: number,
     style: LabelStyle,
   ): void {
-    const text = board.fit(this.bloom.files[focus.file]?.label ?? '', 260, style);
+    const text = board.fit(this.bloom.files[file]?.label ?? '', 260, style);
     const lowest = flower.petals.reduce((low, petal) => {
       const tip = HEART + (1 - HEART) * petal.length * (openness[petal.index] ?? 1);
       return Math.max(low, Math.sin(seenAngle(view, petal.angle).angle) * tip);
-    }, HEART);
+    }, coreOf(flower));
     board.write(text, view.x, view.y + view.radius * lowest + 22, style);
+  }
+
+  /** The seed of a file without imports, large enough to find among the others. */
+  #drawSeedMark(open: OpenFlower, view: FlowerView, file: number, theme: BloomTheme): Point | null {
+    const spot = seedPoint(open.flower, view, file);
+    if (spot === null) return null;
+    this.#markedSeeds.push(file);
+    const ctx = this.#ctx;
+    ctx.fillStyle = theme.paper;
+    ctx.strokeStyle = theme.ink;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, SEED_MARK, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    const dye = this.#scene?.dye ?? null;
+    ctx.fillStyle = dye === null ? theme.seed : swatch(dye.indexOf(file), theme.dark);
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, SEED_MARK * 0.55, 0, TAU);
+    ctx.fill();
+    return spot;
   }
 
   #labelOpen(
@@ -1829,11 +1865,22 @@ export class Stage {
       atTip(name, 260, seenAngle(view, petal.angle).angle, length, style);
     };
     const pill: LabelStyle = { size: 16, weight: 700, pill: true, always: true };
+    const nameSeed = (file: number, { x, y }: Point): void => {
+      const name = board.fit(this.bloom.files[file]?.label ?? '', 260, pill);
+      board.write(name, x, y - SEED_MARK - 21, pill);
+    };
     const route = scene.spread?.route ?? null;
     if (route !== null) this.#labelStops(board, route, open, view, theme);
-    if (focus !== null && route === null) {
-      if (size.compact) this.#nameBelow(board, open, view, focus, pill);
-      else labelPetal(focus, pill);
+    if (isHere(flower, scene.file) && route === null) {
+      const seed = this.#drawSeedMark(open, view, scene.file, theme);
+      if (size.compact) this.#nameBelow(board, open, view, scene.file, pill);
+      else if (focus !== null) labelPetal(focus, pill);
+      else if (seed !== null) nameSeed(scene.file, seed);
+    }
+    const marked = this.#marked;
+    if (marked !== null && marked !== scene.file && flower.seedOf.has(marked)) {
+      const seed = this.#drawSeedMark(open, view, marked, theme);
+      if (seed !== null) nameSeed(marked, seed);
     }
     if (this.#hovered !== null && this.#hovered !== focus) labelPetal(this.#hovered, pill);
     if (route !== null) return;
@@ -1902,6 +1949,12 @@ function archOf(from: Point, to: Point): Curve {
 
 /** Which part of a full turn from the top an angle is at. */
 const aroundFromTop = (angle: number): number => (wrapAngle(angle - Math.PI / 2) + Math.PI) / TAU;
+
+/** How far the middle of a flower reaches: one without petals is all seeds. */
+const coreOf = (flower: Flower): number => (flower.petals.length === 0 ? SEED_REACH : HEART);
+
+const isHere = (flower: Flower, file: number | null): file is number =>
+  file !== null && (flower.petalOf.has(file) || flower.seedOf.has(file));
 
 /** A few petals are wide enough already. */
 const lensOf = (flower: Flower): number => FULL_LENS * Math.min(1, flower.petals.length / 90);

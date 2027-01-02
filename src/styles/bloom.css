@@ -9,6 +9,13 @@
     --bloom-head: 64px;
     --bloom-panel: clamp(340px, 31vw, 440px);
     --bloom-edge: 40px;
+    /* Every text size there is, besides the large names that grow with the window. */
+    --type-fine: 14px;
+    --type-note: 15px;
+    --type-body: 17px;
+    --type-lead: 20px;
+    --type-name: 28px;
+    --type-title: 34px;
     position: relative;
     height: 100dvh;
     min-height: 320px;
@@ -16,7 +23,7 @@
     background: var(--bloom-bg);
     color: var(--bloom-ink);
     font:
-      500 17px / 1.4 "Figtree Variable",
+      500 var(--type-body) / 1.4 "Figtree Variable",
       Figtree,
       system-ui,
       sans-serif;
@@ -67,7 +74,7 @@
     margin-right: auto;
     border-radius: 6px;
     font:
-      400 32px / 44px Caprasimo,
+      400 var(--type-title) / 44px Caprasimo,
       Georgia,
       serif;
   }
@@ -92,6 +99,7 @@
       28px +
       env(safe-area-inset-bottom) +
       var(--bloom-note, 0px) +
+      var(--bloom-menus, 0px) +
       var(--bloom-legend, 0px)
     );
     left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
@@ -130,7 +138,7 @@
     min-height: 44px;
     align-items: center;
     border-radius: 6px;
-    font-size: 15px;
+    font-size: var(--type-note);
     font-weight: 700;
     overflow-wrap: anywhere;
     text-decoration: underline;
@@ -146,7 +154,7 @@
     align-items: center;
     column-gap: 12px;
     border-radius: 6px;
-    font-size: 15px;
+    font-size: var(--type-note);
     overflow-wrap: anywhere;
     text-align: left;
   }
@@ -181,6 +189,9 @@
   .bloom:has(.bloom-legend) {
     --bloom-legend: 40px;
   }
+  .bloom:has(.bloom-menus) {
+    --bloom-menus: 36px;
+  }
   @media (min-width: 1000px) and (max-width: 1439px) {
     .bloom:has(.bloom-panel:is([data-file], [data-wide])):has(.bloom-legend) {
       --bloom-legend: 66px;
@@ -194,26 +205,26 @@
 
   .bloom-title {
     font:
-      400 clamp(30px, 3.4vw, 50px) / 1.05 Caprasimo,
+      400 clamp(var(--type-title), 3.4vw, 50px) / 1.05 Caprasimo,
       Georgia,
       serif;
     overflow-wrap: anywhere;
     text-wrap: balance;
   }
   .bloom-title[data-long] {
-    font-size: clamp(26px, 2.5vw, 36px);
+    font-size: clamp(var(--type-name), 2.5vw, var(--type-title));
   }
   .bloom-lead {
-    font-size: 20px;
+    font-size: var(--type-lead);
     line-height: 1.35;
   }
   .bloom-small {
-    font-size: 15px;
+    font-size: var(--type-note);
     overflow-wrap: anywhere;
   }
   .bloom-code {
     font:
-      500 14px / 1.4 "Red Hat Mono Variable",
+      500 var(--type-fine) / 1.4 "Red Hat Mono Variable",
       ui-monospace,
       monospace;
   }
@@ -222,7 +233,7 @@
     align-items: center;
     gap: 10px;
     margin-bottom: 4px;
-    font-size: 17px;
+    font-size: var(--type-body);
     font-weight: 700;
     text-wrap: balance;
   }
@@ -236,21 +247,20 @@
     font-weight: 700;
     overflow-wrap: anywhere;
     text-align: left;
+    /* Every word that can be pressed has a line under it, and nothing else does. */
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
   }
-  .bloom-action:hover,
+  .bloom-action:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
   .bloom-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .bloom-back {
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-  .bloom-back:hover {
     text-decoration-thickness: 2px;
   }
   .bloom-trail {
-    font-size: 16px;
+    font-size: var(--type-note);
   }
   .bloom-trail ol {
     display: flex;
@@ -275,6 +285,11 @@
   .bloom-inline:active,
   .bloom-brand:active {
     opacity: 0.78;
+  }
+  .bloom-link:disabled,
+  .bloom-inline:disabled {
+    text-decoration: none;
+    opacity: 1;
   }
 
   .bloom-row {
@@ -302,9 +317,9 @@
   }
   .bloom-row-value {
     flex: none;
-    font-size: 15px;
+    font-size: var(--type-note);
   }
-  /* A petal, in the colour it has in the picture. */
+  /* A petal, in the colour it has in the picture, or the seed of a file without imports. */
   .bloom-petal {
     width: 22px;
     height: 10px;
@@ -313,6 +328,12 @@
     background: var(--petal, var(--bloom-seed));
     box-shadow: inset 0 0 0 1px
       var(--petal-edge, color-mix(in srgb, var(--bloom-ink) 30%, transparent));
+  }
+
+  .bloom-petal[data-seed] {
+    width: 10px;
+    border-radius: 50%;
+    margin-inline: 6px;
   }
 
   .bloom-field {
@@ -401,10 +422,10 @@
   .bloom-top .bloom-field input {
     height: 40px;
     padding: 0 16px;
-    font-size: 16px;
+    font-size: var(--type-body);
   }
   .bloom-panel[data-file] .bloom-title {
-    font-size: 32px;
+    font-size: var(--type-name);
   }
   /* The same signs as on the petals of changed files. */
   .bloom-petal[data-mark] {
@@ -442,6 +463,11 @@
     border-radius: 16px 3px;
     vertical-align: 0.12em;
   }
+  .bloom-title .bloom-petal[data-seed] {
+    width: 16px;
+    margin-left: 0;
+    border-radius: 50%;
+  }
   /* Every folder and file, in a sheet that takes all the height that is left. */
   .bloom:has(.bloom-panel[data-list]) {
     --bloom-panel: clamp(360px, 33vw, 480px);
@@ -452,7 +478,7 @@
   }
   .bloom-panel[data-list] .bloom-title {
     margin-right: auto;
-    font-size: 32px;
+    font-size: var(--type-title);
   }
   .files-top,
   .files-line {
@@ -470,10 +496,10 @@
   .files-line {
     justify-content: space-between;
   }
-  .files-top > .bloom-back,
+  .files-top > .bloom-link,
   .files-top > .bloom-trail {
     margin-bottom: 0;
-    font-size: 16px;
+    font-size: var(--type-note);
   }
   .bloom-panel > .files {
     display: flex;
@@ -557,7 +583,7 @@
     background: var(--bloom-ink);
     padding: 1px 9px;
     color: var(--bloom-bg);
-    font-size: 14px;
+    font-size: var(--type-fine);
     font-weight: 600;
   }
   .files-arrow {
@@ -590,7 +616,7 @@
     gap: 8px;
     border-radius: 14px 14px 0 0;
     padding: 0 16px;
-    font-size: 16px;
+    font-size: var(--type-note);
     font-weight: 700;
     white-space: nowrap;
   }
@@ -619,9 +645,16 @@
     }
   }
   @container code-sheet (max-width: 459px) {
+    .code-extra {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
     .code-tab {
       padding: 0 8px;
-      font-size: 15px;
+      font-size: var(--type-note);
     }
     .code-swatch {
       display: none;
@@ -630,7 +663,7 @@
   @container code-sheet (max-width: 359px) {
     .code-tab {
       padding: 0 6px;
-      font-size: 14px;
+      font-size: var(--type-fine);
     }
   }
   .code-box,
@@ -665,6 +698,32 @@
     overflow-y: auto;
     padding: 14px 16px;
   }
+  /* What is different in the open file, above its code. */
+  .code-changes {
+    display: flex;
+    min-height: 44px;
+    flex: none;
+    align-items: center;
+    gap: 0 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--bloom-ink) 18%, transparent);
+    padding: 0 16px;
+    font-size: var(--type-note);
+  }
+  .code-changes > :focus-visible {
+    outline-offset: -3px;
+  }
+  .code-changes > p {
+    padding-block: 8px;
+  }
+  .code-changes > :first-child {
+    min-width: 0;
+    flex: 1;
+    font-weight: 700;
+  }
+  .code-changes > :not(:first-child) {
+    flex: none;
+    white-space: nowrap;
+  }
   .code-bar {
     display: flex;
     flex: none;
@@ -674,7 +733,7 @@
     gap: 0 10px;
     border-top: 1px solid color-mix(in srgb, var(--bloom-ink) 18%, transparent);
     padding: 0 16px;
-    font-size: 15px;
+    font-size: var(--type-note);
     white-space: nowrap;
   }
   .code-bar :focus-visible {
@@ -700,10 +759,10 @@
     flex: none;
     margin-left: 4px;
     padding: 0 10px;
-    font-size: 15px;
+    font-size: var(--type-note);
   }
   .reach-lead {
-    font-size: 18px;
+    font-size: var(--type-body);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -728,7 +787,7 @@
     gap: 4px;
     border-radius: 10px;
     padding: 6px 4px 4px;
-    font-size: 15px;
+    font-size: var(--type-note);
     font-weight: 600;
   }
   .reach-step:hover {
@@ -764,7 +823,6 @@
   }
   .reach-find .bloom-field input {
     height: 40px;
-    font-size: 16px;
   }
   .reach-route {
     margin: 8px 0;
@@ -778,12 +836,12 @@
     border-radius: 50%;
     background: var(--bloom-in);
     color: var(--bloom-sheet);
-    font-size: 14px;
+    font-size: var(--type-fine);
     font-weight: 700;
   }
   .reach-why {
     display: block;
-    font-size: 15px;
+    font-size: var(--type-note);
     font-weight: 500;
   }
 
@@ -849,7 +907,7 @@
     column-gap: 16px;
     background: var(--bloom-bg);
     padding: 6px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 0;
-    font-size: 16px;
+    font-size: var(--type-note);
     line-height: 24px;
     pointer-events: none;
   }
@@ -872,22 +930,37 @@
   .bloom:has(.bloom-panel:is([data-file], [data-list], [data-wide])) .bloom-legend-files {
     display: none;
   }
-  .bloom-choices {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-    gap: 12px;
+  /* How the flowers are planted and coloured: under them, above what the colours mean. */
+  .bloom-menus {
+    position: absolute;
+    z-index: 3;
+    right: 0;
+    bottom: 0;
+    left: calc(var(--bloom-edge) + env(safe-area-inset-left) + var(--bloom-panel) + 24px);
+    display: flex;
+    justify-content: center;
+    gap: 20px;
+    /* The stems end here, not behind the words. */
+    background: var(--bloom-bg);
+    padding: 6px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 0;
+  }
+  :where(.bloom:has(.bloom-legend)) .bloom-menus {
+    bottom: calc(env(safe-area-inset-bottom) + var(--bloom-legend, 0px));
+    padding-bottom: 2px;
   }
   .bloom-choice {
-    display: grid;
+    display: flex;
     min-width: 0;
-    gap: 4px;
+    align-items: center;
+    gap: 8px;
   }
-  .bloom-choice :is(label, legend) {
-    font-size: 15px;
+  :is(.bloom-choice label, .bloom-types legend) {
+    flex: none;
+    font-size: var(--type-note);
     font-weight: 700;
   }
   /* A legend stays outside the grid, so its gap does not reach it. */
-  .bloom-choice legend {
+  .bloom-types legend {
     margin-bottom: 4px;
   }
   .bloom-choice select {
@@ -951,19 +1024,8 @@
     scroll-margin-top: 58px;
   }
 
-  .sum-facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 14px 20px;
-  }
-  .sum-number {
-    font:
-      400 36px / 1.1 Caprasimo,
-      Georgia,
-      serif;
-  }
   .sum-heading {
-    font-size: 21px;
+    font-size: var(--type-lead);
     font-weight: 700;
     text-wrap: balance;
   }
@@ -972,7 +1034,7 @@
     border: 2px solid var(--bloom-ink);
     border-radius: 999px;
     padding: 0 14px;
-    font-size: 15px;
+    font-size: var(--type-note);
     font-weight: 700;
   }
   .sum-choice[aria-pressed="false"]:hover {
@@ -984,7 +1046,7 @@
   }
   .bloom-row-under {
     display: block;
-    font-size: 15px;
+    font-size: var(--type-note);
     font-weight: 500;
   }
   .bloom-row[data-still]:hover {
@@ -1045,7 +1107,7 @@
     line-height: 1.02;
   }
   .bloom-panel[data-message] .bloom-title {
-    font-size: clamp(34px, 4vw, 58px);
+    font-size: clamp(var(--type-title), 4vw, 58px);
   }
   .home-field {
     display: flex;
@@ -1064,7 +1126,7 @@
     flex: 1;
     background: transparent;
     padding: 0 10px 0 22px;
-    font-size: 19px;
+    font-size: var(--type-lead);
     font-weight: 500;
     text-overflow: ellipsis;
   }
@@ -1085,7 +1147,7 @@
     background: var(--bloom-pop);
     padding: 0 26px;
     color: var(--bloom-pop-ink);
-    font-size: 18px;
+    font-size: var(--type-body);
     font-weight: 700;
   }
   .home-send:hover,
@@ -1104,7 +1166,7 @@
     border: 2px solid var(--bloom-ink);
     border-radius: 999px;
     padding: 0 24px;
-    font-size: 18px;
+    font-size: var(--type-body);
     font-weight: 700;
   }
   .home-other:hover {
@@ -1133,7 +1195,7 @@
     display: none;
   }
   .home-note {
-    font-size: 15px;
+    font-size: var(--type-note);
     text-wrap: pretty;
   }
   .bloom-field + .home-note {
@@ -1191,7 +1253,7 @@
     align-content: end;
     border-radius: 14px;
     padding: 2px 2px 8px;
-    font-size: 16px;
+    font-size: var(--type-note);
     font-weight: 600;
   }
   .home-example:hover {
@@ -1261,10 +1323,21 @@
       gap: 12px;
     }
     .bloom-panel:is([data-home], [data-message]) .bloom-title {
-      font-size: 30px;
+      font-size: var(--type-name);
     }
     .bloom-panel:is([data-home], [data-message]) .bloom-lead {
-      font-size: 17px;
+      font-size: var(--type-body);
+    }
+  }
+
+  /* A phone on its side has room for what is chosen, not for its heading. */
+  @media (max-width: 999px) and (max-height: 520px) {
+    .bloom-menus label {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
     }
   }
 
@@ -1281,7 +1354,7 @@
       padding-top: 0;
     }
     .bloom-brand {
-      font-size: 28px;
+      font-size: var(--type-name);
     }
     .bloom-area {
       top: calc(var(--bloom-head) + env(safe-area-inset-top));
@@ -1291,7 +1364,13 @@
       height: calc(var(--bloom-stage) - var(--bloom-note, 0px) - var(--bloom-legend, 0px));
     }
     .bloom-panel {
-      top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 8px);
+      top: calc(
+        var(--bloom-head) +
+        env(safe-area-inset-top) +
+        var(--bloom-stage) +
+        var(--bloom-menus, 0px) +
+        8px
+      );
       right: env(safe-area-inset-right);
       bottom: 0;
       left: env(safe-area-inset-left);
@@ -1315,6 +1394,10 @@
     .bloom:has(.bloom-legend) {
       --bloom-legend: 44px;
     }
+    /* The panel moves down for the menus, so the flowers keep their size. */
+    .bloom:has(.bloom-menus) {
+      --bloom-menus: 66px;
+    }
     .bloom:has(.bloom-panel[data-wide]) {
       --bloom-stage: min(84vw, 36dvh);
     }
@@ -1330,16 +1413,50 @@
       bottom: auto;
       left: max(12px, env(safe-area-inset-left));
       transform: translateY(-100%);
-      font-size: 16px;
+      font-size: var(--type-note);
+    }
+    .bloom-menus {
+      top: calc(
+        var(--bloom-head) +
+        env(safe-area-inset-top) +
+        var(--bloom-stage) -
+        var(--bloom-legend, 0px)
+      );
+      right: 0;
+      bottom: auto;
+      left: 0;
+      gap: 12px;
+      padding: 0 max(20px, calc(50% - 300px)) 8px;
+    }
+    /* Down to the panel, under the legend, so no stem shows in between. */
+    :where(.bloom:has(.bloom-legend)) .bloom-menus {
+      z-index: 1;
+      padding-bottom: 52px;
+    }
+    .bloom-choice select {
+      padding: 0 8px;
+    }
+    .bloom-choice {
+      flex: 1;
+      max-width: 50%;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
     }
     .bloom-legend {
-      top: calc(var(--bloom-head) + env(safe-area-inset-top) + var(--bloom-stage) + 8px);
+      top: calc(
+        var(--bloom-head) +
+        env(safe-area-inset-top) +
+        var(--bloom-stage) +
+        var(--bloom-menus, 0px) +
+        8px
+      );
       right: max(8px, env(safe-area-inset-right));
       bottom: auto;
       left: max(8px, env(safe-area-inset-left));
       column-gap: 12px;
       padding: 0;
-      font-size: 14px;
+      font-size: var(--type-fine);
       line-height: 21px;
       transform: translateY(-100%);
     }
@@ -1365,14 +1482,14 @@
       padding-bottom: calc(10px + env(safe-area-inset-bottom));
     }
     .bloom-title {
-      font-size: 34px;
+      font-size: var(--type-title);
     }
     .bloom-panel[data-file] .bloom-title {
-      font-size: 27px;
+      font-size: var(--type-name);
     }
     .bloom-top {
       gap: 12px;
-      font-size: 16px;
+      font-size: var(--type-note);
     }
     /* One line each for the trail and the path leaves more room for the file. */
     .bloom-top .bloom-trail ol {
@@ -1422,7 +1539,7 @@
     /* Names need the width more: only the open file shows who imports it. */
     .files-here {
       padding: 1px 5px;
-      font-size: 13px;
+      font-size: var(--type-fine);
     }
     .files-tree {
       --files-indent: 10px;
@@ -1437,14 +1554,14 @@
     }
     .reach-lead {
       scroll-margin-top: 60px;
-      font-size: 17px;
+      font-size: var(--type-body);
     }
     .reach-steps {
       --reach-high: 24px;
       grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
     }
     .bloom-title[data-long] {
-      font-size: 27px;
+      font-size: var(--type-name);
     }
     .bloom:has(.bloom-panel:is([data-home], [data-message])) {
       --bloom-stage: min(84vw, 36dvh);
@@ -1452,22 +1569,19 @@
     .bloom-panel[data-home] {
       gap: 16px;
     }
-    .bloom-panel[data-home] .bloom-title {
-      font-size: 38px;
-    }
     .bloom-panel[data-message] .bloom-title {
-      font-size: 34px;
+      font-size: var(--type-title);
     }
     .bloom-panel:is([data-home], [data-message]) .bloom-lead {
-      font-size: 18px;
+      font-size: var(--type-body);
     }
     .home-input {
       padding: 0 2px 0 16px;
-      font-size: 17px;
+      font-size: var(--type-body);
     }
     .home-send {
       padding: 0 18px;
-      font-size: 17px;
+      font-size: var(--type-body);
     }
   }
   @media (max-width: 719px) and (max-height: 640px) {
@@ -1475,7 +1589,7 @@
       --bloom-stage: 26dvh;
     }
     .bloom-panel:is([data-home], [data-message]) .bloom-title {
-      font-size: 30px;
+      font-size: var(--type-name);
     }
   }
   /* The four views and the theme on one line. */
@@ -1490,17 +1604,15 @@
       gap: 11px;
     }
     .bloom-head .bloom-action {
-      font-size: 16px;
+      font-size: var(--type-note);
     }
   }
   @media (max-width: 379px) {
     .home-input {
       padding: 0 6px 0 14px;
-      font-size: 16px;
     }
     .home-send {
       padding: 0 16px;
-      font-size: 16px;
     }
     .bloom-head {
       gap: 8px;
@@ -1509,23 +1621,23 @@
       gap: 8px;
     }
     .bloom-brand {
-      font-size: 25px;
+      font-size: var(--type-name);
     }
     .bloom-head .bloom-action {
-      font-size: 15px;
+      font-size: var(--type-note);
     }
     .files-top,
     .files-line {
       gap: 10px;
-      font-size: 14px;
+      font-size: var(--type-fine);
       white-space: nowrap;
     }
     .bloom-panel[data-list] .files-top .bloom-title {
-      font-size: 24px;
+      font-size: var(--type-name);
     }
     .files-top .bloom-link,
     .files-line .bloom-link {
-      font-size: 14px;
+      font-size: var(--type-fine);
     }
     .code-bar {
       gap: 6px;
@@ -1554,7 +1666,7 @@
 @layer utilities {
   .bloom-ask article > :is(h2, h3) {
     font:
-      400 22px / 1.25 Caprasimo,
+      400 var(--type-lead) / 1.25 Caprasimo,
       Georgia,
       serif;
     text-wrap: balance;

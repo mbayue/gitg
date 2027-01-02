@@ -27,7 +27,7 @@
 
 Opening a completed analysis shows four views. What is open, lit up or coloured in the garden, the files and the summary is kept in the address:
 
-- **Garden:** Find a file or folder (`/` shortcut), go inside a flower, open a file, see what a change to it reaches, and choose what flowers and colours stand for. Open it at another branch, tag or commit, or compare two: new, edited and moved petals light up, and removed files lie below the flower.
+- **Garden:** Find a file or folder (`/` shortcut), go inside a flower, open a file, see what a change to it reaches, and choose what flowers and colours stand for. Open it at another branch, tag or commit, or compare two: new, edited and moved petals light up, and removed files lie below the flower. An open file has its new lines marked and its old lines above them, and the blast radius can start from everything that changed.
 - **Files:** The file tree with a filter, beside the flowers.
 - **Summary:** Repository facts, packages, key files, communities, the longest import chain and parser diagnostics.
 - **Ask gitg:** Available on public repositories (hidden automatically whenever a GitHub token is active). Free-form questions send only the question, the answer it follows up on (its question and program, never a name gitg read from the repository) and a compact non-identifying repository digest (ecosystems, dependency kinds, diagnostic codes — never file paths, symbol names, raw messages, counts, or tokens) to OpenUI Gateway (`THESYS_API_KEY`). Answers are cached for 24 hours behind per-IP quotas and a process-level daily cap.
@@ -175,6 +175,7 @@ A multi-stage non-root [Dockerfile](./Dockerfile) and production Docker Compose 
 - [CODING_STANDARDS.md](./CODING_STANDARDS.md) — Judgement-call coding and E2E standards
 - [GLOSSARY.md](./GLOSSARY.md) — Canonical domain vocabulary
 - [docs/roadmap.md](./docs/roadmap.md) — 10-milestone roadmap (`M1–M10`)
+- [docs/design/bloom.md](./docs/design/bloom.md) — How gitg looks and speaks: colours, type, layout, parts, and wording
 - [docs/adr/](./docs/adr/) — Architecture Decision Records (`0001`–`0013`)
 - [server/modules/README.md](./server/modules/README.md) — Deep-module layout and boundary rules
 - [docs/agents/](./docs/agents/) — Milestone workflow, issue tracker, triage labels, and domain-doc conventions

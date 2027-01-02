@@ -85,7 +85,7 @@ describe('golden package and dependency programs', () => {
   it('renders a package row with its manifest and ecosystem', () => {
     const html = render('root = Stack([rows])\nrows = PackageTable("npm", "web", 5)');
 
-    expect(rowsOf(html)).toEqual(['@gitg/web | apps/web/package.json · npm']);
+    expect(rowsOf(html)).toEqual(['@gitg/web | apps/web/package.json, npm']);
   });
 
   it('filters packages by ecosystem and name fragment', () => {

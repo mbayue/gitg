@@ -98,31 +98,34 @@ function emptyAnalysis(originId: string): BlastRadiusAnalysis {
 }
 
 /**
- * Computes downstream blast radius from `originId` agreeing with
+ * Computes downstream blast radius from `origin`, one node or several that change together,
+ * agreeing with
  * `blastRadiusHops` (including containment-ancestor imports for Go/Java and
  * workspace packages), while capturing shortest-path predecessors so exact
  * chains and alternate paths can be traced.
  */
 export function computeBlastRadius(
   graph: ParsedGraph,
-  originId: string,
+  origin: string | readonly string[],
   maxDepth = Number.POSITIVE_INFINITY,
   index?: ReverseImportIndex,
 ): BlastRadiusAnalysis {
   const idx = index ?? buildReverseImportIndex(graph);
-  if (!idx.byKey.has(originId)) return emptyAnalysis(originId);
+  const origins = (typeof origin === 'string' ? [origin] : origin).filter((id) =>
+    idx.byKey.has(id),
+  );
+  const [originId] = origins;
+  if (originId === undefined) return emptyAnalysis(typeof origin === 'string' ? origin : '');
 
-  const seeds = new Set<string>([originId]);
-  if (idx.containsChildren.has(originId)) {
-    const stack = [originId];
-    while (stack.length > 0) {
-      const current = stack.pop();
-      if (current === undefined) break;
-      for (const child of idx.containsChildren.get(current) ?? []) {
-        if (!seeds.has(child)) {
-          seeds.add(child);
-          stack.push(child);
-        }
+  const seeds = new Set<string>(origins);
+  const stack = [...origins];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) break;
+    for (const child of idx.containsChildren.get(current) ?? []) {
+      if (!seeds.has(child)) {
+        seeds.add(child);
+        stack.push(child);
       }
     }
   }
@@ -134,18 +137,21 @@ export function computeBlastRadius(
     parents.set(seed, []);
   }
 
-  // Track the earliest depth at which each target was expanded and share walked
-  // containment ancestors across the BFS so nested directories cannot trigger
-  // O(depth * V) parent walks or repeat expansions.
-  const expandedAtDepth = new Map<string, number>();
-  const walkedAncestors = new Set<string>();
+  // A folder or package is walked only from files at the earliest depth that reaches
+  // it, and by no more of them than an importer keeps as parents. An ancestor of it was
+  // walked at least as early and as often, so the walk can stop there. That bounds the
+  // work by O(MAX_PARENTS_PER_NODE * E), however many files a package has.
+  const ancestorWalks = new Map<string, { readonly depth: number; files: number }>();
 
-  const importTargetAncestors = (fileId: string): string[] => {
+  const importTargetAncestors = (fileId: string, depth: number): string[] => {
     if (!idx.hasNonFileImportTargets) return [];
     const ancestors: string[] = [];
     let current = idx.containsParent.get(fileId);
-    while (current !== undefined && current !== fileId && !walkedAncestors.has(current)) {
-      walkedAncestors.add(current);
+    while (current !== undefined && current !== fileId) {
+      const walk = ancestorWalks.get(current);
+      if (walk === undefined) ancestorWalks.set(current, { depth, files: 1 });
+      else if (walk.depth < depth || walk.files >= MAX_PARENTS_PER_NODE) break;
+      else walk.files += 1;
       if (idx.importers.has(current)) ancestors.push(current);
       current = idx.containsParent.get(current);
     }
@@ -157,15 +163,7 @@ export function computeBlastRadius(
     predecessor: string,
     depth: number,
     next: string[],
-    allowSharedDepth: boolean,
   ): void => {
-    const prevExpanded = expandedAtDepth.get(target);
-    if (prevExpanded !== undefined) {
-      if (prevExpanded < depth || !allowSharedDepth) return;
-    } else {
-      expandedAtDepth.set(target, depth);
-    }
-
     for (const importer of idx.importers.get(target) ?? []) {
       const existingDepth = depths.get(importer);
       if (existingDepth === undefined) {
@@ -195,12 +193,10 @@ export function computeBlastRadius(
     depth += 1;
     const next: string[] = [];
     for (const current of frontier) {
-      creditImportersOf(current, current, depth, next, true);
+      creditImportersOf(current, current, depth, next);
       if (!idx.fileIds.has(current)) continue;
-      for (const ancestor of importTargetAncestors(current)) {
-        // For containment ancestors, expand once per depth to avoid O(files * importers)
-        // parent fan-out on monorepo packages.
-        creditImportersOf(ancestor, current, depth, next, false);
+      for (const ancestor of importTargetAncestors(current, depth)) {
+        creditImportersOf(ancestor, current, depth, next);
       }
     }
     if (next.length > 0) maxReached = depth;

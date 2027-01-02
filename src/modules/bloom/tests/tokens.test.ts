@@ -31,6 +31,24 @@ function contrast(a: string | undefined, b: string | undefined): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+const code = await Bun.file(new URL('../../../styles/code.css', import.meta.url)).text();
+
+/** The sheet under a changed line, with as much of the sign's colour as `code.css` mixes in. */
+function tinted(tokens: Map<string, string>, line: string, color: string): string {
+  const share = new RegExp(
+    `\\.code-holder \\.${line} \\{\\s*background: color-mix\\(in srgb, var\\(--bloom-${color}\\) (\\d+)%`,
+  ).exec(code)?.[1];
+  const [tint, sheet] = [tokens.get(color), tokens.get('sheet')];
+  if (share === undefined || tint === undefined || sheet === undefined) {
+    throw new Error(`Missing the background of .${line}`);
+  }
+  return [1, 3, 5].reduce((hex, at) => {
+    const [a, b] = [tint, sheet].map((value) => Number.parseInt(value.slice(at, at + 2), 16));
+    const mixed = ((a ?? 0) * Number(share) + (b ?? 0) * (100 - Number(share))) / 100;
+    return hex + Math.round(mixed).toString(16).padStart(2, '0');
+  }, '#');
+}
+
 describe.each([
   ['day', ':root'],
   ['night', '[data-theme="dark"]'],
@@ -52,6 +70,15 @@ describe.each([
     ] as const) {
       expect(contrast(tokens.get(text), tokens.get(paper))).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('keeps code and signs readable on new and old lines', () => {
+    const added = tinted(tokens, 'code-new', 'out');
+    for (const text of ['ink', 'code-word', 'code-text', 'code-note']) {
+      expect(contrast(tokens.get(text), added)).toBeGreaterThanOrEqual(4.5);
+    }
+    const old = tinted(tokens, 'code-old', 'fallen');
+    expect(contrast(tokens.get('ink'), old)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('keeps the import lines, seeds and fallen petals visible on the page', () => {

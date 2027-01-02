@@ -39,6 +39,7 @@ const DARK_JOURNEYS = [
   'bloom-code.e2e.ts',
   'bloom-files.e2e.ts',
   'bloom-home.e2e.ts',
+  'bloom-lines.e2e.ts',
   'bloom-planting.e2e.ts',
   'bloom-reach.e2e.ts',
   'bloom-revisions.e2e.ts',

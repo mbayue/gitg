@@ -15,7 +15,7 @@ const UPSTREAM_MARKER = 'upstream-secret-body';
 const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
 const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
 const field = (page: Page): Locator => page.getByRole('textbox', { name: 'Repository' });
-const send = (page: Page): Locator => page.getByRole('button', { name: 'Grow it' });
+const send = (page: Page): Locator => page.getByRole('button', { name: 'Analyze', exact: true });
 const tokenBox = (page: Page): Locator => page.getByRole('textbox', { name: 'GitHub token' });
 const example = (page: Page, name: string): Locator =>
   page.getByRole('group', { name: 'Example repositories' }).getByRole('button', { name });
@@ -148,7 +148,7 @@ test('a screen that cannot be downloaded says so, and can be asked for again', a
   expect((await page.getByRole('main').boundingBox())?.y).toBeLessThan(120);
   await page.unroute('**/assets/analysis-screen-*.js');
   await page.getByRole('button', { name: 'Reload' }).click();
-  await expect(title(page)).toHaveText('Growing gitg');
+  await expect(title(page)).toHaveText('Analyzing gitg');
 });
 
 test('says how to write a repository, and / goes to the box', async ({ page }) => {
@@ -353,7 +353,7 @@ test('still has flowers and a form when the examples cannot be downloaded', asyn
 
 test('shows how far an analysis has come', async ({ page }) => {
   await openAnalysis(page, {});
-  await expect(title(page)).toHaveText('Growing gitg');
+  await expect(title(page)).toHaveText('Analyzing gitg');
   await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '46');
   await expect(page.getByRole('listitem')).toHaveText([
     /Fetching repository\s*Done/,
@@ -405,13 +405,13 @@ test('grows a repository from the form to its flowers', async ({ page }) => {
   await page.goto('/?repo=mock/gitg-slow&ref=v0.9.0');
   await send(page).click();
   await expect(page).toHaveURL(/\/analyses\/[0-9a-f-]+$/);
-  await expect(title(page)).toHaveText(/^(Growing )?(mock\/)?gitg-slow$/);
+  await expect(title(page)).toHaveText(/^(Analyzing )?(mock\/)?gitg-slow$/);
   await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible({ timeout: 45_000 });
 });
 
 test('says when live updates stop, and reads the analysis again', async ({ page }) => {
   await openAnalysis(page, {});
-  await expect(title(page)).toHaveText('Growing gitg');
+  await expect(title(page)).toHaveText('Analyzing gitg');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   let reads = 0;
   await page.route(`**/api/v1/analyses/${ID}/events`, (route) =>
@@ -502,7 +502,7 @@ test('without a connection it says so, and tries again', async ({ page }) => {
   await expect(page.getByRole('main')).toContainText('Check your connection');
   isOffline = false;
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(title(page)).toHaveText('Growing gitg');
+  await expect(title(page)).toHaveText('Analyzing gitg');
 });
 
 test('a repository that nobody grew yet starts from its own address', async ({ page }) => {

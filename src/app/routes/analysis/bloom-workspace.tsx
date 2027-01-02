@@ -58,8 +58,8 @@ import {
 } from '@/modules/graph';
 import { revisionText } from '@/modules/revision';
 import { useThemeStore } from '@/modules/theme';
-import { ChangesPanel, changeOfFile, changesLabel, fallenIn } from './bloom-changes';
-import { FileSheet } from './bloom-code';
+import { ChangesPanel, changeOfFile, changesLabel, fallenIn, goneWords } from './bloom-changes';
+import { FileSheet, GoneSheet } from './bloom-code';
 import { FileList } from './bloom-files';
 import {
   type BloomActions,
@@ -70,7 +70,7 @@ import {
   PlacePanel,
   Rows,
 } from './bloom-panel';
-import { PictureChoices, PictureLegend } from './bloom-picture';
+import { PictureLegend, PictureMenus, TypeChoice } from './bloom-picture';
 import { ReachPanel, useWave } from './bloom-reach';
 import {
   BackToDefault,
@@ -270,6 +270,8 @@ function ViewLink({
 interface Spot {
   readonly place: Place;
   readonly file: number | null;
+  /** The open file that only the other commit has, by its path. */
+  readonly gone: string | null;
 }
 
 /** Reads where a person is from the address, so Back, a reload and a shared link all agree. */
@@ -277,17 +279,32 @@ function useSpot(
   bloom: Bloom,
   node: string | undefined,
   trail: readonly number[] | undefined,
+  changes: BloomChanges | null,
 ): Spot {
+  const fallen = useMemo(
+    () => new Map(changes?.fallen.map((file) => [`file:${file.path}`, file])),
+    [changes],
+  );
   return useMemo(() => {
     const file = node === undefined ? undefined : bloom.fileByKey(node);
-    if (file !== undefined) return { place: bloom.placeOfFile(file), file };
-    if (Array.isArray(trail)) return { place: bloom.follow(trail), file: null };
+    if (file !== undefined) return { place: bloom.placeOfFile(file), file, gone: null };
+    const gone = node === undefined ? undefined : fallen.get(node);
+    if (gone !== undefined) {
+      const { near, path } = gone;
+      return {
+        place: near === null ? bloom.root : bloom.placeOfFile(near),
+        file: null,
+        gone: path,
+      };
+    }
+    if (Array.isArray(trail)) return { place: bloom.follow(trail), file: null, gone: null };
     const folder = node?.replace(/^(folder|package):/, '');
     return {
       place: folder === undefined ? bloom.root : bloom.placeOfFolder(folder),
       file: null,
+      gone: null,
     };
-  }, [bloom, node, trail]);
+  }, [bloom, node, trail, fallen]);
 }
 
 /** A file under the pointer, on one side of the screen, to light up on the other. */
@@ -331,10 +348,10 @@ interface TrailStep {
 }
 
 /** Ancestor places from root down to the immediate parent of the current spot. */
-function trailOf({ place, file }: Spot): TrailStep[] {
+function trailOf({ place, file, gone }: Spot): TrailStep[] {
   const parents: Place[] = [];
   for (
-    let current = file === null ? place.parent : place;
+    let current = file === null && gone === null ? place.parent : place;
     current !== null;
     current = current.parent
   ) {
@@ -352,7 +369,7 @@ function trailOf({ place, file }: Spot): TrailStep[] {
   );
 }
 
-function pictureLabel({ place, file }: Spot, bloom: Bloom): string {
+function pictureLabel({ place, file }: Pick<Spot, 'place' | 'file'>, bloom: Bloom): string {
   if (file !== null) {
     const path = bloom.files[file]?.path ?? '';
     return isPetal(bloom, file)
@@ -372,9 +389,9 @@ function pictureLabel({ place, file }: Spot, bloom: Bloom): string {
   return `${place.name} as a garden of ${flowers} ${flowers === 1 ? 'flower' : 'flowers'}.`;
 }
 
-function spreadLabel({ reach, route }: Spread, bloom: Bloom, folder: string | null): string {
+function spreadLabel({ reach, route }: Spread, bloom: Bloom, origin: string | null): string {
   const nameOf = (file: number | undefined): string => bloom.files[file ?? -1]?.path ?? '';
-  const from = folder ?? nameOf(reach.seeds[0]);
+  const from = origin ?? nameOf(reach.seeds[0]);
   if (route === null) {
     const files = reach.count === 1 ? '1 other file' : `${reach.count} other files`;
     return `The blast radius of ${from}: ${files}, spreading out in ${reach.steps.length} steps.`;
@@ -473,14 +490,24 @@ function Garden({
   );
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
-  const spot = useSpot(bloom, address ? nodeKey(node) : node, trail);
-  const { place, file } = spot;
+  const spot = useSpot(bloom, address ? nodeKey(node) : node, trail, read);
+  const { place, file, gone } = spot;
 
   const finder = useMemo(() => reachFinder(graph, bloom), [graph, bloom]);
   const origin = (address ? nodeKey(node) : node) ?? '';
+  // Without a file or folder in the address, it is everything that is different.
+  const isComparison = origin === '' && read !== null;
   const reach = useMemo(
-    () => (/^(file|folder|package):/.test(origin) ? finder.reachOf(origin) : null),
-    [finder, origin],
+    () =>
+      isComparison && read !== null
+        ? // Files that are gone are in no flower, so nothing can spread from them.
+          read.changeOf.size === 0
+          ? null
+          : finder.reachOfFiles([...read.changeOf.keys()])
+        : /^(file|folder|package):/.test(origin)
+          ? finder.reachOf(origin)
+          : null,
+    [finder, origin, isComparison, read],
   );
   const targetKey = address ? nodeKey(trace) : trace;
   const linkedTarget = targetKey === undefined ? undefined : bloom.fileByKey(targetKey);
@@ -589,7 +616,7 @@ function Garden({
   );
 
   const go = useCallback(
-    (next: Spot, tab?: BloomTab): void => {
+    (next: Pick<Spot, 'place' | 'file'>, tab?: BloomTab): void => {
       const key =
         next.file !== null
           ? bloom.files[next.file]?.key
@@ -620,7 +647,7 @@ function Garden({
     ): void =>
       visit(
         {
-          node: change.from === undefined ? origin : bloom.files[change.from]?.key,
+          node: change.from === undefined ? origin || undefined : bloom.files[change.from]?.key,
           line: change.from === undefined ? line : undefined,
           scope: change.isOpen === false ? undefined : 'impact',
           trace: change.to === undefined ? undefined : bloom.files[change.to]?.key,
@@ -762,6 +789,17 @@ function Garden({
     [visit, bloom],
   );
 
+  const openGone = useCallback(
+    (path: string): void =>
+      visit(
+        { node: `file:${path}`, line: undefined, scope: undefined, trace: undefined },
+        {},
+        false,
+        'graph',
+      ),
+    [visit],
+  );
+
   const closeAsk = useCallback(
     (): void =>
       visit(
@@ -786,6 +824,7 @@ function Garden({
     choosingAt.compare === compare &&
     (mode === 'summary' || (mode === 'garden' && openReach === null)) &&
     file === null &&
+    gone === null &&
     place.parent === null;
   const choosing = isChoosing ? choosingAt.purpose : null;
   const revisionRef = useRef<HTMLButtonElement | null>(null);
@@ -824,7 +863,7 @@ function Garden({
       showReach(target === null ? {} : { to: target });
     } else if (target !== null) showReach({});
     else if (openReach !== null) showReach({ isOpen: false });
-    else if (file !== null) go({ place, file: null });
+    else if (file !== null || gone !== null) go({ place, file: null });
     else if (place.parent !== null) go({ place: place.parent, file: null });
   }, [
     isChoosing,
@@ -834,6 +873,7 @@ function Garden({
     mode,
     closeAsk,
     file,
+    gone,
     place,
     go,
     openReach,
@@ -881,7 +921,14 @@ function Garden({
   const shownSpot = useRef({ ...spot, mode, planting });
   useEffect(() => {
     const before = shownSpot.current;
-    if (before.place === spot.place && before.file === spot.file && before.mode === mode) return;
+    if (
+      before.place === spot.place &&
+      before.file === spot.file &&
+      before.gone === spot.gone &&
+      before.mode === mode
+    ) {
+      return;
+    }
     shownSpot.current = { ...spot, mode, planting };
     // The menu that planted this garden anew is still there, and keeps the focus.
     if (before.planting !== planting && before.mode === mode && spot.place.parent === null) return;
@@ -900,7 +947,7 @@ function Garden({
     else if (folder !== undefined) actions.openFolder(folder.path);
   }
 
-  const isFile = mode === 'garden' && file !== null;
+  const isFile = mode === 'garden' && (file !== null || gone !== null);
   const trailSteps = trailOf(spot);
   const onlyBack = trailSteps.length === 1 ? trailSteps[0] : undefined;
   const folder = file === null ? origin.replace(/^\w+:/, '') : null;
@@ -910,7 +957,8 @@ function Garden({
         key={origin}
         bloom={bloom}
         paint={paint}
-        folder={folder}
+        folder={isComparison ? null : folder}
+        isComparison={isComparison}
         actions={{ ...actions, openFile: (next) => actions.openFile(next, 'reach') }}
         view={{
           reach: openReach,
@@ -940,7 +988,7 @@ function Garden({
     onlyBack !== undefined ? (
       <button
         type="button"
-        className={`bloom-link bloom-back ${file === null ? '-mb-4 self-start' : ''}`}
+        className={`bloom-link ${isFile ? '' : '-mb-4 self-start'}`}
         onClick={() => {
           setText('');
           returnToPlace(onlyBack.place);
@@ -949,7 +997,7 @@ function Garden({
         Back to {onlyBack.name ? <span translate="no">{onlyBack.text}</span> : onlyBack.text}
       </button>
     ) : trailSteps.length > 1 ? (
-      <nav aria-label="Trail" className={`bloom-trail ${file === null ? '-mb-4' : ''}`}>
+      <nav aria-label="Trail" className={`bloom-trail ${isFile ? '' : '-mb-4'}`}>
         <ol>
           {trailSteps.map((step, index) => (
             <li
@@ -963,7 +1011,7 @@ function Garden({
               )}
               <button
                 type="button"
-                className="bloom-link bloom-back"
+                className="bloom-link"
                 onClick={() => {
                   setText('');
                   returnToPlace(step.place);
@@ -982,8 +1030,8 @@ function Garden({
         </ol>
       </nav>
     ) : null;
-  const choices = (
-    <PictureChoices
+  const menus = mode === 'garden' && !isFile && openReach === null && (
+    <PictureMenus
       bloom={bloom}
       isRoot={place.parent === null}
       coloring={coloring}
@@ -1012,14 +1060,19 @@ function Garden({
           state: true,
         })
       }
+    />
+  );
+  const typeChoice = coloring !== 'flower' && (
+    <TypeChoice
+      bloom={bloom}
       types={types}
-      onPickType={(type) =>
+      onPick={(type) =>
         void navigate({
           to: '.',
           search: (previous: WorkspaceSearch) => ({
             ...previous,
             // A link can name types without colours; `All types` must not change those.
-            colorBy: coloring === 'flower' ? undefined : coloring,
+            colorBy: coloring,
             classes: type ?? undefined,
           }),
           replace: true,
@@ -1040,6 +1093,7 @@ function Garden({
       bloom={bloom}
       place={place}
       file={file}
+      gone={gone}
       paint={paint}
       headingRef={headingRef}
       revision={
@@ -1065,7 +1119,11 @@ function Garden({
           />
         </div>
       }
-      change={changeOfFile(read, file, changes)}
+      change={
+        gone !== null && changes !== undefined
+          ? goneWords(changes)
+          : changeOfFile(read, file, changes)
+      }
     />
   );
   const choice =
@@ -1108,7 +1166,7 @@ function Garden({
             row.focus();
           }}
         />
-        {mode === 'garden' && file === null && (
+        {mode === 'garden' && !isFile && (
           <button type="submit" className="bloom-button">
             Go
           </button>
@@ -1134,7 +1192,7 @@ function Garden({
               ? `${pictureLabel(spot, bloom)}${
                   read === null || file !== null ? '' : ` ${changesLabel(read, place)}`
                 }`
-              : spreadLabel(spread, bloom, folder)
+              : spreadLabel(spread, bloom, isComparison ? 'everything that changed' : folder)
         }
         compact={compact}
         areaClassName="bloom-area"
@@ -1155,6 +1213,7 @@ function Garden({
         }}
         onPointFile={(next) => pointAt(next, 'picture')}
       />
+      {menus}
       {(mode === 'ask' || mode === 'summary') && (
         <section aria-label="Lit up" className="bloom-lit" data-on={lit === null ? undefined : ''}>
           <p role="status">
@@ -1167,7 +1226,7 @@ function Garden({
           {lit !== null && (
             <button
               type="button"
-              className="bloom-link bloom-back lit-clear"
+              className="bloom-link lit-clear"
               onClick={() => {
                 back();
                 // This button may be gone afterwards.
@@ -1198,18 +1257,10 @@ function Garden({
               </h1>
               {file !== null ? (
                 <>
-                  <button
-                    type="button"
-                    className="bloom-link bloom-back"
-                    onClick={() => readFile(file)}
-                  >
+                  <button type="button" className="bloom-link" onClick={() => readFile(file)}>
                     Read the code
                   </button>
-                  <button
-                    type="button"
-                    className="bloom-link bloom-back"
-                    onClick={() => returnToPlace(place)}
-                  >
+                  <button type="button" className="bloom-link" onClick={() => returnToPlace(place)}>
                     Close file
                   </button>
                 </>
@@ -1243,7 +1294,7 @@ function Garden({
               Ask <span translate="no">gitg</span>
             </h1>
             {(file !== null || place.parent !== null) && (
-              <button type="button" className="bloom-link bloom-back" onClick={closeAsk}>
+              <button type="button" className="bloom-link" onClick={closeAsk}>
                 Open{' '}
                 <span translate="no">{file === null ? place.name : bloom.files[file]?.label}</span>
               </button>
@@ -1268,7 +1319,7 @@ function Garden({
                 view={view}
                 graph={graph}
                 garden={answerGarden}
-                selectedNodeId={origin === '' ? null : origin}
+                selectedNodeId={origin === '' || gone !== null ? null : origin}
                 onFocusGraph={({ direction }) => lightUp(direction)}
                 onSelectNode={(key) => openNode(key, 'ask')}
                 onOpenBlastView={(key) => openNode(key, 'reach')}
@@ -1278,7 +1329,7 @@ function Garden({
         )}
         {mode === 'garden' && (
           <>
-            {file === null ? (
+            {!isFile ? (
               <>
                 {trailRow}
                 {title}
@@ -1321,21 +1372,39 @@ function Garden({
                 address={address}
                 paint={paint}
                 importTab={line === undefined ? importTab : undefined}
+                compared={
+                  isWaiting
+                    ? { kind: 'pending' }
+                    : read?.changeOf.get(file) === 'new'
+                      ? { kind: 'new' }
+                      : changes !== undefined && read?.changeOf.get(file) === 'edited'
+                        ? { kind: 'edited', since: changes.from }
+                        : { kind: 'none' }
+                }
                 reach={reachPanel}
                 reachCount={reach?.count ?? 0}
                 onReach={(isOpen) => showReach({ isOpen }, true)}
                 pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
                 actions={actions}
               />
+            ) : gone !== null && changes !== undefined ? (
+              <GoneSheet
+                key={gone}
+                view={view}
+                address={address}
+                path={gone}
+                line={line}
+                sha={changes.from}
+              />
             ) : reachPanel !== null ? (
               <section aria-label="Blast radius">
                 {reachPanel}
                 <button
                   type="button"
-                  className="bloom-link bloom-back"
+                  className="bloom-link"
                   onClick={() => showReach({ isOpen: false })}
                 >
-                  Back to the files
+                  {isComparison ? 'Back to the changes' : 'Back to the files'}
                 </button>
               </section>
             ) : isWaiting ? null : changes !== undefined && read !== null ? (
@@ -1347,9 +1416,11 @@ function Garden({
                 graph={graph}
                 paint={paint}
                 actions={actions}
-                choices={choices}
                 changes={changes}
                 read={read}
+                reachCount={place.parent === null && isComparison ? (reach?.count ?? null) : null}
+                onOpenReach={() => showReach({})}
+                onOpenGone={openGone}
               />
             ) : (
               <PlacePanel
@@ -1359,7 +1430,7 @@ function Garden({
                 view={view}
                 paint={paint}
                 actions={actions}
-                choices={choices}
+                choices={typeChoice}
                 only={ofTypes}
                 reachCount={place.parent === null || reach === null ? null : reach.count}
                 onOpenReach={() => showReach({})}
@@ -1374,7 +1445,7 @@ function Garden({
           paint={paint}
           place={shownPlace}
           fallen={fallen.length}
-          isAlone={mode === 'garden' && file === null && found === null && openReach === null}
+          isAlone={mode === 'garden' && !isFile && found === null && openReach === null}
         />
       )}
     </>

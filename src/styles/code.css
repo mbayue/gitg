@@ -9,7 +9,7 @@
 .code-holder .cm-editor {
   height: 100%;
   font:
-    500 13.5px / 22px "Red Hat Mono Variable",
+    500 var(--type-fine) / 22px "Red Hat Mono Variable",
     ui-monospace,
     monospace;
 }
@@ -65,6 +65,29 @@
 .code-holder .cm-gutterElement.code-linked {
   color: var(--bloom-ink);
   font-weight: 700;
+}
+/* What is different from another commit: a sign beside the line, and a colour on it. */
+.code-signs {
+  width: 16px;
+  text-align: center;
+  color: var(--bloom-ink);
+  font-weight: 700;
+  white-space: pre;
+}
+.code-holder .code-new {
+  background: color-mix(in srgb, var(--bloom-out) 13%, transparent);
+}
+.code-holder .code-old {
+  background: color-mix(in srgb, var(--bloom-fallen) 20%, transparent);
+}
+.code-old del {
+  display: block;
+  padding: 0 16px 0 6px;
+  text-decoration: none;
+  white-space: pre;
+}
+.code-holder .code-new.code-linked {
+  background: var(--bloom-mark);
 }
 .code-holder .cm-line ::selection,
 .code-holder .cm-line::selection {
@@ -137,7 +160,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--bloom-ink) 18%, transparent);
   padding: 0 6px 0 0;
   font:
-    500 15px / 1.4 "Figtree Variable",
+    500 var(--type-note) / 1.4 "Figtree Variable",
     Figtree,
     sans-serif;
   font-variant-numeric: tabular-nums;
@@ -165,7 +188,7 @@
   width: 40px;
   height: 44px;
   border-radius: 6px;
-  font-size: 18px;
+  font-size: var(--type-body);
   font-weight: 700;
 }
 .code-find button:focus-visible {

@@ -234,7 +234,7 @@ export function PackageTableBody({
           rowOf: (pkg) => ({
             key: `${pkg.ecosystem}\u0000${pkg.rootPath}\u0000${pkg.manifestPath}`,
             name: packageLabel(pkg),
-            under: `${pkg.manifestPath} · ${pkg.ecosystem}`,
+            under: `${pkg.manifestPath}, ${pkg.ecosystem}`,
             onUse: () => askPackage(pkg),
           }),
         })
@@ -338,7 +338,7 @@ export function DependencyTableBody({
             return {
               key: rowKey(dependency),
               name: filteredByName ? owner : dependency.name,
-              under: by === '' ? dependency.ecosystem : `${by} · ${dependency.ecosystem}`,
+              under: by === '' ? dependency.ecosystem : `${by}, ${dependency.ecosystem}`,
               value: formatDependencyKind(dependency.kind),
               onUse: () => askRow(dependency),
             };

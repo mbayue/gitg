@@ -101,8 +101,6 @@ test('every change has a word in the panel, the picture, the file and the file l
   await expect(section(page, 'Edited 1')).toContainText('App.tsx');
   await expect(section(page, 'Moved 1')).toContainText('from src/old/engine.rs');
   await expect(section(page, 'Removed 1')).toContainText('src/lib/legacy.ts');
-  // What is gone cannot be opened.
-  await expect(section(page, 'Removed 1').getByRole('button')).toHaveCount(0);
   await expect(picture(page)).toHaveAccessibleName(
     /Files lit up by their change: 1 new, 1 edited, 1 moved and 1 removed\./,
   );
@@ -247,6 +245,14 @@ test('two branches are compared from where they split', async ({ page, request }
   );
   await section(page, 'Moved 1').getByRole('button').click();
   await expect(panel(page)).toContainText('Moved here from src/old/engine.rs since commit ccccccc');
+});
+
+test('a comparison with only removed files has no blast radius', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  await stubChanges(page, { files: [{ path: 'src/old.rs', change: 'removed', from: null }] });
+  await page.goto(`${COMPARED}&scope=impact`);
+  await expect(section(page, 'Removed 1')).toBeVisible();
+  await expect(panel(page)).not.toContainText(/blast radius/i);
 });
 
 test('nothing different is said in words', async ({ page, request }) => {

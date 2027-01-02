@@ -27,6 +27,11 @@ export function fallenIn(changes: BloomChanges, place: Place): readonly FallenFi
   return changes.fallen.filter(({ near }) => near !== null && here.has(near));
 }
 
+function sinceWords({ relation, from }: RepositoryChanges): string {
+  const prefix = relation === 'behind' || relation === 'unrelated' ? 'compared with' : 'since';
+  return `${prefix} commit ${shortSha(from)}`;
+}
+
 /** How one file is different, for the title beside its petal. */
 export function changeOfFile(
   changes: BloomChanges | null,
@@ -35,14 +40,16 @@ export function changeOfFile(
 ): string | undefined {
   const change = file === null ? undefined : changes?.changeOf.get(file);
   if (file === null || change === undefined || comparison === undefined) return undefined;
-  const prefix =
-    comparison.relation === 'behind' || comparison.relation === 'unrelated'
-      ? 'compared with'
-      : 'since';
-  const since = `${prefix} commit ${shortSha(comparison.from)}`;
+  const since = sinceWords(comparison);
   if (change !== 'moved') return `${change === 'new' ? 'New' : 'Edited'} ${since}`;
   return `Moved here from ${changes?.movedFrom.get(file) ?? ''} ${since}`;
 }
+
+/** That only the other commit has a file, for the title beside its flower. */
+export const goneWords = ({ relation, from }: RepositoryChanges): string =>
+  relation === 'behind' || relation === 'unrelated'
+    ? `Only in commit ${shortSha(from)}, and shown as it is there`
+    : `Removed since commit ${shortSha(from)}, and shown as it was there`;
 
 /** What the picture says while two commits are compared. */
 export function changesLabel(changes: BloomChanges, place: Place): string {
@@ -232,15 +239,19 @@ export function ChangesPanel({
   graph,
   changes,
   read,
-  choices,
+  reachCount,
+  onOpenReach,
+  onOpenGone,
 }: PanelProps & {
   readonly place: Place;
   readonly view: AnalysisView;
   readonly graph: ParsedGraph;
   readonly changes: RepositoryChanges;
   readonly read: BloomChanges;
-  /** Where a person chooses how the garden is planted. */
-  readonly choices: ReactNode;
+  /** Files that everything different can reach; `null` when that is not worked out here. */
+  readonly reachCount: number | null;
+  readonly onOpenReach: () => void;
+  readonly onOpenGone: (path: string) => void;
 }): ReactNode {
   const isRoot = place.parent === null;
   const files = useMemo(() => filesByChange(bloom, place, read), [bloom, place, read]);
@@ -320,6 +331,16 @@ export function ChangesPanel({
       {isRoot && (!changes.isComplete || view.truncated) && (
         <p>There are more files than gitg can compare, so some changes are missing here.</p>
       )}
+      {isRoot && reachCount !== null && counts.removed > 0 && (
+        <p className="bloom-small">
+          The blast radius excludes removed files because they are absent from the open commit.
+        </p>
+      )}
+      {reachCount !== null && (
+        <button type="button" className="bloom-link -my-3 self-start" onClick={onOpenReach}>
+          Blast radius: {count(reachCount, 'other file')}
+        </button>
+      )}
       {isRoot && <ImportChanges view={view} graph={graph} changes={changes} />}
       {flowers.length > 0 && (
         <section aria-label="Flowers">
@@ -349,11 +370,15 @@ export function ChangesPanel({
       <Section change="removed" files={fallen.length}>
         <Rows
           items={fallen}
-          rowOf={({ path }) => ({ key: path, name: path, color: 'var(--bloom-fallen)' })}
+          rowOf={({ path }) => ({
+            key: path,
+            name: path,
+            color: 'var(--bloom-fallen)',
+            onOpen: () => onOpenGone(path),
+          })}
           moreLabel={`List all ${NUMBER_FORMAT.format(fallen.length)}`}
         />
       </Section>
-      {choices}
       <ConnectedFlowers {...{ bloom, paint, actions, place }} />
     </>
   );

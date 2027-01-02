@@ -51,29 +51,25 @@ test('the Summary has every stored fact, and leads into the flower', async ({ pa
 
   const main = page.getByRole('main');
   await expect(main).toContainText(`${analysis.ref} at commit ${analysis.commitSha.slice(0, 7)}`);
-  await expect(main).toContainText(/Completed .+ · saved result/);
+  await expect(main).toContainText(/Saved result, analyzed .+/);
   await expect(main).toContainText('some analysis limits were reached');
-  const facts = page.getByRole('region', { name: 'Repository metrics' });
-  for (const [label, value] of [
-    ['Files indexed', analysis.counts?.files],
-    ['Packages', analysis.packages?.length],
-    ['Package dependencies', analysis.dependencies?.length],
-    ['Diagnostics', 2],
-  ] as const) {
-    const term = facts.locator('dt', { hasText: new RegExp(`^${label}$`) });
-    await expect(term.locator('xpath=following-sibling::dd[1]')).toHaveText(String(value));
-  }
-  for (const label of ['Local imports', 'Largest blast radius'] as const) {
-    const term = facts.locator('dt', { hasText: new RegExp(`^${label}$`) });
-    await expect(term.locator('xpath=following-sibling::dd[1]')).toHaveText(/^\d[\d,]*$/);
-  }
+  const facts = page.getByRole('region', { name: 'Repository facts' });
+  const { counts, dependencies, packages: stored } = analysis;
+  await expect(facts).toContainText(
+    new RegExp(
+      `^${counts?.files} files in ${stored?.length} packages, tied together by \\d+ imports`,
+    ),
+  );
+  await expect(facts).toContainText(`It lists ${dependencies?.length} package dependencies.`);
+  await expect(facts).toContainText(/A change to one file can reach up to \d+ other files/);
+  await expect(facts).toContainText('2 issues were found while analyzing it.');
 
   const packages = page.getByRole('region', { name: 'Packages' });
   const packageItems = packages.getByRole('listitem');
   for (const { name, manifestPath, rootPath, ecosystem } of (analysis.packages ?? []).slice(0, 6)) {
     const label = name ?? manifestPath;
     const path = rootPath === '' ? 'Repository root' : rootPath;
-    await expect(packageItems.filter({ hasText: `${label}${path} · ${ecosystem}` })).toHaveCount(1);
+    await expect(packageItems.filter({ hasText: `${label}${path}, ${ecosystem}` })).toHaveCount(1);
   }
   const diagnostics = page.getByRole('region', { name: 'Diagnostics' });
   await expect(diagnostics).toContainText('Whole repository');
@@ -252,7 +248,7 @@ test('has no Ask while a GitHub token is in use', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Repository' }).fill('mock/gitg');
   await page.getByText('Branch or private access').click();
   await page.getByRole('textbox', { name: 'GitHub token' }).fill('ghp_ask_hidden_token');
-  await page.getByRole('button', { name: /^(Grow it|Checking…)$/ }).click();
+  await page.getByRole('button', { name: /^(Analyze|Checking…)$/ }).click();
   await expect(picture(page)).toBeVisible({ timeout: 45_000 });
   await view(page, 'Ask').click();
   await expect(rail(page)).toContainText(
@@ -365,7 +361,7 @@ test('a list in an answer follows its filter, and says whose dependency each row
   const short = await ask('What is declared?');
   await expect(short.getByRole('listitem')).toHaveCount(1);
   await short.getByRole('button', { name: 'Show all 5' }).click();
-  await expect(short.getByRole('listitem').filter({ hasText: 'packages/2 · npm' })).toHaveCount(1);
+  await expect(short.getByRole('listitem').filter({ hasText: 'packages/2, npm' })).toHaveCount(1);
   await expect(short.getByText(LONG_NAME)).toBeVisible();
   expect(await sticksOut(page)).toBe(0);
 });

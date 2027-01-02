@@ -25,6 +25,7 @@ export { type RepositoryRevisionsBody, revisionRoutes } from './lib/revisions-ro
 export {
   GITHUB_TOKEN_HEADER,
   type RepositoryRoutesOptions,
+  repositoryFileResponseSchema,
   repositoryFileSchema,
   repositoryRoutes,
 } from './lib/routes';
