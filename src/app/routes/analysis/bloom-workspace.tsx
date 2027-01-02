@@ -507,9 +507,10 @@ function Garden({
     () => (history === undefined ? null : readHistory(bloom, history)),
     [bloom, history],
   );
+  const shownCommits = coloring === 'commits' ? readCommits : null;
   const paint = useMemo(
-    () => paintOf(bloom, coloring, dark, isWaiting ? WAITING : read, readCommits),
-    [bloom, coloring, dark, isWaiting, read, readCommits],
+    () => paintOf(bloom, coloring, dark, isWaiting ? WAITING : read, shownCommits),
+    [bloom, coloring, dark, isWaiting, read, shownCommits],
   );
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
@@ -1480,7 +1481,7 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 choices={typeChoice}
-                commits={coloring === 'commits' ? readCommits : null}
+                commits={shownCommits}
                 history={
                   coloring !== 'commits' ? null : history === undefined || readCommits === null ? (
                     <HistoryWait query={historyQuery} />

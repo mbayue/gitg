@@ -1,35 +1,42 @@
 import { describe, expect, it } from 'bun:test';
 import type { RepositoryHistory } from '@/api/contracts';
-import { growBloom } from '@/modules/bloom';
+import { type Bloom, growBloom } from '@/modules/bloom';
 import { parseGraphBody } from '@/modules/graph';
 import { findHotspots, readHistory } from '../index';
 
 const HEAD = 'b'.repeat(40);
 
-const bloomOf = (files: readonly (readonly [string, string, number | null])[]) =>
+const bloomOf = (files: readonly (readonly [string, string, number | null])[]): Bloom =>
   growBloom(
     parseGraphBody({
-      nodes: files.map(([path, fileClass, complexity]) => ({
-        key: `file:${path}`,
-        attributes: {
-          kind: 'file',
-          path,
-          label: path,
-          fileClass,
-          ...(complexity !== null && {
-            metrics: {
-              path,
-              loc: 10,
-              importCount: 0,
-              exportCount: 0,
-              symbolCount: 0,
-              complexityScore: complexity / 100,
-            },
-          }),
-        },
-      })),
-      edges: [],
-    } as unknown as Parameters<typeof parseGraphBody>[0]),
+      analysisId: 'analysis',
+      sha: HEAD,
+      truncated: false,
+      graph: {
+        attributes: {},
+        options: { type: 'directed', multi: false, allowSelfLoops: false },
+        nodes: files.map(([path, fileClass, complexity]) => ({
+          key: `file:${path}`,
+          attributes: {
+            kind: 'file',
+            path,
+            label: path,
+            fileClass,
+            ...(complexity !== null && {
+              metrics: {
+                path,
+                loc: 10,
+                importCount: 0,
+                exportCount: 0,
+                symbolCount: 0,
+                complexityScore: complexity / 100,
+              },
+            }),
+          },
+        })),
+        edges: [],
+      },
+    }),
     'history',
   );
 
