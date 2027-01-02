@@ -31,20 +31,7 @@ const MOBILE = {
  * The journeys through the flowers again by night (the app follows the system colour
  * scheme until a choice is saved). The other specs run by day only.
  */
-const DARK_JOURNEYS = [
-  'ask-rail.e2e.ts',
-  'bloom-ask.e2e.ts',
-  'bloom.e2e.ts',
-  'bloom-changes.e2e.ts',
-  'bloom-code.e2e.ts',
-  'bloom-files.e2e.ts',
-  'bloom-home.e2e.ts',
-  'bloom-lines.e2e.ts',
-  'bloom-planting.e2e.ts',
-  'bloom-pull.e2e.ts',
-  'bloom-reach.e2e.ts',
-  'bloom-revisions.e2e.ts',
-].map((file) => `**/${file}`);
+const DARK_JOURNEYS = ['**/ask-rail.e2e.ts', '**/bloom*.e2e.ts'];
 
 export default defineConfig({
   testDir: './e2e',
