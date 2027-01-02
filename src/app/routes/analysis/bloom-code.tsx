@@ -101,11 +101,11 @@ export function FileSheet({
   readonly onReach: (isOpen: boolean) => void;
   /** The file whose petal is under the pointer in the picture. */
   readonly pointed: number | null;
+  readonly isNew: boolean;
   /**
    * The commit this file was edited since; `null` when there is nothing to mark in it, and
    * `undefined` until that is known.
    */
-  readonly isNew: boolean;
   readonly editedSince: string | null | undefined;
   readonly actions: BloomActions;
 }): ReactNode {

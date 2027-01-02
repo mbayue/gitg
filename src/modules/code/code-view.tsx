@@ -57,21 +57,21 @@ function nextChange(
   shown: number | null,
 ): number {
   const last = shown === null ? undefined : changes[shown];
-  if (
-    shown !== null &&
-    last !== undefined &&
-    (isInSight(view, lineIn(view.state, last.at)) ||
-      (last.removed.length > 0 && isInSight(view, lineIn(view.state, last.at - 2))))
-  ) {
+  if (shown !== null && last !== undefined && isInSight(view, lineIn(view.state, last.at))) {
     return (shown + 1) % changes.length;
   }
   const { from } = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
   const top = view.state.doc.lineAt(from).number;
-  return Math.max(
+  const next = Math.max(
     0,
     changes.findIndex(({ at }) => at > top),
   );
+  // A tall deletion can fill the viewport and hide its own anchor line below it.
+  return next === shown ? (next + 1) % changes.length : next;
 }
+
+// Include the worker script download, which the diff library cannot time out.
+const WORKER_DEADLINE_MS = 5000;
 
 type Comparison = readonly LineChange[] | null | 'unavailable';
 
@@ -81,9 +81,16 @@ function useLineChanges(before: string | undefined, text: string) {
     if (before === undefined || before === text) return;
     let worker: Worker | undefined;
     let active = true;
-    function finish(changes: Comparison) {
+    const deadline = window.setTimeout(() => finish('unavailable'), WORKER_DEADLINE_MS);
+    function stop() {
+      active = false;
+      window.clearTimeout(deadline);
       worker?.terminate();
-      if (active && before !== undefined) setResult({ before, text, changes });
+    }
+    function finish(changes: Comparison) {
+      if (!active || before === undefined) return;
+      stop();
+      setResult({ before, text, changes });
     }
     try {
       worker = new Worker(new URL('./line-changes.worker.ts', import.meta.url), { type: 'module' });
@@ -94,10 +101,7 @@ function useLineChanges(before: string | undefined, text: string) {
     } catch {
       finish('unavailable');
     }
-    return () => {
-      active = false;
-      worker?.terminate();
-    };
+    return stop;
   }, [before, text]);
   if (before === undefined || before === text) return undefined;
   return result?.before === before && result.text === text ? result.changes : 'pending';
@@ -247,12 +251,12 @@ export default function CodeView({
           : [EditorView.scrollIntoView(view.state.doc.line(shown).from, { y: 'center' })]),
       ],
     });
-  }, [line, text, path, targets, changes]);
+  }, [line, text, path, targets, changes, pending]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new view has to be told again.
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setPointedFile.of(pointed) });
-  }, [pointed, text, path, targets, changes]);
+  }, [pointed, text, path, targets, changes, pending]);
 
   useEffect(() => {
     if (!pending) events.current.onShown();
@@ -280,11 +284,12 @@ export default function CodeView({
     onLine(lineIn(view.state, wanted));
   }
 
+  if (pending) return <p role="status">Comparing lines…</p>;
   return (
     <>
-      {typeof comparison === 'string' && (
+      {comparison === 'unavailable' && (
         <p className="code-changes" role="status">
-          {comparison === 'pending' ? 'Comparing lines…' : 'The changes could not be marked.'}
+          The changes could not be marked.
         </p>
       )}
       {changes !== undefined && (

@@ -189,7 +189,9 @@ test('the current file remains readable when the comparison worker cannot load',
 }) => {
   await analyzeMockRepository(request);
   await page.route('**/assets/line-changes.worker-*.js', (route) => route.abort());
-  await page.goto(EDITED);
+  await page.goto(`${EDITED}&line=5`);
   await expect(about(page)).toContainText('The changes could not be marked.');
+  await expect(page.locator('.cm-line.code-linked')).toContainText('return <Button');
+  await expect(page.getByLabel('Line', { exact: true })).toHaveValue('5');
   await expect(code(page)).toContainText('export function App()');
 });
