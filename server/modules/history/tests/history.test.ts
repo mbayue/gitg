@@ -285,7 +285,7 @@ describe('getHistory', () => {
 
   it('leaves email addresses out of titles, and nothing else', async () => {
     const titles = [
-      'Thanks <ann.o+x@mail.example>, and (eve@example.co.uk)',
+      'Thanks <ann.o+x@mail.example>, and (eve@example.co.uk), not "\'bob@example.com\'"',
       'Bump react@19.2.0-rc.1 and @types/node@22.1.0',
       "Drop bob@example.com-only rules of o'brien@example.com",
       'Ask bob@example.xn--p1ai, bob@163.com and bob@उदाहरण.भारत',
@@ -301,7 +301,7 @@ describe('getHistory', () => {
       'Ask [email], [email] and [email]',
       'Drop [email]-only rules of [email]',
       'Bump react@19.2.0-rc.1 and @types/node@22.1.0',
-      'Thanks <[email]>, and ([email])',
+      'Thanks <[email]>, and ([email]), not "\'[email]\'"',
     ]);
   });
 

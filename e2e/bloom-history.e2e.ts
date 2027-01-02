@@ -146,7 +146,7 @@ test('every tab of an open file is in sight', async ({ page, request }) => {
       number.textContent = words;
     }, text);
   }
-  for (const width of [1000, 1180, 1280, 1366, 1440, 1920]) {
+  for (const width of [1000, 1130, 1180, 1280, 1366, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(measure, `${width} px`).toEqual({ tabs: 5, cut: 0, lines: 1 });
   }

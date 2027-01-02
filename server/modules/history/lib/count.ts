@@ -53,7 +53,7 @@ export interface HistoryCounts {
  * a longest length, as in a real address, so that no title takes long to search.
  */
 const EMAIL_ADDRESS =
-  /[^\s<>()[\]"`,;:@]{1,64}@(?!v?\d+\.\d|\d+x\.(?:avif|gif|jpe?g|png|svg|webp)\b)(?:[\p{L}\p{M}\p{N}_-]{1,63}\.){1,8}(?:xn--[a-z\d-]{1,59}|\p{L}[\p{L}\p{M}]{1,62})(?![\p{L}\p{M}\p{N}])/giu;
+  /(?:[^\s<>()[\]"'`,;:@]|(?<=[\p{L}\p{N}])'(?=[\p{L}\p{N}])){1,64}@(?!v?\d+\.\d|\d+x\.(?:avif|gif|jpe?g|png|svg|webp)\b)(?:[\p{L}\p{M}\p{N}_-]{1,63}\.){1,8}(?:xn--[a-z\d-]{1,59}|\p{L}[\p{L}\p{M}]{1,62})(?![\p{L}\p{M}\p{N}])/giu;
 
 /** One line without control characters and addresses, and not longer than anybody reads. */
 function oneLine(text: string, maxLength: number): string {
