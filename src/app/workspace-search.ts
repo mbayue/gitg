@@ -22,7 +22,7 @@ export const workspaceSearchSchema = z.object({
   /** The commit SHA that the open one is compared with. */
   compare: z.catch(z.optional(z.string().check(z.regex(/^[0-9a-f]{7,40}$/i))), undefined),
   /** The pull request that the comparison is of. */
-  pull: z.catch(z.optional(z.int().check(z.positive())), undefined),
+  pull: z.catch(z.optional(z.int().check(z.positive(), z.lte(999_999_999))), undefined),
 });
 
 export type WorkspaceView = 'summary' | 'graph';

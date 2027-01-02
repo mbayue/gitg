@@ -75,8 +75,9 @@ describe('workspaceSearchSchema', () => {
     const compare = '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567';
     const search = workspaceSearchSchema.parse({ compare, pull: 7 });
     expect(pictureSearch(search)).toEqual({ compare, pull: 7 });
+    expect(workspaceSearchSchema.parse({ compare, pull: 999_999_999 }).pull).toBe(999_999_999);
     expect(pictureSearch(workspaceSearchSchema.parse({ pull: 7 }))).toEqual({});
-    for (const wrong of ['seven', 0, -1, 1.5, [7]]) {
+    for (const wrong of ['seven', 0, -1, 1.5, 1_000_000_000, [7]]) {
       expect(workspaceSearchSchema.parse({ pull: wrong }).pull).toBeUndefined();
     }
   });

@@ -148,7 +148,7 @@ test('a menu works with the keyboard, and closes without doing anything else', a
   const options = page.getByRole('listbox', { name: 'Petal colours' });
   await colours(page).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('option', { name: 'By flower' })).toHaveAttribute(
+  await expect(options.getByRole('option', { name: 'By flower' })).toHaveAttribute(
     'aria-selected',
     'true',
   );

@@ -36,7 +36,7 @@ export function PullAbout({
   const isCurrent = pull?.head.sha === view.commitSha && pull.from === compare;
   return (
     <section aria-label="Pull request">
-      {pull !== undefined && (
+      {pull !== undefined && pull.title !== '' && (
         <p dir="auto" className="bloom-lead font-semibold">
           {pull.title}
         </p>

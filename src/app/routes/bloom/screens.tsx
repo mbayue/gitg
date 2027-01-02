@@ -299,15 +299,17 @@ export function BloomNewRepository(props: NewRepositoryProps): ReactNode {
         {repository.stars === 1 ? 'star' : 'stars'}
       </p>
       {pull !== undefined && pull.head.sha === address.sha ? (
-        <div>
-          <p dir="auto" className="bloom-lead font-semibold">
-            {pull.title}
-          </p>
+        <>
+          {pull.title !== '' && (
+            <p dir="auto" className="bloom-lead font-semibold">
+              {pull.title}
+            </p>
+          )}
           <p>
             Nobody has analyzed pull request #{pull.number} yet. Its changes light up once that is
             done.
           </p>
-        </div>
+        </>
       ) : (
         <p>
           Nobody has analyzed <code translate="no">{address.sha ?? repository.defaultBranch}</code>{' '}

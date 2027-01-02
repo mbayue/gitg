@@ -134,6 +134,7 @@
   }
   .changes-lead {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     margin-block: 10px 4px;
   }
@@ -222,6 +223,7 @@
   .bloom-lead {
     font-size: var(--type-lead);
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   .bloom-small {
     font-size: var(--type-note);
@@ -1008,6 +1010,7 @@
   }
   .bloom-options {
     overflow-y: auto;
+    overscroll-behavior: contain;
     min-width: var(--anchor-width);
     max-width: var(--available-width);
     max-height: var(--available-height);
@@ -1017,7 +1020,7 @@
     background: var(--bloom-bg);
     padding: 4px;
   }
-  .bloom :where(.bloom-options, .bloom-option):focus-visible {
+  .bloom .bloom-options:focus-visible {
     outline: none;
   }
   .bloom-option {
@@ -1028,8 +1031,13 @@
     padding: 0 12px;
     font-weight: 600;
     cursor: pointer;
+    touch-action: manipulation;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+  }
+  .bloom .bloom-option:focus-visible {
+    outline: 2px solid var(--bloom-ink);
+    outline-offset: -3px;
   }
   .bloom-option[data-highlighted] {
     background: color-mix(in srgb, var(--bloom-ink) 14%, transparent);
@@ -1039,7 +1047,7 @@
     background: var(--bloom-ink);
     color: var(--bloom-bg);
   }
-  .bloom-option[data-selected]:focus-visible {
+  .bloom .bloom-option[data-selected]:focus-visible {
     outline: 2px solid var(--bloom-bg);
     outline-offset: -5px;
   }
@@ -1397,6 +1405,9 @@
       height: 1px;
       clip-path: inset(50%);
     }
+    .bloom-choice-open {
+      min-width: 0;
+    }
   }
 
   /* Phones and small windows: the flowers on top, the words below. Keep this
@@ -1575,15 +1586,15 @@
     .bloom-path {
       display: flex;
       flex-wrap: wrap;
-      white-space: pre;
     }
     .bloom-path wbr {
       display: none;
     }
-    .bloom-path > :first-child {
+    .bloom-path-dir {
       max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: pre;
     }
     /* A list is as long as it needs to be, and scrolls with the panel under the picture. */
     .code-sheet:has(> .code-links) {

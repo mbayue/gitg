@@ -1,5 +1,5 @@
 import { Select } from '@base-ui/react/select';
-import { type CSSProperties, type ReactNode, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, useCallback, useMemo, useState } from 'react';
 import {
   type Bloom,
   type Coloring,
@@ -63,6 +63,9 @@ function Choice<Value extends string>({
 }): ReactNode {
   // Inside the page's own box the list has its type and colours, and stands above the flowers.
   const [page, setPage] = useState<HTMLElement | null>(null);
+  const attachPage = useCallback((box: HTMLDivElement | null): void => {
+    setPage(box?.closest<HTMLElement>('.bloom') ?? null);
+  }, []);
   return (
     <Select.Root
       name={name}
@@ -72,10 +75,7 @@ function Choice<Value extends string>({
         if (next !== null && next !== value) onChoose(next);
       }}
     >
-      <div
-        ref={(box) => setPage(box?.closest<HTMLElement>('.bloom') ?? null)}
-        className="bloom-choice"
-      >
+      <div ref={attachPage} className="bloom-choice">
         <Select.Label className="bloom-choice-label">{label}</Select.Label>
         <Select.Trigger className="bloom-choice-open">
           <Select.Value className="min-w-0 truncate" />

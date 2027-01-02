@@ -288,7 +288,7 @@ export function BloomTitle({
         </h1>
         {gone !== name && (
           <p translate="no" className="bloom-small bloom-path" title={gone}>
-            <span>
+            <span className="bloom-path-dir">
               <PathText text={gone} />
             </span>
           </p>
@@ -317,7 +317,7 @@ export function BloomTitle({
         </h1>
         <p className="bloom-small bloom-path" title={entry?.path}>
           {under !== null && (
-            <span translate="no">
+            <span translate="no" className="bloom-path-dir">
               <PathText text={under} />
               {facts !== '' && ', '}
             </span>

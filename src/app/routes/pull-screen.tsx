@@ -34,7 +34,27 @@ function PullLookup({
   readonly repo: string;
   readonly number: number;
 }): ReactNode {
-  const { data: pull, error } = usePull(owner, repo, number);
+  const { data: pull, error, isFetching } = usePull(owner, repo, number, { fresh: true });
+  if (isFetching) return <BloomWait>Loading the pull request…</BloomWait>;
+  if (error !== null) {
+    const kind = error instanceof ApiError ? problemKind(error.code, error.status) : null;
+    if (kind === 'pull-request-not-found') {
+      return (
+        <BloomMessage heading={`There is no pull request #${number}`} mood="bare">
+          <p className="bloom-lead">
+            <span translate="no">
+              {owner}/{repo}
+            </span>{' '}
+            has none with that number. It may be an issue instead.
+          </p>
+          <Link to="/$owner/$repo" params={{ owner, repo }} className="home-go self-start">
+            Open the repository
+          </Link>
+        </BloomMessage>
+      );
+    }
+    return <BloomUnavailable error={error} repository />;
+  }
   if (pull !== undefined) {
     return (
       <Navigate
@@ -46,24 +66,5 @@ function PullLookup({
       />
     );
   }
-  if (error === null) return <BloomWait>Loading the pull request…</BloomWait>;
-  if (
-    error instanceof ApiError &&
-    problemKind(error.code, error.status) === 'pull-request-not-found'
-  ) {
-    return (
-      <BloomMessage heading={`There is no pull request #${number}`} mood="bare">
-        <p className="bloom-lead">
-          <span translate="no">
-            {owner}/{repo}
-          </span>{' '}
-          has none with that number. It may be an issue instead.
-        </p>
-        <Link to="/$owner/$repo" params={{ owner, repo }} className="home-go self-start">
-          Open the repository
-        </Link>
-      </BloomMessage>
-    );
-  }
-  return <BloomUnavailable error={error} repository />;
+  return <BloomWait>Loading the pull request…</BloomWait>;
 }
