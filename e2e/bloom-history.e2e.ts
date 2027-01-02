@@ -66,7 +66,7 @@ test('the latest commits are beside an open file, and are only counted when aske
   // What strangers write is text, not a part of the page.
   const first = commits.first().getByRole('link');
   await expect(first).toHaveAccessibleName(
-    'Use <b>one</b> request & [no more](https://example.com), in a new tab',
+    'Use <b>one</b> request & [no more](https://example.com) (in a new tab)',
   );
   expect((await first.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await expect(first).toHaveAttribute(

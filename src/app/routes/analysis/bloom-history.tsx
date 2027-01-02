@@ -21,7 +21,7 @@ const madeBy = (
 ): string =>
   `${isComplete ? '' : 'At least '}${count(commits, 'commit')} by ${count(people, 'person', 'people')}`;
 
-const NEW_TAB = <span className="sr-only">, in a new tab</span>;
+const NEW_TAB = <span className="sr-only"> (in a new tab)</span>;
 
 /** While the commits are not counted yet, or why they cannot be. */
 export function HistoryWait({
