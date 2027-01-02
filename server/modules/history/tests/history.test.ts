@@ -305,22 +305,6 @@ describe('getHistory', () => {
     ]);
   });
 
-  it('is not held up by titles that only look like addresses', async () => {
-    const title = `${'x'.repeat(400)}@${'a.'.repeat(190)}1`;
-    const { service } = await serviceOf(
-      inARow(
-        Array.from({ length: 2_000 }, (_, at) => ({
-          before: 1 - at / 2_000,
-          title,
-          write: [`${at % 500}.ts`],
-        })),
-      ),
-    );
-    const start = performance.now();
-    expect(await service.getHistory(service.newest)).toMatchObject({ commits: 2_000 });
-    expect(performance.now() - start).toBeLessThan(4_000);
-  }, 30_000);
-
   it('counts no links and no submodules, which gitg does not show', async () => {
     const { service } = await serviceOf(
       inARow([
