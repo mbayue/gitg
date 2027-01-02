@@ -10,7 +10,7 @@ Graph-first repository intelligence platform (`https://gitg.xyz`). Built as a Bu
 - **Untrusted repository safety caps:** Max tarball 100 MB, max extracted/indexed files 10,000 (`truncated: true` if exceeded), max single parsed file 500 KB, job timeout 120s, strict zip-slip/path-traversal rejection, zero execution of repository scripts/hooks.
 - **Security & privacy:** Never log tokens or secrets; never echo raw 5xx errors or upstream GitHub bodies; isolate private repositories (`repo.private === true`) by `HMAC(token)` with short TTL.
 - **TypeScript & tooling:** Bun 1.4.x, TypeScript strict, Zod v4 everywhere via Standard Schema, Biome for linting/formatting (see `biome.json`), `pino` for server logs.
-- **Frontend design from scratch:** Do not copy `gitSdm` v3 screens; design all `gitg` UI from scratch using the `gemini-frontend-design` skill and audit every UI slice against `web-design-guidelines` (visually verified on desktop and `390x844` mobile).
+- **Frontend design from scratch:** Do not copy `gitSdm` v3 screens; design all `gitg` UI from scratch by the rules in [docs/design/bloom.md](./docs/design/bloom.md) and audit every UI slice against `web-design-guidelines` (visually verified on desktop and `390x844` mobile).
 - **Explicit permission for git push & merge:** Never run `git push` or `gh pr merge` without explicit, standalone user permission right before the action (never bundle push/merge into an edit, commit, or retro approval).
 
 ## Coding standards & local setup
