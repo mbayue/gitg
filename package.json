@@ -10,7 +10,7 @@
     "start": "bun server/index.ts",
     "worker": "bun server/worker.ts",
     "build": "vite build",
-    "lint": "biome check .",
+    "lint": "biome check --error-on-warnings .",
     "lint:boundaries": "depcruise --config .dependency-cruiser.cjs server src",
     "lint:patterns": "bun scripts/lint-patterns.ts",
     "format": "biome format --write .",

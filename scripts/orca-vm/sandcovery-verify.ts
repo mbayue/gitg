@@ -26,12 +26,16 @@ import { join } from 'node:path';
 import type { Sandcovery } from '@sandcovery/sdk';
 import { countTestsRun, projectSummary, readOldRun, readVerifyArgs } from './sandcovery-args.ts';
 import {
+  buildSandboxEnv,
+  bundleCurrentBranch,
   createSandcoveryClient,
+  destroySandboxWithCost,
   execInSandbox,
   logSandcovery,
   POSTGRES_ENSURE_SCRIPT,
   quoteBashSingle,
   readSandcoveryState,
+  runGit,
 } from './sandcovery-common.ts';
 
 const CHECK_TIMEOUT_SECONDS = 600;
@@ -42,14 +46,6 @@ const PLAYWRIGHT_PROJECTS = ['desktop', 'mobile', 'desktop-dark', 'mobile-dark']
 // with headroom, staying within the verifier key's 7200s max_ttl_seconds.
 const SANDBOX_TTL_SECONDS = 5400;
 
-function git(args: string[]): string {
-  const res = Bun.spawnSync(['git', ...args], { stdout: 'pipe', stderr: 'pipe' });
-  if (res.exitCode !== 0) {
-    throw new Error(`git ${args.join(' ')} failed: ${new TextDecoder().decode(res.stderr)}`);
-  }
-  return new TextDecoder().decode(res.stdout).trim();
-}
-
 const {
   run,
   spec,
@@ -57,17 +53,19 @@ const {
   slug: slugOverride,
 } = readVerifyArgs(
   process.argv.slice(2),
-  (path) => path !== '' && git(['ls-tree', '--name-only', 'HEAD', '--', path]) === path,
+  (path) => path !== '' && runGit(['ls-tree', '--name-only', 'HEAD', '--', path]) === path,
 );
 
 // Only the history of this branch is sent, so the older commit has to be part of it.
 const oldCommit =
-  old === undefined ? null : git(['rev-parse', '--verify', '--end-of-options', `${old}^{commit}`]);
-if (oldCommit !== null && git(['merge-base', oldCommit, 'HEAD']) !== oldCommit) {
+  old === undefined
+    ? null
+    : runGit(['rev-parse', '--verify', '--end-of-options', `${old}^{commit}`]);
+if (oldCommit !== null && runGit(['merge-base', oldCommit, 'HEAD']) !== oldCommit) {
   throw new Error(`--old ${old} is not part of the history of this branch.`);
 }
 
-if (oldCommit !== null && oldCommit === git(['rev-parse', 'HEAD'])) {
+if (oldCommit !== null && oldCommit === runGit(['rev-parse', 'HEAD'])) {
   throw new Error('--old needs a commit before the fix, not the one that is checked out.');
 }
 
@@ -79,27 +77,13 @@ if (!state.snapshotId) {
 }
 
 const slug = slugOverride ?? state.slug;
-const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
-if (git(['status', '--porcelain']).length > 0) {
-  logSandcovery(
-    'Warning: uncommitted changes are not sent to the sandbox; only the committed branch is.',
-  );
-}
-
 const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
 const workDir = join(process.env.TEMP ?? '/tmp', 'gitg-sandcovery-verify', stamp);
 mkdirSync(workDir, { recursive: true });
 const bundlePath = join(workDir, 'branch.bundle');
-git(['bundle', 'create', bundlePath, branch]);
-logSandcovery(`Bundled ${branch} at ${git(['rev-parse', '--short', 'HEAD'])}`);
 
 const qRoot = quoteBashSingle(state.projectRoot);
-const qRefspec = quoteBashSingle(`${branch}:verify-branch`);
-const ENV = `export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
-export DATABASE_URL="postgres://gitg:gitg@localhost:5432/gitg"
-export TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5432/gitg_test"
-export POSTGRES_PORT="5432"
-cd ${qRoot}`;
+const ENV = buildSandboxEnv(state.projectRoot);
 
 const checkoutOld =
   oldCommit === null || spec === undefined
@@ -142,17 +126,19 @@ async function streamStep(
   }
 }
 
-const client = createSandcoveryClient();
-logSandcovery(`Booting ${slug} from snapshot ${state.snapshotId}...`);
-const sandbox = await client.sandboxes.create({
-  slug,
-  snapshot_id: state.snapshotId,
-  ttl_seconds: SANDBOX_TTL_SECONDS,
-  docker: true,
-});
-logSandcovery(`Sandbox running: ${sandbox.id} (${sandbox.slug})`);
-
 try {
+  const { branch } = bundleCurrentBranch(bundlePath);
+  const qRefspec = quoteBashSingle(`${branch}:verify-branch`);
+  const client = createSandcoveryClient();
+  logSandcovery(`Booting ${slug} from snapshot ${state.snapshotId}...`);
+  const sandbox = await client.sandboxes.create({
+    slug,
+    snapshot_id: state.snapshotId,
+    ttl_seconds: SANDBOX_TTL_SECONDS,
+    docker: true,
+  });
+  logSandcovery(`Sandbox running: ${sandbox.id} (${sandbox.slug})`);
+
   try {
     try {
       logSandcovery('Uploading git bundle...');
@@ -249,17 +235,7 @@ tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
       }
     }
   } finally {
-    try {
-      const latest = await client.sandboxes.get(sandbox.id);
-      const usd = (latest.cost.estimated_micro_usd / 1_000_000).toFixed(4);
-      logSandcovery(`Estimated cost: $${usd} (${latest.slug ?? slug})`);
-    } catch {
-      // Cost lookup is best effort.
-    }
-    logSandcovery(`Destroying sandbox ${sandbox.id}...`);
-    await client.sandboxes.destroy(sandbox.id).catch((err: unknown) => {
-      logSandcovery(`Warning: failed to destroy ${sandbox.id}: ${(err as Error).message}`);
-    });
+    await destroySandboxWithCost(client, sandbox.id, slug);
   }
 } finally {
   rmSync(bundlePath, { force: true });
