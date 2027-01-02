@@ -91,7 +91,7 @@ export function historyRoutes<const App extends AnyElysia>(
       detail: {
         summary: 'How often each file changed',
         description:
-          'Counts the commits that changed each file in the 90 days up to `head`, a full commit SHA, and the people who made them, who are told apart by their names and email addresses. Merge commits are not counted, and a moved file starts again at its new path. `latest` of a file names its newest commits by their place in the list `latest`. When there is too much history for the limits, only the newest commits are counted and `isComplete` is `false`. Nothing is analyzed, and no quota is used.',
+          'Counts the commits that changed each file in the 90 days up to `head`, a full commit SHA, and the people who made them. The same name or the same email address is one person. Merge commits are not counted, and a moved file starts again at its new path. `latest` of a file names its newest commits by their place in the list `latest`. When there is too much history for the limits, only the newest commits are counted and `isComplete` is `false`. Nothing is analyzed, and no quota is used.',
         tags: ['repositories'],
         responses: historyResponses,
       },

@@ -167,7 +167,7 @@ export function FileSheet({
         <Tabs.Tab value="commits" className="code-tab">
           Commits{' '}
           {commits !== undefined && (
-            <span className="code-tab-extra">{COUNT_FORMAT.format(commits)}</span>
+            <span className="code-tab-extra code-tab-commits">{COUNT_FORMAT.format(commits)}</span>
           )}
         </Tabs.Tab>
       </Tabs.List>

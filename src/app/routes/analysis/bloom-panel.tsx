@@ -545,7 +545,7 @@ export function PlacePanel({
       )}
       <section aria-label={place.garden === null ? 'Files' : 'Flowers'}>
         {/* Otherwise it would seem to belong to the complex files above. */}
-        {commitsOf !== null && (
+        {commitsOf !== null && sorted.length + flowers.length > 0 && (
           <h2 className="bloom-heading">{place.garden === null ? 'Files' : 'Flowers'}</h2>
         )}
         {place.garden === null ? (

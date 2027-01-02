@@ -30,7 +30,7 @@ import { readMockHistory } from './mock';
 const MAX_DOWNLOADS = 3;
 const MAX_KEPT_HISTORIES = 200;
 const MAX_KEPT_BYTES = 64 * 1024 * 1024;
-/** Every file that gitg shows fits with its commits, unless the paths are endless. */
+/** Only endless paths, or tens of thousands of different commits, take more than this. */
 const MAX_HISTORY_BYTES = 16 * 1024 * 1024;
 const RETRY_AFTER_SECONDS = 5;
 

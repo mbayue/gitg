@@ -285,20 +285,41 @@ describe('getHistory', () => {
 
   it('leaves email addresses out of titles, and nothing else', async () => {
     const titles = [
-      'Replace bob@corp.example.com as contact',
       'Thanks <ann.o+x@mail.example>, and (eve@example.co.uk)',
       'Bump react@19.2.0-rc.1 and @types/node@22.1.0',
+      "Drop bob@example.com-only rules of o'brien@example.com",
+      'Ask bob@example.xn--p1ai, bob@163.com and bob@उदाहरण.भारत',
+      'Add src/logo@2x.png for hibernate@6.2.0.Final and foo@1.0.0-next.beta',
     ];
     const { service } = await serviceOf(
-      inARow(titles.map((title, at) => ({ before: 3 - at, title, write: ['a.ts'] }))),
+      inARow(titles.map((title, at) => ({ before: 6 - at, title, write: ['a.ts'] }))),
     );
     const { latest } = await service.getHistory(service.newest);
+    // A file names its five newest.
     expect(latest.map(({ title }) => title)).toEqual([
+      'Add src/logo@2x.png for hibernate@6.2.0.Final and foo@1.0.0-next.beta',
+      'Ask [email], [email] and [email]',
+      'Drop [email]-only rules of [email]',
       'Bump react@19.2.0-rc.1 and @types/node@22.1.0',
       'Thanks <[email]>, and ([email])',
-      'Replace [email] as contact',
     ]);
   });
+
+  it('is not held up by titles that only look like addresses', async () => {
+    const title = `${'x'.repeat(400)}@${'a.'.repeat(190)}1`;
+    const { service } = await serviceOf(
+      inARow(
+        Array.from({ length: 2_000 }, (_, at) => ({
+          before: 1 - at / 2_000,
+          title,
+          write: [`${at % 500}.ts`],
+        })),
+      ),
+    );
+    const start = performance.now();
+    expect(await service.getHistory(service.newest)).toMatchObject({ commits: 2_000 });
+    expect(performance.now() - start).toBeLessThan(4_000);
+  }, 30_000);
 
   it('counts no links and no submodules, which gitg does not show', async () => {
     const { service } = await serviceOf(

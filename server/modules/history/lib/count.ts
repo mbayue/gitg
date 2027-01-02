@@ -48,8 +48,12 @@ export interface HistoryCounts {
   readonly latest: readonly CommitSummary[];
 }
 
-/** Not `react@19.2.0` or `@types/node`, which titles are full of. */
-const EMAIL_ADDRESS = /[^\s<>()[\]"'`,;:@]+@[^\s<>()[\]"'`,;:@/]+\.\p{L}{2,}(?![\p{L}\p{N}-])/gu;
+/**
+ * Not `react@19.2.0`, `@types/node` or `logo@2x.png`, which titles are full of. Every part has
+ * a longest length, as in a real address, so that no title takes long to search.
+ */
+const EMAIL_ADDRESS =
+  /[^\s<>()[\]"`,;:@]{1,64}@(?!v?\d+\.\d|\d+x\.(?:avif|gif|jpe?g|png|svg|webp)\b)(?:[\p{L}\p{M}\p{N}_-]{1,63}\.){1,8}(?:xn--[a-z\d-]{1,59}|\p{L}[\p{L}\p{M}]{1,62})(?![\p{L}\p{M}\p{N}])/giu;
 
 /** One line without control characters and addresses, and not longer than anybody reads. */
 function oneLine(text: string, maxLength: number): string {

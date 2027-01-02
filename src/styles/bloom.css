@@ -641,13 +641,22 @@
     border-radius: 4px;
   }
   /*
-   * Narrow sheets give up space first, then the last numbers, then the colours, and on a phone
-   * all numbers. What still does not fit, as on a small phone, with large letters or with large
+   * Narrow sheets give up space first, then the commits, which come later than the rest and
+   * would move the tabs, then the last numbers, then the colours, and on a phone all numbers. What still does not fit, as on a small phone, with large letters or with large
    * numbers, goes on a second line, so that every tab is always in sight.
    */
-  @container code-sheet (max-width: 639px) {
+  @container code-sheet (max-width: 640px) {
     .code-tab {
       padding: 0 10px;
+    }
+  }
+  @container code-sheet (max-width: 599px) {
+    .code-tab-commits {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
     }
   }
   @container code-sheet (max-width: 559px) {
@@ -662,7 +671,7 @@
       clip-path: inset(50%);
     }
   }
-  @container code-sheet (max-width: 499px) {
+  @container code-sheet (max-width: 519px) {
     .code-swatch {
       display: none;
     }

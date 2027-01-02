@@ -148,7 +148,7 @@ test('every tab of an open file is in sight', async ({ page, request }) => {
   }
   for (const width of [1000, 1180, 1280, 1366, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(measure, `${width} px`).toMatchObject({ tabs: 5, cut: 0 });
+    await expect.poll(measure, `${width} px`).toEqual({ tabs: 5, cut: 0, lines: 1 });
   }
 });
 
@@ -157,12 +157,9 @@ test('the link to GitHub keeps the focus while the commits are counted', async (
   request,
 }) => {
   await analyzeMockRepository(request);
-  let answer = (): void => {};
-  const isAsked = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
+  const held = Promise.withResolvers<void>();
   await page.route(HISTORY, async (route) => {
-    await isAsked;
+    await held.promise;
     await route.continue();
   });
   await page.goto(`${GARDEN}?node=src/lib/api.ts`);
@@ -170,7 +167,7 @@ test('the link to GitHub keeps the focus while the commits are counted', async (
   await expect(panel(page)).toContainText('Counting the commits of the 90 days up to this one');
   const link = panel(page).getByRole('link', { name: 'All commits on GitHub' });
   await link.focus();
-  answer();
+  held.resolve();
   await expect(panel(page)).toContainText('3 commits by 2 people');
   await expect(link).toBeFocused();
 });
