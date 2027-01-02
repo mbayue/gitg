@@ -1858,26 +1858,24 @@ export class Stage {
       const { x, y, side } = spotAt(seenAngle(view, petal.angle).angle, length, style.size);
       board.write(board.fit(name, 260, style), x, y, style, side);
     };
-    // Names stand beside the petals, so that none of them is cut in two.
-    const petals = flower.petals
-      .filter((petal) => light === null || light(petal) !== 'dim')
-      .map((petal) => {
-        const { angle, length, width } = petalSize(flower, view, petal);
-        const at = (distance: number): Point => ({
-          x: view.x + Math.cos(angle) * distance,
-          y: view.y + Math.sin(angle) * distance,
-        });
-        // Petals are narrow at their ends, so the names can come close there.
-        const margin = Math.min(width * 0.3, length / 2);
-        return {
-          petal,
-          angle,
-          tip: start + length,
-          from: at(start),
-          to: at(start + length * 0.97 - margin),
-          margin,
-        };
+    // Names stand beside the petals, faded ones too, so that none of them is cut in two.
+    const petals = flower.petals.map((petal) => {
+      const { angle, length, width } = petalSize(flower, view, petal);
+      const at = (distance: number): Point => ({
+        x: view.x + Math.cos(angle) * distance,
+        y: view.y + Math.sin(angle) * distance,
       });
+      // Petals are narrow at their ends, so the names can come close there.
+      const margin = Math.min(width * 0.3, length / 2);
+      return {
+        petal,
+        angle,
+        tip: start + length,
+        from: at(start),
+        to: at(start + length * 0.97 - margin),
+        margin,
+      };
+    });
     const ground = size.area.y + size.area.height;
     /** Whether a name there hides petals or neighbours, or goes behind what is under the picture. */
     const isCovering = (box: Box): boolean =>
@@ -1921,7 +1919,10 @@ export class Stage {
       length: number,
       style: LabelStyle,
     ): boolean => {
-      const texts = [board.fit(name, 240, style), board.fit(endOfPath(name), 240, style)];
+      const whole = board.fit(name, 240, style);
+      const end = board.fit(endOfPath(name), 240, style);
+      // A path that is too long loses its start, because its end tells the folders apart.
+      const texts = whole === name ? [whole, end] : [end];
       const ahead = [0, 12, 24, 36].map((more) => spotAt(angle, length + more, style.size));
       const tip = spotAt(angle, length, 0);
       // Above or below the tip, where the edge of the picture is too near.

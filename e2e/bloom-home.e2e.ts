@@ -243,7 +243,7 @@ test('keeps the repository in the box while it is being checked', async ({ page 
 
 test('a limit counts down, and an example does not get around it', async ({ page }) => {
   await page.route('**/api/v1/repositories/mock/gitg/analyze', (route) =>
-    refuse(route, 'analyze-quota-exceeded', 429, { 'retry-after': '3' }),
+    refuse(route, 'analyze-quota-exceeded', 429, { 'retry-after': '5' }),
   );
   await page.goto('/?repo=mock/gitg');
   await send(page).click();
@@ -252,7 +252,12 @@ test('a limit counts down, and an example does not get around it', async ({ page
   await expect(problem).not.toContainText(UPSTREAM_MARKER);
   await example(page, 'honojs/hono').click();
   await expect(send(page)).toBeDisabled();
-  await expect(problem).toContainText('The wait is over', { timeout: 6_000 });
+  // Opening a pull request starts no analysis, so it has nothing to wait for.
+  await field(page).fill('https://github.com/mock/gitg/pull/2');
+  await expect(send(page)).toBeEnabled();
+  await field(page).fill('honojs/hono');
+  await expect(send(page)).toBeDisabled();
+  await expect(problem).toContainText('The wait is over', { timeout: 9_000 });
   await expect(send(page)).toBeEnabled();
 });
 
