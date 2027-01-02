@@ -15,6 +15,7 @@ import { currentToken, useCredentialStore } from '@/modules/credential';
 import { type ParsedGraph, parseGraphBody } from '@/modules/graph';
 import { formatRelativeTime } from '@/modules/recent';
 import { ConnectedFlowers, count, FileRows, type PanelProps, type Row, Rows } from './bloom-panel';
+import { PullAbout } from './bloom-pull';
 import { useOpenRevision } from './use-open-revision';
 
 /** How often a started `Analysis` is asked whether it is done. */
@@ -229,6 +230,44 @@ function filesByChange(bloom: Bloom, place: Place, { changeOf }: BloomChanges) {
   return files;
 }
 
+/** What changed in one sentence and what it is compared with, under the name of the `Repository`. */
+export function ChangesLead({
+  place,
+  view,
+  changes,
+  pull,
+  read,
+}: {
+  readonly place: Place;
+  readonly view: AnalysisView;
+  readonly changes: RepositoryChanges;
+  /** The number of the pull request that the comparison is of. */
+  readonly pull: number | undefined;
+  readonly read: BloomChanges;
+}): ReactNode {
+  const counts = countChanges(read, place.files, fallenIn(read, place).length);
+  const total = counts.new + counts.edited + counts.moved + counts.removed;
+  const { base } = changes;
+  const when = base.committedAt === null ? '' : formatRelativeTime(base.committedAt, Date.now());
+  return (
+    <div className="changes-lead">
+      {pull !== undefined && <PullAbout view={view} number={pull} />}
+      <p className="bloom-lead">
+        {total === 0
+          ? 'No file here is different.'
+          : `${count(total, 'file')} changed: ${countWords(counts)}.`}
+      </p>
+      {pull === undefined && (base.title !== null || when !== '') && (
+        <p className="bloom-small">
+          {changes.relation === 'ahead' ? 'Since' : 'Compared with'}{' '}
+          <span translate="no">{base.title === null ? shortSha(base.sha) : `“${base.title}”`}</span>
+          {when !== '' && `, ${when.toLowerCase() === 'yesterday' ? 'yesterday' : when}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** What is different from another commit, in words: counts, flowers and every file. */
 export function ChangesPanel({
   bloom,
@@ -260,7 +299,6 @@ export function ChangesPanel({
   const total = counts.new + counts.edited + counts.moved + counts.removed;
   const { base } = changes;
   const { opening, message, open } = useOpenRevision(view, view.commitSha);
-  const when = base.committedAt === null ? '' : formatRelativeTime(base.committedAt, Date.now());
   const about = aboutCommits(changes);
   const flowers = useMemo(
     () =>
@@ -297,24 +335,13 @@ export function ChangesPanel({
   });
   return (
     <>
-      <div>
+      {!isRoot && (
         <p className="bloom-lead">
           {total === 0
-            ? isRoot
-              ? 'No file here is different.'
-              : 'Nothing changed in this flower.'
-            : `${count(total, 'file')} changed${isRoot ? '' : ' here'}: ${countWords(counts)}.`}
+            ? 'Nothing changed in this flower.'
+            : `${count(total, 'file')} changed here: ${countWords(counts)}.`}
         </p>
-        {isRoot && (base.title !== null || when !== '') && (
-          <p className="bloom-small mt-1.5">
-            {changes.relation === 'ahead' ? 'Since' : 'Compared with'}{' '}
-            <span translate="no">
-              {base.title === null ? shortSha(base.sha) : `“${base.title}”`}
-            </span>
-            {when !== '' && `, ${when.toLowerCase() === 'yesterday' ? 'yesterday' : when}`}
-          </p>
-        )}
-      </div>
+      )}
       {isRoot && about !== '' && <p>{about}</p>}
       {isRoot && changes.relation === 'behind' && (
         <div>

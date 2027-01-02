@@ -1,4 +1,5 @@
-import { type CSSProperties, type ReactNode, useId, useMemo, useState } from 'react';
+import { Select } from '@base-ui/react/select';
+import { type CSSProperties, type ReactNode, useCallback, useMemo, useState } from 'react';
 import {
   type Bloom,
   type Coloring,
@@ -60,26 +61,47 @@ function Choice<Value extends string>({
   readonly options: readonly (readonly [Value, string])[];
   readonly onChoose: (value: Value) => void;
 }): ReactNode {
-  const id = useId();
+  // Inside the page's own box the list has its type and colours, and stands above the flowers.
+  const [page, setPage] = useState<HTMLElement | null>(null);
+  const attachPage = useCallback((box: HTMLDivElement | null): void => {
+    setPage(box?.closest<HTMLElement>('.bloom') ?? null);
+  }, []);
   return (
-    <div className="bloom-choice">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        name={name}
-        value={value}
-        onChange={(event) => {
-          const next = options.find(([option]) => option === event.target.value);
-          if (next !== undefined) onChoose(next[0]);
-        }}
-      >
-        {options.map(([option, text]) => (
-          <option key={option} value={option}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Select.Root
+      name={name}
+      value={value}
+      items={options.map(([option, text]) => ({ value: option, label: text }))}
+      onValueChange={(next) => {
+        if (next !== null && next !== value) onChoose(next);
+      }}
+    >
+      <div ref={attachPage} className="bloom-choice">
+        <Select.Label className="bloom-choice-label">{label}</Select.Label>
+        <Select.Trigger className="bloom-choice-open">
+          <Select.Value className="min-w-0 truncate" />
+          <Select.Icon className="bloom-choice-tip">{null}</Select.Icon>
+        </Select.Trigger>
+      </div>
+      <Select.Portal container={page}>
+        <Select.Positioner
+          side="top"
+          sideOffset={6}
+          collisionPadding={12}
+          alignItemWithTrigger={false}
+          className="bloom-options-place"
+        >
+          <Select.Popup className="bloom-options">
+            <Select.List aria-label={label}>
+              {options.map(([option, text]) => (
+                <Select.Item key={option} value={option} className="bloom-option">
+                  <Select.ItemText>{text}</Select.ItemText>
+                </Select.Item>
+              ))}
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
   );
 }
 

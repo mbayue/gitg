@@ -140,6 +140,22 @@ export function revisionNotFound(
   });
 }
 
+export const PULL_NOT_FOUND_TYPE = 'https://gitg.xyz/problems/pull-request-not-found';
+
+/** The `404` for a pull request that a visible `Repository` does not have. */
+export function pullNotFound(
+  owner: string,
+  repo: string,
+  number: number,
+  cause?: unknown,
+): ApiProblemError {
+  return new ApiProblemError(404, `${owner}/${repo} has no pull request #${number}.`, {
+    type: PULL_NOT_FOUND_TYPE,
+    title: 'Pull Request Not Found',
+    cause,
+  });
+}
+
 export interface MapGitHubErrorOptions {
   /** Whether the caller supplied an explicit BYOK token (`x-github-token`). */
   readonly hasCallerToken?: boolean;

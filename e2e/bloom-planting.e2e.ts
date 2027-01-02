@@ -14,8 +14,12 @@ interface Probe {
 
 const picture = (page: Page): Locator => page.locator('canvas[data-bloom-place]');
 const title = (page: Page): Locator => page.getByRole('heading', { level: 1 });
-const planting = (page: Page): Locator => page.getByLabel('Each flower is');
-const colours = (page: Page): Locator => page.getByLabel('Petal colours');
+const planting = (page: Page): Locator => page.getByRole('combobox', { name: 'Each flower is' });
+const colours = (page: Page): Locator => page.getByRole('combobox', { name: 'Petal colours' });
+async function choose(menu: Locator, option: string): Promise<void> {
+  await menu.click();
+  await menu.page().getByRole('option', { name: option, exact: true }).click();
+}
 const legend = (page: Page, name: string): Locator => page.getByRole('region', { name });
 const flowerRow = (page: Page, name: RegExp): Locator =>
   page.getByRole('region', { name: 'Flowers' }).getByRole('button', { name });
@@ -103,11 +107,11 @@ async function open(page: Page, analysis: AnalysisView, query = ''): Promise<voi
 test('plants by package or community, and the address keeps it', async ({ page, request }) => {
   await open(page, await analyzeMockRepository(request));
   // Small enough for one flower until a person wants a garden.
-  await expect(planting(page)).toHaveValue('folder');
+  await expect(planting(page)).toHaveText('The repository');
   await expect(page.getByRole('region', { name: 'Files' })).toBeVisible();
 
   await planting(page).focus();
-  await planting(page).selectOption('A package');
+  await choose(planting(page), 'A package');
   await expect(page.getByText('Each flower is a package.')).toBeVisible();
   await expect(flowerRow(page, /@mock\/app 30 files/)).toBeVisible();
   await expect(flowerRow(page, /@mock\/core 30 files/)).toBeVisible();
@@ -122,16 +126,46 @@ test('plants by package or community, and the address keeps it', async ({ page, 
   await expect(title(page)).toHaveText('@mock/app');
   await page.getByRole('button', { name: 'Back to the garden' }).click();
 
-  await planting(page).selectOption('A community');
+  await choose(planting(page), 'A community');
   await expect(page.getByText(/^61 files.*Each flower is a community/)).toBeVisible();
   await expect(flowerRow(page, /^Around .* 30 files/)).toHaveCount(2);
   expect(param(page, 'plant')).toBe('community');
 
   await page.goBack();
-  await expect(planting(page)).toHaveValue('package');
-  await planting(page).selectOption('The repository');
+  await expect(planting(page)).toHaveText('A package');
+  await choose(planting(page), 'The repository');
   await expect(page.getByRole('region', { name: 'Files' })).toBeVisible();
   expect(param(page, 'plant')).toBeNull();
+});
+
+test('a menu works with the keyboard, and closes without doing anything else', async ({
+  page,
+  request,
+}) => {
+  await open(page, await analyzeMockRepository(request), '&plant=package');
+  await flowerRow(page, /@mock\/app/).click();
+  await expect(title(page)).toHaveText('@mock/app');
+  const options = page.getByRole('listbox', { name: 'Petal colours' });
+  await colours(page).focus();
+  await page.keyboard.press('Enter');
+  const byFlower = options.getByRole('option', { name: 'By flower' });
+  await expect(byFlower).toHaveAttribute('aria-selected', 'true');
+  // The list takes focus a moment after it shows, and keys before that miss it.
+  await expect(byFlower).toBeFocused();
+  // Escape is for the menu first. The flower stays open.
+  await page.keyboard.press('Escape');
+  await expect(options).toBeHidden();
+  await expect(title(page)).toHaveText('@mock/app');
+  await expect(colours(page)).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(byFlower).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(options.getByRole('option', { name: 'By file type' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(colours(page)).toHaveText('By file type');
+  await expect(colours(page)).toBeFocused();
+  expect(param(page, 'colorBy')).toBe('type');
 });
 
 test('colours by type or complexity, says what the colours mean, and says both in words', async ({
@@ -141,7 +175,7 @@ test('colours by type or complexity, says what the colours mean, and says both i
   await open(page, await analyzeMockRepository(request));
   await expect(legend(page, 'File type')).toHaveCount(0);
 
-  await colours(page).selectOption('By file type');
+  await choose(colours(page), 'By file type');
   const types = legend(page, 'File type').getByRole('listitem');
   await expect(types).toHaveText([/^Source/, /^Test/, /^Doc/]);
   await page.goto(page.url().replace('colorBy=type', 'colorBy=type&plant=package'));
@@ -165,7 +199,7 @@ test('colours by type or complexity, says what the colours mean, and says both i
   await expect(types).toHaveCount(3);
   await page.keyboard.press('Escape');
 
-  await colours(page).selectOption('By complexity');
+  await choose(colours(page), 'By complexity');
   const steps = legend(page, 'Complexity, out of 100').getByRole('listitem');
   await expect(steps).toHaveText(['0 to 2', '35 or more']);
   await page.getByRole('button', { name: 'Back to the garden' }).click();
@@ -175,7 +209,7 @@ test('colours by type or complexity, says what the colours mean, and says both i
   await expect(page.getByText('Doc, complexity not measured')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await colours(page).selectOption('By flower');
+  await choose(colours(page), 'By flower');
   await expect(steps).toHaveCount(0);
   expect(param(page, 'colorBy')).toBeNull();
 });
@@ -186,8 +220,8 @@ test('keeps planting and colours in every view, and in a shared link', async ({
 }) => {
   const analysis = await analyzeMockRepository(request);
   await open(page, analysis, '&plant=community&colorBy=complexity');
-  await expect(planting(page)).toHaveValue('community');
-  await expect(colours(page)).toHaveValue('complexity');
+  await expect(planting(page)).toHaveText('A community');
+  await expect(colours(page)).toHaveText('By complexity');
   const steps = legend(page, 'Complexity, out of 100');
   for (const name of ['Summary', 'Ask', 'Garden']) {
     await view(page, name).click();
@@ -196,16 +230,16 @@ test('keeps planting and colours in every view, and in a shared link', async ({
     expect(param(page, 'plant')).toBe('community');
     expect(param(page, 'colorBy')).toBe('complexity');
   }
-  await expect(planting(page)).toHaveValue('community');
+  await expect(planting(page)).toHaveText('A community');
 });
 
 test('opens the colours of a link shared before Bloom', async ({ page, request }) => {
   const analysis = await analyzeMockRepository(request);
   await open(page, analysis, '&colorBy=complexity&sizeBy=complexity');
-  await expect(colours(page)).toHaveValue('complexity');
+  await expect(colours(page)).toHaveText('By complexity');
   await open(page, analysis, '&colorBy=community&plant=nonsense');
-  await expect(colours(page)).toHaveValue('flower');
-  await expect(planting(page)).toHaveValue('folder');
+  await expect(colours(page)).toHaveText('By flower');
+  await expect(planting(page)).toHaveText('The repository');
 });
 
 test('leaves room for the legend on every screen', async ({ page, request }) => {
@@ -247,7 +281,7 @@ test('lights up one file type, and the address keeps it', async ({ page, request
   await open(page, await analyzeMockRepository(request), '&plant=package');
   await expect(lights(page)).toHaveCount(0);
 
-  await colours(page).selectOption('By file type');
+  await choose(colours(page), 'By file type');
   const all = lights(page).getByRole('button', { name: 'All types' });
   const tests = lights(page).getByRole('button', { name: 'Test' });
   await expect(all).toHaveAttribute('aria-pressed', 'true');
@@ -281,23 +315,23 @@ test('lights up one file type, and the address keeps it', async ({ page, request
   // Complexity colours can light up one type too; the colours of flowers let go of it.
   await tests.click();
   await expect(lit(page, '10 files lit up.')).toBeVisible();
-  await colours(page).selectOption('By complexity');
+  await choose(colours(page), 'By complexity');
   await expect(legend(page, 'Complexity, out of 100')).toBeVisible();
   await expect(tests).toHaveAttribute('aria-pressed', 'true');
   await expect(lit(page, '10 files lit up.')).toBeVisible();
   await all.click();
   await expect(all).toHaveAttribute('aria-pressed', 'true');
-  await expect(colours(page)).toHaveValue('complexity');
+  await expect(colours(page)).toHaveText('By complexity');
   await tests.click();
   await expect(tests).toHaveAttribute('aria-pressed', 'true');
-  await colours(page).selectOption('By flower');
+  await choose(colours(page), 'By flower');
   await expect(lights(page)).toHaveCount(0);
   expect(param(page, 'classes')).toBeNull();
 });
 
 test('a link from before Bloom still lights up its file types', async ({ page, request }) => {
   await open(page, await analyzeMockRepository(request), '&classes=test,doc');
-  await expect(colours(page)).toHaveValue('type');
+  await expect(colours(page)).toHaveText('By file type');
   await expect(lit(page, '21 files lit up.')).toBeVisible();
   for (const name of ['Test', 'Doc']) {
     await expect(lights(page).getByRole('button', { name })).toHaveAttribute(
@@ -306,11 +340,11 @@ test('a link from before Bloom still lights up its file types', async ({ page, r
     );
   }
   await page.goto(`${new URL(page.url()).pathname}?classes=test&colorBy=complexity`);
-  await expect(colours(page)).toHaveValue('complexity');
+  await expect(colours(page)).toHaveText('By complexity');
   await expect(lit(page, '20 files lit up.')).toBeVisible();
   await page.goto(`${new URL(page.url()).pathname}?classes=nonsense`);
   await expect(picture(page)).toBeVisible();
-  await expect(colours(page)).toHaveValue('flower');
+  await expect(colours(page)).toHaveText('By flower');
 });
 
 test('a link to a type that is not here can be cleared, also with only one type', async ({

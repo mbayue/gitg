@@ -115,7 +115,9 @@ export function useEntryForm(): EntryForm {
     () => createSubmitOnce((request: StartRequest) => startRef.current(request)),
     [],
   );
-  const canSubmit = parsed.kind === 'valid' && !pending && retryRemaining === 0;
+  // The wait is for starting an analysis, and opening a pull request starts none.
+  const isWaiting = retryRemaining > 0 && (parsed.kind !== 'valid' || parsed.pull === undefined);
+  const canSubmit = parsed.kind === 'valid' && !pending && !isWaiting;
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent): void {
@@ -168,7 +170,16 @@ export function useEntryForm(): EntryForm {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (parsed.kind !== 'valid' || pending || retryRemaining > 0) return;
+    if (parsed.kind !== 'valid' || !canSubmit) return;
+    if (parsed.pull !== undefined) {
+      // What is stored already opens at once, and nothing is analyzed without asking.
+      const { owner, repo, pull } = parsed;
+      await navigate({
+        to: '/$owner/$repo/pull/$number',
+        params: { owner, repo, number: String(pull) },
+      });
+      return;
+    }
 
     setFailure(null);
     setRetryUntil(null);

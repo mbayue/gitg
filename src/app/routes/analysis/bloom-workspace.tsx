@@ -58,7 +58,14 @@ import {
 } from '@/modules/graph';
 import { revisionText } from '@/modules/revision';
 import { useThemeStore } from '@/modules/theme';
-import { ChangesPanel, changeOfFile, changesLabel, fallenIn, goneWords } from './bloom-changes';
+import {
+  ChangesLead,
+  ChangesPanel,
+  changeOfFile,
+  changesLabel,
+  fallenIn,
+  goneWords,
+} from './bloom-changes';
 import { FileSheet, GoneSheet } from './bloom-code';
 import { FileList } from './bloom-files';
 import {
@@ -460,7 +467,9 @@ function Garden({
   const compact = useMediaQuery(COMPACT_QUERY);
   const dark = useThemeStore((state) => state.theme) === 'dark';
   const navigate = useNavigate();
-  const { node, line, scope, trace, colorBy, classes, compare } = useSearch({ strict: false });
+  const { node, line, scope, trace, colorBy, classes, compare, pull } = useSearch({
+    strict: false,
+  });
   const comparison = useChanges(view, compare);
   const changes = compare === undefined ? undefined : comparison.data;
   // The flower waits without colours, so that it lights up once and nothing jumps.
@@ -1088,6 +1097,10 @@ function Garden({
   // What changed stays lit in every view, until a file or its reach says more.
   const changedNow = file === null && openReach === null ? changedFiles : null;
   const shownPlace = foundNow !== null ? place : (lit?.place ?? looked ?? place);
+  // What can be done with the commit stays together, on one line.
+  const backToDefault = (
+    <BackToDefault view={view} address={address} mode={mode === 'summary' ? 'summary' : 'graph'} />
+  );
   const title = (
     <BloomTitle
       bloom={bloom}
@@ -1096,6 +1109,15 @@ function Garden({
       gone={gone}
       paint={paint}
       headingRef={headingRef}
+      lead={
+        mode === 'garden' &&
+        openReach === null &&
+        !isWaiting &&
+        changes !== undefined &&
+        read !== null && (
+          <ChangesLead place={place} view={view} changes={changes} pull={pull} read={read} />
+        )
+      }
       revision={
         <div className="revision">
           <RevisionLine
@@ -1104,11 +1126,7 @@ function Garden({
             onToggle={choosing === 'open' ? closeChoice : () => openChoice('open')}
             buttonRef={revisionRef}
           />
-          <BackToDefault
-            view={view}
-            address={address}
-            mode={mode === 'summary' ? 'summary' : 'graph'}
-          />
+          {compare !== undefined && backToDefault}
           <CompareLine
             view={view}
             address={address}
@@ -1117,6 +1135,7 @@ function Garden({
             onToggle={choosing === 'compare' ? closeChoice : () => openChoice('compare')}
             buttonRef={compareRef}
           />
+          {compare === undefined && backToDefault}
         </div>
       }
       change={

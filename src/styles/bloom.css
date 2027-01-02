@@ -132,6 +132,12 @@
     align-items: center;
     column-gap: 16px;
   }
+  .changes-lead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-block: 10px 4px;
+  }
   .revision-back {
     display: flex;
     min-width: 0;
@@ -217,6 +223,7 @@
   .bloom-lead {
     font-size: var(--type-lead);
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   .bloom-small {
     font-size: var(--type-note);
@@ -954,7 +961,7 @@
     align-items: center;
     gap: 8px;
   }
-  :is(.bloom-choice label, .bloom-types legend) {
+  :is(.bloom-choice-label, .bloom-types legend) {
     flex: none;
     font-size: var(--type-note);
     font-weight: 700;
@@ -963,27 +970,86 @@
   .bloom-types legend {
     margin-bottom: 4px;
   }
-  .bloom-choice select {
+  .bloom-choice-open {
+    display: flex;
     width: 100%;
-    min-width: 0;
+    /* Room for the longest choice, so nothing moves when another one is taken. */
+    min-width: 164px;
     height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
     border: 2px solid var(--bloom-ink);
     border-radius: 999px;
     background-color: var(--bloom-bg);
-    color: var(--bloom-ink);
-    padding: 0 12px;
+    padding: 0 16px;
     font-weight: 600;
-    text-overflow: ellipsis;
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
-  .bloom-choice select:hover {
+  .bloom-choice-open:hover,
+  .bloom-choice-open[data-popup-open] {
     background-color: color-mix(in srgb, var(--bloom-ink) 9%, var(--bloom-bg));
   }
-  .bloom-choice option {
-    background: var(--bloom-sheet);
-    color: var(--bloom-ink);
+  /* Two strokes that meet, like the tip of a petal. */
+  .bloom-choice-tip {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    border-bottom-right-radius: 2px;
+    transform: translateY(-2px) rotate(45deg);
+  }
+  .bloom-choice-open[data-popup-open] .bloom-choice-tip {
+    transform: translateY(2px) rotate(225deg);
+  }
+  .bloom-options-place {
+    z-index: 40;
+  }
+  .bloom-options {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-width: var(--anchor-width);
+    max-width: var(--available-width);
+    max-height: var(--available-height);
+    border: 2px solid var(--bloom-ink);
+    /* As round as the field that it belongs to. */
+    border-radius: 24px;
+    background: var(--bloom-bg);
+    padding: 4px;
+  }
+  .bloom .bloom-options:focus-visible {
+    outline: none;
+  }
+  .bloom-option {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    border-radius: 999px;
+    padding: 0 12px;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bloom .bloom-option:focus-visible {
+    outline: 2px solid var(--bloom-ink);
+    outline-offset: -3px;
+  }
+  .bloom-option[data-highlighted] {
+    background: color-mix(in srgb, var(--bloom-ink) 14%, transparent);
+  }
+  /* What is chosen is as dark as the open file in the file tree. */
+  .bloom-option[data-selected] {
+    background: var(--bloom-ink);
+    color: var(--bloom-bg);
+  }
+  .bloom .bloom-option[data-selected]:focus-visible {
+    outline: 2px solid var(--bloom-bg);
+    outline-offset: -5px;
   }
   .lit-clear:focus-visible {
     outline-color: var(--bloom-bg);
@@ -1332,12 +1398,18 @@
 
   /* A phone on its side has room for what is chosen, not for its heading. */
   @media (max-width: 999px) and (max-height: 520px) {
-    .bloom-menus label {
+    .bloom-choice-label {
       position: absolute;
       overflow: hidden;
       width: 1px;
       height: 1px;
       clip-path: inset(50%);
+    }
+  }
+  /* Two full menus do not fit next to the panel here. */
+  @media (max-width: 799px) and (max-height: 520px) {
+    .bloom-choice-open {
+      min-width: 0;
     }
   }
 
@@ -1433,7 +1505,12 @@
       z-index: 1;
       padding-bottom: 52px;
     }
-    .bloom-choice select {
+    .bloom-choice-open {
+      min-width: 0;
+      gap: 6px;
+      padding: 0 10px 0 12px;
+    }
+    .bloom-option {
       padding: 0 8px;
     }
     .bloom-choice {
@@ -1508,17 +1585,19 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    /* On one line if it fits. Otherwise the path has a line of its own. */
     .bloom-path {
       display: flex;
-      white-space: pre;
+      flex-wrap: wrap;
     }
     .bloom-path wbr {
       display: none;
     }
-    .bloom-path > :first-child {
-      min-width: 0;
+    .bloom-path-dir {
+      max-width: 100%;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: pre;
     }
     /* A list is as long as it needs to be, and scrolls with the panel under the picture. */
     .code-sheet:has(> .code-links) {

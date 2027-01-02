@@ -29,6 +29,7 @@ import {
   MAX_RATE_LIMIT_RETRIES,
   MAX_RATE_LIMIT_RETRY_AFTER_SECONDS,
   MAX_TARBALL_BYTES,
+  type PullRequest,
   type RepositoryMetadata,
   type ResolvedRevision,
   type RevisionList,
@@ -36,7 +37,7 @@ import {
   type RevisionListQuery,
   type TarballDownload,
 } from './github-client';
-import { mapGitHubError, revisionNotFound, upstreamStatus } from './github-errors';
+import { mapGitHubError, pullNotFound, revisionNotFound, upstreamStatus } from './github-errors';
 
 const ThrottledOctokit = Octokit.plugin(retry, throttling);
 
@@ -164,6 +165,36 @@ function describeCommit(data: unknown): { title: string; committedAt: string | n
 function toCommitRevision(data: unknown): RevisionListItem {
   const sha = readString(toRecord(data), 'sha', '');
   return { ref: sha, sha, ...describeCommit(data) };
+}
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+function toPullRequest(data: unknown): PullRequest | null {
+  const record = toRecord(data);
+  const { number } = record;
+  const base = toRecord(record.base);
+  const head = toRecord(record.head);
+  const baseSha = readString(base, 'sha', '');
+  const headSha = readString(head, 'sha', '');
+  if (typeof number !== 'number' || !FULL_SHA.test(baseSha) || !FULL_SHA.test(headSha)) return null;
+  const state =
+    record.merged === true
+      ? 'merged'
+      : record.state === 'closed'
+        ? 'closed'
+        : record.draft === true
+          ? 'draft'
+          : 'open';
+  // A fork that is gone has no repository any more, but its branch keeps the owner in its label.
+  const isOwn =
+    toRecord(head.repo).id !== undefined && toRecord(head.repo).id === toRecord(base.repo).id;
+  return {
+    number,
+    title: readString(record, 'title', ''),
+    state,
+    base: { ref: readString(base, 'ref', ''), sha: baseSha },
+    head: { ref: readString(head, isOwn ? 'ref' : 'label', ''), sha: headSha },
+  };
 }
 
 /** What GitHub calls `status` in a comparison. */
@@ -397,6 +428,34 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
     }
   }
 
+  async function getPullRequest(
+    owner: string,
+    repo: string,
+    number: number,
+    requestOptions?: GitHubRequestOptions,
+  ): Promise<PullRequest> {
+    try {
+      const { data } = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: number,
+        request: { signal: requestSignal(requestOptions) },
+      });
+      const pull = toPullRequest(data);
+      if (pull === null) {
+        throw new ApiProblemError(
+          502,
+          `GitHub sent no usable pull request #${number} of "${owner}/${repo}".`,
+        );
+      }
+      return pull;
+    } catch (error) {
+      if (error instanceof ApiProblemError) throw error;
+      if (upstreamStatus(error) === 404) throw pullNotFound(owner, repo, number, error);
+      throw mapGitHubError(error, `pull request #${number} of "${owner}/${repo}"`, errorMapOptions);
+    }
+  }
+
   async function findSplit(
     owner: string,
     repo: string,
@@ -508,6 +567,7 @@ export function createOctokitGitHubClient(options: OctokitGitHubClientOptions = 
     getRepository,
     resolveRevision,
     listRevisions,
+    getPullRequest,
     findSplit,
     listFiles,
     downloadTarball,

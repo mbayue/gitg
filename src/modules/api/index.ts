@@ -2,6 +2,7 @@ import type {
   AnalysisFile,
   AnalysisView,
   ProblemDetails,
+  PullRequest,
   RepositoryChanges,
   RepositoryDetail,
   RepositoryFile,
@@ -52,6 +53,7 @@ export const UNEXPECTED_PROBLEM = 'https://gitg.xyz/problems/unexpected-response
 
 export const REPOSITORY_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/repository-not-found';
 export const REVISION_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/revision-not-found';
+export const PULL_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/pull-request-not-found';
 export const ANALYZE_QUOTA_EXCEEDED_PROBLEM = 'https://gitg.xyz/problems/analyze-quota-exceeded';
 export const ANALYSIS_QUEUE_FULL_PROBLEM = 'https://gitg.xyz/problems/analysis-queue-full';
 export const ANALYSIS_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/analysis-not-found';
@@ -67,6 +69,7 @@ export const ASK_UPSTREAM_FAILURE_PROBLEM = 'https://gitg.xyz/problems/ask-upstr
 export type ProblemKind =
   | 'repository-not-found'
   | 'revision-not-found'
+  | 'pull-request-not-found'
   | 'analysis-unavailable'
   | 'rate-limit'
   | 'queue-full'
@@ -88,6 +91,8 @@ export function problemKind(type: string | undefined, status: number): ProblemKi
       return 'repository-not-found';
     case REVISION_NOT_FOUND_PROBLEM:
       return 'revision-not-found';
+    case PULL_NOT_FOUND_PROBLEM:
+      return 'pull-request-not-found';
     case ANALYZE_QUOTA_EXCEEDED_PROBLEM:
       return 'rate-limit';
     case EVENT_STREAM_LIMIT_PROBLEM:
@@ -122,6 +127,7 @@ const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
     'That repository was not found. Check the spelling, or add a GitHub token if it is private.',
   [REVISION_NOT_FOUND_PROBLEM]:
     'This repository has no branch, tag or commit with that name. Check the spelling.',
+  [PULL_NOT_FOUND_PROBLEM]: 'This repository has no pull request with that number.',
   'https://gitg.xyz/problems/analyze-quota-exceeded':
     'Too many analyses from this network right now. Try again shortly.',
   'https://gitg.xyz/problems/analysis-queue-full':
@@ -252,6 +258,21 @@ export async function listRevisions(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<RevisionList>;
+}
+
+/** `GET /api/v1/repositories/:owner/:repo/pulls/:number` — a pull request and its two commits. */
+export async function getPullRequest(
+  owner: string,
+  repo: string,
+  number: number,
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<PullRequest>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<PullRequest>;
 }
 
 /** `GET /api/v1/repositories/:owner/:repo/changes` — what is different at `head`. */

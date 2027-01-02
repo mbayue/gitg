@@ -56,7 +56,7 @@ export function BackToDefault({
 }): ReactNode {
   const epoch = useCredentialStore((state) => state.epoch);
   // The comparison was about the commit that this leaves.
-  const { compare: _, ...picture } = pictureSearch(useSearch({ strict: false }));
+  const { compare: _, pull: __, ...picture } = pictureSearch(useSearch({ strict: false }));
   const { owner, repo } = view.repository;
   const latest = useQuery({
     queryKey: ['repository', `${owner}/${repo}`, epoch, 'latest'],
@@ -147,7 +147,7 @@ export function CompareLine({
   readonly onToggle: () => void;
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
 }): ReactNode {
-  const { compare: _, ...picture } = pictureSearch(useSearch({ strict: false }));
+  const { compare: _, pull: __, ...picture } = pictureSearch(useSearch({ strict: false }));
   return (
     <>
       <button

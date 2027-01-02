@@ -14,6 +14,7 @@ import {
   importCurve,
   mix,
   petalFills,
+  petalSize,
   pointOnCurve,
   seedPoint,
   seenAngle,
@@ -22,7 +23,7 @@ import {
   wrapAngle,
 } from './draw';
 import { type Flower, type Petal, TAU } from './flower';
-import { LabelBoard, type LabelSide, type LabelStyle } from './labels';
+import { LabelBoard, type LabelSide, type LabelSpot, type LabelStyle } from './labels';
 import { type Neighbour, neighboursOf } from './neighbours';
 import { FADED, type PetalDye } from './paint';
 import { swatch } from './palette';
@@ -36,6 +37,7 @@ import {
   type ReachTie,
   type Spread,
 } from './reach';
+import { type Box, endOfPath, isCrossed } from './room';
 
 /**
  * Flowers that only set the mood for the words beside them: they have no names,
@@ -67,8 +69,6 @@ export interface Scene {
   readonly mood: Mood | null;
 }
 
-/** A name cut shorter than this says too little to show. */
-const SHORTEST_NAME = 110;
 /** Space reserved on desktop for the column of neighbouring flowers and their labels. */
 const DOOR_COLUMN_WIDTH = 112;
 const NUMBER_FORMAT = new Intl.NumberFormat();
@@ -1843,28 +1843,56 @@ export class Stage {
 
     // Names stop before the column of neighbours (each label spans up to DOOR_COLUMN_WIDTH).
     const column = Math.min(...this.#doors.map((door) => door.x)) - 64;
-    /** Text at the tip of a petal, on the side the petal points to. */
-    const atTip = (
-      name: string,
-      longest: number,
-      angle: number,
-      length: number,
-      style: LabelStyle,
-    ): void => {
+    /** A point past the tip of a petal, on the side the petal points to. */
+    const spotAt = (angle: number, length: number, size: number): LabelSpot => {
       const cos = Math.cos(angle);
-      const side: LabelSide = cos > 0.3 ? 'right' : cos < -0.3 ? 'left' : 'middle';
-      const x = view.x + cos * length;
-      const room = side === 'right' ? column - x : side === 'middle' ? (column - x) * 2 : longest;
-      if (!style.always && room < Math.min(longest, SHORTEST_NAME)) return;
-      const text = board.fit(name, style.always ? longest : Math.min(longest, room), style);
-      board.write(text, x, view.y + Math.sin(angle) * (length + style.size), style, side);
+      return {
+        x: view.x + cos * length,
+        y: view.y + Math.sin(angle) * (length + size),
+        side: cos > 0.3 ? 'right' : cos < -0.3 ? 'left' : 'middle',
+      };
     };
     const labelPetal = (petal: Petal, style: LabelStyle): void => {
       const name = this.bloom.files[petal.file]?.label ?? '';
       const length = start + reach * petal.length * (open.openness[petal.index] ?? 1) + 9;
-      atTip(name, 260, seenAngle(view, petal.angle).angle, length, style);
+      const { x, y, side } = spotAt(seenAngle(view, petal.angle).angle, length, style.size);
+      board.write(board.fit(name, 260, style), x, y, style, side);
     };
+    // Names stand beside the petals, faded ones too, so that none of them is cut in two.
+    const petals = flower.petals.map((petal) => {
+      const { angle, length, width } = petalSize(flower, view, petal);
+      const at = (distance: number): Point => ({
+        x: view.x + Math.cos(angle) * distance,
+        y: view.y + Math.sin(angle) * distance,
+      });
+      // Petals are narrow at their ends, so the names can come close there.
+      const margin = Math.min(width * 0.3, length / 2);
+      return {
+        petal,
+        angle,
+        tip: start + length,
+        from: at(start),
+        to: at(start + length * 0.97 - margin),
+        margin,
+      };
+    });
+    const ground = size.area.y + size.area.height;
+    /** Whether a name there hides petals or neighbours, or goes behind what is under the picture. */
+    const isCovering = (box: Box): boolean =>
+      box[2] > column ||
+      box[3] > ground ||
+      petals.some((petal) => isCrossed(box, petal.from, petal.to, petal.margin));
     const pill: LabelStyle = { size: 16, weight: 700, pill: true, always: true };
+    /** The open file's name past its petal, or above or below where there is no room for it. */
+    const nameFocus = (petal: Petal): boolean => {
+      const own = petals.find((entry) => entry.petal === petal);
+      if (own === undefined) return false;
+      const name = board.fit(this.bloom.files[petal.file]?.label ?? '', 260, pill);
+      const ahead = spotAt(own.angle, own.tip + 9, pill.size);
+      const away = own.margin + 22;
+      const spots = [0, -away, away].map((more) => ({ ...ahead, y: ahead.y + more }));
+      return board.writeBeside([name], spots, pill, isCovering, 120);
+    };
     const nameSeed = (file: number, { x, y }: Point): void => {
       const name = board.fit(this.bloom.files[file]?.label ?? '', 260, pill);
       board.write(name, x, y - SEED_MARK - 21, pill);
@@ -1874,7 +1902,7 @@ export class Stage {
     if (isHere(flower, scene.file) && route === null) {
       const seed = this.#drawSeedMark(open, view, scene.file, theme);
       if (size.compact) this.#nameBelow(board, open, view, scene.file, pill);
-      else if (focus !== null) labelPetal(focus, pill);
+      else if (focus !== null && !nameFocus(focus)) labelPetal(focus, pill);
       else if (seed !== null) nameSeed(scene.file, seed);
     }
     const marked = this.#marked;
@@ -1885,29 +1913,63 @@ export class Stage {
     if (this.#hovered !== null && this.#hovered !== focus) labelPetal(this.#hovered, pill);
     if (route !== null) return;
 
+    const besideGroup = (
+      name: string,
+      angle: number,
+      length: number,
+      style: LabelStyle,
+    ): boolean => {
+      const whole = board.fit(name, 240, style);
+      const end = board.fit(endOfPath(name), 240, style);
+      // A path that is too long loses its start, because its end tells the folders apart.
+      const texts = whole === name ? [whole, end] : [end];
+      const ahead = [0, 12, 24, 36].map((more) => spotAt(angle, length + more, style.size));
+      const tip = spotAt(angle, length, 0);
+      // Above or below the tip, where the edge of the picture is too near.
+      const aside = [20, -20, 32, -32].map((more) => ({ ...tip, y: tip.y + more }));
+      return board.writeBeside(texts, [...ahead, ...aside], style, isCovering);
+    };
+    const besidePetals = (name: string, petal: Petal, style: LabelStyle): boolean => {
+      const own = petals.find((entry) => entry.petal === petal);
+      if (own === undefined) return false;
+      const { angle, tip } = own;
+      const beyond = spotAt(angle, tip + 9, style.size);
+      // A name past the tip of a longer petal would look like the name of that one.
+      const x = view.x + Math.cos(angle) * tip;
+      const y = view.y + Math.sin(angle) * tip;
+      const spots: readonly LabelSpot[] = [
+        beyond,
+        { x: x - 8, y, side: 'left' },
+        { x: x + 8, y, side: 'right' },
+      ];
+      return board.writeBeside([board.fit(name, 260, style)], spots, style, isCovering);
+    };
+
     if (light !== null) {
       const imported = new Set(scene.file === null ? [] : this.bloom.imports[scene.file]);
       const first = (petal: Petal): number => (imported.has(petal.file) ? 1 : 0);
-      flower.petals
+      const bright = flower.petals
         .filter((petal) => petal !== focus && petal !== this.#hovered && light(petal) !== 'dim')
         .sort(
           (a, b) =>
             first(b) - first(a) || linkCount(this.bloom, b.file) - linkCount(this.bloom, a.file),
-        )
-        .slice(0, size.compact ? 6 : 16)
-        .forEach((petal) => {
-          labelPetal(petal, { size: size.compact ? 13 : 14, weight: 600 });
-        });
+        );
+      // A name without room leaves its turn to the next one.
+      let names = size.compact ? 7 : 22;
+      for (const petal of bright.slice(0, names * 4)) {
+        if (names === 0) break;
+        const name = this.bloom.files[petal.file]?.label ?? '';
+        if (besidePetals(name, petal, { size: size.compact ? 13 : 14, weight: 600 })) names -= 1;
+      }
       return;
     }
-    [...flower.groups]
-      .sort((a, b) => b.count - a.count)
-      .slice(0, size.compact ? 7 : 20)
-      .forEach((group) => {
-        const style: LabelStyle = { size: size.compact ? 13 : 16, weight: 600 };
-        const angle = seenAngle(view, group.middle).angle;
-        atTip(group.name, 240, angle, start + reach * group.longest + 12, style);
-      });
+    let names = size.compact ? 9 : 20;
+    for (const group of [...flower.groups].sort((a, b) => b.count - a.count)) {
+      if (names === 0) break;
+      const style: LabelStyle = { size: size.compact ? 13 : 16, weight: 600 };
+      const angle = seenAngle(view, group.middle).angle;
+      if (besideGroup(group.name, angle, start + reach * group.longest + 12, style)) names -= 1;
+    }
   }
 }
 

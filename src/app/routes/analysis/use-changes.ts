@@ -54,7 +54,8 @@ export function useCompareRevision(
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const epoch = useCredentialStore((state) => state.epoch);
-  const picture = pictureSearch(useSearch({ strict: false }));
+  // Another comparison is not that of the pull request.
+  const { pull: _, ...picture } = pictureSearch(useSearch({ strict: false }));
   const [opening, setOpening] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // Who left the list meanwhile is not taken anywhere.

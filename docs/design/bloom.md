@@ -62,6 +62,8 @@ On wide windows the largest titles grow with the window. Labels on the canvas ar
 - **Wide:** words on the left in a panel of 340 to 440px (wider for a file, Ask and Summary), the flower on the right in all the room that is left.
 - **Phones and small windows:** the flower on top, the words below. The query is `COMPACT_QUERY` in `src/app/bloom-frame.tsx`, and `bloom.css` has to use the same one.
 - **A phone on its side** keeps words and flower next to each other.
+- **Under the name of the `Repository`** comes what matters most now. In a comparison that is the title of the pull request and how many files changed, then the two commits.
+- **Names in the picture** stand beside petals, not on top of them. A folder without room is shortened from its start, such as "…/analyses", and a name that still has no room is left out.
 - What changes the picture stands under the picture: the two menus, then the legend.
 - No cards, boxes or shadows to group things. Space and a heading do that. Only code and the file tree lie on a sheet.
 
@@ -71,6 +73,7 @@ On wide windows the largest titles grow with the window. Labels on the canvas ar
 - **Other buttons:** fully round, filled with ink, or with an outline of 2px.
 - **Words you can press** always have a line under them. Nothing else has one, apart from the current view in the top menu. The top menu, tabs and list rows show what they are by their place.
 - **Fields** are fully round with an outline of 2px.
+- **Menus** open a list of gitg's own, never the browser's: an outline of 2px like the field it belongs to, rows of 44px, and what is chosen in a dark pill. They are the `Select` of Base UI, so they also work with the keyboard and a screen reader.
 - **List rows** start with a small petal in the colour that the file has in the picture, or a round seed. Then come the name and one value on the right.
 - **The open file** has its name in a dark pill in the picture. Its row in the file tree is just as dark.
 - Buttons and words you can press are at least 44px high, except links inside a sentence. Fields beside code are 36 to 40px, and the file tree is tighter where a mouse is used.

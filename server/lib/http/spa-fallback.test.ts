@@ -149,6 +149,15 @@ describe('spa fallback', () => {
     expect(commit.robots).toBe('noindex, follow');
     expect(commit.canonicalUrl).toBe('https://gitg.xyz/acme/web');
 
+    for (const path of ['/Acme/Web/pull/7', '/Acme/Web/pull/7/files']) {
+      const pull = await resolveDocumentSeo(path, { resolvePublicRepository });
+      expect(pull.title).toBe('acme/web graph — gitg');
+      expect(pull.robots).toBe('noindex, follow');
+      expect(pull.canonicalUrl).toBe('https://gitg.xyz/acme/web');
+    }
+    const noPull = await resolveDocumentSeo('/Acme/Web/pull/new', { resolvePublicRepository });
+    expect(noPull.title).toBe('Page not found — gitg');
+
     const privateOrMissing = await resolveDocumentSeo('/secret-org/secret-repo', {
       resolvePublicRepository,
     });

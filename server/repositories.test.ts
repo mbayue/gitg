@@ -6,6 +6,7 @@ import {
   createRepositoryService,
   GITHUB_TOKEN_HEADER,
   type RepositoryChangesBody,
+  type RepositoryPullBody,
   type RepositoryService,
 } from '@server/modules/repositories';
 import { captureLogs } from '@server/test-helpers';
@@ -936,6 +937,94 @@ describe('GET /api/v1/repositories/:owner/:repo/changes', () => {
         'https://gitg.xyz/problems/revision-not-found',
       );
     }
+  });
+});
+
+describe('GET /api/v1/repositories/:owner/:repo/pulls/:number', () => {
+  const SPLIT = 'c'.repeat(40);
+  const BASE = 'd'.repeat(40);
+
+  /** Pull request 7 of `octo/hello`, whose base branch went on after `SPLIT`. */
+  function createPulls(isPrivate: boolean) {
+    const urls: string[] = [];
+    const githubFetch = (async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      urls.push(url);
+      if (new Headers(init?.headers).get('authorization')?.endsWith('wrong') === true) {
+        return jsonResponse({ message: 'Not Found' }, 404);
+      }
+      if (/\/repos\/octo\/hello$/.test(url)) {
+        return jsonResponse({ default_branch: 'main', private: isPrivate });
+      }
+      if (url.includes('/compare/')) {
+        return jsonResponse({
+          status: 'diverged',
+          base_commit: { commit: { message: 'Go on', committer: { date: null } } },
+          merge_base_commit: { sha: SPLIT },
+        });
+      }
+      if (!url.endsWith('/pulls/7')) return jsonResponse({ message: 'Not Found' }, 404);
+      return jsonResponse({
+        number: 7,
+        title: 'The secret plan',
+        state: 'open',
+        base: { ref: 'main', sha: BASE, repo: { id: 1 } },
+        head: { ref: 'plan', sha: SHA, repo: { id: 1 } },
+      });
+    }) as unknown as typeof fetch;
+    return { urls, githubFetch };
+  }
+
+  it('names the newest commit, and the one where it left its base branch', async () => {
+    const { app } = createTestApp({ githubFetch: createPulls(false).githubFetch });
+    const response = await app.handle(request('/api/v1/repositories/octo/hello/pulls/7'));
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as RepositoryPullBody).data).toEqual({
+      number: 7,
+      title: 'The secret plan',
+      state: 'open',
+      base: 'main',
+      head: { ref: 'plan', sha: SHA },
+      from: SPLIT,
+    });
+  });
+
+  it('hides a private repository without the right token, and is never cached', async () => {
+    const { urls, githubFetch } = createPulls(true);
+    const { app, logs } = createTestApp({ githubFetch, env: { GITHUB_TOKEN: 'server-token' } });
+    const path = '/api/v1/repositories/octo/hello/pulls/7';
+
+    const anonymous = await app.handle(request(path));
+    expect(anonymous.status).toBe(404);
+    // It is the repository that is not there, and nothing is said about its pull requests.
+    const { type, detail } = (await anonymous.json()) as { type: string; detail: string };
+    expect(type).toBe('about:blank');
+    expect(detail).not.toMatch(/pull request|secret plan/);
+    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.every((url) => !/pulls|compare/.test(url))).toBe(true);
+
+    const wrong = await app.handle(request(path, { [GITHUB_TOKEN_HEADER]: 'wrong' }));
+    expect(wrong.status).toBe(404);
+    expect(wrong.headers.get('cache-control')).toBe('private, no-store');
+
+    const right = await app.handle(request(path, { [GITHUB_TOKEN_HEADER]: 'right' }));
+    expect(right.status).toBe(200);
+    expect(right.headers.get('cache-control')).toBe('private, no-store');
+    expect(right.headers.get('vary')?.toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
+    expect(JSON.stringify(logs.entries())).not.toContain('secret plan');
+  });
+
+  it('only takes a number, and says when there is no such pull request', async () => {
+    const { app } = createTestApp();
+    for (const number of ['0', 'abc', '1.5', '-1', '9999999999']) {
+      const response = await app.handle(request(`/api/v1/repositories/mock/gitg/pulls/${number}`));
+      expect(response.status).toBe(400);
+    }
+    const missing = await app.handle(request('/api/v1/repositories/mock/gitg/pulls/404'));
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { type: string }).type).toBe(
+      'https://gitg.xyz/problems/pull-request-not-found',
+    );
   });
 });
 

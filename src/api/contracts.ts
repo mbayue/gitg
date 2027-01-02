@@ -192,6 +192,20 @@ export interface RevisionList {
 
 export type FileChange = 'new' | 'edited' | 'moved' | 'removed';
 
+/** `GET /api/v1/repositories/:owner/:repo/pulls/:number`. */
+export interface PullRequest {
+  readonly number: number;
+  /** Written by a stranger, so it is only ever shown as plain text. */
+  readonly title: string;
+  readonly state: 'open' | 'draft' | 'merged' | 'closed';
+  /** The branch it is for. */
+  readonly base: string;
+  /** The branch it comes from, with the owner in front for a fork, and its newest commit. */
+  readonly head: { readonly ref: string; readonly sha: string };
+  /** The commit where it left its base branch. */
+  readonly from: string;
+}
+
 /** `GET /api/v1/repositories/:owner/:repo/changes`: what is different at `head`. */
 export interface RepositoryChanges {
   /** How `head` stands to `base`: `ahead` when it is newer, `behind` when it is older. */
