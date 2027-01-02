@@ -12,6 +12,8 @@ export interface LineChange {
 
 /** Two files with nearly nothing in common are not worth more time than this. */
 const MAX_COMPARE_MS = 500;
+// Bound the number of CodeMirror decorations and gutter rows created on the main thread.
+const MAX_MARKED_LINES = 10_000;
 
 /** The code viewer breaks a line at each of these, and Git only at the last one. */
 const withPlainBreaks = (text: string): string => text.replace(/\r\n?/g, '\n');
@@ -27,6 +29,7 @@ export function compareLines(before: string, after: string): readonly LineChange
   });
   if (parts === undefined) return null;
   const changes: LineChange[] = [];
+  let marked = 0;
   let line = 1;
   let open: { at: number; added: number; removed: string[] } | null = null;
   for (const { added, removed, count, value } of parts) {
@@ -35,12 +38,15 @@ export function compareLines(before: string, after: string): readonly LineChange
       line += count;
       continue;
     }
+    marked += count;
+    if (marked > MAX_MARKED_LINES) return null;
     if (open === null) {
       open = { at: line, added: 0, removed: [] };
       changes.push(open);
     }
-    if (removed) open.removed.push(...value.replace(/\n$/, '').split('\n'));
-    else {
+    if (removed) {
+      for (const row of value.replace(/\n$/, '').split('\n')) open.removed.push(row);
+    } else {
       open.added += count;
       line += count;
     }

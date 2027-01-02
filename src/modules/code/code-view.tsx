@@ -11,7 +11,6 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -25,7 +24,7 @@ import {
   setLinkedLine,
   setPointedFile,
 } from './lib/marks';
-import { compareLines, type LineChange } from './line-changes';
+import type { LineChange } from './line-changes';
 
 const colours = HighlightStyle.define([
   {
@@ -58,7 +57,12 @@ function nextChange(
   shown: number | null,
 ): number {
   const last = shown === null ? undefined : changes[shown];
-  if (shown !== null && last !== undefined && isInSight(view, lineIn(view.state, last.at))) {
+  if (
+    shown !== null &&
+    last !== undefined &&
+    (isInSight(view, lineIn(view.state, last.at)) ||
+      (last.removed.length > 0 && isInSight(view, lineIn(view.state, last.at - 2))))
+  ) {
     return (shown + 1) % changes.length;
   }
   const { from } = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
@@ -67,6 +71,36 @@ function nextChange(
     0,
     changes.findIndex(({ at }) => at > top),
   );
+}
+
+type Comparison = readonly LineChange[] | null | 'unavailable';
+
+function useLineChanges(before: string | undefined, text: string) {
+  const [result, setResult] = useState<{ before: string; text: string; changes: Comparison }>();
+  useEffect(() => {
+    if (before === undefined || before === text) return;
+    let worker: Worker | undefined;
+    let active = true;
+    function finish(changes: Comparison) {
+      worker?.terminate();
+      if (active && before !== undefined) setResult({ before, text, changes });
+    }
+    try {
+      worker = new Worker(new URL('./line-changes.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = ({ data }: MessageEvent<readonly LineChange[] | null>) => finish(data);
+      worker.onerror = () => finish('unavailable');
+      worker.onmessageerror = () => finish('unavailable');
+      worker.postMessage({ before, text });
+    } catch {
+      finish('unavailable');
+    }
+    return () => {
+      active = false;
+      worker?.terminate();
+    };
+  }, [before, text]);
+  if (before === undefined || before === text) return undefined;
+  return result?.before === before && result.text === text ? result.changes : 'pending';
 }
 
 /** How many lines are different, in words. */
@@ -126,10 +160,9 @@ export default function CodeView({
   const holderRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineRef = useRef<HTMLInputElement | null>(null);
-  const changes = useMemo(
-    () => (before === undefined || before === text ? undefined : compareLines(before, text)),
-    [before, text],
-  );
+  const comparison = useLineChanges(before, text);
+  const pending = comparison === 'pending';
+  const changes = typeof comparison === 'string' ? undefined : comparison;
   const [shownChange, setShownChange] = useState<number | null>(null);
   const events = useRef({ line, onLine, onOpenFile, onPointFile, onShown });
   useLayoutEffect(() => {
@@ -138,7 +171,7 @@ export default function CodeView({
 
   useLayoutEffect(() => {
     const holder = holderRef.current;
-    if (holder === null) return undefined;
+    if (holder === null || pending) return undefined;
     const language = new Compartment();
     const view = new EditorView({
       parent: holder,
@@ -193,7 +226,7 @@ export default function CodeView({
       view.destroy();
       viewRef.current = null;
     };
-  }, [text, path, targets, changes]);
+  }, [text, path, targets, changes, pending]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new view has to be told its line again.
   useLayoutEffect(() => {
@@ -221,7 +254,9 @@ export default function CodeView({
     viewRef.current?.dispatch({ effects: setPointedFile.of(pointed) });
   }, [pointed, text, path, targets, changes]);
 
-  useEffect(() => events.current.onShown(), []);
+  useEffect(() => {
+    if (!pending) events.current.onShown();
+  }, [pending]);
 
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
   useEffect(() => {
@@ -247,6 +282,11 @@ export default function CodeView({
 
   return (
     <>
+      {typeof comparison === 'string' && (
+        <p className="code-changes" role="status">
+          {comparison === 'pending' ? 'Comparing lines…' : 'The changes could not be marked.'}
+        </p>
+      )}
       {changes !== undefined && (
         <div className="code-changes">
           <p>{changeWords(changes)}</p>

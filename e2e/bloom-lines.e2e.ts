@@ -106,7 +106,7 @@ for (const [name, which, change, words] of [
     await expect(panel(page)).toContainText(words);
     await expect(panel(page)).toContainText(
       which === 'open'
-        ? 'It changed since commit 0a1b2c3, but it'
+        ? 'It differs from commit 0a1b2c3, but it'
         : 'its changed lines are not marked',
     );
     await expect(newLines(page)).toHaveCount(0);
@@ -135,6 +135,7 @@ test('the code is there without marks when the old lines cannot be loaded', asyn
 test('the blast radius can start from everything that changed', async ({ page, request }) => {
   await analyzeMockRepository(request);
   await page.goto(COMPARED);
+  await expect(panel(page)).toContainText('The blast radius excludes removed files');
   await page.getByRole('button', { name: /^Blast radius: \d+ other files?$/ }).click();
   const reach = page.getByRole('region', { name: 'Blast radius' });
   await expect(reach).toContainText(/What changed in 3 files can reach \d+ other files?/);
@@ -154,4 +155,41 @@ test('the blast radius can start from everything that changed', async ({ page, r
   await reach.getByRole('button', { name: 'Back to the blast radius' }).click();
   await reach.getByRole('button', { name: 'Back to the changes' }).click();
   await expect(panel(page)).toContainText('4 files changed');
+});
+test('new files show added lines without asking for an older file', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  let oldRequests = 0;
+  await page.route('**/api/v1/repositories/*/*/files?*', (route) => {
+    oldRequests++;
+    return route.abort();
+  });
+  await page.goto(`${COMPARED}&node=src/lib/api.test.ts`);
+  await expect(about(page)).toContainText(/\d+ lines? added/);
+  await expect(newLines(page).first()).toBeVisible();
+  expect(oldRequests).toBe(0);
+});
+
+test('Next passes a tall deletion and preserves a deleted blank row', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  const prefix = 'keep\n'.repeat(12);
+  const middle = 'middle\n'.repeat(20);
+  await stubFile(page, 'before', { content: `${prefix}${'old\n'.repeat(100)}${middle}\nend\n` });
+  await stubFile(page, 'open', { content: `${prefix}${middle}end\n` });
+  await page.goto(EDITED);
+  await expect(about(page).getByRole('status')).toHaveText(/1 of 2$/);
+  await about(page).getByRole('button', { name: 'Next change' }).click();
+  await expect(about(page).getByRole('status')).toHaveText(/2 of 2$/);
+  await expect(oldLines(page).last()).toBeInViewport();
+  await expect(oldLines(page).last()).toHaveText('\u200b');
+});
+
+test('the current file remains readable when the comparison worker cannot load', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  await page.route('**/assets/line-changes.worker-*.js', (route) => route.abort());
+  await page.goto(EDITED);
+  await expect(about(page)).toContainText('The changes could not be marked.');
+  await expect(code(page)).toContainText('export function App()');
 });

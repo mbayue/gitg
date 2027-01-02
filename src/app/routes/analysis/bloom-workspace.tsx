@@ -1372,6 +1372,7 @@ function Garden({
                 address={address}
                 paint={paint}
                 importTab={line === undefined ? importTab : undefined}
+                isNew={read?.changeOf.get(file) === 'new'}
                 editedSince={
                   isWaiting
                     ? undefined

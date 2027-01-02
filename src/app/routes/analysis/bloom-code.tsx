@@ -105,6 +105,7 @@ export function FileSheet({
    * The commit this file was edited since; `null` when there is nothing to mark in it, and
    * `undefined` until that is known.
    */
+  readonly isNew: boolean;
   readonly editedSince: string | null | undefined;
   readonly actions: BloomActions;
 }): ReactNode {
@@ -195,6 +196,7 @@ function Code({
   bloom,
   paint,
   file,
+  isNew,
   editedSince,
   view,
   address,
@@ -208,6 +210,7 @@ function Code({
   readonly view: AnalysisView;
   readonly address: RepositoryAddress | undefined;
   readonly pointed: number | null;
+  readonly isNew: boolean;
   readonly editedSince: string | null | undefined;
   readonly actions: BloomActions;
 }): ReactNode {
@@ -267,11 +270,11 @@ function Code({
       opened={isWaiting ? undefined : opened}
       error={query.error}
       onRetry={() => void query.refetch()}
-      before={before?.content ?? undefined}
+      before={isNew ? '' : (before?.content ?? undefined)}
       note={
         editedSince == null || opened === undefined ? null : opened.omittedReason !== undefined ? (
           <p>
-            It changed since commit {shortSha(editedSince)}, but{' '}
+            It differs from commit {shortSha(editedSince)}, but{' '}
             {opened.omittedReason === 'binary'
               ? 'it has no lines to compare.'
               : 'its lines are not compared either.'}

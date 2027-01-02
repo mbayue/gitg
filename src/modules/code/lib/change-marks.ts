@@ -42,7 +42,8 @@ class OldLines extends WidgetType {
     const block = document.createElement('div');
     block.className = 'code-old';
     const text = document.createElement('del');
-    text.textContent = this.removed.join('\n');
+    // Preserve the line box of a final blank row, including a lone deleted newline.
+    text.textContent = this.removed.join('\n') + (this.removed.at(-1) === '' ? '\u200b' : '');
     block.append(spoken(`${lines(this.removed.length, 'old')}: `), text);
     return block;
   }

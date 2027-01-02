@@ -331,6 +331,11 @@ export function ChangesPanel({
       {isRoot && (!changes.isComplete || view.truncated) && (
         <p>There are more files than gitg can compare, so some changes are missing here.</p>
       )}
+      {isRoot && counts.removed > 0 && (
+        <p className="bloom-small">
+          The blast radius excludes removed files because they are absent from the open commit.
+        </p>
+      )}
       {reachCount !== null && (
         <button type="button" className="bloom-link -my-3 self-start" onClick={onOpenReach}>
           Blast radius: {count(reachCount, 'other file')}
