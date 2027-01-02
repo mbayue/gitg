@@ -13,13 +13,16 @@ import { createHistoryCounter, type GitCommit, type HistoryCounts, secondInRange
 
 /** How far back is counted, from the open commit. */
 export const HISTORY_DAYS = 90;
-/** When all of it is too much, only this many commits back are counted. */
-export const CUT_COMMITS = 1_000;
 /**
  * How many commits more are downloaded each time, until none of the counted days is missing.
  * Git leaves out everything before a merge when one side of it is older than these days.
  */
-const DEEPER = [1, 10, 100, 1_000] as const;
+const DEEPER = [1, 10, 100, 1_000].map((commits) => `--deepen=${commits}`);
+/**
+ * How many commits back are downloaded when those days are too much at once. The steps are
+ * small, because where much is merged, a hundred commits back can be a hundred thousand.
+ */
+const CUT_DEPTHS = [5, 20, 100, 1_000].map((commits) => `--depth=${commits}`);
 
 export interface GitLimits {
   /** How long the whole download may take, and how long the shorter one after that. */
@@ -380,14 +383,21 @@ async function download(
     );
     return isWhole;
   };
+  /** When a step is too much, everything from before it is still there to be counted. */
+  const fetchUntilWhole = async (steps: readonly string[]): Promise<boolean> => {
+    try {
+      for (const step of steps) {
+        if (await isWhole()) return true;
+        await fetch(step);
+      }
+      return await isWhole();
+    } catch (error) {
+      if (error instanceof HistoryTooLargeError) return false;
+      throw error;
+    }
+  };
   try {
     await fetch(sinceArgument('shallow-since', since));
-    // At least one commit more, or the oldest one would look as if it had added every file.
-    for (const commits of DEEPER) {
-      await fetch(`--deepen=${commits}`);
-      if (await isWhole()) return { since, until, isWhole: true };
-    }
-    return { since, until, isWhole: false };
   } catch (error) {
     if (!(error instanceof HistoryTooLargeError)) throw error;
     deadline = performance.now() + limits.cutDownloadMs;
@@ -395,9 +405,10 @@ async function download(
     await rm(folder, { recursive: true, maxRetries: 3 });
     await mkdir(folder, { mode: 0o700 });
     await prepare();
-    await fetch(`--depth=${CUT_COMMITS}`);
-    return { since, until, isWhole: await isWhole() };
+    await fetch('--depth=1');
+    return { since, until, isWhole: await fetchUntilWhole(CUT_DEPTHS) };
   }
+  return { since, until, isWhole: await fetchUntilWhole(DEEPER) };
 }
 
 /** Commits whose parents are not there, so what they changed is not known. */

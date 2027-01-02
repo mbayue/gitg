@@ -396,6 +396,24 @@ describe('getHistory', () => {
     expect(new Set((await Bun.file(modes).text()).trim().split('\n'))).toEqual(new Set(['700']));
   }, 30_000);
 
+  it('counts what is there already when the rest takes too long', async () => {
+    const { shas: all, folder: at } = await makeRepository([
+      { mark: 1, before: 200, write: ['a.ts'] },
+      { mark: 2, before: 30, from: [1], write: ['b.ts'] },
+      { mark: 3, before: 20, from: [2, 1], write: ['b.ts'] },
+      { mark: 4, before: 0, from: [3], write: ['a.ts'] },
+    ]);
+    const { service } = createService({
+      remoteOf: () => pathToFileURL(at).href,
+      limits: { downloadMs: 2_000 },
+    });
+    const history = await withGit(['case "$*" in *" --deepen="*) exec sleep 12 ;; esac'], () =>
+      service.getHistory({ ...ask(0), head: all[4] ?? '' }),
+    );
+    expect(history).toMatchObject({ commits: 1, isComplete: false });
+    expect(countsOf(history.files)).toEqual({ 'a.ts': [1, 1] });
+  }, 30_000);
+
   it('does not wait for a helper that Git leaves behind', async () => {
     const { service } = createService({ limits: { downloadMs: 400 } });
     // It keeps the output open and does not listen when it is asked to end.
