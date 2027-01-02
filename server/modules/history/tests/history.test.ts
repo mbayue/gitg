@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -158,7 +158,7 @@ async function withEnvironment<T>(
 }
 
 async function writeProgram(path: string, lines: readonly string[]): Promise<void> {
-  await Bun.write(path, ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 });
+  await writeFile(path, ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 });
 }
 
 /** Puts these lines of a shell script in front of every call of Git. */
