@@ -24,7 +24,13 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Sandcovery } from '@sandcovery/sdk';
-import { countTestsRun, projectSummary, readOldRun, readVerifyArgs } from './sandcovery-args.ts';
+import {
+  countTestsRun,
+  failedTests,
+  projectSummary,
+  readOldRun,
+  readVerifyArgs,
+} from './sandcovery-args.ts';
 import {
   buildSandboxEnv,
   bundleCurrentBranch,
@@ -116,11 +122,12 @@ async function streamStep(
       else if (event.type === 'exit') exitCode = event.exit_code;
       else if (event.type === 'error') throw new Error(`${event.provider}: ${event.message}`);
     }
-    testOutput += output;
     exits[label] = exitCode === null ? 'unknown' : String(exitCode);
   } catch (err) {
     exits[label] = `error: ${(err as Error).message}`;
   }
+  // Keep failures already reported even if the stream broke before the exit event.
+  testOutput += `${output}\n`;
   if (label.startsWith('e2e:')) {
     browserResults.push(`${label}: ${projectSummary(output, exits[label] ?? 'unknown')}`);
   }
@@ -242,6 +249,7 @@ tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
 }
 
 for (const result of browserResults) logSandcovery(result);
+for (const title of failedTests(testOutput)) logSandcovery(`Failed: ${title}`);
 if (oldCommit !== null) {
   const result = readOldRun(testOutput, Object.values(exits));
   logSandcovery(`On the old code ${oldCommit.slice(0, 7)}: ${result} ${JSON.stringify(exits)}`);
