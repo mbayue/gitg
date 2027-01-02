@@ -1405,6 +1405,9 @@
       height: 1px;
       clip-path: inset(50%);
     }
+  }
+  /* Two full menus do not fit next to the panel here. */
+  @media (max-width: 799px) and (max-height: 520px) {
     .bloom-choice-open {
       min-width: 0;
     }

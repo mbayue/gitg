@@ -148,10 +148,10 @@ test('a menu works with the keyboard, and closes without doing anything else', a
   const options = page.getByRole('listbox', { name: 'Petal colours' });
   await colours(page).focus();
   await page.keyboard.press('Enter');
-  await expect(options.getByRole('option', { name: 'By flower' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  const byFlower = options.getByRole('option', { name: 'By flower' });
+  await expect(byFlower).toHaveAttribute('aria-selected', 'true');
+  // The list takes focus a moment after it shows, and keys before that miss it.
+  await expect(byFlower).toBeFocused();
   // Escape is for the menu first. The flower stays open.
   await page.keyboard.press('Escape');
   await expect(options).toBeHidden();
@@ -159,8 +159,9 @@ test('a menu works with the keyboard, and closes without doing anything else', a
   await expect(colours(page)).toBeFocused();
 
   await page.keyboard.press('ArrowDown');
-  await expect(options).toBeVisible();
+  await expect(byFlower).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(options.getByRole('option', { name: 'By file type' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(colours(page)).toHaveText('By file type');
   await expect(colours(page)).toBeFocused();

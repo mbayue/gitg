@@ -34,8 +34,9 @@ function PullLookup({
   readonly repo: string;
   readonly number: number;
 }): ReactNode {
-  const { data: pull, error, isFetching } = usePull(owner, repo, number, { fresh: true });
-  if (isFetching) return <BloomWait>Loading the pull request…</BloomWait>;
+  const { data: pull, error, isFetching, isPaused } = usePull(owner, repo, number, { fresh: true });
+  // Offline, the new lookup is paused, and the cached commit may be an old one.
+  if (isFetching || isPaused) return <BloomWait>Loading the pull request…</BloomWait>;
   if (error !== null) {
     const kind = error instanceof ApiError ? problemKind(error.code, error.status) : null;
     if (kind === 'pull-request-not-found') {
