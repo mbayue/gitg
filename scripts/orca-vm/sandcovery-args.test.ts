@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { countTestsRun, projectSummary, readOldRun, readVerifyArgs } from './sandcovery-args';
+import {
+  countTestsRun,
+  projectSummary,
+  readOldRun,
+  readShotArgs,
+  readVerifyArgs,
+} from './sandcovery-args';
 
 const COMMITTED = new Set(['e2e/bloom.e2e.ts', 'server/app.test.ts', 'server/app.ts']);
 const read = (...args: string[]) => readVerifyArgs(args, (path) => COMMITTED.has(path));
@@ -79,5 +85,57 @@ describe('readOldRun', () => {
     expect(readOldRun('  1 failed\n', ['error: timed out'])).toBe('did not run');
     expect(readOldRun('  1 failed\n', ['1', 'unknown'])).toBe('did not run');
     expect(readOldRun('  1 failed\n', [])).toBe('did not run');
+  });
+});
+
+describe('readShotArgs', () => {
+  it('reads named and unnamed routes with optional selector, slug, output dir, and full-page', () => {
+    expect(
+      readShotArgs([
+        '--route',
+        'home=/',
+        '--route',
+        'edited=/mock/gitg/commit/abc/graph?compare=def&node=src/App.tsx',
+        '--wait',
+        '.cm-line.code-new',
+        '--slug',
+        'ec2/2x4',
+        '--out',
+        '/tmp/shots',
+        '--full-page',
+      ]),
+    ).toEqual({
+      routes: [
+        { name: 'home', path: '/' },
+        { name: 'edited', path: '/mock/gitg/commit/abc/graph?compare=def&node=src/App.tsx' },
+      ],
+      waitFor: '.cm-line.code-new',
+      slug: 'ec2/2x4',
+      out: '/tmp/shots',
+      fullPage: true,
+    });
+    expect(readShotArgs(['--route', '/mock/gitg/graph'])).toEqual({
+      routes: [{ name: 'route-1', path: '/mock/gitg/graph' }],
+      waitFor: undefined,
+      slug: undefined,
+      out: undefined,
+      fullPage: false,
+    });
+  });
+
+  it('rejects missing, invalid, duplicate, or external routes', () => {
+    for (const args of [
+      [],
+      ['--route', ''],
+      ['--route', 'https://example.com/'],
+      ['--route', '//evil.example/'],
+      ['--route', '../escape=/'],
+      ['--route', 'home=/', '--route', 'Home=/graph'],
+      ['--route', '/a', '--wait', ''],
+      ['--route', '/a', '--out', ''],
+      ['--route', '/a', 'extra-positional'],
+    ]) {
+      expect(() => readShotArgs(args)).toThrow();
+    }
   });
 });

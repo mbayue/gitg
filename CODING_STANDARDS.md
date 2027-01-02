@@ -169,7 +169,11 @@ the happy-path tests never reach. Review every new background path for these:
   collecting*, and its per-item work is bounded or cached. A cap applied after
   the work is done, or a nested scan over two attacker-sized sets, is a
   finding. Attach `'error'`/`'close'` handlers to entry streams and preserve
-  timeout/abort errors (`504`) separately from corrupt-input (`422`).
+  timeout/abort errors (`504`) separately from corrupt-input (`422`). In the
+  browser, run heavy file-sized work (such as line diffing) off-thread behind
+  a hard deadline with a readable fallback that preserves URL state and offers
+  a retry, cap rendered decorations and rows, and loop rather than spreading
+  file-sized arrays into variadic calls (`push(...rows)`).
 - **Single clock for TTLs:** When injecting a `now` clock for deterministic
   tests, enforce expiry against that clock alone — never pair it with a
   library's internal wall-clock TTL.

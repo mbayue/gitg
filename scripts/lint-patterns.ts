@@ -68,7 +68,7 @@ const RULES: readonly PatternRule[] = [
     glob: 'src/styles/**/*.css',
     pattern: /\bfont(?:-size)?\s*:\s*(?:[^;{}]*\s)?(?:[0-9]|1[0-2])(?:\.\d+)?px\b/,
     allow: new Set<string>(),
-    fix: 'use var(--text-sm) (13px) or larger; never render < 13px text in CSS',
+    fix: 'use var(--type-fine) (14px) or larger (or var(--text-sm) for legacy Ask rules); never render < 13px text in CSS',
   },
   {
     name: 'styled-scroll-container',
