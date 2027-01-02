@@ -122,11 +122,12 @@ async function streamStep(
       else if (event.type === 'exit') exitCode = event.exit_code;
       else if (event.type === 'error') throw new Error(`${event.provider}: ${event.message}`);
     }
-    testOutput += output;
     exits[label] = exitCode === null ? 'unknown' : String(exitCode);
   } catch (err) {
     exits[label] = `error: ${(err as Error).message}`;
   }
+  // Keep failures already reported even if the stream broke before the exit event.
+  testOutput += `${output}\n`;
   if (label.startsWith('e2e:')) {
     browserResults.push(`${label}: ${projectSummary(output, exits[label] ?? 'unknown')}`);
   }
