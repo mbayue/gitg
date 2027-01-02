@@ -259,9 +259,6 @@
   .bloom-link:hover {
     text-decoration-thickness: 2px;
   }
-  .bloom-link:disabled {
-    text-decoration: none;
-  }
   .bloom-trail {
     font-size: var(--type-note);
   }
@@ -288,6 +285,11 @@
   .bloom-inline:active,
   .bloom-brand:active {
     opacity: 0.78;
+  }
+  .bloom-link:disabled,
+  .bloom-inline:disabled {
+    text-decoration: none;
+    opacity: 1;
   }
 
   .bloom-row {
@@ -707,7 +709,7 @@
     padding: 0 16px;
     font-size: var(--type-note);
   }
-  .code-changes :focus-visible {
+  .code-changes > :focus-visible {
     outline-offset: -3px;
   }
   .code-changes > p {

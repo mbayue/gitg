@@ -80,9 +80,14 @@ function whyNoCode({ omittedReason, size, content }: AnalysisFile['file']): stri
 
 const LINE_BREAK = /\r\n|\r|\n/;
 
-function whyFailed(error: Error | null, sha: string): string {
+function whyFailed(error: Error | null, sha: string): ReactNode {
   if (error instanceof ApiError && error.status === 404) {
-    return `GitHub no longer has this file at commit ${shortSha(sha)}, or the repository is private now.`;
+    return (
+      <>
+        GitHub no longer has this file at commit <span translate="no">{shortSha(sha)}</span>, or the
+        repository is private now.
+      </>
+    );
   }
   return error instanceof ApiError && error.status === 429
     ? 'GitHub is busy with too many requests. Try again in a few minutes.'
