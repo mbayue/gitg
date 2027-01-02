@@ -6,6 +6,7 @@ import type {
   RepositoryChanges,
   RepositoryDetail,
   RepositoryFile,
+  RepositoryHistory,
   RepositoryListResponse,
   RevisionKind,
   RevisionList,
@@ -54,6 +55,7 @@ export const UNEXPECTED_PROBLEM = 'https://gitg.xyz/problems/unexpected-response
 export const REPOSITORY_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/repository-not-found';
 export const REVISION_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/revision-not-found';
 export const PULL_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/pull-request-not-found';
+export const HISTORY_TOO_LARGE_PROBLEM = 'https://gitg.xyz/problems/history-too-large';
 export const ANALYZE_QUOTA_EXCEEDED_PROBLEM = 'https://gitg.xyz/problems/analyze-quota-exceeded';
 export const ANALYSIS_QUEUE_FULL_PROBLEM = 'https://gitg.xyz/problems/analysis-queue-full';
 export const ANALYSIS_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/analysis-not-found';
@@ -123,6 +125,7 @@ const GENERIC_PROBLEM_MESSAGE =
   'That request could not be completed. Check the details and try again.';
 
 const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
+  [HISTORY_TOO_LARGE_PROBLEM]: 'They are too many, or GitHub took too long to send them.',
   'https://gitg.xyz/problems/repository-not-found':
     'That repository was not found. Check the spelling, or add a GitHub token if it is private.',
   [REVISION_NOT_FOUND_PROBLEM]:
@@ -288,6 +291,21 @@ export async function compareRevisions(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<RepositoryChanges>;
+}
+
+/** `GET /api/v1/repositories/:owner/:repo/history` — what the 90 days up to `head` changed. */
+export async function getRepositoryHistory(
+  owner: string,
+  repo: string,
+  head: string,
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<RepositoryHistory>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/history?${new URLSearchParams({ head })}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<RepositoryHistory>;
 }
 
 /** `GET /api/v1/repositories/:owner/:repo/files?path=` — one file at a commit nobody analyzed. */

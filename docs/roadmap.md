@@ -1,6 +1,6 @@
 # Implementation Roadmap
 
-`gitg` is delivered in **10 small, independently verifiable milestones** — backend foundation first (**M1–M4**), from-scratch frontend (**M5–M6**), full `gitSdm` parity & intelligence upgrades (**M7–M9**), and production hardening (**M10**).
+`gitg` is delivered in **10 small, independently verifiable milestones** — backend foundation first (**M1–M4**), from-scratch frontend (**M5–M6**), full `gitSdm` parity & intelligence upgrades (**M7–M9**), and production hardening (**M10**). Dependency health is one more milestone, which has no number yet.
 
 Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced into vertical sub-issues with `blocked_by` dependencies (`/to-tickets`).
 
@@ -60,8 +60,9 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 - What is different between two commits (`GET .../changes` in `server/modules/repositories/`, #110): new, edited and moved petals light up, removed files lie below the flower.
 - Reading a changed file (#111): new lines are marked and old lines are above them, a removed file opens as it last was, and the blast radius can start from everything that changed.
 - A pull request opens by its address (`GET .../pulls/:number` in `server/modules/repositories/`, #112), from a fork too, compared from where it left its base branch.
-- `server/modules/git/` & `server/modules/health/`: 90-day churn & multi-author ownership, contributor analytics & timeline (`GET .../contributors`), and dependency health (`GET .../metrics`).
-- Frontend: revision switcher, churn, complexity, and blast-radius overlays drawn in Bloom, Recharts contributor/timeline views, and Dependency Health panel.
+- What changes often (`GET .../history` in `server/modules/history/`, #113): petals coloured by commits in 90 days, the complex files that change often, and the latest commits beside an open file. Git downloads commits and folder lists without file contents into a folder that is deleted after counting.
+- Not built yet: a timeline of the commits.
+- Nobody is ranked, so there are no contributor charts. Dependency health is a milestone of its own, below.
 
 ### M8 — Persistent Semantic Search (`pgvector`)
 - `server/modules/search/`: line-aware code chunker, `ai` SDK `embedMany`, Drizzle + `pgvector` tables (`code_chunks`, `embeddings`) indexed via `pg-boss` (`search.indexing` SSE stage) keyed by `owner/repo@sha` (auto-refreshes when commit SHA changes).
@@ -70,6 +71,9 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 ### M9 — AI Intelligence & Architecture Studio
 - `server/modules/intelligence/`: Vercel `ai` SDK (`@ai-sdk/google`, `@ai-sdk/openai`, `@ai-sdk/anthropic`, `@ai-sdk/openai-compatible`) + `MockLanguageModelV2` offline provider + BYOK key-hash isolation.
 - Streaming codebase Q&A (`POST .../ask` grounded in `pgvector` chunks with verified `file:line` citations), architecture summaries, onboarding/learning paths, refactor insights, and Mermaid `Diagram` studio (`GET/POST .../diagrams`) with `@ai-sdk/react` UI and diagram export.
+
+### Dependency Health (not built yet, no number yet)
+- `GET .../metrics` and its panel. This was part of M7, but it is not Git history and needs other data, so it gets a milestone of its own.
 
 ---
 

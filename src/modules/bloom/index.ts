@@ -21,6 +21,7 @@ export { type Neighbour, neighboursOf } from './lib/neighbours';
 export {
   type ChangedPetals,
   type Coloring,
+  type CommitCounts,
   type Dye,
   type FileType,
   filesOfTypes,

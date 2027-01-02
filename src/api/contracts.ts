@@ -227,6 +227,32 @@ export interface RepositoryChanges {
   readonly isComplete: boolean;
 }
 
+/** `GET /api/v1/repositories/:owner/:repo/history`: what the 90 days up to `head` changed. */
+export interface RepositoryHistory {
+  readonly head: string;
+  readonly since: string;
+  readonly until: string;
+  /** `false` when only the newest commits of that time could be counted. */
+  readonly isComplete: boolean;
+  readonly commits: number;
+  readonly people: number;
+  /** Only files that were changed. */
+  readonly files: {
+    readonly path: string;
+    readonly commits: number;
+    readonly people: number;
+    /** Its newest commits, as places in the list `latest` below. */
+    readonly latest: number[];
+  }[];
+  /** Titles and names are written by strangers, so they are only ever shown as plain text. */
+  readonly latest: {
+    readonly sha: string;
+    readonly title: string;
+    readonly author: string;
+    readonly committedAt: string;
+  }[];
+}
+
 /** `GET /api/v1/repositories/:owner/:repo/files?path=`: one file at any commit. */
 export interface RepositoryFile {
   readonly mode: 'file';

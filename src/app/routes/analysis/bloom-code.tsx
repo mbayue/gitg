@@ -107,6 +107,9 @@ export function FileSheet({
   reach,
   reachCount,
   onReach,
+  history,
+  commits,
+  onHistory,
   ...code
 }: {
   readonly bloom: Bloom;
@@ -121,6 +124,12 @@ export function FileSheet({
   readonly reachCount: number;
   /** The address says whether the `Blast radius` is open, so a shared link opens it. */
   readonly onReach: (isOpen: boolean) => void;
+  /** What the `Commits` tab shows. */
+  readonly history: ReactNode;
+  /** How many there are, once that is known. */
+  readonly commits: number | undefined;
+  /** The commits are only counted for who opens their tab. */
+  readonly onHistory: () => void;
   /** The file whose petal is under the pointer in the picture. */
   readonly pointed: number | null;
   /** How this file stands to the compared commit, if any. */
@@ -133,6 +142,7 @@ export function FileSheet({
     <Tabs.Root
       value={reach === null ? tab : 'reach'}
       onValueChange={(next: string) => {
+        if (next === 'commits') onHistory();
         if (next !== 'reach') setTab(next);
         if ((next === 'reach') !== (reach !== null)) onReach(next === 'reach');
       }}
@@ -144,14 +154,21 @@ export function FileSheet({
         </Tabs.Tab>
         <Tabs.Tab value="in" className="code-tab">
           <LinkSwatch files={importedBy} color="var(--bloom-in)" />
-          Imported by {COUNT_FORMAT.format(importedBy.length)}
+          Imported by{' '}
+          <span className="code-tab-count">{COUNT_FORMAT.format(importedBy.length)}</span>
         </Tabs.Tab>
         <Tabs.Tab value="out" className="code-tab">
           <LinkSwatch files={imports} color="var(--bloom-out)" />
-          Imports {COUNT_FORMAT.format(imports.length)}
+          Imports <span className="code-tab-count">{COUNT_FORMAT.format(imports.length)}</span>
         </Tabs.Tab>
         <Tabs.Tab value="reach" className="code-tab">
           Blast radius <span className="code-tab-extra">{COUNT_FORMAT.format(reachCount)}</span>
+        </Tabs.Tab>
+        <Tabs.Tab value="commits" className="code-tab">
+          Commits{' '}
+          {commits !== undefined && (
+            <span className="code-tab-extra code-tab-commits">{COUNT_FORMAT.format(commits)}</span>
+          )}
         </Tabs.Tab>
       </Tabs.List>
       {/* Kept, so the code is still at the same line after a look at the imports. */}
@@ -178,6 +195,9 @@ export function FileSheet({
       </Tabs.Panel>
       <Tabs.Panel value="reach" className="code-links">
         {reach}
+      </Tabs.Panel>
+      <Tabs.Panel value="commits" className="code-links">
+        {history}
       </Tabs.Panel>
     </Tabs.Root>
   );

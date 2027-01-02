@@ -27,6 +27,11 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 
+# Git reads which files the last commits changed.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates git \
+  && rm -rf /var/lib/apt/lists/*
+
 COPY --chown=bun:bun package.json tsconfig.json ./
 COPY --chown=bun:bun --from=prod-deps /app/node_modules ./node_modules
 COPY --chown=bun:bun shared ./shared

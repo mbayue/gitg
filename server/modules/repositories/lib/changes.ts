@@ -38,6 +38,13 @@ function eligibleFiles(files: readonly CommitFile[]): Map<string, string> {
   );
 }
 
+/** The files a `Snapshot` of one commit would have, from the paths of all of them. */
+export function shownPaths(paths: readonly string[]): ReadonlySet<string> {
+  return new Set(
+    visibleFiles(eligibleFiles(paths.map((path) => ({ path, blob: '' })))).map(([path]) => path),
+  );
+}
+
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 
 /**

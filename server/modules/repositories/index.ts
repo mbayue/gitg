@@ -1,6 +1,6 @@
 /**
  * Public entrypoint for the repositories `Module` (ADR-0001): import only from
- * root entrypoints (`index.ts` or `github-client.ts`). Internal implementation
+ * root entrypoints (`index.ts`, `github-client.ts` or `http.ts`). Internal implementation
  * lives under `lib/` and is private.
  */
 
@@ -9,6 +9,7 @@ export {
   compareFiles,
   FILE_CHANGES,
   type FileChange,
+  shownPaths,
 } from './lib/changes';
 export { changesRoutes, type RepositoryChangesBody } from './lib/changes-route';
 export {
@@ -37,6 +38,8 @@ export {
   safeRelativePathSchema,
 } from './lib/schemas';
 export {
+  cacheKey,
+  cacheScope,
   createRepositoryService,
   PRIVATE_SNAPSHOT_TTL_MS,
   PUBLIC_SNAPSHOT_TTL_MS,

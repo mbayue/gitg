@@ -25,15 +25,18 @@ const COLORINGS: Readonly<Record<Coloring, string>> = {
   flower: 'By flower',
   type: 'By file type',
   complexity: 'By complexity',
+  commits: 'By commits',
 };
 
 const LEGEND_HEADINGS: Readonly<
   Record<
-    Dye['shows'],
+    Dye['shows'] | 'newest',
     {
       readonly label: string;
       readonly title: string;
       readonly scale?: string;
+      /** Without it the numbers would be wrong, so a phone shows it too. */
+      readonly needsScale?: boolean;
       readonly showCounts: boolean;
     }
   >
@@ -45,6 +48,14 @@ const LEGEND_HEADINGS: Readonly<
     scale: ', out of 100',
     showCounts: false,
   },
+  commits: {
+    label: 'Commits in 90 days',
+    title: 'Commits',
+    scale: ', in 90 days',
+    needsScale: true,
+    showCounts: false,
+  },
+  newest: { label: 'Newest commits', title: 'Newest commits', showCounts: false },
   change: { label: 'Changed files', title: 'Files', showCounts: true },
 };
 
@@ -162,6 +173,7 @@ export function PictureMenus({
             ['flower', COLORINGS.flower],
             ['type', COLORINGS.type],
             ['complexity', COLORINGS.complexity],
+            ['commits', COLORINGS.commits],
           ]}
           onChoose={(next) => {
             setAnnouncement(`Petal colours: ${COLORINGS[next].toLowerCase()}.`);
@@ -227,6 +239,7 @@ export function PictureLegend({
   place,
   fallen,
   isAlone,
+  isCut,
 }: {
   readonly bloom: Bloom;
   readonly paint: Paint;
@@ -235,6 +248,8 @@ export function PictureLegend({
   readonly fallen: number;
   /** Nothing beside the picture names files from anywhere else. */
   readonly isAlone: boolean;
+  /** Only the newest commits could be counted. */
+  readonly isCut: boolean;
 }): ReactNode {
   const entries = useMemo(() => {
     const all = paint.legendOf(place.files);
@@ -248,12 +263,17 @@ export function PictureLegend({
     return all.filter(({ files }, index) => files > 0 || (near[index]?.files ?? 0) > 0);
   }, [bloom, paint, place, isAlone]);
   if (paint.dye === null || entries.length + fallen === 0) return null;
-  const heading = LEGEND_HEADINGS[paint.dye.shows];
+  const { shows } = paint.dye;
+  const heading = LEGEND_HEADINGS[shows === 'commits' && isCut ? 'newest' : shows];
   return (
     <section aria-label={heading.label} className="bloom-legend">
       <h2>
         {heading.title}
-        {heading.scale !== undefined && <span className="bloom-legend-scale">{heading.scale}</span>}
+        {heading.scale !== undefined && (
+          <span className={heading.needsScale ? undefined : 'bloom-legend-scale'}>
+            {heading.scale}
+          </span>
+        )}
       </h2>
       <ul>
         {[...entries, ...(fallen > 0 ? [gone(fallen)] : [])].map(

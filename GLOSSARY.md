@@ -22,6 +22,10 @@ _Avoid_: Diff, patch, delta
 What GitHub calls a pull request: the commits that a branch, or a fork's branch, asks to add to another one. It opens as its newest commit compared with the one where it left its base branch.
 _Avoid_: PR, merge request
 
+**History**:
+The commits of a `Repository` in the 90 days up to the open one: how many of them changed each file that gitg shows at that commit, and who made them. Merges do not count, and a moved file starts again at its new path. One person counts once: commits with the same name or the same email address are theirs. A history that was cut short says so.
+_Avoid_: Churn, activity, log
+
 **Snapshot**:
 The bounded, sanitized collection of files extracted from a `Repository` archive at one `Revision`.
 _Avoid_: Tarball, archive, repo-files
@@ -91,7 +95,7 @@ The deterministic size and coupling measures for every text file: lines, import 
 _Avoid_: Stats, file score
 
 **Overlay**:
-A visual metric layer painted onto a `Graph`, such as code churn, complexity, revision diff status, or blast radius.
+A visual metric layer painted onto a `Graph`, such as commits, complexity, revision diff status, or blast radius.
 _Avoid_: Heatmap, mode, theme
 
 **CodeChunk**:

@@ -256,8 +256,9 @@ function hmacToken(secret: string, token: string): string {
   return hasher.digest('hex');
 }
 
-function cacheScope(
-  repository: RepositoryMetadata,
+/** Who may share an entry: everybody, or for a private `Repository` only its token. */
+export function cacheScope(
+  repository: Pick<RepositoryMetadata, 'private'>,
   callerToken: string | null,
   secret: string,
 ): string {
@@ -266,7 +267,7 @@ function cacheScope(
 }
 
 /** `<owner>/<repo>@<sha>:<scope>`, all case-normalized so casing never splits an entry. */
-function cacheKey(owner: string, repo: string, sha: string | null, scope: string): string {
+export function cacheKey(owner: string, repo: string, sha: string | null, scope: string): string {
   return `${owner.toLowerCase()}/${repo.toLowerCase()}@${sha ?? 'null'}:${scope}`;
 }
 

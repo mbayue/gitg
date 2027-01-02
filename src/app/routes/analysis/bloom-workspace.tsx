@@ -56,6 +56,7 @@ import {
   parseGraphBody,
   resolveFocusGraph,
 } from '@/modules/graph';
+import { readHistory } from '@/modules/history';
 import { revisionText } from '@/modules/revision';
 import { useThemeStore } from '@/modules/theme';
 import {
@@ -68,6 +69,7 @@ import {
 } from './bloom-changes';
 import { FileSheet, GoneSheet } from './bloom-code';
 import { FileList } from './bloom-files';
+import { commitWords, FileHistory, HistoryPanel, HistoryWait } from './bloom-history';
 import {
   type BloomActions,
   type BloomTab,
@@ -88,6 +90,7 @@ import {
 } from './bloom-revisions';
 import { BloomSummary, type SummaryActions } from './bloom-summary';
 import { changesFailure, useChanges } from './use-changes';
+import { useHistory } from './use-history';
 
 // Ask brings its own renderer, so it is only downloaded by who opens it.
 const AskRail = lazy(() => import('./ask-rail').then((module) => ({ default: module.AskRail })));
@@ -493,14 +496,32 @@ function Garden({
     () => (types === null ? null : filesOfTypes(bloom, types)),
     [bloom, types],
   );
+  // Counting commits takes the server a download, so it waits until somebody wants to see them.
+  const [wantsHistory, setWantsHistory] = useState(false);
+  // A comparison has colours of its own, unless there is none to show.
+  const showsCommits = coloring === 'commits' && !isWaiting && read === null;
+  const historyQuery = useHistory(view, wantsHistory || showsCommits);
+  const history = historyQuery.data;
+  const readCommits = useMemo(
+    () => (history === undefined ? null : readHistory(bloom, history)),
+    [bloom, history],
+  );
+  const shownCommits = coloring === 'commits' ? readCommits : null;
   const paint = useMemo(
-    () => paintOf(bloom, coloring, dark, isWaiting ? WAITING : read),
-    [bloom, coloring, dark, isWaiting, read],
+    () => paintOf(bloom, coloring, dark, isWaiting ? WAITING : read, shownCommits),
+    [bloom, coloring, dark, isWaiting, read, shownCommits],
   );
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
+  // A count that was cut short would look like a low one.
+  const wholeCommits = history?.isComplete === true ? readCommits : null;
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail, read);
   const { place, file, gone } = spot;
+  const fileCommits = file === null ? undefined : wholeCommits?.countOf(file);
+  const commitsOf = useMemo(
+    () => (showsCommits ? commitWords(history, readCommits) : null),
+    [showsCommits, history, readCommits],
+  );
 
   const finder = useMemo(() => reachFinder(graph, bloom), [graph, bloom]);
   const origin = (address ? nodeKey(node) : node) ?? '';
@@ -919,6 +940,7 @@ function Garden({
   // The row or button that was used is gone afterwards, so the new title takes
   // the focus and a screen reader hears where it is.
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusTitle = (): void => headingRef.current?.focus({ preventScroll: true });
   const isAnotherCommit = useLocation({ select: ({ state }) => state.isAnotherCommit === true });
   useEffect(() => {
     if (isAnotherCommit && document.activeElement === document.body) {
@@ -1138,6 +1160,7 @@ function Garden({
           {compare === undefined && backToDefault}
         </div>
       }
+      commits={fileCommits}
       change={
         gone !== null && changes !== undefined
           ? goneWords(changes)
@@ -1288,11 +1311,15 @@ function Garden({
               )}
             </div>
             {find}
+            {showsCommits && history === undefined && (
+              <HistoryWait query={historyQuery} onLeave={focusTitle} />
+            )}
             <FileList
               graph={graph}
               bloom={bloom}
               paint={paint}
               changeOf={read?.changeOf ?? null}
+              commitsOf={commitsOf}
               file={file}
               folder={file === null && place.parent !== null ? place.folderPath : null}
               query={isQuery(query) ? query.trim() : ''}
@@ -1380,6 +1407,7 @@ function Garden({
                 found={found}
                 paint={paint}
                 actions={actions}
+                commitsOf={commitsOf}
               />
             ) : file !== null ? (
               <FileSheet
@@ -1403,6 +1431,19 @@ function Garden({
                 reach={reachPanel}
                 reachCount={reach?.count ?? 0}
                 onReach={(isOpen) => showReach({ isOpen }, true)}
+                history={
+                  <FileHistory
+                    view={view}
+                    path={bloom.files[file]?.path ?? ''}
+                    file={file}
+                    query={historyQuery}
+                    history={history}
+                    read={readCommits}
+                    onLeave={focusTitle}
+                  />
+                }
+                commits={fileCommits}
+                onHistory={() => setWantsHistory(true)}
                 pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
                 actions={actions}
               />
@@ -1450,6 +1491,23 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 choices={typeChoice}
+                commits={shownCommits}
+                commitsOf={commitsOf}
+                history={
+                  coloring !== 'commits' ? null : history === undefined || readCommits === null ? (
+                    <HistoryWait query={historyQuery} onLeave={focusTitle} />
+                  ) : (
+                    <HistoryPanel
+                      bloom={bloom}
+                      paint={paint}
+                      actions={actions}
+                      place={place}
+                      history={history}
+                      read={readCommits}
+                      only={ofTypes}
+                    />
+                  )
+                }
                 only={ofTypes}
                 reachCount={place.parent === null || reach === null ? null : reach.count}
                 onOpenReach={() => showReach({})}
@@ -1465,6 +1523,7 @@ function Garden({
           place={shownPlace}
           fallen={fallen.length}
           isAlone={mode === 'garden' && !isFile && found === null && openReach === null}
+          isCut={history?.isComplete === false}
         />
       )}
     </>

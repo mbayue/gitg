@@ -613,8 +613,7 @@
   .code-tabs {
     display: flex;
     flex: none;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
   }
   .code-tab {
     display: inline-flex;
@@ -622,7 +621,7 @@
     align-items: center;
     gap: 8px;
     border-radius: 14px 14px 0 0;
-    padding: 0 16px;
+    padding: 0 10px;
     font-size: var(--type-note);
     font-weight: 700;
     white-space: nowrap;
@@ -641,14 +640,36 @@
     height: 4px;
     border-radius: 4px;
   }
-  /* Narrow sheets give up the last number first, and then the colours. */
-  @container code-sheet (max-width: 519px) {
+  /*
+   * Narrow sheets give up the number of commits first, which comes later than the rest and
+   * would move the tabs, then the last number, then the colours, and on a phone all numbers.
+   * What still does not fit, as on a small phone, with large letters or with large numbers,
+   * goes on a second line, so that every tab is always in sight.
+   */
+  @container code-sheet (max-width: 599px) {
+    .code-tab-commits {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+  @container code-sheet (max-width: 559px) {
+    .code-tab {
+      padding: 0 8px;
+    }
     .code-tab-extra {
       position: absolute;
       overflow: hidden;
       width: 1px;
       height: 1px;
       clip-path: inset(50%);
+    }
+  }
+  @container code-sheet (max-width: 519px) {
+    .code-swatch {
+      display: none;
     }
   }
   @container code-sheet (max-width: 459px) {
@@ -660,17 +681,27 @@
       clip-path: inset(50%);
     }
     .code-tab {
-      padding: 0 8px;
-      font-size: var(--type-note);
-    }
-    .code-swatch {
-      display: none;
-    }
-  }
-  @container code-sheet (max-width: 359px) {
-    .code-tab {
+      gap: 4px;
       padding: 0 6px;
       font-size: var(--type-fine);
+    }
+  }
+  @container code-sheet (max-width: 399px) {
+    .code-tab {
+      padding: 0 4px;
+    }
+    .code-tab-count {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+  /* On two lines no tab can grow out of the sheet, because the other line is in between. */
+  @container code-sheet (max-width: 339px) {
+    .code-tab {
+      border-radius: 14px;
     }
   }
   .code-box,
@@ -693,6 +724,19 @@
     padding: 12px 16px;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--bloom-ink) 40%, transparent) transparent;
+  }
+  .commits {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0 4px;
+  }
+  .commits li {
+    display: grid;
+    justify-items: start;
+  }
+  .commits .bloom-link {
+    padding-block: 8px 2px;
+    text-align: start;
   }
   .code-body {
     display: flex;
@@ -1687,6 +1731,10 @@
     }
   }
   @media (max-width: 379px) {
+    /* The tabs of a file take two lines here. */
+    .bloom-panel:has(.code-sheet > .code-links) {
+      scroll-padding-top: 96px;
+    }
     .home-input {
       padding: 0 6px 0 14px;
     }

@@ -29,6 +29,7 @@ import {
   registerAskRoutes,
 } from '@server/modules/ask';
 import { healthRoutes } from '@server/modules/health';
+import { createHistoryService, type HistoryService, historyRoutes } from '@server/modules/history';
 import {
   changesRoutes,
   createRepositoryService,
@@ -68,6 +69,8 @@ export interface AppDependencies {
    * built from `env.TOKEN_HMAC_SECRET` and `env.GITHUB_TOKEN`.
    */
   readonly repositoryService?: RepositoryService;
+  /** Override the history service (tests). Defaults to one that downloads from GitHub. */
+  readonly historyService?: HistoryService;
   /**
    * The analyses module. When absent the analysis routes are not mounted, so
    * lightweight shell tests need no database or job queue.
@@ -231,6 +234,15 @@ export function createApp(deps: AppDependencies) {
       now: deps.now,
     });
 
+  const historyService =
+    deps.historyService ??
+    createHistoryService({
+      repositoryService,
+      hmacSecret: deps.env.TOKEN_HMAC_SECRET,
+      logger: deps.logger,
+      now: deps.now,
+    });
+
   const app = new Elysia({ name: 'gitg' })
     .use(requestTracing({ logger: deps.logger }))
     .use(securityHeaders())
@@ -250,32 +262,21 @@ export function createApp(deps: AppDependencies) {
     .group('/api/v1', (api) => {
       // Registrars are called directly, not through `.use(scoped => ...)`:
       // Elysia cannot infer a generic registrar's result through that callback.
-      const core = pullRoutes(
-        changesRoutes(
-          revisionRoutes(
-            repositoryRoutes(
-              healthRoutes(
-                api.get(
-                  '/',
-                  ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId),
-                  {
-                    response: { 200: apiRootResponseSchema },
-                    detail: {
-                      summary: 'API root metadata',
-                      tags: ['meta'],
-                    },
-                  },
-                ),
-                { checkHealth: deps.checkHealth, now: deps.now },
-              ),
-              { repositoryService },
-            ),
-            { repositoryService },
-          ),
-          { repositoryService },
-        ),
-        { repositoryService },
+      const shell = healthRoutes(
+        api.get('/', ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId), {
+          response: { 200: apiRootResponseSchema },
+          detail: {
+            summary: 'API root metadata',
+            tags: ['meta'],
+          },
+        }),
+        { checkHealth: deps.checkHealth, now: deps.now },
       );
+      const files = repositoryRoutes(shell, { repositoryService });
+      const revisions = revisionRoutes(files, { repositoryService });
+      const changes = changesRoutes(revisions, { repositoryService });
+      const pulls = pullRoutes(changes, { repositoryService });
+      const core = historyRoutes(pulls, { historyService });
 
       const withAnalyses =
         analysisService === undefined

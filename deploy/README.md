@@ -9,6 +9,8 @@
 
 This works on any Docker host — plain `docker compose`, Dokploy, Coolify, or a VM behind Caddy, Nginx, or Traefik.
 
+Counting the commits of a repository runs Git inside `api`. Up to three downloads of 100 MB each are in its temporary folder at the same time, and each Git process may use 1 GB of memory, so leave room for both.
+
 ## 1. Quick start
 
 Run from the repository root with a dedicated production env file (avoid reusing the local dev `.env`, which sets `CORS_ORIGINS=http://localhost:5173`):

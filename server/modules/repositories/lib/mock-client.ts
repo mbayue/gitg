@@ -95,7 +95,11 @@ const TAGS: Readonly<Record<string, string>> = {
 };
 
 /** The history of `develop`, newest first; `main` is one commit behind it. */
-const COMMITS: readonly { readonly sha: string; readonly title: string; readonly at: string }[] = [
+export const MOCK_COMMITS: readonly {
+  readonly sha: string;
+  readonly title: string;
+  readonly at: string;
+}[] = [
   { sha: DEVELOP_SHA, title: 'Try an experimental API module', at: '2024-06-01T00:00:00Z' },
   { sha: MAIN_SHA, title: 'Start the multi-language fixture', at: '2024-05-01T00:00:00Z' },
   { sha: FIRST_SHA, title: 'Try a smaller fixture first', at: '2024-04-01T00:00:00Z' },
@@ -438,7 +442,7 @@ function resolveSha(ref: string): string | null {
   }
 
   if (lower.length >= 7 && /^[0-9a-f]+$/.test(lower)) {
-    for (const { sha } of COMMITS) {
+    for (const { sha } of MOCK_COMMITS) {
       if (sha.startsWith(lower)) return sha;
     }
   }
@@ -492,7 +496,7 @@ export function createMockGitHubClient(options: MockGitHubClientOptions = {}): G
       if (query.kind === 'commit') {
         const from = resolveSha(query.from);
         if (from === null) return Promise.reject(revisionNotFound(owner, repo, query.from));
-        const items = COMMITS.slice(COMMITS.findIndex(({ sha }) => sha === from)).map(
+        const items = MOCK_COMMITS.slice(MOCK_COMMITS.findIndex(({ sha }) => sha === from)).map(
           ({ sha, title, at }) => ({ ref: sha, sha, title, committedAt: at }),
         );
         return Promise.resolve({ items, hasMore: false });
@@ -512,9 +516,9 @@ export function createMockGitHubClient(options: MockGitHubClientOptions = {}): G
 
     findSplit(_owner: string, _repo: string, first: string, second: string): Promise<CommitSplit> {
       // The history is one line, so the older of the two is where they split.
-      const from = COMMITS.findIndex(({ sha }) => sha === first);
-      const to = COMMITS.findIndex(({ sha }) => sha === second);
-      const base = COMMITS[from];
+      const from = MOCK_COMMITS.findIndex(({ sha }) => sha === first);
+      const to = MOCK_COMMITS.findIndex(({ sha }) => sha === second);
+      const base = MOCK_COMMITS[from];
       if (base === undefined || to === -1) {
         return Promise.resolve({
           relation: 'unrelated',

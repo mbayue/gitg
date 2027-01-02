@@ -210,6 +210,27 @@ describe('colours', () => {
     ]);
   });
 
+  it('colours by how many commits changed a file, and by none before they are counted', () => {
+    const labels = (paint: ReturnType<typeof paintOf>): string[] =>
+      paint.legendOf(bloom.root.files).map(({ label, files }) => `${label}: ${files}`);
+    const counts = [0, 2, 3, 11, 12];
+    const commits = { key: 'counted', countOf: (file: number) => counts[file] ?? 0 };
+    for (const dark of [true, false]) {
+      expect(labels(paintOf(bloom, 'commits', dark, null, commits))).toEqual([
+        '0: 1',
+        '1 or 2: 1',
+        '3 to 5: 1',
+        '6 to 11: 1',
+        '12 or more: 1',
+      ]);
+      expect(labels(paintOf(bloom, 'commits', dark))).toEqual(['Not counted: 5']);
+    }
+    // The picture is only drawn again when the key says that it is another one.
+    expect(paintOf(bloom, 'commits', false).dye?.key).not.toBe(
+      paintOf(bloom, 'commits', false, null, commits).dye?.key,
+    );
+  });
+
   it('counts only the files in sight, and still explains the colours next door', () => {
     const legend = paintOf(bloom, 'type', false).legendOf([0]);
     expect(legend.map(({ files }) => files).filter((files) => files > 0)).toEqual([1]);
