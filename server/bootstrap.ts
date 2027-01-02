@@ -196,15 +196,18 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
 
     const baseShutdown = createGracefulShutdown({
       // Stop accepting HTTP traffic first, then the queue consumer and compute
-      // thread, then the pool. `finally` guarantees the service stops even when
-      // the app stop rejects. Git would go on without this process, and a request that
+      // thread, then the pool. `finally` guarantees that each one stops even when
+      // the one before rejects. Git would go on without this process, and a request that
       // waits for it would hold up the app, so the history service refuses and ends first.
       stopServer: async () => {
         try {
           await historyService.stop();
-          await app.stop();
         } finally {
-          await service.stop();
+          try {
+            await app.stop();
+          } finally {
+            await service.stop();
+          }
         }
       },
       closeDatabase: () => database.close(),

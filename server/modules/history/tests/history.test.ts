@@ -565,6 +565,12 @@ describe('getHistory', () => {
       commits: 2,
       isComplete: true,
     });
+    const first = await serviceOf(inARow([{ before: 0, at: 0, write: ['a.ts'] }]));
+    expect(await first.service.getHistory(first.service.newest)).toMatchObject({
+      commits: 1,
+      until: '1970-01-01T00:00:00.000Z',
+      isComplete: true,
+    });
   });
 
   it('counts everybody without a name and an address as one person', async () => {

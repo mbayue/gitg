@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import { createGracefulShutdown, type ServerLifecycle, startServer } from '@server/bootstrap';
 import { parseEnv } from '@server/config/env';
 import { runMigrations } from '@server/db';
+import { ApiProblemError } from '@server/lib/http/problem';
 import { createLogger } from '@server/lib/logger';
 import type { AnalysisService } from '@server/modules/analyses';
+import type { HistoryService } from '@server/modules/history';
 import { captureLogs, resolveTestDatabaseUrl } from '@server/test-helpers';
 import type { Logger } from 'pino';
 
@@ -281,29 +283,43 @@ describe('signal handling', () => {
     }
   }, 30_000);
 
-  it('ends the download of a history before it waits for open requests', async () => {
-    const steps: string[] = [];
-    let lifecycle: ServerLifecycle | undefined;
-    lifecycle = await startServer({
+  /** A server whose histories are read by this service. */
+  const startWithHistory = (historyService: HistoryService): Promise<ServerLifecycle> =>
+    startServer({
       env: parseEnv(BASE_ENV),
       logger,
       staticDir: join(tmpdir(), `gitg-history-shutdown-${Date.now()}`),
       port: 0,
       registerSignalHandlers: false,
-      historyService: {
-        getHistory: () => Promise.reject(new Error('not used by this test')),
-        stop: async () => {
-          steps.push(`history, app ${lifecycle?.app.server === null ? 'stopped' : 'running'}`);
-        },
-      },
-      shutdownTargets: { closeDatabase: () => void steps.push('database') },
+      historyService,
     });
-    try {
-      await lifecycle.shutdown();
-      expect(steps).toEqual(['history, app running', 'database']);
-    } finally {
-      await lifecycle.database.close();
-    }
+
+  it('ends the download of a history before it waits for open requests', async () => {
+    const asked = Promise.withResolvers<void>();
+    const download = Promise.withResolvers<never>();
+    const lifecycle = await startWithHistory({
+      getHistory: () => {
+        asked.resolve();
+        return download.promise;
+      },
+      stop: async () => download.reject(new ApiProblemError(503, 'The server is stopping.')),
+    });
+    const answer = fetch(
+      `http://127.0.0.1:${lifecycle.app.server?.port}/api/v1/repositories/octo/hello/history?head=${'a'.repeat(40)}`,
+    );
+    await asked.promise;
+    // Would wait for the request forever if the download went on.
+    await lifecycle.shutdown();
+    expect((await answer).status).toBe(503);
+  });
+
+  it('stops the HTTP server also when the histories cannot be stopped', async () => {
+    const lifecycle = await startWithHistory({
+      getHistory: () => Promise.reject(new Error('not used by this test')),
+      stop: () => Promise.reject(new Error('history stop failed')),
+    });
+    await expect(lifecycle.shutdown()).rejects.toThrow('history stop failed');
+    expect(lifecycle.app.server).toBeNull();
   });
 
   it('removes both signal listeners when shutdown() is called directly', async () => {

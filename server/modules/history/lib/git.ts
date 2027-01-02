@@ -368,7 +368,7 @@ async function download(
   );
   if (!/^\d+$/.test(committed)) throw new GitFailedError('The open commit has no date.');
   const until = secondInRange(Number(committed));
-  const since = Math.max(1, until - HISTORY_DAYS * 24 * 60 * 60);
+  const since = Math.max(0, until - HISTORY_DAYS * 24 * 60 * 60);
   /** Whether every commit of the counted days is there with its parents. */
   const hasEveryCommit = async (): Promise<boolean> => {
     const cut = await cutCommits(folder);
