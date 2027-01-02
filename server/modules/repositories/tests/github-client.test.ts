@@ -690,7 +690,7 @@ describe('createOctokitGitHubClient getPullRequest', () => {
     const missing = createClient(() => errorResponse(404, 'Not Found'));
     expect(await captureProblem(missing.getPullRequest('octo', 'hello', 7))).toMatchObject({
       status: 404,
-      type: 'https://gitg.xyz/problems/pull-request-not-found',
+      detail: 'octo/hello has no pull request #7.',
     });
     expect(await captureProblem(read({ head: { sha: '../other' } }))).toMatchObject({
       status: 502,

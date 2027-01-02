@@ -58,7 +58,11 @@ export function pullRoutes<const App extends AnyElysia>(
 
       let pull: Awaited<ReturnType<RepositoryService['getPullRequest']>>;
       try {
-        pull = await options.repositoryService.getPullRequest({ ...params, token });
+        pull = await options.repositoryService.getPullRequest({
+          ...params,
+          number: Number(params.number),
+          token,
+        });
       } catch (error) {
         withIsolationHeaders(error, hasToken, vary);
       }

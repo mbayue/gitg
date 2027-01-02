@@ -90,8 +90,7 @@ export const commitShaSchema = z
 /** The number of a pull request, as it stands in an address. */
 export const pullNumberSchema = z
   .string()
-  .regex(/^[1-9]\d{0,8}$/, 'must be the number of a pull request')
-  .transform(Number);
+  .regex(/^[1-9]\d{0,8}$/, 'must be the number of a pull request');
 
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:/;
 

@@ -996,10 +996,10 @@ describe('GET /api/v1/repositories/:owner/:repo/pulls/:number', () => {
 
     const anonymous = await app.handle(request(path));
     expect(anonymous.status).toBe(404);
-    // The same answer as for a repository that is not there.
-    expect(((await anonymous.json()) as { type: string }).type).toBe(
-      'https://gitg.xyz/problems/repository-not-found',
-    );
+    // It is the repository that is not there, and nothing is said about its pull requests.
+    const { type, detail } = (await anonymous.json()) as { type: string; detail: string };
+    expect(type).toBe('about:blank');
+    expect(detail).not.toMatch(/pull request|secret plan/);
     expect(urls.every((url) => !/pulls|compare/.test(url))).toBe(true);
 
     const wrong = await app.handle(request(path, { [GITHUB_TOKEN_HEADER]: 'wrong' }));
