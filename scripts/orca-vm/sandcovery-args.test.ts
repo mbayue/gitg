@@ -168,7 +168,7 @@ describe('failedTests', () => {
 
   it('caps the list and says how many more there are', () => {
     const output = ['a', 'b', 'c'].map((name) => `(fail) ${name}`).join('\n');
-    expect(failedTests(output, 2)).toEqual(['a', 'b', 'and 1 more']);
+    expect(failedTests(output, 2)).toEqual(['a', 'b', '1 more not listed']);
     expect(failedTests(output, 3)).toEqual(['a', 'b', 'c']);
     expect(failedTests(' 3 pass\n 0 fail\n')).toEqual([]);
   });
