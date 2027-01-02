@@ -44,6 +44,11 @@ the happy-path tests never reach. Review every new background path for these:
   services it hands work to have started, and fails startup if they cannot.
   Shutdown stops intake first, then workers, then the database, using
   `finally` so one failed stop cannot strand the rest.
+- **A child process is bounded and never left behind.** A program that the
+  server starts has a limit on its time, memory, disk use and printed output,
+  and gets only the environment variables it needs. On a limit, on abort and on
+  shutdown it ends together with its own helpers, as a process group
+  (`server/modules/history/lib/git.ts`).
 - **Test-only behaviour stays behind an explicit option.** Fixture adapters
   and failure scenarios (slow, stuck, flaky repositories) run only when a
   test sets an option that production wiring never sets, and keep their state
@@ -87,6 +92,9 @@ the happy-path tests never reach. Review every new background path for these:
   key is a full commit SHA. Resolve branch names, tags and abbreviated SHAs
   again on selection. Check that selecting a moved branch shows its new tip
   while a shared link pinned to the original commit still opens that commit.
+- An endless `staleTime` only protects a query that has data: one that failed
+  runs again on every return to the page. When a request is costly for the
+  server, also set `refetchOnWindowFocus` and `refetchOnReconnect` to `false`.
 - A redirect or navigation that follows query data waits for a fresh answer,
   and keeps waiting while the query is paused offline (`isFetching` and
   `isPaused`).
