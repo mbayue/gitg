@@ -56,6 +56,7 @@ import {
   parseGraphBody,
   resolveFocusGraph,
 } from '@/modules/graph';
+import { readHistory } from '@/modules/history';
 import { revisionText } from '@/modules/revision';
 import { useThemeStore } from '@/modules/theme';
 import {
@@ -68,6 +69,7 @@ import {
 } from './bloom-changes';
 import { FileSheet, GoneSheet } from './bloom-code';
 import { FileList } from './bloom-files';
+import { FileHistory, HistoryPanel, HistoryWait } from './bloom-history';
 import {
   type BloomActions,
   type BloomTab,
@@ -88,6 +90,7 @@ import {
 } from './bloom-revisions';
 import { BloomSummary, type SummaryActions } from './bloom-summary';
 import { changesFailure, useChanges } from './use-changes';
+import { useHistory } from './use-history';
 
 // Ask brings its own renderer, so it is only downloaded by who opens it.
 const AskRail = lazy(() => import('./ask-rail').then((module) => ({ default: module.AskRail })));
@@ -493,14 +496,28 @@ function Garden({
     () => (types === null ? null : filesOfTypes(bloom, types)),
     [bloom, types],
   );
+  // Counting commits takes the server a download, so it waits until somebody wants to see them.
+  const [wantsHistory, setWantsHistory] = useState(false);
+  const historyQuery = useHistory(
+    view,
+    wantsHistory || (coloring === 'commits' && compare === undefined),
+  );
+  const history = historyQuery.data;
+  const readCommits = useMemo(
+    () => (history === undefined ? null : readHistory(bloom, history)),
+    [bloom, history],
+  );
   const paint = useMemo(
-    () => paintOf(bloom, coloring, dark, isWaiting ? WAITING : read),
-    [bloom, coloring, dark, isWaiting, read],
+    () => paintOf(bloom, coloring, dark, isWaiting ? WAITING : read, readCommits),
+    [bloom, coloring, dark, isWaiting, read, readCommits],
   );
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail, read);
   const { place, file, gone } = spot;
+  // A count that was cut short would look like a low one.
+  const fileCommits =
+    file === null || history?.isComplete !== true ? undefined : readCommits?.countOf(file);
 
   const finder = useMemo(() => reachFinder(graph, bloom), [graph, bloom]);
   const origin = (address ? nodeKey(node) : node) ?? '';
@@ -1138,6 +1155,7 @@ function Garden({
           {compare === undefined && backToDefault}
         </div>
       }
+      commits={fileCommits}
       change={
         gone !== null && changes !== undefined
           ? goneWords(changes)
@@ -1403,6 +1421,18 @@ function Garden({
                 reach={reachPanel}
                 reachCount={reach?.count ?? 0}
                 onReach={(isOpen) => showReach({ isOpen }, true)}
+                history={
+                  <FileHistory
+                    view={view}
+                    path={bloom.files[file]?.path ?? ''}
+                    file={file}
+                    query={historyQuery}
+                    history={history}
+                    read={readCommits}
+                  />
+                }
+                commits={fileCommits}
+                onHistory={() => setWantsHistory(true)}
                 pointed={pointedNow?.on === 'picture' ? pointedNow.file : null}
                 actions={actions}
               />
@@ -1450,6 +1480,21 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 choices={typeChoice}
+                commits={coloring === 'commits' ? readCommits : null}
+                history={
+                  coloring !== 'commits' ? null : history === undefined || readCommits === null ? (
+                    <HistoryWait query={historyQuery} />
+                  ) : (
+                    <HistoryPanel
+                      bloom={bloom}
+                      paint={paint}
+                      actions={actions}
+                      place={place}
+                      history={history}
+                      read={readCommits}
+                    />
+                  )
+                }
                 only={ofTypes}
                 reachCount={place.parent === null || reach === null ? null : reach.count}
                 onOpenReach={() => showReach({})}
@@ -1465,6 +1510,7 @@ function Garden({
           place={shownPlace}
           fallen={fallen.length}
           isAlone={mode === 'garden' && !isFile && found === null && openReach === null}
+          isCut={history?.isComplete === false}
         />
       )}
     </>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createLogger } from '@server/lib/logger';
+import type { RepositoryHistoryBody } from '@server/modules/history';
 import {
   createRepositoryService,
   GITHUB_TOKEN_HEADER,
@@ -937,6 +938,50 @@ describe('GET /api/v1/repositories/:owner/:repo/changes', () => {
         'https://gitg.xyz/problems/revision-not-found',
       );
     }
+  });
+});
+
+describe('GET /api/v1/repositories/:owner/:repo/history', () => {
+  const MAIN = 'b1a2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const historyOf = (repository: string, query: string): string =>
+    `/api/v1/repositories/${repository}/history${query}`;
+
+  it('counts the commits of each file, and never shows an email address', async () => {
+    const { app } = createTestApp();
+    const response = await app.handle(request(historyOf('mock/gitg', `?head=${MAIN}`)));
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).not.toContain('example.com>');
+    expect(text).not.toMatch(/\w@\w/);
+    const { data } = JSON.parse(text) as RepositoryHistoryBody;
+    expect(data).toMatchObject({ head: MAIN, isComplete: true, commits: 7, people: 3 });
+    const file = data.files.find(({ path }) => path === 'src/lib/api.ts');
+    expect(file).toMatchObject({ commits: 3, people: 2 });
+    expect(file?.latest.map((at) => data.latest[at]?.title)).toEqual([
+      'Use <b>one</b> request & [no more](https://example.com)',
+      'Read the address once',
+      'Show an error when nothing loads',
+    ]);
+  });
+
+  it('only takes a full commit SHA', async () => {
+    const { app } = createTestApp();
+    for (const query of ['', '?head=main', '?head=b1a2c3d', `?head=--${'a'.repeat(38)}`]) {
+      const response = await app.handle(request(historyOf('mock/gitg', query)));
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('hides a private repository without the right token, and never stores the answer', async () => {
+    const githubFetch = (async () =>
+      jsonResponse({ message: 'Not Found' }, 404)) as unknown as typeof fetch;
+    const { app } = createTestApp({ githubFetch });
+    const response = await app.handle(
+      request(historyOf('octo/hello', `?head=${SHA}`), { [GITHUB_TOKEN_HEADER]: 'wrong' }),
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('vary')?.toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
   });
 });
 

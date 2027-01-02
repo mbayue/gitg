@@ -9,6 +9,7 @@ export {
   compareFiles,
   FILE_CHANGES,
   type FileChange,
+  shownPaths,
 } from './lib/changes';
 export { changesRoutes, type RepositoryChangesBody } from './lib/changes-route';
 export {
@@ -21,16 +22,20 @@ export {
 } from './lib/classifier';
 export type { GitHubClientFetch } from './lib/github-client';
 export { type ParsedGitHubRepository, parseGitHubUrl } from './lib/github-url';
+export { isMockRepository } from './lib/mock-client';
 export { pullRoutes, type RepositoryPullBody } from './lib/pull-route';
 export { type RepositoryRevisionsBody, revisionRoutes } from './lib/revisions-route';
 export {
   GITHUB_TOKEN_HEADER,
+  problem,
   type RepositoryRoutesOptions,
   repositoryFileResponseSchema,
   repositoryFileSchema,
   repositoryRoutes,
+  withIsolationHeaders,
 } from './lib/routes';
 export {
+  commitShaSchema,
   ownerSchema,
   repoNameSchema,
   revisionRefSchema,

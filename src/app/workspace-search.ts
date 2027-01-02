@@ -12,7 +12,7 @@ export const workspaceSearchSchema = z.object({
   line: z.catch(z.optional(z.int().check(z.positive())), undefined),
   kinds: z.catch(z.optional(z.string()), undefined),
   classes: z.catch(z.optional(z.string()), undefined),
-  colorBy: z.catch(z.optional(z.enum(['community', 'complexity', 'type'])), undefined),
+  colorBy: z.catch(z.optional(z.enum(['commits', 'community', 'complexity', 'type'])), undefined),
   /** What each flower is in Bloom; a folder when this is absent. */
   plant: z.catch(z.optional(z.enum(['package', 'community'])), undefined),
   sizeBy: z.catch(z.optional(z.enum(['imports', 'complexity'])), undefined),

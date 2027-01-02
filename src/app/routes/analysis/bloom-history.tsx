@@ -1,0 +1,172 @@
+import { type ReactNode, useId, useMemo, useState } from 'react';
+import type { AnalysisView, RepositoryHistory } from '@/api/contracts';
+import { shortSha } from '@/modules/analysis';
+import type { Place } from '@/modules/bloom';
+import { githubCommitsUrl, githubCommitUrl } from '@/modules/code';
+import { type BloomHistory, findHotspots } from '@/modules/history';
+import { formatRelativeTime } from '@/modules/recent';
+import { count, type PanelProps, type Row, Rows } from './bloom-panel';
+import { historyFailure, type useHistory } from './use-history';
+
+const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
+
+/** The days that are counted, which end with the open commit. */
+const daysUpTo = ({ until }: RepositoryHistory): string =>
+  `the 90 days up to ${DATE_FORMAT.format(new Date(until))}`;
+
+/** While the commits are not counted yet, or why they cannot be. */
+export function HistoryWait({
+  query: { error, isFetching, refetch },
+}: {
+  readonly query: ReturnType<typeof useHistory>;
+}): ReactNode {
+  if (error === null) return <p role="status">Counting the commits of the last 90 days…</p>;
+  return (
+    <div>
+      <p role="alert" className="font-bold">
+        The commits could not be counted. {historyFailure(error)}
+      </p>
+      <button type="button" className="bloom-link" onClick={() => void refetch()}>
+        {isFetching ? 'Trying again…' : 'Try again'}
+      </button>
+    </div>
+  );
+}
+
+/** What the colours cannot say: how much was counted, and which files to look at first. */
+export function HistoryPanel({
+  bloom,
+  paint,
+  actions,
+  place,
+  history,
+  read,
+}: PanelProps & {
+  readonly place: Place;
+  readonly history: RepositoryHistory;
+  readonly read: BloomHistory;
+}): ReactNode {
+  const headingId = useId();
+  const hotspots = useMemo(
+    () => findHotspots(bloom, read, place.files),
+    [bloom, read, place.files],
+  );
+  const rowOf = (file: number): Row => {
+    const entry = bloom.files[file];
+    return {
+      key: entry?.key ?? String(file),
+      name: entry?.label ?? '',
+      path: entry?.path ?? '',
+      under: `complexity ${entry?.complexity} of 100`,
+      value: count(read.countOf(file), 'commit'),
+      color: paint.ofFile(file),
+      onOpen: () => actions.openFile(file),
+      onPoint: (isPointed) => actions.pointAt(isPointed ? file : null),
+    };
+  };
+  return (
+    <>
+      {place.parent === null && (
+        <p className="bloom-lead">
+          {history.commits === 0
+            ? `No commit changed a file in ${daysUpTo(history)}.`
+            : `${count(history.commits, 'commit')} by ${count(history.people, 'person', 'people')} in ${daysUpTo(history)}.`}
+        </p>
+      )}
+      {!history.isComplete && (
+        <p className="font-bold">
+          These are only the newest commits of that time. There are too many to count them all.
+        </p>
+      )}
+      <section aria-labelledby={headingId}>
+        <h2 id={headingId} className="bloom-heading">
+          Complex files that change often
+        </h2>
+        {hotspots.length === 0 ? (
+          <p>None here. Tests are left out.</p>
+        ) : (
+          <>
+            <p>A good place to look first. Tests are left out.</p>
+            <Rows
+              items={hotspots}
+              rowOf={rowOf}
+              moreLabel={`List all ${count(hotspots.length, 'file')}`}
+            />
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+/** The newest commits that changed the open file, and who made them. */
+export function FileHistory({
+  view,
+  path,
+  file,
+  query,
+  history,
+  read,
+}: {
+  readonly view: AnalysisView;
+  readonly path: string;
+  readonly file: number;
+  readonly query: ReturnType<typeof useHistory>;
+  readonly history: RepositoryHistory | undefined;
+  readonly read: BloomHistory | null;
+}): ReactNode {
+  const [now] = useState(() => Date.now());
+  const onGitHub = (
+    <a
+      href={githubCommitsUrl(view.repository, view.commitSha, path)}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="bloom-link"
+    >
+      All commits on GitHub
+    </a>
+  );
+  if (history === undefined || read === null) {
+    return (
+      <>
+        <HistoryWait query={query} />
+        {onGitHub}
+      </>
+    );
+  }
+  const { commits, people, latest } = read.ofFile(file);
+  return (
+    <>
+      <p>
+        {commits === 0
+          ? `No commit changed this file in ${daysUpTo(history)}.`
+          : `${count(commits, 'commit')} by ${count(people, 'person', 'people')} in ${daysUpTo(history)}.`}
+        {!history.isComplete && ' Only the newest commits of that time could be counted.'}
+      </p>
+      {latest.length > 0 && (
+        <ol aria-label="Newest commits" className="commits">
+          {latest.map(({ sha, title, author, committedAt }) => (
+            <li key={sha}>
+              <a
+                dir="auto"
+                href={githubCommitUrl(view.repository, sha)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="commit-title"
+              >
+                {title === '' ? `Commit ${shortSha(sha)}` : title}
+              </a>
+              <span className="bloom-small">
+                <time dateTime={committedAt} title={DATE_FORMAT.format(new Date(committedAt))}>
+                  {formatRelativeTime(committedAt, now)}
+                </time>
+                , by <bdi translate="no">{author}</bdi>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {onGitHub}
+    </>
+  );
+}

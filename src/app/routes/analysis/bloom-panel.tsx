@@ -11,6 +11,7 @@ import {
 import type { AnalysisView } from '@/api/contracts';
 import {
   type Bloom,
+  type CommitCounts,
   type FoundFiles,
   type GardenFlower,
   linkCount,
@@ -257,6 +258,7 @@ export function BloomTitle({
   lead,
   revision,
   change,
+  commits,
 }: {
   readonly bloom: Bloom;
   readonly place: Place;
@@ -271,6 +273,8 @@ export function BloomTitle({
   readonly lead: ReactNode;
   /** How the open file is different from the commit it is compared with. */
   readonly change?: string | undefined;
+  /** How often the open file changed, once that is known. */
+  readonly commits?: number | undefined;
 }): ReactNode {
   const entry = file === null ? undefined : bloom.files[file];
   if (gone !== null) {
@@ -306,7 +310,7 @@ export function BloomTitle({
       : place.title === title
         ? null
         : place.title;
-  const facts = entry === undefined ? '' : fileFacts(entry);
+  const facts = entry === undefined ? '' : fileFacts(entry, commits);
   const words = <PathText text={title} />;
   if (file !== null) {
     return (
@@ -351,12 +355,13 @@ export function BloomTitle({
 }
 
 /** Says in words what the colours can say, whichever of them are on. */
-function fileFacts(entry: Bloom['files'][number]): string {
+function fileFacts(entry: Bloom['files'][number], commits: number | undefined): string {
   const { lines, complexity } = entry;
   const facts = [
     lines === undefined ? null : count(lines, 'line'),
     lines === undefined ? typeName(entry) : typeName(entry).toLowerCase(),
     complexity === undefined ? 'complexity not measured' : `complexity ${complexity} of 100`,
+    commits === undefined ? null : `${count(commits, 'commit')} in 90 days`,
   ].filter((fact) => fact !== null);
   return facts.join(', ');
 }
@@ -420,11 +425,17 @@ export function PlacePanel({
   reachCount,
   onOpenReach,
   choices,
+  commits,
+  history,
   only,
 }: PanelProps & {
   readonly place: Place;
   /** Where a person chooses which files are lit up. */
   readonly choices: ReactNode;
+  /** How often each file changed, while the colours say so. */
+  readonly commits: CommitCounts | null;
+  /** What is said about the commits, above everything else. */
+  readonly history: ReactNode;
   /** The files that are lit up; `null` when all of them are. */
   readonly only: ReadonlySet<number> | null;
   readonly view: AnalysisView;
@@ -438,9 +449,14 @@ export function PlacePanel({
       place.garden === null
         ? place.files
             .filter((file) => only === null || only.has(file))
-            .sort((a, b) => linkCount(bloom, b) - linkCount(bloom, a) || a - b)
+            .sort(
+              (a, b) =>
+                (commits === null ? 0 : commits.countOf(b) - commits.countOf(a)) ||
+                linkCount(bloom, b) - linkCount(bloom, a) ||
+                a - b,
+            )
         : [],
-    [bloom, place, only],
+    [bloom, place, only, commits],
   );
   const litIn = useMemo(() => {
     const flowers = place.garden?.flowers ?? [];
@@ -482,7 +498,8 @@ export function PlacePanel({
   return (
     <>
       {choices}
-      <p className="bloom-lead">
+      {history}
+      <p className={history === null ? 'bloom-lead' : undefined}>
         {placeSentence(bloom, place, view.packages?.length ?? 0)}
         {root && busiest !== null && (
           <>
@@ -521,6 +538,9 @@ export function PlacePanel({
           <FileRows
             {...{ bloom, paint, actions }}
             files={sorted}
+            {...(commits !== null && {
+              endOf: (file: number) => count(commits.countOf(file), 'commit'),
+            })}
             moreLabel={`List all ${count(sorted.length, 'file')}`}
           />
         ) : (

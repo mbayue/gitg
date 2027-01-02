@@ -1,0 +1,152 @@
+/** Counts what commits changed. Pure: where the commits come from is not known here. */
+
+/** The newest commits that are named for each file. */
+export const LATEST_COMMITS = 5;
+const MAX_TITLE_LENGTH = 200;
+const MAX_NAME_LENGTH = 80;
+
+/** One commit as Git tells it. The email address is only used to tell people apart. */
+export interface GitCommit {
+  readonly sha: string;
+  /** When it was added to the history, in seconds. */
+  readonly at: number;
+  readonly name: string;
+  readonly email: string;
+  readonly title: string;
+  readonly files: readonly string[];
+}
+
+export interface FileHistory {
+  readonly path: string;
+  /** How many commits changed it. */
+  readonly commits: number;
+  /** How many people made them. */
+  readonly people: number;
+  /** The newest of them, as places in `latest` of the whole history. */
+  readonly latest: readonly number[];
+}
+
+export interface CommitSummary {
+  readonly sha: string;
+  readonly title: string;
+  readonly author: string;
+  readonly committedAt: string;
+}
+
+export interface HistoryCounts {
+  readonly commits: number;
+  readonly people: number;
+  /** Only files that were changed, by path. */
+  readonly files: readonly FileHistory[];
+  /** Every commit that a file names as one of its newest. */
+  readonly latest: readonly CommitSummary[];
+}
+
+/** One line without control characters, and not longer than anybody reads. */
+function oneLine(text: string, maxLength: number): string {
+  const clean = text
+    .slice(0, maxLength * 4)
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\s]+/gu, ' ')
+    .trim();
+  const letters = [...clean];
+  return letters.length <= maxLength ? clean : `${letters.slice(0, maxLength - 1).join('')}…`;
+}
+
+/** Some people have their email address as their name, and that is never shown. */
+function shownName(name: string): string {
+  const withoutAddress = name.replace(/<[^>]*>/g, ' ').replace(/@\S*/g, '');
+  return oneLine(withoutAddress, MAX_NAME_LENGTH) || 'Unknown';
+}
+
+const GITHUB_NOREPLY = /^(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$/;
+
+/**
+ * Tells people apart. Somebody who commits with two addresses under one name, or with two
+ * names from one address, is one person.
+ */
+class People {
+  readonly #parents: number[] = [];
+  readonly #known = new Map<string, number>();
+
+  #rootOf(person: number): number {
+    let root = person;
+    for (let next = this.#parents[root]; next !== undefined && next !== root; ) {
+      root = next;
+      next = this.#parents[root];
+    }
+    this.#parents[person] = root;
+    return root;
+  }
+
+  meet(name: string, email: string): number {
+    const address = email.trim().toLowerCase();
+    const signs = [
+      `name:${name.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()}`,
+      `mail:${GITHUB_NOREPLY.exec(address)?.[1] ?? address}`,
+    ].filter((sign) => sign.length > 'name:'.length);
+    const met = signs.flatMap((sign) => this.#known.get(sign) ?? []);
+    const person = met[0] ?? this.#parents.push(this.#parents.length) - 1;
+    const root = this.#rootOf(person);
+    for (const other of met) this.#parents[this.#rootOf(other)] = root;
+    for (const sign of signs) this.#known.set(sign, root);
+    return root;
+  }
+
+  count(people: Iterable<number>): number {
+    const roots = new Set<number>();
+    for (const person of people) roots.add(this.#rootOf(person));
+    return roots.size;
+  }
+}
+
+/** Takes commits one by one, newest first, so that a long history is never held whole. */
+export function createHistoryCounter(isShown: (path: string) => boolean): {
+  readonly add: (commit: GitCommit) => void;
+  readonly finish: () => HistoryCounts;
+} {
+  const people = new People();
+  const everybody = new Set<number>();
+  const files = new Map<string, { commits: number; people: Set<number>; latest: number[] }>();
+  const latest: CommitSummary[] = [];
+  let commits = 0;
+
+  return {
+    add({ sha, at, name, email, title, files: changed }) {
+      commits += 1;
+      const person = people.meet(name, email);
+      everybody.add(person);
+      let place: number | null = null;
+      for (const path of new Set(changed)) {
+        if (!isShown(path)) continue;
+        const file = files.get(path) ?? { commits: 0, people: new Set(), latest: [] };
+        files.set(path, file);
+        file.commits += 1;
+        file.people.add(person);
+        if (file.latest.length === LATEST_COMMITS) continue;
+        if (place === null) {
+          place = latest.length;
+          latest.push({
+            sha,
+            title: oneLine(title, MAX_TITLE_LENGTH),
+            author: shownName(name),
+            committedAt: new Date(at * 1000).toISOString(),
+          });
+        }
+        file.latest.push(place);
+      }
+    },
+    finish: () => ({
+      commits,
+      people: people.count(everybody),
+      latest,
+      files: [...files]
+        .map(([path, file]) => ({
+          path,
+          commits: file.commits,
+          people: people.count(file.people),
+          latest: file.latest,
+        }))
+        .sort((a, b) => (a.path < b.path ? -1 : 1)),
+    }),
+  };
+}

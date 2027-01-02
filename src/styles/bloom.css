@@ -641,8 +641,19 @@
     height: 4px;
     border-radius: 4px;
   }
-  /* Narrow sheets give up the last number first, and then the colours. */
+  /*
+   * Narrow sheets give up space first, then the last numbers, then the colours, and on a small
+   * phone all numbers, so that the last tab is always in sight, at least in part.
+   */
+  @container code-sheet (max-width: 639px) {
+    .code-tab {
+      padding: 0 10px;
+    }
+  }
   @container code-sheet (max-width: 519px) {
+    .code-tab {
+      padding: 0 8px;
+    }
     .code-tab-extra {
       position: absolute;
       overflow: hidden;
@@ -667,10 +678,25 @@
       display: none;
     }
   }
-  @container code-sheet (max-width: 359px) {
+  @container code-sheet (max-width: 439px) {
     .code-tab {
+      gap: 4px;
       padding: 0 6px;
       font-size: var(--type-fine);
+    }
+  }
+  @container code-sheet (max-width: 399px) {
+    .code-tab {
+      padding: 0 4px;
+    }
+  }
+  @container code-sheet (max-width: 339px) {
+    .code-tab-count {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
     }
   }
   .code-box,
@@ -693,6 +719,22 @@
     padding: 12px 16px;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--bloom-ink) 40%, transparent) transparent;
+  }
+  .commits {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0 4px;
+  }
+  .commits li {
+    display: grid;
+  }
+  .commit-title {
+    justify-self: start;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
   }
   .code-body {
     display: flex;

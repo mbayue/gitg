@@ -38,6 +38,9 @@ const HEAT_COLORS = {
 /** The complexity, out of 100, where each of `HEAT_COLORS` begins. */
 export const HEAT_STEPS = [0, 3, 7, 16, 35] as const;
 
+/** How many commits changed a file, where each of `HEAT_COLORS` begins. */
+export const COMMIT_STEPS = [0, 1, 3, 6, 12] as const;
+
 /** A file the `Analysis` did not measure. */
 const UNKNOWN = { light: ['#b98aa0', '#d9b3c4'], dark: ['#4d6b60', '#6f8f83'] } as const;
 

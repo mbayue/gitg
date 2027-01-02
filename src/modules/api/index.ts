@@ -6,6 +6,7 @@ import type {
   RepositoryChanges,
   RepositoryDetail,
   RepositoryFile,
+  RepositoryHistory,
   RepositoryListResponse,
   RevisionKind,
   RevisionList,
@@ -288,6 +289,21 @@ export async function compareRevisions(
     options.signal,
   );
   return (await response.json()) as SuccessEnvelope<RepositoryChanges>;
+}
+
+/** `GET /api/v1/repositories/:owner/:repo/history` — what the 90 days up to `head` changed. */
+export async function getRepositoryHistory(
+  owner: string,
+  repo: string,
+  head: string,
+  options: RequestOptions = {},
+): Promise<SuccessEnvelope<RepositoryHistory>> {
+  const response = await send(
+    `/api/v1/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/history?${new URLSearchParams({ head })}`,
+    { method: 'GET', headers: requestHeaders(options.token, false) },
+    options.signal,
+  );
+  return (await response.json()) as SuccessEnvelope<RepositoryHistory>;
 }
 
 /** `GET /api/v1/repositories/:owner/:repo/files?path=` — one file at a commit nobody analyzed. */

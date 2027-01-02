@@ -2,6 +2,7 @@ import { formatFileClassLabel, GRAPH_FILE_CLASSES, isGraphFileClass } from '@/mo
 import type { Bloom } from './bloom';
 import type { BloomFile } from './files';
 import {
+  COMMIT_STEPS,
   colorIndex,
   DOCUMENT_COLOR,
   FIRST_HEAT,
@@ -12,7 +13,7 @@ import {
 import type { GardenFlower } from './places';
 
 /** What the colour of a petal stands for. */
-export type Coloring = 'flower' | 'type' | 'complexity';
+export type Coloring = 'flower' | 'type' | 'complexity' | 'commits';
 
 /** How a file is different from another commit. */
 export type PetalChange = 'new' | 'edited' | 'moved';
@@ -21,6 +22,12 @@ export type PetalChange = 'new' | 'edited' | 'moved';
 export interface ChangedPetals {
   readonly key: string;
   readonly changeOf: ReadonlyMap<number, PetalChange>;
+}
+
+/** How many commits changed each file; `key` names which commits were counted. */
+export interface CommitCounts {
+  readonly key: string;
+  readonly countOf: (file: number) => number;
 }
 
 /** Drawn on a petal, so that its colour is not the only sign. */
@@ -99,9 +106,17 @@ export function filesOfTypes(bloom: Bloom, types: Iterable<FileType>): ReadonlyS
 export const typeName = (file: BloomFile): string => formatFileClassLabel(typeOf(file));
 
 function heatOf({ complexity }: BloomFile): number {
-  if (complexity === undefined) return UNKNOWN_COLOR;
-  const above = HEAT_STEPS.findLastIndex((from) => complexity >= from);
-  return FIRST_HEAT + Math.max(0, above);
+  return complexity === undefined ? UNKNOWN_COLOR : heatAt(HEAT_STEPS, complexity);
+}
+
+function heatAt(steps: readonly number[], value: number): number {
+  return (
+    FIRST_HEAT +
+    Math.max(
+      0,
+      steps.findLastIndex((from) => value >= from),
+    )
+  );
 }
 
 const CHANGE_COLORS: Readonly<Record<PetalChange, number>> = { new: 6, edited: 1, moved: 4 };
@@ -124,8 +139,21 @@ function dyeOfChanges({ key, changeOf }: ChangedPetals): Dye {
   };
 }
 
-function dyeOf(bloom: Bloom, coloring: Coloring): Dye | null {
+function dyeOfCommits(bloom: Bloom, commits: CommitCounts | null): Dye {
+  // Until they are counted, no petal says that nothing changed it.
+  const colors = Uint8Array.from(bloom.files, (_, file) =>
+    commits === null ? UNKNOWN_COLOR : heatAt(COMMIT_STEPS, commits.countOf(file)),
+  );
+  return {
+    key: commits?.key ?? 'commits',
+    shows: 'commits',
+    indexOf: (file) => colors[file] ?? UNKNOWN_COLOR,
+  };
+}
+
+function dyeOf(bloom: Bloom, coloring: Coloring, commits: CommitCounts | null): Dye | null {
   if (coloring === 'flower') return null;
+  if (coloring === 'commits') return dyeOfCommits(bloom, commits);
   const colors = Uint8Array.from(bloom.files, (file) =>
     coloring === 'type' ? TYPE_COLORS[typeOf(file)] : heatOf(file),
   );
@@ -133,6 +161,23 @@ function dyeOf(bloom: Bloom, coloring: Coloring): Dye | null {
 }
 
 type LegendStep = Pick<LegendEntry, 'key' | 'label' | 'mark'> & { readonly index: number };
+
+function stepsOf(steps: readonly number[]): readonly LegendStep[] {
+  return steps.map((from, step) => {
+    const next = steps[step + 1];
+    const last = next === undefined ? from : next - 1;
+    return {
+      key: String(from),
+      label:
+        next === undefined
+          ? `${from} or more`
+          : last === from
+            ? String(from)
+            : `${from} ${last === from + 1 ? 'or' : 'to'} ${last}`,
+      index: FIRST_HEAT + step,
+    };
+  });
+}
 
 /** Every colour in the order it is explained. */
 const LEGENDS: Readonly<Record<Dye['shows'], readonly LegendStep[]>> = {
@@ -142,15 +187,12 @@ const LEGENDS: Readonly<Record<Dye['shows'], readonly LegendStep[]>> = {
     index: TYPE_COLORS[type],
   })),
   complexity: [
-    ...HEAT_STEPS.map((from, step) => {
-      const next = HEAT_STEPS[step + 1];
-      return {
-        key: String(from),
-        label: next === undefined ? `${from} or more` : `${from} to ${next - 1}`,
-        index: FIRST_HEAT + step,
-      };
-    }),
+    ...stepsOf(HEAT_STEPS),
     { key: 'unknown', label: 'Not measured', index: UNKNOWN_COLOR },
+  ],
+  commits: [
+    ...stepsOf(COMMIT_STEPS),
+    { key: 'unknown', label: 'Not counted', index: UNKNOWN_COLOR },
   ],
   change: [
     { key: 'new', label: 'New', index: CHANGE_COLORS.new },
@@ -169,14 +211,18 @@ function countColors(files: Iterable<number>, dye: Dye): Map<number, number> {
   return counts;
 }
 
-/** With `changes`, the colours say what is different and `coloring` waits. */
+/**
+ * With `changes`, the colours say what is different and `coloring` waits. `commits` are for the
+ * colours that count them, and `null` until that is done.
+ */
 export function paintOf(
   bloom: Bloom,
   coloring: Coloring,
   dark: boolean,
   changes: ChangedPetals | null = null,
+  commits: CommitCounts | null = null,
 ): Paint {
-  const dye = changes === null ? dyeOf(bloom, coloring) : dyeOfChanges(changes);
+  const dye = changes === null ? dyeOf(bloom, coloring, commits) : dyeOfChanges(changes);
   const used = dye === null ? null : countColors(bloom.files.keys(), dye);
   return {
     dark,
