@@ -71,6 +71,7 @@ On wide windows the largest titles grow with the window. Labels on the canvas ar
 - **Other buttons:** fully round, filled with ink, or with an outline of 2px.
 - **Words you can press** always have a line under them. Nothing else has one, apart from the current view in the top menu. The top menu, tabs and list rows show what they are by their place.
 - **Fields** are fully round with an outline of 2px.
+- **Menus** open a list of gitg's own, never the browser's: an outline of 2px like the field it belongs to, rows of 44px, and what is chosen in a dark pill. They are the `Select` of Base UI, so they also work with the keyboard and a screen reader.
 - **List rows** start with a small petal in the colour that the file has in the picture, or a round seed. Then come the name and one value on the right.
 - **The open file** has its name in a dark pill in the picture. Its row in the file tree is just as dark.
 - Buttons and words you can press are at least 44px high, except links inside a sentence. Fields beside code are 36 to 40px, and the file tree is tighter where a mouse is used.

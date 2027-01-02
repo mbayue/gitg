@@ -216,7 +216,7 @@ test('waiting and failing have their own words, and a failure can be tried again
   await page.goto(COMPARED);
   await expect(panel(page)).toContainText('Comparing with commit 0a1b2c3…');
   // Nothing is shown that the comparison would take away again.
-  await expect(page.getByLabel('Petal colours')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Petal colours' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Changed files' })).toHaveCount(0);
   answer();
   await expect(panel(page).getByRole('alert').filter({ hasText: 'commit 0a1b2c3' })).toContainText(
