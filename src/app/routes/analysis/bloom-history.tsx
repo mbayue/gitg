@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useMemo, useState } from 'react';
 import type { AnalysisView, RepositoryHistory } from '@/api/contracts';
 import { shortSha } from '@/modules/analysis';
-import type { Place } from '@/modules/bloom';
+import { linkCount, type Place } from '@/modules/bloom';
 import { githubCommitsUrl, githubCommitUrl } from '@/modules/code';
 import { type BloomHistory, findHotspots } from '@/modules/history';
 import { formatRelativeTime } from '@/modules/recent';
@@ -14,9 +14,18 @@ const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
 const daysUpTo = ({ until }: RepositoryHistory): string =>
   `the 90 days up to ${DATE_FORMAT.format(new Date(until))}`;
 
+/** Who made how many commits. A history that was cut short only knows the least it can be. */
+const madeBy = (
+  { isComplete }: RepositoryHistory,
+  { commits, people }: { readonly commits: number; readonly people: number },
+): string =>
+  `${isComplete ? '' : 'At least '}${count(commits, 'commit')} by ${count(people, 'person', 'people')}`;
+
+const NEW_TAB = <span className="sr-only">, in a new tab</span>;
+
 /** While the commits are not counted yet, or why they cannot be. */
 export function HistoryWait({
-  query: { error, isFetching, refetch },
+  query: { error, refetch },
 }: {
   readonly query: ReturnType<typeof useHistory>;
 }): ReactNode {
@@ -27,7 +36,7 @@ export function HistoryWait({
         The commits could not be counted. {historyFailure(error)}
       </p>
       <button type="button" className="bloom-link" onClick={() => void refetch()}>
-        {isFetching ? 'Trying again…' : 'Try again'}
+        Try again
       </button>
     </div>
   );
@@ -60,6 +69,7 @@ export function HistoryPanel({
       under: `complexity ${entry?.complexity} of 100`,
       value: `${history.isComplete ? '' : 'at least '}${count(read.countOf(file), 'commit')}`,
       color: paint.ofFile(file),
+      isSeed: linkCount(bloom, file) === 0,
       onOpen: () => actions.openFile(file),
       onPoint: (isPointed) => actions.pointAt(isPointed ? file : null),
     };
@@ -70,12 +80,14 @@ export function HistoryPanel({
         <p className="bloom-lead">
           {history.commits === 0
             ? `No commit changed a file in ${daysUpTo(history)}.`
-            : `${count(history.commits, 'commit')} by ${count(history.people, 'person', 'people')} in ${daysUpTo(history)}.`}
+            : `${madeBy(history, history)} in ${daysUpTo(history)}.`}
         </p>
       )}
       {!history.isComplete && (
         <p className="font-bold">
-          These are only the newest commits of that time. There are too many to count them all.
+          These are only the newest commits of{' '}
+          {place.parent === null ? 'that time' : daysUpTo(history)}. There are too many to count
+          them all.
         </p>
       )}
       <section aria-labelledby={headingId}>
@@ -124,6 +136,7 @@ export function FileHistory({
       className="bloom-link"
     >
       All commits on GitHub
+      {NEW_TAB}
     </a>
   );
   if (history === undefined || read === null) {
@@ -138,9 +151,11 @@ export function FileHistory({
   return (
     <>
       <p>
-        {commits === 0
-          ? `No commit changed this file in ${daysUpTo(history)}.`
-          : `${count(commits, 'commit')} by ${count(people, 'person', 'people')} in ${daysUpTo(history)}.`}
+        {commits > 0
+          ? `${madeBy(history, { commits, people })} in ${daysUpTo(history)}.`
+          : history.isComplete
+            ? `No commit changed this file in ${daysUpTo(history)}.`
+            : `None of the newest commits in ${daysUpTo(history)} changed this file.`}
         {!history.isComplete && ' Only the newest commits of that time could be counted.'}
       </p>
       {latest.length > 0 && (
@@ -152,9 +167,18 @@ export function FileHistory({
                 href={githubCommitUrl(view.repository, sha)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="commit-title"
+                className="bloom-link"
               >
-                {title === '' ? `Commit ${shortSha(sha)}` : title}
+                <span>
+                  {title === '' ? (
+                    <>
+                      Commit <span translate="no">{shortSha(sha)}</span>
+                    </>
+                  ) : (
+                    title
+                  )}
+                  {NEW_TAB}
+                </span>
               </a>
               <span className="bloom-small">
                 <time dateTime={committedAt} title={DATE_FORMAT.format(new Date(committedAt))}>

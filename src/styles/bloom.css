@@ -642,8 +642,9 @@
     border-radius: 4px;
   }
   /*
-   * Narrow sheets give up space first, then the last numbers, then the colours, and on a small
-   * phone all numbers, so that the last tab is always in sight, at least in part.
+   * Narrow sheets give up space first, then the last numbers, then the colours, and on a phone
+   * all numbers. What still does not fit, as on a small phone or with large letters, goes on a
+   * second line, so that every tab is always in sight.
    */
   @container code-sheet (max-width: 639px) {
     .code-tab {
@@ -686,11 +687,12 @@
     }
   }
   @container code-sheet (max-width: 399px) {
+    .code-tabs {
+      flex-wrap: wrap;
+    }
     .code-tab {
       padding: 0 4px;
     }
-  }
-  @container code-sheet (max-width: 339px) {
     .code-tab-count {
       position: absolute;
       overflow: hidden;
@@ -722,19 +724,15 @@
   }
   .commits {
     display: grid;
-    gap: 12px;
-    margin: 12px 0 4px;
+    gap: 8px;
+    margin: 8px 0 4px;
   }
   .commits li {
     display: grid;
+    justify-items: start;
   }
-  .commit-title {
-    justify-self: start;
-    font-weight: 700;
-    overflow-wrap: anywhere;
-    text-decoration: underline;
-    text-decoration-thickness: 2px;
-    text-underline-offset: 4px;
+  .commits .bloom-link {
+    padding-block: 8px 2px;
   }
   .code-body {
     display: flex;

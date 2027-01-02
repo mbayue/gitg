@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +15,8 @@ interface Made {
   readonly mark: number;
   /** Days before the newest commit. */
   readonly before: number;
+  /** The date in seconds, in place of those days. */
+  readonly at?: number;
   readonly by?: string;
   readonly title?: string;
   readonly from?: readonly number[];
@@ -58,63 +60,119 @@ const HISTORY: readonly Made[] = [
 ];
 
 let folder = '';
-let shas: string[] = [];
+let shas: readonly string[] = [];
+const made: string[] = [];
 
-function git(args: readonly string[], input = ''): string {
-  const { stdout, stderr, exitCode } = Bun.spawnSync(['git', '-C', folder, ...args], {
+/** A folder that is deleted after the tests. */
+async function newFolder(name: string): Promise<string> {
+  const path = await mkdtemp(join(tmpdir(), `gitg-${name}-`));
+  made.push(path);
+  return path;
+}
+
+function git(args: readonly string[], input = '', at = folder): string {
+  const { stdout, stderr, exitCode } = Bun.spawnSync(['git', '-C', at, ...args], {
     stdin: Buffer.from(input),
+    env: { ...process.env },
   });
   if (exitCode !== 0) throw new Error(stderr.toString());
   return stdout.toString();
 }
 
-beforeAll(async () => {
-  folder = await mkdtemp(join(tmpdir(), 'gitg-made-'));
-  git(['init', '--quiet', '--bare']);
-  git(['config', 'uploadpack.allowFilter', 'true']);
-  git(['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+/** A `Repository` with these commits, and the SHA of each one at the place of its mark. */
+async function makeRepository(
+  commits: readonly Made[],
+): Promise<{ folder: string; shas: readonly string[] }> {
+  const at = await newFolder('made');
+  git(['init', '--quiet', '--bare'], '', at);
+  git(['config', 'uploadpack.allowFilter', 'true'], '', at);
+  git(['config', 'uploadpack.allowAnySHA1InWant', 'true'], '', at);
   const size = (text: string): number => Buffer.byteLength(text);
-  const script = HISTORY.map(
-    ({
-      mark,
-      before,
-      by = ADA,
-      title = `Commit ${mark}`,
-      from = [],
-      write = [],
-      remove = [],
-      move,
-    }) => {
-      const person = `${by} ${NEWEST - before * DAY} +0000`;
-      return [
-        'commit refs/heads/main',
-        `mark :${mark}`,
-        `author ${person}`,
-        `committer ${person}`,
-        `data ${size(title)}`,
-        title,
-        ...from.map((parent, index) => `${index === 0 ? 'from' : 'merge'} :${parent}`),
-        ...write.flatMap((path) => [
-          `M 100644 inline ${JSON.stringify(path)}`,
-          `data ${size(`${mark} ${path}`)}`,
-          `${mark} ${path}`,
-        ]),
-        ...remove.map((path) => `D ${path}`),
-        ...(move === undefined ? [] : [`R ${move[0]} ${move[1]}`]),
-        '',
-      ].join('\n');
-    },
-  ).join('\n');
-  git(['fast-import', '--quiet', `--export-marks=${join(folder, 'marks')}`], script);
-  const marks = await Bun.file(join(folder, 'marks')).text();
-  shas = [];
+  const script = commits
+    .map(
+      ({
+        mark,
+        before,
+        at: second = Math.round(NEWEST - before * DAY),
+        by = ADA,
+        title = `Commit ${mark}`,
+        from = [],
+        write = [],
+        remove = [],
+        move,
+      }) => {
+        const person = `${by} ${second} +0000`;
+        return [
+          'commit refs/heads/main',
+          `mark :${mark}`,
+          `author ${person}`,
+          `committer ${person}`,
+          `data ${size(title)}`,
+          title,
+          ...from.map((parent, index) => `${index === 0 ? 'from' : 'merge'} :${parent}`),
+          ...write.flatMap((path) => [
+            `M 100644 inline ${JSON.stringify(path)}`,
+            `data ${size(`${mark} ${path}`)}`,
+            `${mark} ${path}`,
+          ]),
+          ...remove.map((path) => `D ${path}`),
+          ...(move === undefined ? [] : [`R ${move[0]} ${move[1]}`]),
+          '',
+        ].join('\n');
+      },
+    )
+    .join('\n');
+  git(['fast-import', '--quiet', `--export-marks=${join(at, 'marks')}`], script, at);
+  const marks = await Bun.file(join(at, 'marks')).text();
+  const found: string[] = [];
   for (const line of marks.trim().split('\n')) {
     const [mark = '', sha = ''] = line.split(' ');
-    shas[Number(mark.slice(1))] = sha;
+    found[Number(mark.slice(1))] = sha;
   }
+  return { folder: at, shas: found };
+}
+
+/** Commits that follow each other, the oldest first. */
+const inARow = (commits: readonly Omit<Made, 'mark' | 'from'>[]): readonly Made[] =>
+  commits.map((commit, index) => ({
+    ...commit,
+    mark: index + 1,
+    ...(index > 0 && { from: [index] }),
+  }));
+
+/** Runs with other variables in the environment of this process. */
+async function withEnvironment<T>(
+  variables: Readonly<Record<string, string>>,
+  run: () => Promise<T>,
+): Promise<T> {
+  const before = Object.keys(variables).map((name) => [name, process.env[name]] as const);
+  Object.assign(process.env, variables);
+  try {
+    return await run();
+  } finally {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+async function writeProgram(path: string, lines: readonly string[]): Promise<void> {
+  await Bun.write(path, ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 });
+}
+
+/** Puts these lines of a shell script in front of every call of Git. */
+async function withGit<T>(lines: readonly string[], run: () => Promise<T>): Promise<T> {
+  const bin = await newFolder('bin');
+  await writeProgram(join(bin, 'git'), [...lines, `exec '${Bun.which('git')}' "$@"`]);
+  return withEnvironment({ PATH: `${bin}:${process.env.PATH}` }, run);
+}
+
+beforeAll(async () => {
+  ({ folder, shas } = await makeRepository(HISTORY));
 });
 
-afterAll(() => rm(folder, { recursive: true, force: true }));
+afterAll(() => Promise.all(made.map((path) => rm(path, { recursive: true, force: true }))));
 
 function createService(
   options: Partial<HistoryServiceOptions> & { readonly isPrivate?: boolean } = {},
@@ -136,6 +194,23 @@ function createService(
     ...rest,
   });
   return { service, logs, downloads };
+}
+
+/** Reads a `Repository` of its own, from its newest commit. */
+async function serviceOf(
+  commits: readonly Made[],
+  options: Partial<HistoryServiceOptions> = {},
+): Promise<{
+  service: ReturnType<typeof createService>['service'] & {
+    readonly newest: ReturnType<typeof ask>;
+  };
+}> {
+  const own = await makeRepository(commits);
+  const { service } = createService({
+    remoteOf: () => pathToFileURL(own.folder).href,
+    ...options,
+  });
+  return { service: { ...service, newest: { ...ask(0), head: own.shas.at(-1) ?? '' } } };
 }
 
 const ask = (mark: number, token?: string) => ({
@@ -247,8 +322,116 @@ describe('getHistory', () => {
     expect(history.commits).toBeGreaterThan(0);
     expect(history.commits).toBeLessThan(5);
     // Also when the files of the open commit are too many, and the commits are not.
-    const few = createService({ limits: { maxChanges: 4 } });
+    const few = createService({ limits: { maxPaths: 4 } });
     expect(await few.service.getHistory(ask(1))).toMatchObject({ isComplete: false });
+  });
+
+  it('stops at a limit for commits, also when they change no file', async () => {
+    const { service } = await serviceOf(
+      inARow([{ before: 5, write: ['a.ts'] }, { before: 4 }, { before: 3 }, { before: 2 }]),
+      { limits: { maxCommits: 3 } },
+    );
+    expect(await service.getHistory(service.newest)).toMatchObject({
+      commits: 3,
+      isComplete: false,
+    });
+  });
+
+  it('answers 504, and never that nothing changed, when no commit could be counted', async () => {
+    for (const limits of [{ maxChanges: 1 }, { maxPrintedBytes: 20 }]) {
+      const { service } = createService({ limits });
+      await expect(service.getHistory(ask(8))).rejects.toMatchObject({
+        status: 504,
+        type: 'https://gitg.xyz/problems/history-too-large',
+      });
+    }
+  });
+
+  it('counts only the newest commits, in a folder of its own, when all are too much', async () => {
+    const { service } = await serviceOf(
+      inARow(
+        Array.from({ length: 1_050 }, (_, at) => ({ before: 1 - at / 1_050, write: ['a.ts'] })),
+      ),
+      { limits: { downloadMs: 1_500 } },
+    );
+    const modes = join(await newFolder('modes'), 'modes');
+    const history = await withGit(
+      [
+        `stat -c %a "$PWD" >> '${modes}'`,
+        'case "$*" in *" --shallow-since="*) exec sleep 60 ;; esac',
+      ],
+      () => service.getHistory(service.newest),
+    );
+    // What the oldest of the thousand changed is not known, because its parent is not there.
+    expect(history).toMatchObject({ commits: 999, people: 1, isComplete: false });
+    expect(countsOf(history.files)).toEqual({ 'a.ts': [999, 1] });
+    expect(new Set((await Bun.file(modes).text()).trim().split('\n'))).toEqual(new Set(['700']));
+  }, 30_000);
+
+  it('does not wait for a helper that Git leaves behind', async () => {
+    const { service } = createService({ limits: { downloadMs: 400 } });
+    // It keeps the output open and does not listen when it is asked to end.
+    const helper = `(trap '' TERM; exec sleep 60) &`;
+    await withGit([`case "$*" in *" fetch "*) ${helper} exit 0 ;; esac`], async () => {
+      await expect(service.getHistory(ask(8))).rejects.toMatchObject({ status: 504 });
+    });
+  }, 15_000);
+
+  it('runs no hook, whatever the configuration of the machine says', async () => {
+    const trap = await newFolder('trap');
+    const sprung = join(trap, 'sprung');
+    await mkdir(join(trap, 'hooks'));
+    await writeProgram(join(trap, 'hooks', 'reference-transaction'), [`touch '${sprung}'`]);
+    await Bun.write(
+      join(trap, 'config'),
+      `[core]\n\thooksPath = ${join(trap, 'hooks')}\n[init]\n\ttemplateDir = ${trap}\n`,
+    );
+    await withEnvironment({ GIT_CONFIG_GLOBAL: join(trap, 'config') }, async () => {
+      // The trap works: Git on its own runs the hook.
+      git(['update-ref', 'refs/heads/trap', shas[8] ?? '']);
+      expect(await Bun.file(sprung).exists()).toBe(true);
+      await rm(sprung);
+      const { service } = createService();
+      expect(await service.getHistory(ask(8))).toMatchObject({ commits: 5 });
+      expect(await Bun.file(sprung).exists()).toBe(false);
+    });
+  });
+
+  it('reads commits with a date that is not possible', async () => {
+    const late = await serviceOf(
+      inARow([
+        { before: 0, write: ['a.ts'] },
+        { before: 0, at: 9_000_000_000_000, write: ['a.ts'] },
+      ]),
+    );
+    const { latest, ...history } = await late.service.getHistory(late.service.newest);
+    expect(history).toMatchObject({ commits: 1, until: '9999-12-31T23:59:59.000Z' });
+    expect(latest[0]?.committedAt).toBe('9999-12-31T23:59:59.000Z');
+    // Ninety days before these there was no date yet.
+    const early = await serviceOf(
+      inARow([
+        { before: 0, at: 1, write: ['a.ts'] },
+        { before: 0, at: 5, write: ['a.ts'] },
+      ]),
+    );
+    expect(await early.service.getHistory(early.service.newest)).toMatchObject({
+      commits: 2,
+      isComplete: true,
+    });
+  });
+
+  it('counts everybody without a name and an address as one person', async () => {
+    const { service } = await serviceOf(
+      inARow([
+        { before: 3, by: '<>', write: ['a.ts'] },
+        { before: 2, by: '<>', write: ['a.ts'] },
+        { before: 1, write: ['a.ts'] },
+      ]),
+    );
+    const { people, files, latest } = await service.getHistory(service.newest);
+    expect(people).toBe(2);
+    expect(countsOf(files)).toEqual({ 'a.ts': [3, 2] });
+    expect(latest.map(({ author }) => author)).toEqual(['Ada', 'Unknown', 'Unknown']);
   });
 
   it('answers 504 when nothing can be read in time, and leaves nothing behind', async () => {
@@ -295,6 +478,13 @@ describe('getHistory', () => {
     const lines = JSON.stringify(logs.entries());
     expect(logs.entries()).toHaveLength(2);
     expect(lines).not.toMatch(/token-one|token-two|octo|hello/);
+  });
+
+  it('names a private repository nowhere, also when nobody sent a token', async () => {
+    const { service, logs } = createService({ isPrivate: true });
+    await service.getHistory(ask(8));
+    expect(logs.entries()).toHaveLength(1);
+    expect(JSON.stringify(logs.entries())).not.toMatch(new RegExp(`octo|hello|${shas[8]}`));
   });
 
   it('sends a token only for a private repository', async () => {

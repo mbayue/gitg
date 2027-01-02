@@ -25,6 +25,7 @@ export {
 export {
   createMockGitHubClient,
   isMockRepository,
+  MOCK_COMMITS,
   MOCK_MAIN_SHA,
   MOCK_UPSTREAM_MARKER,
 } from './lib/mock-client';

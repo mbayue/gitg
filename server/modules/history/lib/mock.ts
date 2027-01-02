@@ -1,6 +1,6 @@
 /** The made-up history of `mock/gitg`, which is counted like a real one. */
 
-import { MOCK_COMMITS } from '@server/modules/repositories';
+import { MOCK_COMMITS } from '@server/modules/repositories/github-client';
 import { createHistoryCounter, type GitCommit } from './count';
 import { type GitHistory, HISTORY_DAYS } from './git';
 

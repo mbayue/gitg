@@ -51,7 +51,7 @@ test('the latest commits are beside an open file, and are only counted when aske
   await analyzeMockRepository(request);
   let asked = 0;
   page.on('request', (sent) => {
-    if (sent.url().includes('/history?')) asked += 1;
+    if (new URL(sent.url()).pathname === '/api/v1/repositories/mock/gitg/history') asked += 1;
   });
   await page.goto(`${GARDEN}?node=src/lib/api.ts`);
   await expect(commitsTab(page)).toBeVisible();
@@ -65,7 +65,10 @@ test('the latest commits are beside an open file, and are only counted when aske
   await expect(commits).toHaveCount(3);
   // What strangers write is text, not a part of the page.
   const first = commits.first().getByRole('link');
-  await expect(first).toHaveText('Use <b>one</b> request & [no more](https://example.com)');
+  await expect(first).toHaveAccessibleName(
+    'Use <b>one</b> request & [no more](https://example.com), in a new tab',
+  );
+  expect((await first.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await expect(first).toHaveAttribute(
     'href',
     /^https:\/\/github\.com\/mock\/gitg\/commit\/[0-9a-f]{40}$/,
@@ -85,14 +88,54 @@ test('a history that was cut short says so, and shows no low number for a file',
   await stubHistory(page, { isComplete: false });
   await page.goto(`${GARDEN}?colorBy=commits`);
   await expect(panel(page)).toContainText('These are only the newest commits of that time.');
+  await expect(panel(page)).toContainText('At least 7 commits by 3 people in the 90 days');
   await expect(page.getByRole('region', { name: 'Newest commits' })).toBeVisible();
   await expect(panel(page)).not.toContainText(/\b[01] commits?\b/);
 
   await page.goto(`${GARDEN}?colorBy=commits&node=src/lib/api.ts`);
   await commitsTab(page).click();
+  await expect(panel(page)).toContainText('At least 3 commits by 2 people in the 90 days');
   await expect(panel(page)).toContainText('Only the newest commits of that time could be counted.');
   await expect(commitsTab(page)).toHaveText(/^Commits\s*$/);
   await expect(panel(page)).not.toContainText('3 commits in 90 days');
+
+  // Older commits can have changed a file that none of the counted ones did.
+  await page.goto(`${GARDEN}?colorBy=commits&node=src/main.tsx`);
+  await commitsTab(page).click();
+  await expect(panel(page)).toContainText('None of the newest commits in the 90 days');
+  await expect(panel(page)).not.toContainText('No commit changed this file');
+});
+
+test('every tab of an open file is in sight on a phone', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${GARDEN}?node=src/lib/api.ts`);
+  await commitsTab(page).click();
+  const list = page.getByRole('tablist', { name: 'About this file' });
+  const measure = () =>
+    list.evaluate((box) => {
+      const { right } = box.getBoundingClientRect();
+      const tabs = [...box.querySelectorAll('[role="tab"]')].map((tab) =>
+        tab.getBoundingClientRect(),
+      );
+      return {
+        tabs: tabs.length,
+        cut: tabs.filter((tab) => tab.right > right + 0.5).length,
+        lines: new Set(tabs.map((tab) => Math.round(tab.top))).size,
+      };
+    });
+  await expect.poll(measure).toEqual({ tabs: 5, cut: 0, lines: 1 });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.poll(measure).toMatchObject({ tabs: 5, cut: 0 });
+});
+
+test('the list of files says how many commits a colour stands for', async ({ page, request }) => {
+  await analyzeMockRepository(request);
+  await page.goto(`${GARDEN}?view=files&colorBy=commits&node=src/App.tsx`);
+  const row = (path: string): Locator =>
+    page.getByRole('tree', { name: 'Files and folders' }).locator(`[title="${path}"]`);
+  await expect(row('src/App.tsx')).toContainText('7 commits');
+  await expect(row('src/engine.rs')).toContainText('1 commit');
 });
 
 test('petals stay grey without a history, which can be asked for again', async ({
@@ -120,7 +163,7 @@ test('petals stay grey without a history, which can be asked for again', async (
     'Not counted',
   );
   isBroken = false;
-  await panel(page).getByRole('button', { name: 'Try again' }).click();
+  await panel(page).getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(panel(page)).toContainText('7 commits by 3 people');
 });
 

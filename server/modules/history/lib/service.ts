@@ -6,12 +6,12 @@
 
 import { ApiProblemError } from '@server/lib/http/problem';
 import {
-  isMockRepository,
   PRIVATE_SNAPSHOT_TTL_MS,
   PUBLIC_SNAPSHOT_TTL_MS,
   type RepositoryService,
   shownPaths,
 } from '@server/modules/repositories';
+import { isMockRepository } from '@server/modules/repositories/github-client';
 import { LRUCache } from 'lru-cache';
 import type { Logger } from 'pino';
 import {
@@ -23,7 +23,7 @@ import {
 } from './git';
 import { readMockHistory } from './mock';
 
-/** Downloads at the same time. Each one is a process of its own with up to 100 MB on disk. */
+/** Downloads at the same time. Each one is a process of its own, with a folder on disk. */
 const MAX_DOWNLOADS = 3;
 const MAX_KEPT_HISTORIES = 200;
 const MAX_KEPT_BYTES = 64 * 1024 * 1024;
@@ -85,10 +85,11 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
   async function read(
     { owner, repo, head }: RepositoryHistoryQuery,
     token: string | undefined,
+    isPrivate: boolean,
   ): Promise<GitHistory> {
     const startedAt = performance.now();
     // A private repository is never named in the log.
-    const about = token === undefined ? { owner, repo, head } : { private: true };
+    const about = isPrivate ? { private: true } : { owner, repo, head };
     try {
       const remote = remoteOf(owner, repo);
       const history = await readGitHistory({ remote, head, token, limits, shownFiles: shownPaths });
@@ -112,7 +113,7 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
       }
       if (!(error instanceof GitFailedError)) throw error;
       // What Git says can name the repository.
-      const reason = token === undefined ? error.message : undefined;
+      const reason = isPrivate ? undefined : error.message;
       logger?.error({ ...about, reason }, 'repository history could not be read');
       throw new ApiProblemError(502, 'The history could not be downloaded from GitHub.');
     }
@@ -133,10 +134,9 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
 
       // Everybody reads the same public history, so a token is only used when it is needed.
       const token = repository.private ? query.token?.trim() : undefined;
-      const scope =
-        token === undefined
-          ? 'public'
-          : new Bun.CryptoHasher('sha256', hmacSecret).update(token).digest('hex');
+      const scope = repository.private
+        ? new Bun.CryptoHasher('sha256', hmacSecret).update(token ?? '').digest('hex')
+        : 'public';
       const key = `${owner.toLowerCase()}/${repo.toLowerCase()}@${head}:${scope}`;
       const known = kept.get(key);
       if (known !== undefined && known.expiresAt > now()) return { ...about, ...known.history };
@@ -150,7 +150,7 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
             { headers: { 'retry-after': String(RETRY_AFTER_SECONDS) } },
           );
         }
-        pending = read({ owner, repo, head }, token)
+        pending = read({ owner, repo, head }, token, repository.private)
           .then((history) => {
             // Kept before it stops running, so that nobody in between downloads it again.
             const lifetime = repository.private ? PRIVATE_SNAPSHOT_TTL_MS : PUBLIC_SNAPSHOT_TTL_MS;

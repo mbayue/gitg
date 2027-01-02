@@ -4,6 +4,12 @@
 export const LATEST_COMMITS = 5;
 const MAX_TITLE_LENGTH = 200;
 const MAX_NAME_LENGTH = 80;
+/** Two people are told apart by this much of their names and addresses. */
+const MAX_SIGN_LENGTH = 1_000;
+const LAST_SECOND = Date.parse('9999-12-31T23:59:59Z') / 1000;
+
+/** Anybody can write any date into a commit, also one that `Date` does not know. */
+export const secondInRange = (at: number): number => Math.min(Math.max(0, at), LAST_SECOND);
 
 /** One commit as Git tells it. The email address is only used to tell people apart. */
 export interface GitCommit {
@@ -54,7 +60,10 @@ function oneLine(text: string, maxLength: number): string {
 
 /** Some people have their email address as their name, and that is never shown. */
 function shownName(name: string): string {
-  const withoutAddress = name.replace(/<[^>]*>/g, ' ').replace(/@\S*/g, '');
+  const withoutAddress = name
+    .slice(0, MAX_SIGN_LENGTH)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/@\S*/g, '');
   return oneLine(withoutAddress, MAX_NAME_LENGTH) || 'Unknown';
 }
 
@@ -62,7 +71,7 @@ const GITHUB_NOREPLY = /^(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$/;
 
 /**
  * Tells people apart. Somebody who commits with two addresses under one name, or with two
- * names from one address, is one person.
+ * names from one address, is one person. So is everybody who left both empty.
  */
 class People {
   readonly #parents: number[] = [];
@@ -79,11 +88,12 @@ class People {
   }
 
   meet(name: string, email: string): number {
-    const address = email.trim().toLowerCase();
+    const address = email.slice(0, MAX_SIGN_LENGTH).trim().toLowerCase();
     const signs = [
-      `name:${name.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()}`,
+      `name:${name.slice(0, MAX_SIGN_LENGTH).normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()}`,
       `mail:${GITHUB_NOREPLY.exec(address)?.[1] ?? address}`,
     ].filter((sign) => sign.length > 'name:'.length);
+    if (signs.length === 0) signs.push('nobody');
     const met = signs.flatMap((sign) => this.#known.get(sign) ?? []);
     const person = met[0] ?? this.#parents.push(this.#parents.length) - 1;
     const root = this.#rootOf(person);
@@ -129,7 +139,7 @@ export function createHistoryCounter(isShown: (path: string) => boolean): {
             sha,
             title: oneLine(title, MAX_TITLE_LENGTH),
             author: shownName(name),
-            committedAt: new Date(at * 1000).toISOString(),
+            committedAt: new Date(secondInRange(at) * 1000).toISOString(),
           });
         }
         file.latest.push(place);

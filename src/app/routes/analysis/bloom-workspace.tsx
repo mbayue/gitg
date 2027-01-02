@@ -515,11 +515,12 @@ function Garden({
   );
   const trail = useLocation({ select: (location) => location.state.bloomTrail });
   const importTab = useLocation({ select: (location) => location.state.bloomTab });
+  // A count that was cut short would look like a low one.
+  const wholeCommits = history?.isComplete === true ? readCommits : null;
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail, read);
   const { place, file, gone } = spot;
-  // A count that was cut short would look like a low one.
-  const fileCommits =
-    file === null || history?.isComplete !== true ? undefined : readCommits?.countOf(file);
+  const fileCommits = file === null ? undefined : wholeCommits?.countOf(file);
+  const commitsInLists = coloring === 'commits' ? wholeCommits : null;
 
   const finder = useMemo(() => reachFinder(graph, bloom), [graph, bloom]);
   const origin = (address ? nodeKey(node) : node) ?? '';
@@ -1313,6 +1314,8 @@ function Garden({
               bloom={bloom}
               paint={paint}
               changeOf={read?.changeOf ?? null}
+              // While two commits are compared, the colours are about that.
+              commits={isWaiting || read !== null ? null : commitsInLists}
               file={file}
               folder={file === null && place.parent !== null ? place.folderPath : null}
               query={isQuery(query) ? query.trim() : ''}
@@ -1482,7 +1485,7 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 choices={typeChoice}
-                commits={history?.isComplete === true ? shownCommits : null}
+                commits={commitsInLists}
                 history={
                   coloring !== 'commits' ? null : history === undefined || readCommits === null ? (
                     <HistoryWait query={historyQuery} />

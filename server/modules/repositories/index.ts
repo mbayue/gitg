@@ -1,6 +1,6 @@
 /**
  * Public entrypoint for the repositories `Module` (ADR-0001): import only from
- * root entrypoints (`index.ts` or `github-client.ts`). Internal implementation
+ * root entrypoints (`index.ts`, `github-client.ts` or `http.ts`). Internal implementation
  * lives under `lib/` and is private.
  */
 
@@ -22,20 +22,16 @@ export {
 } from './lib/classifier';
 export type { GitHubClientFetch } from './lib/github-client';
 export { type ParsedGitHubRepository, parseGitHubUrl } from './lib/github-url';
-export { isMockRepository, MOCK_COMMITS } from './lib/mock-client';
 export { pullRoutes, type RepositoryPullBody } from './lib/pull-route';
 export { type RepositoryRevisionsBody, revisionRoutes } from './lib/revisions-route';
 export {
   GITHUB_TOKEN_HEADER,
-  problem,
   type RepositoryRoutesOptions,
   repositoryFileResponseSchema,
   repositoryFileSchema,
   repositoryRoutes,
-  withIsolationHeaders,
 } from './lib/routes';
 export {
-  commitShaSchema,
   ownerSchema,
   repoNameSchema,
   revisionRefSchema,

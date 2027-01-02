@@ -1,13 +1,7 @@
 import { success } from '@server/lib/http/envelope';
 import { appendVary } from '@server/lib/http/vary';
-import {
-  commitShaSchema,
-  GITHUB_TOKEN_HEADER,
-  ownerSchema,
-  problem,
-  repoNameSchema,
-  withIsolationHeaders,
-} from '@server/modules/repositories';
+import { GITHUB_TOKEN_HEADER, ownerSchema, repoNameSchema } from '@server/modules/repositories';
+import { commitShaSchema, problem, withIsolationHeaders } from '@server/modules/repositories/http';
 import type { AnyElysia, DocumentDecoration } from 'elysia';
 import { z } from 'zod';
 import type { HistoryService, RepositoryHistory } from './service';
