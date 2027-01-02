@@ -78,6 +78,8 @@ the happy-path tests never reach. Review every new background path for these:
 - `getByRole('button', { name: ... })` locators should scope to their landmark or
   anchor with `{ exact: true }` / regex whenever something that opens can
   introduce sibling buttons.
+- In a popup or menu e2e test, wait for the item to have focus before pressing
+  a key inside it.
 
 ## Frontend data
 
@@ -85,6 +87,9 @@ the happy-path tests never reach. Review every new background path for these:
   key is a full commit SHA. Resolve branch names, tags and abbreviated SHAs
   again on selection. Check that selecting a moved branch shows its new tip
   while a shared link pinned to the original commit still opens that commit.
+- A redirect or navigation that follows query data waits for a fresh answer,
+  and keeps waiting while the query is paused offline (`isFetching` and
+  `isPaused`).
 
 - An effect that creates a long-lived renderer (the stage that draws Bloom, a
   code editor) lists only the data it renders in its deps and
