@@ -64,7 +64,8 @@ if (!startRes.ok) {
 const { data } = await startRes.json();
 if (data.status !== 'completed') {
   let done = false;
-  for (let i = 0; i < 120; i += 1) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 250));
     const pollRes = await fetch(BASE + '/api/v1/analyses/' + data.analysisId);
     if (!pollRes.ok) throw new Error('Analyze poll failed: HTTP ' + pollRes.status);
