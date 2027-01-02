@@ -20,6 +20,8 @@ interface Made {
   readonly from?: readonly number[];
   readonly write?: readonly string[];
   readonly remove?: readonly string[];
+  /** From one path to another. */
+  readonly move?: readonly [string, string];
 }
 
 const ADA = 'Ada <ada@example.com>';
@@ -30,9 +32,21 @@ const HISTORY: readonly Made[] = [
   { mark: 2, before: 91, from: [1], write: ['a.ts', 'b.ts'] },
   { mark: 3, before: 80, from: [2], write: ['a.ts', 'dist/made.js', 'gone.ts'] },
   { mark: 4, before: 60, from: [3], by: 'ada <ADA@work.example.com>', write: ['a.ts'] },
-  { mark: 5, before: 50, from: [3], by: 'Lin <lin@example.com>', write: ['b.ts', 'ü "x".ts'] },
-  { mark: 6, before: 40, from: [4, 5], title: 'Merge a branch', write: ['b.ts', 'ü "x".ts'] },
-  { mark: 7, before: 20, from: [6], write: ['new.ts'], remove: ['old.ts', 'gone.ts'] },
+  {
+    mark: 5,
+    before: 50,
+    from: [3],
+    by: 'Lin <lin@example.com>',
+    write: ['b.ts', 'ü "x".ts', 'old.ts'],
+  },
+  {
+    mark: 6,
+    before: 40,
+    from: [4, 5],
+    title: 'Merge a branch',
+    write: ['b.ts', 'ü "x".ts', 'old.ts'],
+  },
+  { mark: 7, before: 20, from: [6], move: ['old.ts', 'new.ts'], remove: ['gone.ts'] },
   {
     mark: 8,
     before: 0,
@@ -61,7 +75,16 @@ beforeAll(async () => {
   git(['config', 'uploadpack.allowAnySHA1InWant', 'true']);
   const size = (text: string): number => Buffer.byteLength(text);
   const script = HISTORY.map(
-    ({ mark, before, by = ADA, title = `Commit ${mark}`, from = [], write = [], remove = [] }) => {
+    ({
+      mark,
+      before,
+      by = ADA,
+      title = `Commit ${mark}`,
+      from = [],
+      write = [],
+      remove = [],
+      move,
+    }) => {
       const person = `${by} ${NEWEST - before * DAY} +0000`;
       return [
         'commit refs/heads/main',
@@ -77,6 +100,7 @@ beforeAll(async () => {
           `${mark} ${path}`,
         ]),
         ...remove.map((path) => `D ${path}`),
+        ...(move === undefined ? [] : [`R ${move[0]} ${move[1]}`]),
         '',
       ].join('\n');
     },
@@ -206,17 +230,33 @@ describe('getHistory', () => {
     expect(countsOf(second.files)).toEqual({ 'a.ts': [1, 1], 'b.ts': [1, 1] });
   });
 
+  it('counts a moved file from its new path, and not what happened at the old one', async () => {
+    const { service } = createService();
+    const before = countsOf((await service.getHistory(ask(6))).files);
+    expect(before['old.ts']).toEqual([1, 1]);
+    expect(before['new.ts']).toBeUndefined();
+    const after = countsOf((await service.getHistory(ask(7))).files);
+    expect(after['old.ts']).toBeUndefined();
+    expect(after['new.ts']).toEqual([1, 1]);
+  });
+
   it('says so when it could not count everything', async () => {
-    const { service } = createService({ limits: { maxChanges: 20 } });
+    const { service } = createService({ limits: { maxChanges: 8 } });
     const history = await service.getHistory(ask(8));
     expect(history.isComplete).toBe(false);
     expect(history.commits).toBeGreaterThan(0);
     expect(history.commits).toBeLessThan(5);
+    // Also when the files of the open commit are too many, and the commits are not.
+    const few = createService({ limits: { maxChanges: 4 } });
+    expect(await few.service.getHistory(ask(1))).toMatchObject({ isComplete: false });
   });
 
   it('answers 504 when nothing can be read in time, and leaves nothing behind', async () => {
     const { service } = createService({ limits: { downloadMs: 0, cutDownloadMs: 0 } });
-    await expect(service.getHistory(ask(8))).rejects.toMatchObject({ status: 504 });
+    await expect(service.getHistory(ask(8))).rejects.toMatchObject({
+      status: 504,
+      type: 'https://gitg.xyz/problems/history-too-large',
+    });
     const left = await readdir(tmpdir());
     expect(left.filter((name) => name.startsWith('gitg-history-'))).toEqual([]);
   });

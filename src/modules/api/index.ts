@@ -55,6 +55,7 @@ export const UNEXPECTED_PROBLEM = 'https://gitg.xyz/problems/unexpected-response
 export const REPOSITORY_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/repository-not-found';
 export const REVISION_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/revision-not-found';
 export const PULL_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/pull-request-not-found';
+export const HISTORY_TOO_LARGE_PROBLEM = 'https://gitg.xyz/problems/history-too-large';
 export const ANALYZE_QUOTA_EXCEEDED_PROBLEM = 'https://gitg.xyz/problems/analyze-quota-exceeded';
 export const ANALYSIS_QUEUE_FULL_PROBLEM = 'https://gitg.xyz/problems/analysis-queue-full';
 export const ANALYSIS_NOT_FOUND_PROBLEM = 'https://gitg.xyz/problems/analysis-not-found';
@@ -124,6 +125,7 @@ const GENERIC_PROBLEM_MESSAGE =
   'That request could not be completed. Check the details and try again.';
 
 const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
+  [HISTORY_TOO_LARGE_PROBLEM]: 'This repository has too many of them.',
   'https://gitg.xyz/problems/repository-not-found':
     'That repository was not found. Check the spelling, or add a GitHub token if it is private.',
   [REVISION_NOT_FOUND_PROBLEM]:

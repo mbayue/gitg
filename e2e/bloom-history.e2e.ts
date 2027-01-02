@@ -86,6 +86,7 @@ test('a history that was cut short says so, and shows no low number for a file',
   await page.goto(`${GARDEN}?colorBy=commits`);
   await expect(panel(page)).toContainText('These are only the newest commits of that time.');
   await expect(page.getByRole('region', { name: 'Newest commits' })).toBeVisible();
+  await expect(panel(page)).not.toContainText(/\b[01] commits?\b/);
 
   await page.goto(`${GARDEN}?colorBy=commits&node=src/lib/api.ts`);
   await commitsTab(page).click();
@@ -105,7 +106,11 @@ test('petals stay grey without a history, which can be asked for again', async (
     await route.fulfill({
       status: 504,
       contentType: 'application/problem+json',
-      json: { type: 'about:blank', title: 'Too large', status: 504 },
+      json: {
+        type: 'https://gitg.xyz/problems/history-too-large',
+        title: 'History Too Large',
+        status: 504,
+      },
     });
   });
   await page.goto(`${GARDEN}?colorBy=commits`);
@@ -117,4 +122,20 @@ test('petals stay grey without a history, which can be asked for again', async (
   isBroken = false;
   await panel(page).getByRole('button', { name: 'Try again' }).click();
   await expect(panel(page)).toContainText('7 commits by 3 people');
+});
+
+test('a comparison that fails leaves the colours by commits to look at', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  await page.route('**/api/v1/repositories/mock/gitg/changes?*', (route) =>
+    route.fulfill({
+      status: 502,
+      contentType: 'application/problem+json',
+      json: { type: 'about:blank', title: 'Bad Gateway', status: 502 },
+    }),
+  );
+  await page.goto(`${GARDEN}?colorBy=commits&compare=0a1b2c3d4e5f60718293a4b5c6d7e8f901234567`);
+  await expect(panel(page)).toContainText('7 commits by 3 people', { timeout: 20_000 });
 });

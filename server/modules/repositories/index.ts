@@ -22,7 +22,7 @@ export {
 } from './lib/classifier';
 export type { GitHubClientFetch } from './lib/github-client';
 export { type ParsedGitHubRepository, parseGitHubUrl } from './lib/github-url';
-export { isMockRepository } from './lib/mock-client';
+export { isMockRepository, MOCK_COMMITS } from './lib/mock-client';
 export { pullRoutes, type RepositoryPullBody } from './lib/pull-route';
 export { type RepositoryRevisionsBody, revisionRoutes } from './lib/revisions-route';
 export {

@@ -500,7 +500,8 @@ function Garden({
   const [wantsHistory, setWantsHistory] = useState(false);
   const historyQuery = useHistory(
     view,
-    wantsHistory || (coloring === 'commits' && compare === undefined),
+    // A comparison has colours of its own, unless there is none to show.
+    wantsHistory || (coloring === 'commits' && !isWaiting && read === null),
   );
   const history = historyQuery.data;
   const readCommits = useMemo(
@@ -1481,7 +1482,7 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 choices={typeChoice}
-                commits={shownCommits}
+                commits={history?.isComplete === true ? shownCommits : null}
                 history={
                   coloring !== 'commits' ? null : history === undefined || readCommits === null ? (
                     <HistoryWait query={historyQuery} />

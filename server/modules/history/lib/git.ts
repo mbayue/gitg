@@ -175,7 +175,7 @@ async function runGit(
         isStopped = true;
         end();
       }),
-      new Response(child.stderr).text(),
+      readEnd(child.stderr),
       child.exited,
     ]);
     if (isStopped) return;
@@ -183,7 +183,7 @@ async function runGit(
       throw new HistoryTooLargeError('The history is over the limit.');
     }
     if (code !== 0) {
-      throw new GitFailedError(`git ${args[0]} ended with ${code}: ${errorText(errors)}`);
+      throw new GitFailedError(`git ${args[0]} ended with ${code}: ${errors}`);
     }
   } finally {
     clearTimeout(timer);
@@ -193,7 +193,15 @@ async function runGit(
   }
 }
 
-const errorText = (errors: string): string => errors.trim().slice(-MAX_ERROR_LENGTH);
+/** The last words of a stream, however much there is before them. */
+async function readEnd(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = '';
+  for await (const chunk of stream) {
+    text = (text + decoder.decode(chunk, { stream: true })).slice(-MAX_ERROR_LENGTH);
+  }
+  return text.trim();
+}
 
 /** Cuts a stream at every NUL. `onPart` says whether to go on. */
 async function readParts(
@@ -224,15 +232,20 @@ function commitReader(onCommit: (commit: GitCommit) => void) {
     files = [];
   };
   return {
-    read(part: string): void {
-      if (fields !== null && fields.length < 5) fields.push(part);
-      else if (part === '') {
+    /** Says whether the part was a file. */
+    read(part: string): boolean {
+      if (fields !== null && fields.length < 5) {
+        fields.push(part);
+        return false;
+      }
+      if (part === '') {
         finish();
         fields = [];
-      } else {
-        // Git puts a line break between a commit and its first file.
-        files.push(files.length === 0 && part.startsWith('\n') ? part.slice(1) : part);
+        return false;
       }
+      // Git puts a line break between a commit and its first file.
+      files.push(files.length === 0 && part.startsWith('\n') ? part.slice(1) : part);
+      return true;
     },
     finish,
   };
@@ -314,13 +327,15 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
     };
     const deadline = performance.now() + limits.countMs;
     const paths: string[] = [];
+    let hasAllPaths = false;
     await runGit(
       folder,
       offline,
       ['ls-tree', '-r', '-z', '--name-only', query.head],
       { deadline },
       async (stdout, stop) => {
-        if (!(await readParts(stdout, (path) => paths.push(path) < limits.maxChanges))) stop();
+        hasAllPaths = await readParts(stdout, (path) => paths.push(path) < limits.maxChanges);
+        if (!hasAllPaths) stop();
       },
     );
     const shown = query.shownFiles(paths);
@@ -351,8 +366,7 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
       { deadline },
       async (stdout, stop) => {
         isWhole = await readParts(stdout, (part) => {
-          commits.read(part);
-          changes += 1;
+          if (commits.read(part)) changes += 1;
           return changes < limits.maxChanges;
         });
         if (!isWhole) stop();
@@ -369,7 +383,7 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
       ...counts,
       since: new Date(since * 1000).toISOString(),
       until: new Date(until * 1000).toISOString(),
-      isComplete: isWhole && !isCut,
+      isComplete: isWhole && hasAllPaths && !isCut,
     };
   } finally {
     await rm(folder, { recursive: true, force: true, maxRetries: 3 });

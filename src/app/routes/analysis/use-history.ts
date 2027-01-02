@@ -31,6 +31,5 @@ export function useHistory(view: AnalysisView, isShown: boolean) {
 
 /** Why there is no history, in words. */
 export function historyFailure(error: unknown): string {
-  if (!(error instanceof ApiError)) return 'Try again in a moment.';
-  return error.status === 504 ? 'This repository has too many of them.' : error.message;
+  return error instanceof ApiError ? error.message : 'Try again in a moment.';
 }

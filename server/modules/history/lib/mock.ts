@@ -1,5 +1,6 @@
 /** The made-up history of `mock/gitg`, which is counted like a real one. */
 
+import { MOCK_COMMITS } from '@server/modules/repositories';
 import { createHistoryCounter, type GitCommit } from './count';
 import { type GitHistory, HISTORY_DAYS } from './git';
 
@@ -10,15 +11,22 @@ const LIN = { name: 'Lin <b>Sample</b>', email: 'lin@example.com' };
 const BOT = { name: 'tidy[bot]', email: 'tidy@example.com' };
 
 const DAY = 24 * 60 * 60;
-const UNTIL = Date.parse('2024-05-01T00:00:00Z') / 1000;
+/** When `main` was made. */
+const MAIN_AT = Date.parse('2024-05-01T00:00:00Z') / 1000;
 
 type MockCommit = Pick<GitCommit, 'title' | 'files'> & {
   readonly by: typeof ADA;
-  /** Days before the newest commit. */
+  /** Days before the newest commit of `main`; `develop` is ahead of it. */
   readonly before: number;
 };
 
 const COMMITS: readonly MockCommit[] = [
+  {
+    before: -31,
+    by: LIN,
+    title: 'Try an experimental API module',
+    files: ['src/App.tsx', 'services/api/main.py'],
+  },
   {
     before: 0,
     by: ADA,
@@ -45,24 +53,37 @@ const COMMITS: readonly MockCommit[] = [
     title: 'Show an error when nothing loads',
     files: ['src/App.tsx', 'src/lib/api.ts'],
   },
-  { before: 40, by: ADA, title: 'Describe the fixture', files: ['README.md', 'src/App.tsx'] },
+  {
+    before: 30,
+    by: ADA,
+    title: 'Try a smaller fixture first',
+    files: ['README.md', 'src/App.tsx'],
+  },
 ];
 
-/** A SHA of the right shape. There is no such commit on GitHub. */
-const shaOf = (head: string, place: number): string =>
-  place === 0
-    ? head
-    : new Bun.CryptoHasher('sha1').update(`mock/gitg commit ${place}`).digest('hex');
+const MADE_UP: readonly GitCommit[] = COMMITS.map(({ before, by, title, files }, place) => ({
+  // Only the commits that can be opened have a SHA that is known elsewhere.
+  sha:
+    MOCK_COMMITS.find((commit) => commit.title === title)?.sha ??
+    new Bun.CryptoHasher('sha1').update(`mock/gitg commit ${place}`).digest('hex'),
+  at: MAIN_AT - before * DAY,
+  ...by,
+  title,
+  files,
+}));
 
 export function readMockHistory(head: string): GitHistory {
+  const from = MADE_UP.findIndex(({ sha }) => sha === head);
+  const until = MADE_UP[from]?.at ?? MAIN_AT;
+  const since = until - HISTORY_DAYS * DAY;
   const counter = createHistoryCounter(() => true);
-  COMMITS.forEach(({ before, by, title, files }, place) => {
-    counter.add({ sha: shaOf(head, place), at: UNTIL - before * DAY, ...by, title, files });
-  });
+  for (const commit of MADE_UP.slice(Math.max(0, from))) {
+    if (commit.at >= since) counter.add(commit);
+  }
   return {
     ...counter.finish(),
-    since: new Date((UNTIL - HISTORY_DAYS * DAY) * 1000).toISOString(),
-    until: new Date(UNTIL * 1000).toISOString(),
+    since: new Date(since * 1000).toISOString(),
+    until: new Date(until * 1000).toISOString(),
     isComplete: true,
   };
 }

@@ -58,7 +58,7 @@ export function HistoryPanel({
       name: entry?.label ?? '',
       path: entry?.path ?? '',
       under: `complexity ${entry?.complexity} of 100`,
-      value: count(read.countOf(file), 'commit'),
+      value: `${history.isComplete ? '' : 'at least '}${count(read.countOf(file), 'commit')}`,
       color: paint.ofFile(file),
       onOpen: () => actions.openFile(file),
       onPoint: (isPointed) => actions.pointAt(isPointed ? file : null),

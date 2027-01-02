@@ -2,7 +2,11 @@ import { describe, expect, it } from 'bun:test';
 import { createApp } from '@server/app';
 import { parseEnv } from '@server/config/env';
 import { createLogger } from '@server/lib/logger';
-import type { RepositoryHistoryBody } from '@server/modules/history';
+import {
+  createHistoryService,
+  type HistoryService,
+  type RepositoryHistoryBody,
+} from '@server/modules/history';
 import {
   createRepositoryService,
   GITHUB_TOKEN_HEADER,
@@ -32,6 +36,7 @@ interface TestAppOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly githubFetch?: typeof fetch;
   readonly repositoryService?: RepositoryService;
+  readonly historyService?: HistoryService;
   readonly logger?: Logger;
 }
 
@@ -46,6 +51,7 @@ function createTestApp(options: TestAppOptions = {}) {
     checkHealth: healthy,
     githubFetch: options.githubFetch,
     repositoryService: options.repositoryService,
+    historyService: options.historyService,
   });
 
   return { app, env, logs };
@@ -973,15 +979,60 @@ describe('GET /api/v1/repositories/:owner/:repo/history', () => {
   });
 
   it('hides a private repository without the right token, and never stores the answer', async () => {
-    const githubFetch = (async () =>
-      jsonResponse({ message: 'Not Found' }, 404)) as unknown as typeof fetch;
-    const { app } = createTestApp({ githubFetch });
-    const response = await app.handle(
-      request(historyOf('octo/hello', `?head=${SHA}`), { [GITHUB_TOKEN_HEADER]: 'wrong' }),
-    );
-    expect(response.status).toBe(404);
-    expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(response.headers.get('vary')?.toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
+    // GitHub answers 404 for a private repository without a token that may read it.
+    const githubFetch = (async (input: unknown, init?: RequestInit) => {
+      const isRight = new Headers(init?.headers).get('authorization')?.endsWith('right') === true;
+      if (!isRight) return jsonResponse({ message: 'Not Found' }, 404);
+      return /\/repos\/octo\/hello$/.test(String(input))
+        ? jsonResponse({ default_branch: 'main', private: true })
+        : jsonResponse({ sha: SHA });
+    }) as unknown as typeof fetch;
+    let downloads = 0;
+    const repositoryService = createRepositoryService({
+      hmacSecret: SECRET,
+      fetch: githubFetch,
+    });
+    const { app } = createTestApp({
+      repositoryService,
+      historyService: createHistoryService({
+        repositoryService,
+        hmacSecret: SECRET,
+        // Nothing listens there, which is enough to see who gets as far as a download.
+        remoteOf: () => {
+          downloads += 1;
+          return 'http://127.0.0.1:1/octo/hello.git';
+        },
+      }),
+    });
+    for (const [token, status] of [
+      ['right', 502],
+      ['wrong', 404],
+      [undefined, 404],
+    ] as const) {
+      const response = await app.handle(
+        request(
+          historyOf('octo/hello', `?head=${SHA}`),
+          token === undefined ? {} : { [GITHUB_TOKEN_HEADER]: token },
+        ),
+      );
+      expect(response.status).toBe(status);
+      if (token !== undefined) {
+        expect(response.headers.get('cache-control')).toBe('private, no-store');
+      }
+      expect(response.headers.get('vary')?.toLowerCase()).toContain(GITHUB_TOKEN_HEADER);
+      expect(downloads).toBe(1);
+    }
+  });
+
+  it('ends the days with the commit that is open', async () => {
+    const { app } = createTestApp();
+    const head = '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567';
+    const response = await app.handle(request(historyOf('mock/gitg', `?head=${head}`)));
+    expect(((await response.json()) as RepositoryHistoryBody).data).toMatchObject({
+      until: '2024-04-01T00:00:00.000Z',
+      commits: 1,
+      latest: [{ sha: head, title: 'Try a smaller fixture first' }],
+    });
   });
 });
 

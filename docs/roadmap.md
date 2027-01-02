@@ -61,7 +61,7 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 - Reading a changed file (#111): new lines are marked and old lines are above them, a removed file opens as it last was, and the blast radius can start from everything that changed.
 - A pull request opens by its address (`GET .../pulls/:number` in `server/modules/repositories/`, #112), from a fork too, compared from where it left its base branch.
 - What changes often (`GET .../history` in `server/modules/history/`, #113): petals coloured by commits in 90 days, the complex files that change often, and the latest commits beside an open file. Git downloads commits and folder lists without file contents into a folder that is deleted after counting.
-- Nobody is ranked, so there are no contributor charts. Dependency health (`GET .../metrics` and its panel) becomes a milestone of its own.
+- Nobody is ranked, so there are no contributor charts. Dependency health (`GET .../metrics` and its panel) is no longer part of M7 and has no milestone yet.
 
 ### M8 — Persistent Semantic Search (`pgvector`)
 - `server/modules/search/`: line-aware code chunker, `ai` SDK `embedMany`, Drizzle + `pgvector` tables (`code_chunks`, `embeddings`) indexed via `pg-boss` (`search.indexing` SSE stage) keyed by `owner/repo@sha` (auto-refreshes when commit SHA changes).

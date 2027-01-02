@@ -62,6 +62,9 @@ export interface HistoryServiceOptions {
 const onGitHub = (owner: string, repo: string): string =>
   `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}.git`;
 
+/** Tells a history that is too large from GitHub being slow, which is a 504 too. */
+const TOO_LARGE_TYPE = 'https://gitg.xyz/problems/history-too-large';
+
 /** About how much memory a history takes. */
 const sizeOf = ({ files, latest }: GitHistory): number =>
   1 +
@@ -102,7 +105,10 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
     } catch (error) {
       if (error instanceof HistoryTooLargeError) {
         logger?.warn(about, 'repository history is over the limit');
-        throw new ApiProblemError(504, 'The history is too large to be read in time.');
+        throw new ApiProblemError(504, 'The history is too large to be read in time.', {
+          type: TOO_LARGE_TYPE,
+          title: 'History Too Large',
+        });
       }
       if (!(error instanceof GitFailedError)) throw error;
       // What Git says can name the repository.
@@ -144,13 +150,17 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
             { headers: { 'retry-after': String(RETRY_AFTER_SECONDS) } },
           );
         }
-        pending = read({ owner, repo, head }, token).finally(() => running.delete(key));
+        pending = read({ owner, repo, head }, token)
+          .then((history) => {
+            // Kept before it stops running, so that nobody in between downloads it again.
+            const lifetime = repository.private ? PRIVATE_SNAPSHOT_TTL_MS : PUBLIC_SNAPSHOT_TTL_MS;
+            kept.set(key, { history, expiresAt: now() + lifetime });
+            return history;
+          })
+          .finally(() => running.delete(key));
         running.set(key, pending);
       }
-      const history = await pending;
-      const lifetime = repository.private ? PRIVATE_SNAPSHOT_TTL_MS : PUBLIC_SNAPSHOT_TTL_MS;
-      kept.set(key, { history, expiresAt: now() + lifetime });
-      return { ...about, ...history };
+      return { ...about, ...(await pending) };
     },
   };
 }

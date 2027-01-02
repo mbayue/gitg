@@ -92,7 +92,7 @@ On wide windows the largest titles grow with the window. Labels on the canvas ar
 - Flower words belong to the picture. Buttons use the words of GitHub: file, folder, commit, compare.
 - A message says what happened and what to do next. Its flower has the same mood: closed, wilted, faded.
 - Say when a number is only part of the truth: "as far as the 48 files checked show". Leave a number out where there is no room to say so.
-- People are named where their work is, such as beside a commit. Nobody is counted or ranked against others.
+- People are named where their work is, such as beside a commit. Say how many took part, but never rank them.
 
 ## For everyone
 

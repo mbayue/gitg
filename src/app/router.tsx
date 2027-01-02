@@ -127,6 +127,7 @@ useCredentialStore.subscribe((state, previous) => {
     'repository',
     'revisions',
     'changes',
+    'history',
     'repository-file',
   ]) {
     queryClient.removeQueries({
