@@ -25,7 +25,7 @@ const COMMITS: readonly MockCommit[] = [
     before: -31,
     by: LIN,
     title: 'Try an experimental API module',
-    files: ['src/App.tsx', 'services/api/main.py'],
+    files: ['services/api/experimental.py', 'docs/develop.md'],
   },
   {
     before: 0,
