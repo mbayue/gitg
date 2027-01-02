@@ -69,7 +69,7 @@ import {
 } from './bloom-changes';
 import { FileSheet, GoneSheet } from './bloom-code';
 import { FileList } from './bloom-files';
-import { FileHistory, HistoryPanel, HistoryWait } from './bloom-history';
+import { commitWords, FileHistory, HistoryPanel, HistoryWait } from './bloom-history';
 import {
   type BloomActions,
   type BloomTab,
@@ -520,7 +520,12 @@ function Garden({
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail, read);
   const { place, file, gone } = spot;
   const fileCommits = file === null ? undefined : wholeCommits?.countOf(file);
-  const commitsInLists = coloring === 'commits' ? wholeCommits : null;
+  // While two commits are compared, the colours are about that.
+  const showsCommits = coloring === 'commits' && !isWaiting && read === null;
+  const commitsOf = useMemo(
+    () => (showsCommits ? commitWords(history, readCommits) : null),
+    [showsCommits, history, readCommits],
+  );
 
   const finder = useMemo(() => reachFinder(graph, bloom), [graph, bloom]);
   const origin = (address ? nodeKey(node) : node) ?? '';
@@ -939,6 +944,7 @@ function Garden({
   // The row or button that was used is gone afterwards, so the new title takes
   // the focus and a screen reader hears where it is.
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusTitle = (): void => headingRef.current?.focus({ preventScroll: true });
   const isAnotherCommit = useLocation({ select: ({ state }) => state.isAnotherCommit === true });
   useEffect(() => {
     if (isAnotherCommit && document.activeElement === document.body) {
@@ -1309,13 +1315,15 @@ function Garden({
               )}
             </div>
             {find}
+            {showsCommits && history === undefined && (
+              <HistoryWait query={historyQuery} onLeave={focusTitle} />
+            )}
             <FileList
               graph={graph}
               bloom={bloom}
               paint={paint}
               changeOf={read?.changeOf ?? null}
-              // While two commits are compared, the colours are about that.
-              commits={isWaiting || read !== null ? null : commitsInLists}
+              commitsOf={commitsOf}
               file={file}
               folder={file === null && place.parent !== null ? place.folderPath : null}
               query={isQuery(query) ? query.trim() : ''}
@@ -1403,6 +1411,7 @@ function Garden({
                 found={found}
                 paint={paint}
                 actions={actions}
+                commitsOf={commitsOf}
               />
             ) : file !== null ? (
               <FileSheet
@@ -1434,6 +1443,7 @@ function Garden({
                     query={historyQuery}
                     history={history}
                     read={readCommits}
+                    onLeave={focusTitle}
                   />
                 }
                 commits={fileCommits}
@@ -1485,10 +1495,11 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 choices={typeChoice}
-                commits={commitsInLists}
+                commits={shownCommits}
+                commitsOf={commitsOf}
                 history={
                   coloring !== 'commits' ? null : history === undefined || readCommits === null ? (
-                    <HistoryWait query={historyQuery} />
+                    <HistoryWait query={historyQuery} onLeave={focusTitle} />
                   ) : (
                     <HistoryPanel
                       bloom={bloom}

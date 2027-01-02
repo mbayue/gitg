@@ -701,6 +701,12 @@
       clip-path: inset(50%);
     }
   }
+  /* On two lines no tab can grow out of the sheet, because the other line is in between. */
+  @container code-sheet (max-width: 339px) {
+    .code-tab {
+      border-radius: 14px;
+    }
+  }
   .code-box,
   .code-links {
     min-height: 0;
@@ -733,6 +739,7 @@
   }
   .commits .bloom-link {
     padding-block: 8px 2px;
+    text-align: start;
   }
   .code-body {
     display: flex;
@@ -1727,6 +1734,10 @@
     }
   }
   @media (max-width: 379px) {
+    /* The tabs of a file take two lines here. */
+    .bloom-panel:has(.code-sheet > .code-links) {
+      scroll-padding-top: 96px;
+    }
     .home-input {
       padding: 0 6px 0 14px;
     }

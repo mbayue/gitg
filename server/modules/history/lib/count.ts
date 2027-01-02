@@ -4,7 +4,7 @@
 export const LATEST_COMMITS = 5;
 const MAX_TITLE_LENGTH = 200;
 const MAX_NAME_LENGTH = 80;
-/** Two people are told apart by this much of their names and addresses. */
+/** More of a name or an address is not read. */
 const MAX_SIGN_LENGTH = 1_000;
 const LAST_SECOND = Date.parse('9999-12-31T23:59:59Z') / 1000;
 
@@ -75,25 +75,29 @@ const GITHUB_NOREPLY = /^(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$/;
  */
 class People {
   readonly #parents: number[] = [];
-  readonly #known = new Map<string, number>();
+  /** By a short number, because a name can become much longer when it is normalized. */
+  readonly #known = new Map<number | bigint, number>();
 
+  #parentOf = (person: number): number => this.#parents[person] ?? person;
+
+  /** Halves the way each time, so that a long chain of names is only walked once. */
   #rootOf(person: number): number {
-    let root = person;
-    for (let next = this.#parents[root]; next !== undefined && next !== root; ) {
-      root = next;
-      next = this.#parents[root];
+    let at = person;
+    while (this.#parentOf(at) !== at) {
+      const next = this.#parentOf(this.#parentOf(at));
+      this.#parents[at] = next;
+      at = next;
     }
-    this.#parents[person] = root;
-    return root;
+    return at;
   }
 
   meet(name: string, email: string): number {
     const address = email.slice(0, MAX_SIGN_LENGTH).trim().toLowerCase();
-    const signs = [
+    const written = [
       `name:${name.slice(0, MAX_SIGN_LENGTH).normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase()}`,
       `mail:${GITHUB_NOREPLY.exec(address)?.[1] ?? address}`,
     ].filter((sign) => sign.length > 'name:'.length);
-    if (signs.length === 0) signs.push('nobody');
+    const signs = (written.length === 0 ? ['nobody'] : written).map((sign) => Bun.hash(sign));
     const met = signs.flatMap((sign) => this.#known.get(sign) ?? []);
     const person = met[0] ?? this.#parents.push(this.#parents.length) - 1;
     const root = this.#rootOf(person);

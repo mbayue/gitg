@@ -426,6 +426,7 @@ export function PlacePanel({
   onOpenReach,
   choices,
   commits,
+  commitsOf,
   history,
   only,
 }: PanelProps & {
@@ -434,6 +435,8 @@ export function PlacePanel({
   readonly choices: ReactNode;
   /** How often each file changed, while the colours say so. */
   readonly commits: CommitCounts | null;
+  /** The same in words. */
+  readonly commitsOf: ((file: number) => string) | null;
   /** What is said about the commits, above everything else. */
   readonly history: ReactNode;
   /** The files that are lit up; `null` when all of them are. */
@@ -538,9 +541,7 @@ export function PlacePanel({
           <FileRows
             {...{ bloom, paint, actions }}
             files={sorted}
-            {...(commits !== null && {
-              endOf: (file: number) => count(commits.countOf(file), 'commit'),
-            })}
+            {...(commitsOf !== null && { endOf: commitsOf })}
             moreLabel={`List all ${count(sorted.length, 'file')}`}
           />
         ) : (
@@ -612,9 +613,12 @@ export function FoundPanel({
   found,
   paint,
   actions,
+  commitsOf,
 }: PanelProps & {
   readonly query: string;
   readonly found: FoundFiles;
+  /** How often a file changed, in words, while the colours say so. */
+  readonly commitsOf: ((file: number) => string) | null;
 }): ReactNode {
   const { files, folders } = found;
   const folderRow = (folder: FoundFiles['folders'][number]): Row => ({
@@ -639,6 +643,7 @@ export function FoundPanel({
             key={query}
             {...{ bloom, paint, actions }}
             files={files}
+            {...(commitsOf !== null && { endOf: commitsOf })}
             moreLabel={`Show all ${count(files.length, 'file')}`}
           />
         </section>

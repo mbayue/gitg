@@ -90,7 +90,14 @@ test('a history that was cut short says so, and shows no low number for a file',
   await expect(panel(page)).toContainText('These are only the newest commits of that time.');
   await expect(panel(page)).toContainText('At least 7 commits by 3 people in the 90 days');
   await expect(page.getByRole('region', { name: 'Newest commits' })).toBeVisible();
-  await expect(panel(page)).not.toContainText(/\b[01] commits?\b/);
+  // Every number says that it is only the least, also in the list of files.
+  const files = panel(page).getByRole('region', { name: 'Files', exact: true });
+  await expect(files.getByRole('button', { name: /^App\.tsx at least 7 commits/ })).toBeVisible();
+  await expect(panel(page)).not.toContainText(/(?<!at least )\b\d+ commits?\b/i);
+  await page.goto(`${GARDEN}?view=files&colorBy=commits&node=src/App.tsx`);
+  const tree = page.getByRole('tree', { name: 'Files and folders' });
+  await expect(tree.locator('[title="src/App.tsx"]')).toContainText('at least 7 commits');
+  await expect(tree.locator('[title="src/main.tsx"]')).toContainText('none counted');
 
   await page.goto(`${GARDEN}?colorBy=commits&node=src/lib/api.ts`);
   await commitsTab(page).click();
@@ -158,13 +165,22 @@ test('petals stay grey without a history, which can be asked for again', async (
   });
   await page.goto(`${GARDEN}?colorBy=commits`);
   const alert = panel(page).getByRole('alert').filter({ hasText: 'commits' });
-  await expect(alert).toContainText('This repository has too many of them.');
+  await expect(alert).toContainText('This repository has too many commits.');
   await expect(page.getByRole('region', { name: 'Commits in 90 days' })).toContainText(
     'Not counted',
   );
+  // The list of files has the same colours, and says the same.
+  await page.goto(`${GARDEN}?view=files&colorBy=commits`);
+  await expect(alert).toContainText('This repository has too many commits.');
+  await page.goto(`${GARDEN}?colorBy=commits`);
+  await expect(alert).toBeVisible();
   isBroken = false;
-  await panel(page).getByRole('button', { name: 'Try again', exact: true }).click();
+  const again = panel(page).getByRole('button', { name: 'Try again', exact: true });
+  await again.focus();
+  await page.keyboard.press('Enter');
   await expect(panel(page)).toContainText('7 commits by 3 people');
+  // The button is gone, and a keyboard goes on from the title.
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 });
 
 test('a comparison that fails leaves the colours by commits to look at', async ({

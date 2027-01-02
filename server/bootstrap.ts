@@ -6,6 +6,7 @@ import { createDatabase, createDatabaseHealthCheck, type Database } from '@serve
 import { createLogger, serializeErrorForLog } from '@server/lib/logger';
 import { type AnalysisService, createAnalysisService } from '@server/modules/analyses';
 import { ASK_MODEL_ID } from '@server/modules/ask';
+import { createHistoryService } from '@server/modules/history';
 import { createRepositoryService } from '@server/modules/repositories';
 import type { Logger } from 'pino';
 
@@ -169,6 +170,11 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
             apiKey: options.env.THESYS_API_KEY,
           }).chat(ASK_MODEL_ID);
 
+    const historyService = createHistoryService({
+      repositoryService,
+      hmacSecret: options.env.TOKEN_HMAC_SECRET,
+      logger,
+    });
     const app = createApp({
       env: options.env,
       logger,
@@ -176,6 +182,7 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
       checkHealth: createDatabaseHealthCheck(database),
       staticDir: options.staticDir,
       repositoryService,
+      historyService,
       analysisService: service,
       ...(askModel !== undefined ? { askModel } : {}),
     });
@@ -186,9 +193,11 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
     const baseShutdown = createGracefulShutdown({
       // Stop accepting HTTP traffic first, then the queue consumer and compute
       // thread, then the pool. `finally` guarantees the service stops even when
-      // the app stop rejects.
+      // the app stop rejects. Git would go on without this process, and a request that
+      // waits for it would hold up the app, so the history service refuses and ends first.
       stopServer: async () => {
         try {
+          await historyService.stop();
           await app.stop();
         } finally {
           await service.stop();

@@ -54,6 +54,9 @@ const historyResponses: DocumentDecoration['responses'] = {
   504: problem('RFC 9457 problem returned when the history could not be read in time.'),
 };
 
+/** Nothing is sent while Git works, and a connection that is quiet for long is closed. */
+const MAX_QUIET_SECONDS = 180;
+
 /** `GET /repositories/:owner/:repo/history` says which files the last 90 days changed. */
 export function historyRoutes<const App extends AnyElysia>(
   app: App,
@@ -61,7 +64,8 @@ export function historyRoutes<const App extends AnyElysia>(
 ) {
   return app.get(
     '/repositories/:owner/:repo/history',
-    async ({ params, query, request, requestId, set }) => {
+    async ({ params, query, request, requestId, server, set }) => {
+      server?.timeout(request, MAX_QUIET_SECONDS);
       const token = request.headers.get(GITHUB_TOKEN_HEADER) ?? undefined;
       const hasToken = token !== undefined && token.trim().length > 0;
       const vary = appendVary(set, GITHUB_TOKEN_HEADER);

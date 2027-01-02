@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { type MouseEvent, type ReactNode, useId, useMemo, useState } from 'react';
 import type { AnalysisView, RepositoryHistory } from '@/api/contracts';
 import { shortSha } from '@/modules/analysis';
 import { linkCount, type Place } from '@/modules/bloom';
@@ -12,7 +12,7 @@ const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' });
 
 /** The days that are counted, which end with the open commit. */
 const daysUpTo = ({ until }: RepositoryHistory): string =>
-  `the 90 days up to ${DATE_FORMAT.format(new Date(until))}`;
+  `the 90 days up to ${DATE_FORMAT.format(new Date(until)).replaceAll(' ', '\u00A0')}`;
 
 /** Who made how many commits. A history that was cut short only knows the least it can be. */
 const madeBy = (
@@ -21,21 +21,41 @@ const madeBy = (
 ): string =>
   `${isComplete ? '' : 'At least '}${count(commits, 'commit')} by ${count(people, 'person', 'people')}`;
 
+/** What a row says about one file, or `null` while nothing is counted. */
+export function commitWords(
+  history: RepositoryHistory | undefined,
+  read: BloomHistory | null,
+): ((file: number) => string) | null {
+  if (history === undefined || read === null) return null;
+  return (file) => {
+    const commits = read.countOf(file);
+    if (history.isComplete) return count(commits, 'commit');
+    return commits === 0 ? 'none counted' : `at least ${count(commits, 'commit')}`;
+  };
+}
+
 const NEW_TAB = <span className="sr-only"> (in a new tab)</span>;
 
 /** While the commits are not counted yet, or why they cannot be. */
 export function HistoryWait({
   query: { error, refetch },
+  onLeave,
 }: {
   readonly query: ReturnType<typeof useHistory>;
+  /** The button goes away when it is used, and would take the focus of a keyboard along. */
+  readonly onLeave: () => void;
 }): ReactNode {
   if (error === null) return <p role="status">Counting the commits of the last 90 days…</p>;
+  function tryAgain(event: MouseEvent): void {
+    if (event.detail === 0) onLeave();
+    void refetch();
+  }
   return (
     <div>
       <p role="alert" className="font-bold">
         The commits could not be counted. {historyFailure(error)}
       </p>
-      <button type="button" className="bloom-link" onClick={() => void refetch()}>
+      <button type="button" className="bloom-link" onClick={tryAgain}>
         Try again
       </button>
     </div>
@@ -60,6 +80,7 @@ export function HistoryPanel({
     () => findHotspots(bloom, read, place.files),
     [bloom, read, place.files],
   );
+  const wordsOf = commitWords(history, read);
   const rowOf = (file: number): Row => {
     const entry = bloom.files[file];
     return {
@@ -67,7 +88,7 @@ export function HistoryPanel({
       name: entry?.label ?? '',
       path: entry?.path ?? '',
       under: `complexity ${entry?.complexity} of 100`,
-      value: `${history.isComplete ? '' : 'at least '}${count(read.countOf(file), 'commit')}`,
+      value: wordsOf?.(file) ?? '',
       color: paint.ofFile(file),
       isSeed: linkCount(bloom, file) === 0,
       onOpen: () => actions.openFile(file),
@@ -95,7 +116,10 @@ export function HistoryPanel({
           Complex files that change often
         </h2>
         {hotspots.length === 0 ? (
-          <p>None here. Tests are left out.</p>
+          <p>
+            {history.isComplete ? 'None here.' : 'None among the newest commits.'} Tests are left
+            out.
+          </p>
         ) : (
           <>
             <p>A good place to look first. Tests are left out.</p>
@@ -119,6 +143,7 @@ export function FileHistory({
   query,
   history,
   read,
+  onLeave,
 }: {
   readonly view: AnalysisView;
   readonly path: string;
@@ -126,6 +151,7 @@ export function FileHistory({
   readonly query: ReturnType<typeof useHistory>;
   readonly history: RepositoryHistory | undefined;
   readonly read: BloomHistory | null;
+  readonly onLeave: () => void;
 }): ReactNode {
   const [now] = useState(() => Date.now());
   const onGitHub = (
@@ -142,7 +168,7 @@ export function FileHistory({
   if (history === undefined || read === null) {
     return (
       <>
-        <HistoryWait query={query} />
+        <HistoryWait query={query} onLeave={onLeave} />
         {onGitHub}
       </>
     );

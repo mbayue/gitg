@@ -132,6 +132,10 @@ async function makeRepository(
   return { folder: at, shas: found };
 }
 
+/** What the service has not deleted, or another server on this machine is using. */
+const historyFolders = async (): Promise<readonly string[]> =>
+  (await readdir(tmpdir())).filter((name) => name.startsWith('gitg-history-')).sort();
+
 /** Commits that follow each other, the oldest first. */
 const inARow = (commits: readonly Omit<Made, 'mark' | 'from'>[]): readonly Made[] =>
   commits.map((commit, index) => ({
@@ -315,6 +319,25 @@ describe('getHistory', () => {
     expect(after['new.ts']).toEqual([1, 1]);
   });
 
+  it('counts what was merged, also into a branch that is older than the counted days', async () => {
+    const { shas: all, folder: at } = await makeRepository([
+      { mark: 1, before: 200, write: ['a.ts'] },
+      { mark: 2, before: 120, from: [1], write: ['a.ts'] },
+      { mark: 3, before: 40, from: [1], write: ['b.ts'] },
+      { mark: 4, before: 30, from: [3], write: ['b.ts'] },
+      { mark: 5, before: 20, from: [4], write: ['b.ts'] },
+      { mark: 6, before: 10, from: [2, 5], write: ['b.ts'] },
+      { mark: 7, before: 0, from: [6], write: ['a.ts'] },
+    ]);
+    const { service } = createService({ remoteOf: () => pathToFileURL(at).href });
+    const merged = await service.getHistory({ ...ask(0), head: all[6] ?? '' });
+    expect(merged).toMatchObject({ commits: 3, isComplete: true });
+    expect(countsOf(merged.files)).toEqual({ 'b.ts': [3, 1] });
+    const after = await service.getHistory({ ...ask(0), head: all[7] ?? '' });
+    expect(after).toMatchObject({ commits: 4, isComplete: true });
+    expect(countsOf(after.files)).toEqual({ 'a.ts': [1, 1], 'b.ts': [3, 1] });
+  });
+
   it('says so when it could not count everything', async () => {
     const { service } = createService({ limits: { maxChanges: 8 } });
     const history = await service.getHistory(ask(8));
@@ -338,7 +361,12 @@ describe('getHistory', () => {
   });
 
   it('answers 504, and never that nothing changed, when no commit could be counted', async () => {
-    for (const limits of [{ maxChanges: 1 }, { maxPrintedBytes: 20 }]) {
+    for (const limits of [
+      { maxChanges: 1 },
+      { maxPrintedBytes: 20 },
+      { maxBytes: 1 },
+      { countMs: 0 },
+    ]) {
       const { service } = createService({ limits });
       await expect(service.getHistory(ask(8))).rejects.toMatchObject({
         status: 504,
@@ -352,7 +380,7 @@ describe('getHistory', () => {
       inARow(
         Array.from({ length: 1_050 }, (_, at) => ({ before: 1 - at / 1_050, write: ['a.ts'] })),
       ),
-      { limits: { downloadMs: 1_500 } },
+      { limits: { downloadMs: 3_000 } },
     );
     const modes = join(await newFolder('modes'), 'modes');
     const history = await withGit(
@@ -371,11 +399,40 @@ describe('getHistory', () => {
   it('does not wait for a helper that Git leaves behind', async () => {
     const { service } = createService({ limits: { downloadMs: 400 } });
     // It keeps the output open and does not listen when it is asked to end.
-    const helper = `(trap '' TERM; exec sleep 60) &`;
+    const helper = `(trap '' TERM; exec sleep 12) &`;
+    const start = performance.now();
     await withGit([`case "$*" in *" fetch "*) ${helper} exit 0 ;; esac`], async () => {
       await expect(service.getHistory(ask(8))).rejects.toMatchObject({ status: 504 });
     });
-  }, 15_000);
+    expect(performance.now() - start).toBeLessThan(8_000);
+  }, 30_000);
+
+  it('gives Git and its helpers only so much memory', async () => {
+    const limit = join(await newFolder('memory'), 'limit');
+    const { service } = createService();
+    await withGit([`ulimit -v >> '${limit}'`], () => service.getHistory(ask(8)));
+    const limits = (await Bun.file(limit).text()).trim().split('\n');
+    expect(new Set(limits)).toEqual(new Set([String(1024 * 1024)]));
+  });
+
+  it('ends Git when the server stops, and reads nothing after that', async () => {
+    const begun = join(await newFolder('begun'), 'begun');
+    const { service } = createService();
+    const before = await historyFolders();
+    await withGit(
+      [`case "$*" in *" fetch "*) touch '${begun}'; exec sleep 12 ;; esac`],
+      async () => {
+        const start = performance.now();
+        const answer = service.getHistory(ask(8)).catch((error: unknown) => error);
+        while (!(await Bun.file(begun).exists())) await Bun.sleep(10);
+        await service.stop();
+        expect(await answer).toMatchObject({ status: 503 });
+        expect(performance.now() - start).toBeLessThan(8_000);
+      },
+    );
+    expect(await historyFolders()).toEqual(before);
+    await expect(service.getHistory(ask(7))).rejects.toMatchObject({ status: 503 });
+  }, 30_000);
 
   it('runs no hook, whatever the configuration of the machine says', async () => {
     const trap = await newFolder('trap');
@@ -436,12 +493,12 @@ describe('getHistory', () => {
 
   it('answers 504 when nothing can be read in time, and leaves nothing behind', async () => {
     const { service } = createService({ limits: { downloadMs: 0, cutDownloadMs: 0 } });
+    const before = await historyFolders();
     await expect(service.getHistory(ask(8))).rejects.toMatchObject({
       status: 504,
       type: 'https://gitg.xyz/problems/history-too-large',
     });
-    const left = await readdir(tmpdir());
-    expect(left.filter((name) => name.startsWith('gitg-history-'))).toEqual([]);
+    expect(await historyFolders()).toEqual(before);
   });
 
   it('downloads once for everybody who asks at the same time, and again when it is old', async () => {

@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Bloom, CommitCounts, Paint, PetalChange } from '@/modules/bloom';
+import type { Bloom, Paint, PetalChange } from '@/modules/bloom';
 import {
   ancestorFolderPaths,
   buildFileTree,
@@ -91,7 +91,7 @@ export function FileList({
   bloom,
   paint,
   changeOf,
-  commits,
+  commitsOf,
   file,
   folder,
   query,
@@ -109,8 +109,8 @@ export function FileList({
   readonly paint: Paint;
   /** What is different from the commit it is compared with; `null` without a comparison. */
   readonly changeOf: ReadonlyMap<number, PetalChange> | null;
-  /** How often each file changed, while the colours say so. */
-  readonly commits: CommitCounts | null;
+  /** How often a file changed, in words, while the colours say so. */
+  readonly commitsOf: ((file: number) => string) | null;
   /** The open file. */
   readonly file: number | null;
   /** Path of the folder whose flower is open, without an open file. */
@@ -440,8 +440,8 @@ export function FileList({
                       {NUMBER_FORMAT.format(row.visibleCount)}
                       <span className="sr-only">{row.visibleCount === 1 ? ' file' : ' files'}</span>
                     </>
-                  ) : commits !== null && at !== undefined ? (
-                    count(commits.countOf(at), 'commit')
+                  ) : commitsOf !== null && at !== undefined ? (
+                    commitsOf(at)
                   ) : ties === null ? (
                     // The round seed at the start of the row shows it.
                     <span className="sr-only">no imports</span>

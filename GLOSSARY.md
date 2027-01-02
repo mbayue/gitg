@@ -95,7 +95,7 @@ The deterministic size and coupling measures for every text file: lines, import 
 _Avoid_: Stats, file score
 
 **Overlay**:
-A visual metric layer painted onto a `Graph`, such as code churn, complexity, revision diff status, or blast radius.
+A visual metric layer painted onto a `Graph`, such as commits, complexity, revision diff status, or blast radius.
 _Avoid_: Heatmap, mode, theme
 
 **CodeChunk**:

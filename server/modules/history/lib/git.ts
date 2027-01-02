@@ -6,7 +6,7 @@
  */
 
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
-import { devNull, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MAX_ARCHIVE_ENTRIES } from '@server/modules/repositories';
 import { createHistoryCounter, type GitCommit, type HistoryCounts, secondInRange } from './count';
@@ -15,6 +15,11 @@ import { createHistoryCounter, type GitCommit, type HistoryCounts, secondInRange
 export const HISTORY_DAYS = 90;
 /** When all of it is too much, only this many commits back are counted. */
 export const CUT_COMMITS = 1_000;
+/**
+ * How many commits more are downloaded each time, until none of the counted days is missing.
+ * Git leaves out everything before a merge when one side of it is older than these days.
+ */
+const DEEPER = [1, 10, 100, 1_000] as const;
 
 export interface GitLimits {
   /** How long the whole download may take, and how long the shorter one after that. */
@@ -43,10 +48,19 @@ export const GIT_LIMITS: GitLimits = {
   maxPrintedBytes: 64 * 1024 * 1024,
 };
 
+/** Git knows this name on Windows too, but not the one that Windows has for it. */
+const NOTHING = '/dev/null';
 const MAX_LOG_TOKEN_LENGTH = 64 * 1024;
 const MAX_ERROR_LENGTH = 2_000;
 const LOOK_AGAIN_MS = 200;
 const HARD_END_AFTER_MS = 1_000;
+/** A few folders inside each other can stand for millions of files, which Git lists in memory. */
+const MAX_MEMORY_KB = 1024 * 1024;
+/** Sets the limit for Git and everything that it starts. */
+const WITH_LESS_MEMORY =
+  process.platform === 'linux'
+    ? ['/bin/sh', '-c', `ulimit -v ${MAX_MEMORY_KB} && exec git "$@"`, 'git']
+    : ['git'];
 /** Windows, where gitg is only developed, has no groups of processes. */
 const HAS_GROUPS = process.platform !== 'win32';
 
@@ -68,6 +82,8 @@ export interface GitHistoryQuery {
   /** Picks the files that gitg shows, from all files of the open commit. */
   readonly shownFiles: (paths: readonly string[]) => ReadonlySet<string>;
   readonly limits?: Partial<GitLimits> | undefined;
+  /** Ends Git at once, and the promise rejects with its reason. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** Git took longer, or got more, than is allowed. */
@@ -98,11 +114,13 @@ const PASSED_ON = [
 
 function gitEnvironment(folder: string, remote: URL, token: string | undefined) {
   const config: [string, string][] = [
-    ['core.hooksPath', devNull],
+    ['core.hooksPath', NOTHING],
     ['core.fsmonitor', 'false'],
     ['credential.helper', ''],
     ['gc.auto', '0'],
     ['maintenance.auto', 'false'],
+    // Each thread takes memory of its own.
+    ['pack.threads', '2'],
     // One pack is easier to measure than many loose files.
     ['fetch.unpackLimit', '1'],
   ];
@@ -115,7 +133,7 @@ function gitEnvironment(folder: string, remote: URL, token: string | undefined) 
     HOME: folder,
     LC_ALL: 'C',
     GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_GLOBAL: NOTHING,
     GIT_TERMINAL_PROMPT: '0',
     GIT_ALLOW_PROTOCOL: remote.protocol.replace(':', ''),
     GIT_CONFIG_COUNT: String(config.length),
@@ -148,7 +166,7 @@ type GitProcess = Bun.Subprocess<'ignore', 'pipe', 'pipe'>;
  * Reaches the helpers that Git started too. One that stays behind would keep the output open,
  * and whoever reads it would wait for as long as it runs.
  */
-function signal(child: GitProcess, name: 'SIGTERM' | 'SIGKILL'): void {
+function kill(child: GitProcess, name: 'SIGTERM' | 'SIGKILL'): void {
   try {
     if (HAS_GROUPS) process.kill(-child.pid, name);
     else child.kill(name);
@@ -157,17 +175,24 @@ function signal(child: GitProcess, name: 'SIGTERM' | 'SIGKILL'): void {
   }
 }
 
+interface RunLimits {
+  readonly deadline: number;
+  readonly maxBytes?: number;
+  readonly signal?: AbortSignal | undefined;
+}
+
 /** Runs Git once. Whatever happens, it and its helpers have ended when this settles. */
 async function runGit(
   folder: string,
   environment: Record<string, string>,
   args: readonly string[],
-  limits: { readonly deadline: number; readonly maxBytes?: number },
+  limits: RunLimits,
   read: Output = async (stdout) => void (await readEnd(stdout)),
 ): Promise<void> {
+  limits.signal?.throwIfAborted();
   let child: GitProcess;
   try {
-    child = Bun.spawn(['git', `--git-dir=${folder}`, ...args], {
+    child = Bun.spawn([...WITH_LESS_MEMORY, `--git-dir=${folder}`, ...args], {
       cwd: folder,
       env: environment,
       stdin: 'ignore',
@@ -180,11 +205,13 @@ async function runGit(
   }
   let isTooLarge = false;
   let isStopped = false;
+  let hasSettled = false;
   let hardEnd: ReturnType<typeof setTimeout> | undefined;
   const end = (): void => {
-    signal(child, 'SIGTERM');
+    if (hasSettled) return;
+    kill(child, 'SIGTERM');
     // What does not listen is ended the hard way.
-    hardEnd ??= setTimeout(() => signal(child, 'SIGKILL'), HARD_END_AFTER_MS);
+    hardEnd ??= setTimeout(() => kill(child, 'SIGKILL'), HARD_END_AFTER_MS);
   };
   const tooLarge = (): void => {
     isTooLarge = true;
@@ -198,6 +225,7 @@ async function runGit(
       : setInterval(async () => {
           if ((await sizeOfDownload(folder)) > maxBytes) tooLarge();
         }, LOOK_AGAIN_MS);
+  limits.signal?.addEventListener('abort', end);
   try {
     const [, errors, code] = await Promise.all([
       read(child.stdout, () => {
@@ -207,11 +235,15 @@ async function runGit(
       readEnd(child.stderr),
       child.exited,
     ]);
+    limits.signal?.throwIfAborted();
     if (isStopped) return;
     if (isTooLarge || (maxBytes !== undefined && (await sizeOfDownload(folder)) > maxBytes)) {
       throw new HistoryTooLargeError('The history is over the limit.');
     }
     if (code !== 0) {
+      if (/out of memory/i.test(errors)) {
+        throw new HistoryTooLargeError('The history needs more memory than the limit.');
+      }
       throw new GitFailedError(`git ${args[0]} ended with ${code}: ${errors}`);
     }
   } finally {
@@ -219,11 +251,11 @@ async function runGit(
     clearInterval(look);
     if (child.exitCode === null) end();
     await child.exited;
-    if (hardEnd !== undefined) {
-      clearTimeout(hardEnd);
-      // A helper can have closed its output and still write to the folder.
-      signal(child, 'SIGKILL');
-    }
+    hasSettled = true;
+    limits.signal?.removeEventListener('abort', end);
+    clearTimeout(hardEnd);
+    // A helper can have closed its output and still write to the folder.
+    kill(child, 'SIGKILL');
   }
 }
 
@@ -292,28 +324,29 @@ function commitReader(onCommit: (commit: GitCommit) => void) {
 /** With an `@`, because Git reads a low number as something other than seconds. */
 const sinceArgument = (option: string, since: number): string => `--${option}=@${since} +0000`;
 
-const TOGETHER = ['--quiet', '--no-tags', '--no-recurse-submodules', '--filter=blob:none'];
+const FETCH_OPTIONS = ['--quiet', '--no-tags', '--no-recurse-submodules', '--filter=blob:none'];
 
 async function download(
   folder: string,
   environment: Record<string, string>,
   query: GitHistoryQuery,
   limits: GitLimits,
-): Promise<{ since: number; until: number }> {
-  const { head, remote } = query;
+): Promise<{ since: number; until: number; isWhole: boolean }> {
+  const { head, remote, signal } = query;
   const { maxBytes } = limits;
   let deadline = performance.now() + limits.downloadMs;
   const fetch = (...depth: string[]): Promise<void> =>
     runGit(
       folder,
       environment,
-      ['fetch', ...TOGETHER, ...depth, 'origin', `+${head}:refs/heads/open`],
-      { deadline, maxBytes },
+      ['fetch', ...FETCH_OPTIONS, ...depth, 'origin', `+${head}:refs/heads/open`],
+      { deadline, maxBytes, signal },
     );
 
   const prepare = async (): Promise<void> => {
-    await runGit(folder, environment, ['init', '--quiet', '--bare', '--template='], { deadline });
-    await runGit(folder, environment, ['remote', 'add', 'origin', remote], { deadline });
+    const quick = { deadline, signal };
+    await runGit(folder, environment, ['init', '--quiet', '--bare', '--template='], quick);
+    await runGit(folder, environment, ['remote', 'add', 'origin', remote], quick);
   };
 
   await prepare();
@@ -323,7 +356,7 @@ async function download(
     folder,
     environment,
     ['show', '--no-patch', '--format=%ct', head],
-    { deadline },
+    { deadline, signal },
     async (stdout) => {
       committed = await readEnd(stdout);
     },
@@ -331,10 +364,30 @@ async function download(
   if (!/^\d+$/.test(committed)) throw new GitFailedError('The open commit has no date.');
   const until = secondInRange(Number(committed));
   const since = Math.max(1, until - HISTORY_DAYS * 24 * 60 * 60);
+  /** Whether every commit of the counted days is there with its parents. */
+  const isWhole = async (): Promise<boolean> => {
+    const cut = await cutCommits(folder);
+    let isWhole = true;
+    await runGit(
+      folder,
+      environment,
+      ['log', '-z', '--format=%H', sinceArgument('since', since), head],
+      { deadline, signal },
+      async (stdout, stop) => {
+        isWhole = await readParts(stdout, limits.maxPrintedBytes, (sha) => !cut.has(sha));
+        if (!isWhole) stop();
+      },
+    );
+    return isWhole;
+  };
   try {
     await fetch(sinceArgument('shallow-since', since));
-    // One commit more, or the oldest one would look as if it had added every file.
-    await fetch('--deepen=1');
+    // At least one commit more, or the oldest one would look as if it had added every file.
+    for (const commits of DEEPER) {
+      await fetch(`--deepen=${commits}`);
+      if (await isWhole()) return { since, until, isWhole: true };
+    }
+    return { since, until, isWhole: false };
   } catch (error) {
     if (!(error instanceof HistoryTooLargeError)) throw error;
     deadline = performance.now() + limits.cutDownloadMs;
@@ -343,8 +396,8 @@ async function download(
     await mkdir(folder, { mode: 0o700 });
     await prepare();
     await fetch(`--depth=${CUT_COMMITS}`);
+    return { since, until, isWhole: await isWhole() };
   }
-  return { since, until };
 }
 
 /** Commits whose parents are not there, so what they changed is not known. */
@@ -359,21 +412,22 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
   const folder = await mkdtemp(join(tmpdir(), 'gitg-history-'));
   try {
     const online = gitEnvironment(folder, new URL(query.remote), query.token);
-    const { since, until } = await download(folder, online, query, limits);
+    const downloaded = await download(folder, online, query, limits);
+    const { since, until } = downloaded;
 
     // From here on a missing object is an error. Git would download it without asking.
     const offline = {
       ...gitEnvironment(folder, new URL(query.remote), undefined),
       GIT_ALLOW_PROTOCOL: 'none',
     };
-    const deadline = performance.now() + limits.countMs;
+    const counting = { deadline: performance.now() + limits.countMs, signal: query.signal };
     const paths: string[] = [];
     let hasAllPaths = false;
     await runGit(
       folder,
       offline,
       ['ls-tree', '-r', '-z', '--name-only', query.head],
-      { deadline },
+      counting,
       async (stdout, stop) => {
         hasAllPaths = await readParts(
           stdout,
@@ -386,13 +440,11 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
     const shown = query.shownFiles(paths);
     const cut = await cutCommits(folder);
     const counter = createHistoryCounter((path) => shown.has(path));
-    let isCut = false;
     let isWhole = false;
     let seen = 0;
     const commits = commitReader((commit) => {
       seen += 1;
-      if (cut.has(commit.sha)) isCut = true;
-      else counter.add(commit);
+      if (!cut.has(commit.sha)) counter.add(commit);
     });
     let changes = 0;
     const log = runGit(
@@ -410,7 +462,7 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
         LOG_FORMAT,
         query.head,
       ],
-      { deadline },
+      counting,
       async (stdout, stop) => {
         isWhole = await readParts(stdout, limits.maxPrintedBytes, (part) => {
           if (commits.read(part)) changes += 1;
@@ -426,7 +478,7 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
     // When it ended early, the last commit can be missing some of its files.
     if (isWhole) commits.finish();
     const counts = counter.finish();
-    const isComplete = isWhole && hasAllPaths && !isCut;
+    const isComplete = downloaded.isWhole && isWhole && hasAllPaths;
     // Otherwise it would look as if nothing had changed.
     if (!isComplete && counts.commits === 0) {
       throw new HistoryTooLargeError('No commit could be counted within the limits.');

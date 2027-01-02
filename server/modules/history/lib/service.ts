@@ -46,6 +46,8 @@ export interface RepositoryHistory extends GitHistory {
 export interface HistoryService {
   /** What the commits of the last 90 days before `head` changed. */
   getHistory(query: RepositoryHistoryQuery): Promise<RepositoryHistory>;
+  /** Ends what is being read, and resolves once no process or folder of it is left. */
+  stop(): Promise<void>;
 }
 
 export interface HistoryServiceOptions {
@@ -61,6 +63,9 @@ export interface HistoryServiceOptions {
 
 const onGitHub = (owner: string, repo: string): string =>
   `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}.git`;
+
+/** Its texts are cut from all that Git printed, which would stay in memory along with them. */
+const withOwnTexts = (history: GitHistory): GitHistory => JSON.parse(JSON.stringify(history));
 
 /** Tells a history that is too large from GitHub being slow, which is a 504 too. */
 const TOO_LARGE_TYPE = 'https://gitg.xyz/problems/history-too-large';
@@ -81,6 +86,8 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
     sizeCalculation: ({ history }) => sizeOf(history),
   });
   const running = new Map<string, Promise<GitHistory>>();
+  const stopping = new AbortController();
+  const stopped = (): ApiProblemError => new ApiProblemError(503, 'The server is stopping.');
 
   async function read(
     { owner, repo, head }: RepositoryHistoryQuery,
@@ -92,7 +99,16 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
     const about = isPrivate ? { private: true } : { owner, repo, head };
     try {
       const remote = remoteOf(owner, repo);
-      const history = await readGitHistory({ remote, head, token, limits, shownFiles: shownPaths });
+      const history = withOwnTexts(
+        await readGitHistory({
+          remote,
+          head,
+          token,
+          limits,
+          shownFiles: shownPaths,
+          signal: stopping.signal,
+        }),
+      );
       logger?.info(
         {
           ...about,
@@ -104,6 +120,7 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
       );
       return history;
     } catch (error) {
+      if (stopping.signal.aborted) throw stopped();
       if (error instanceof HistoryTooLargeError) {
         logger?.warn(about, 'repository history is over the limit');
         throw new ApiProblemError(504, 'The history is too large to be read in time.', {
@@ -143,6 +160,7 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
 
       let pending = running.get(key);
       if (pending === undefined) {
+        if (stopping.signal.aborted) throw stopped();
         if (running.size >= MAX_DOWNLOADS) {
           throw new ApiProblemError(
             503,
@@ -161,6 +179,10 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
         running.set(key, pending);
       }
       return { ...about, ...(await pending) };
+    },
+    async stop() {
+      stopping.abort();
+      await Promise.allSettled(running.values());
     },
   };
 }

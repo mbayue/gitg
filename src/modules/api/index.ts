@@ -125,7 +125,7 @@ const GENERIC_PROBLEM_MESSAGE =
   'That request could not be completed. Check the details and try again.';
 
 const PROBLEM_MESSAGES: Readonly<Record<string, string>> = {
-  [HISTORY_TOO_LARGE_PROBLEM]: 'This repository has too many of them.',
+  [HISTORY_TOO_LARGE_PROBLEM]: 'This repository has too many commits.',
   'https://gitg.xyz/problems/repository-not-found':
     'That repository was not found. Check the spelling, or add a GitHub token if it is private.',
   [REVISION_NOT_FOUND_PROBLEM]:
