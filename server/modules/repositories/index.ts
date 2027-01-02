@@ -21,6 +21,7 @@ export {
 } from './lib/classifier';
 export type { GitHubClientFetch } from './lib/github-client';
 export { type ParsedGitHubRepository, parseGitHubUrl } from './lib/github-url';
+export { pullRoutes, type RepositoryPullBody } from './lib/pull-route';
 export { type RepositoryRevisionsBody, revisionRoutes } from './lib/revisions-route';
 export {
   GITHUB_TOKEN_HEADER,

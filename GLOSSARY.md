@@ -18,6 +18,10 @@ _Avoid_: Version, commit-ref
 A file that is new, edited, moved or removed between two commits of a `Repository`, told from its path and the blob SHA that Git gives its contents. `Bloom` lights up its `Petal`; a removed file is a fallen petal.
 _Avoid_: Diff, patch, delta
 
+**Pull request**:
+What GitHub calls a pull request: the commits that a branch, or a fork's branch, asks to add to another one. It opens as its newest commit compared with the one where it left its base branch.
+_Avoid_: PR, merge request
+
 **Snapshot**:
 The bounded, sanitized collection of files extracted from a `Repository` archive at one `Revision`.
 _Avoid_: Tarball, archive, repo-files

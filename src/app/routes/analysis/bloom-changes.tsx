@@ -15,6 +15,7 @@ import { currentToken, useCredentialStore } from '@/modules/credential';
 import { type ParsedGraph, parseGraphBody } from '@/modules/graph';
 import { formatRelativeTime } from '@/modules/recent';
 import { ConnectedFlowers, count, FileRows, type PanelProps, type Row, Rows } from './bloom-panel';
+import { PullAbout } from './bloom-pull';
 import { useOpenRevision } from './use-open-revision';
 
 /** How often a started `Analysis` is asked whether it is done. */
@@ -238,6 +239,7 @@ export function ChangesPanel({
   view,
   graph,
   changes,
+  pull,
   read,
   reachCount,
   onOpenReach,
@@ -247,6 +249,8 @@ export function ChangesPanel({
   readonly view: AnalysisView;
   readonly graph: ParsedGraph;
   readonly changes: RepositoryChanges;
+  /** The number of the pull request that the comparison is of. */
+  readonly pull: number | undefined;
   readonly read: BloomChanges;
   /** Files that everything different can reach; `null` when that is not worked out here. */
   readonly reachCount: number | null;
@@ -297,6 +301,7 @@ export function ChangesPanel({
   });
   return (
     <>
+      {isRoot && pull !== undefined && <PullAbout view={view} number={pull} />}
       <div>
         <p className="bloom-lead">
           {total === 0
@@ -305,7 +310,7 @@ export function ChangesPanel({
               : 'Nothing changed in this flower.'
             : `${count(total, 'file')} changed${isRoot ? '' : ' here'}: ${countWords(counts)}.`}
         </p>
-        {isRoot && (base.title !== null || when !== '') && (
+        {isRoot && pull === undefined && (base.title !== null || when !== '') && (
           <p className="bloom-small mt-1.5">
             {changes.relation === 'ahead' ? 'Since' : 'Compared with'}{' '}
             <span translate="no">

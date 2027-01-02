@@ -12,13 +12,14 @@ import type {
   CommitFiles,
   CommitSplit,
   GitHubClient,
+  PullRequest,
   RepositoryMetadata,
   ResolvedRevision,
   RevisionList,
   RevisionListQuery,
   TarballDownload,
 } from './github-client';
-import { revisionNotFound } from './github-errors';
+import { pullNotFound, revisionNotFound } from './github-errors';
 
 export const MOCK_OWNER = 'mock';
 export const MOCK_REPO = 'gitg';
@@ -98,6 +99,24 @@ const COMMITS: readonly { readonly sha: string; readonly title: string; readonly
   { sha: DEVELOP_SHA, title: 'Try an experimental API module', at: '2024-06-01T00:00:00Z' },
   { sha: MAIN_SHA, title: 'Start the multi-language fixture', at: '2024-05-01T00:00:00Z' },
   { sha: FIRST_SHA, title: 'Try a smaller fixture first', at: '2024-04-01T00:00:00Z' },
+];
+
+/** One pull request from a branch, and a merged one from a fork with a title that is no HTML. */
+const PULLS: readonly PullRequest[] = [
+  {
+    number: 1,
+    title: 'Try an experimental API module',
+    state: 'open',
+    base: { ref: 'main', sha: MAIN_SHA },
+    head: { ref: 'develop', sha: DEVELOP_SHA },
+  },
+  {
+    number: 2,
+    title: 'Use <b>more</b> languages & [links](https://example.com)',
+    state: 'merged',
+    base: { ref: 'main', sha: FIRST_SHA },
+    head: { ref: 'someone:more-languages', sha: MAIN_SHA },
+  },
 ];
 
 const MOCK_REPOSITORY: RepositoryMetadata = {
@@ -482,6 +501,13 @@ export function createMockGitHubClient(options: MockGitHubClientOptions = {}): G
         .filter(([name]) => name.startsWith(query.startsWith ?? ''))
         .map(([ref, sha]) => ({ ref, sha, title: null, committedAt: null }));
       return Promise.resolve({ items, hasMore: false });
+    },
+
+    getPullRequest(owner: string, repo: string, number: number): Promise<PullRequest> {
+      const pull = PULLS.find((entry) => entry.number === number);
+      return pull === undefined
+        ? Promise.reject(pullNotFound(owner, repo, number))
+        : Promise.resolve(pull);
     },
 
     findSplit(_owner: string, _repo: string, first: string, second: string): Promise<CommitSplit> {

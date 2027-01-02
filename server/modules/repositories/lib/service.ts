@@ -19,6 +19,7 @@ import {
   type GitHubClientFetch,
   type GitHubClientLogger,
   MAX_LISTED_NAMES,
+  type PullRequest,
   type RepositoryMetadata,
   type RevisionKind,
   type RevisionListItem,
@@ -138,6 +139,24 @@ export interface RepositoryRevisions {
   readonly hasMore: boolean;
 }
 
+/** Input for {@link RepositoryService.getPullRequest}. */
+export interface RepositoryPullQuery {
+  readonly owner: string;
+  readonly repo: string;
+  readonly number: number;
+  /** Optional per-request GitHub token (`x-github-token`); trimmed before use. */
+  readonly token?: string;
+}
+
+/** A pull request, and the two commits between which its changes lie. */
+export interface RepositoryPull extends Omit<PullRequest, 'base'> {
+  readonly private: boolean;
+  /** The branch it is for. */
+  readonly base: string;
+  /** Where it left that branch, which is what GitHub compares it with too. */
+  readonly from: string;
+}
+
 /** Input for {@link RepositoryService.compareRevisions}. */
 export interface RepositoryChangesQuery {
   readonly owner: string;
@@ -212,6 +231,8 @@ export interface RepositoryService {
   resolveRepository(query: RepositorySnapshotQuery): Promise<RepositoryResolution>;
   /** Branches, tags or newest commits, with the default branch first. */
   listRevisions(query: RepositoryRevisionsQuery): Promise<RepositoryRevisions>;
+  /** What a pull request is about, and the two commits to compare for it. */
+  getPullRequest(query: RepositoryPullQuery): Promise<RepositoryPull>;
   /** Which files are new, edited, moved or removed, from the two lists of files alone. */
   compareRevisions(query: RepositoryChangesQuery): Promise<RepositoryChanges>;
 }
@@ -465,6 +486,20 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
+  async function getPullRequest(query: RepositoryPullQuery): Promise<RepositoryPull> {
+    const { owner, repo, number } = query;
+    const signal = AbortSignal.timeout(timeoutMs);
+    const { client, repository } = await resolveVisible(query, signal);
+    const { base, ...pull } = await client.getPullRequest(owner, repo, number, { signal });
+    const split = await client.findSplit(owner, repo, base.sha, pull.head.sha, { signal });
+    return {
+      ...pull,
+      private: repository.private,
+      base: base.ref,
+      from: split.sha ?? base.sha,
+    };
+  }
+
   async function compareRevisions(query: RepositoryChangesQuery): Promise<RepositoryChanges> {
     const { owner, repo, head } = query;
     const signal = AbortSignal.timeout(timeoutMs);
@@ -618,5 +653,12 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     };
   }
 
-  return { getSnapshot, getFile, resolveRepository, listRevisions, compareRevisions };
+  return {
+    getSnapshot,
+    getFile,
+    resolveRepository,
+    listRevisions,
+    getPullRequest,
+    compareRevisions,
+  };
 }

@@ -87,6 +87,12 @@ export const commitShaSchema = z
   .regex(/^[0-9a-f]{40}$/i, 'must be a full commit SHA')
   .transform((value) => value.toLowerCase());
 
+/** The number of a pull request, as it stands in an address. */
+export const pullNumberSchema = z
+  .string()
+  .regex(/^[1-9]\d{0,8}$/, 'must be the number of a pull request')
+  .transform(Number);
+
 const WINDOWS_DRIVE_PATTERN = /^[A-Za-z]:/;
 
 function isSafeRelativePath(path: string): boolean {

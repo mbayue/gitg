@@ -25,7 +25,8 @@ export function useOpenRevision(
 } {
   const navigate = useNavigate();
   const startAnalysis = useStartAnalysis();
-  const kept = pictureSearch(useSearch({ strict: false }));
+  // Another commit is not that of the pull request.
+  const { pull: _, ...kept } = pictureSearch(useSearch({ strict: false }));
   const picture = { ...kept, ...(compare !== undefined && { compare }) };
   const [opening, setOpening] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);

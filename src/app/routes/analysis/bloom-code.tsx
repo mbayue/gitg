@@ -365,10 +365,10 @@ export function GoneSheet({
 }
 
 function usePicture(): ReturnType<typeof pictureSearch> {
-  const { plant, colorBy, classes, compare } = useSearch({ strict: false });
+  const { plant, colorBy, classes, compare, pull } = useSearch({ strict: false });
   return useMemo(
-    () => pictureSearch({ plant, colorBy, classes, compare }),
-    [plant, colorBy, classes, compare],
+    () => pictureSearch({ plant, colorBy, classes, compare, pull }),
+    [plant, colorBy, classes, compare, pull],
   );
 }
 

@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useMemo } from 'react';
 import type { AnalysisView } from '@/api/contracts';
 import { BloomFrame } from '@/app/bloom-frame';
@@ -20,6 +20,7 @@ import { useAnalysisProgress } from '../analysis/use-analysis-progress';
 import { useAnalyzeAgain } from '../analysis/use-analyze-again';
 import { useUnavailable } from '../analysis/use-unavailable';
 import { type NewRepositoryProps, useNewRepository } from '../use-new-repository';
+import { usePull } from '../use-pull';
 import { BloomMessage, Scenery, TokenField, usePlainFlower } from './message';
 
 export { BloomHome } from './home';
@@ -286,6 +287,8 @@ export function BloomNotFound(): ReactNode {
 export function BloomNewRepository(props: NewRepositoryProps): ReactNode {
   const { address, repository } = props;
   const { pending, analyze, message, refusal } = useNewRepository(props);
+  const { pull: number } = useSearch({ strict: false });
+  const { data: pull } = usePull(address.owner, address.repo, number);
   if (refusal !== null) return <BloomUnavailable error={refusal} repository />;
   return (
     <BloomMessage heading={<span translate="no">{repository.fullName}</span>} mood="bud">
@@ -295,10 +298,22 @@ export function BloomNewRepository(props: NewRepositoryProps): ReactNode {
         {repository.language && `, ${repository.language}`}, {repository.stars.toLocaleString()}{' '}
         {repository.stars === 1 ? 'star' : 'stars'}
       </p>
-      <p>
-        Nobody has analyzed <code translate="no">{address.sha ?? repository.defaultBranch}</code>{' '}
-        yet.
-      </p>
+      {pull !== undefined && pull.head.sha === address.sha ? (
+        <div>
+          <p dir="auto" className="bloom-lead font-semibold">
+            {pull.title}
+          </p>
+          <p>
+            Nobody has analyzed pull request #{pull.number} yet. Its changes light up once that is
+            done.
+          </p>
+        </div>
+      ) : (
+        <p>
+          Nobody has analyzed <code translate="no">{address.sha ?? repository.defaultBranch}</code>{' '}
+          yet.
+        </p>
+      )}
       <div className="home-actions">
         <button type="button" className="home-go" disabled={pending} onClick={() => void analyze()}>
           {pending ? 'Starting…' : 'Analyze'}

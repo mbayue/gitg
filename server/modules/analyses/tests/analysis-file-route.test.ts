@@ -52,6 +52,9 @@ function wrap(base: RepositoryService): RepositoryService {
   return {
     getSnapshot: (query) => base.getSnapshot(query),
     listRevisions: (query) => base.listRevisions(query),
+    getPullRequest() {
+      throw new Error('pull requests are not used by file route tests');
+    },
     compareRevisions() {
       throw new Error('changes are not used by file route tests');
     },

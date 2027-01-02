@@ -13,7 +13,7 @@ const INVALID_MESSAGES = {
   nonHttps: 'Use an https:// GitHub link, or owner/repo.',
   otherHost: 'Only github.com repositories are supported. Use owner/repo or a github.com link.',
   missingRepo: 'Add the repository name, like github.com/owner/repo.',
-  extraSegments: 'Use the repository root link, or a /tree/<branch> link.',
+  extraSegments: 'Use the link of a repository, a branch or a pull request.',
   missingRef: 'Add the branch, tag or commit after /tree/.',
   unrecognized: 'Use owner/repo, like honojs/hono, or an https://github.com link.',
   badName: 'That does not look like a GitHub repository. Use owner/repo.',
@@ -135,6 +135,28 @@ describe('parseRepositoryInput: accepted forms', () => {
         'https://github.com/honojs/hono/tree/0123456789abcdef0123456789abcdef01234567',
       ),
     ).toMatchObject({ kind: 'valid', ref: '0123456789abcdef0123456789abcdef01234567' });
+  });
+});
+
+describe('parseRepositoryInput: pull request links', () => {
+  it('reads the number, whichever part of the pull request is open', () => {
+    for (const rest of ['', '/', '/files', '/commits/0a1b2c3', '/files#diff-1', '?w=1']) {
+      expect(parseRepositoryInput(`https://github.com/honojs/hono/pull/12${rest}`)).toEqual({
+        kind: 'valid',
+        owner: 'honojs',
+        repo: 'hono',
+        ref: null,
+        pull: 12,
+      });
+    }
+  });
+
+  it('rejects one without a number', () => {
+    for (const rest of ['pull', 'pull/new', 'pull/0', 'pulls', 'pull/12x']) {
+      expect(invalidMessage(`https://github.com/honojs/hono/${rest}`)).toBe(
+        INVALID_MESSAGES.extraSegments,
+      );
+    }
   });
 });
 

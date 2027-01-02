@@ -34,6 +34,7 @@ import {
   createRepositoryService,
   GITHUB_TOKEN_HEADER,
   type GitHubClientFetch,
+  pullRoutes,
   type RepositoryService,
   repositoryRoutes,
   revisionRoutes,
@@ -249,22 +250,25 @@ export function createApp(deps: AppDependencies) {
     .group('/api/v1', (api) => {
       // Registrars are called directly, not through `.use(scoped => ...)`:
       // Elysia cannot infer a generic registrar's result through that callback.
-      const core = changesRoutes(
-        revisionRoutes(
-          repositoryRoutes(
-            healthRoutes(
-              api.get(
-                '/',
-                ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId),
-                {
-                  response: { 200: apiRootResponseSchema },
-                  detail: {
-                    summary: 'API root metadata',
-                    tags: ['meta'],
+      const core = pullRoutes(
+        changesRoutes(
+          revisionRoutes(
+            repositoryRoutes(
+              healthRoutes(
+                api.get(
+                  '/',
+                  ({ requestId }) => success({ name: 'gitg', apiVersion: 'v1' }, requestId),
+                  {
+                    response: { 200: apiRootResponseSchema },
+                    detail: {
+                      summary: 'API root metadata',
+                      tags: ['meta'],
+                    },
                   },
-                },
+                ),
+                { checkHealth: deps.checkHealth, now: deps.now },
               ),
-              { checkHealth: deps.checkHealth, now: deps.now },
+              { repositoryService },
             ),
             { repositoryService },
           ),

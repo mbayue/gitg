@@ -460,7 +460,9 @@ function Garden({
   const compact = useMediaQuery(COMPACT_QUERY);
   const dark = useThemeStore((state) => state.theme) === 'dark';
   const navigate = useNavigate();
-  const { node, line, scope, trace, colorBy, classes, compare } = useSearch({ strict: false });
+  const { node, line, scope, trace, colorBy, classes, compare, pull } = useSearch({
+    strict: false,
+  });
   const comparison = useChanges(view, compare);
   const changes = compare === undefined ? undefined : comparison.data;
   // The flower waits without colours, so that it lights up once and nothing jumps.
@@ -1417,6 +1419,7 @@ function Garden({
                 paint={paint}
                 actions={actions}
                 changes={changes}
+                pull={pull}
                 read={read}
                 reachCount={place.parent === null && isComparison ? (reach?.count ?? null) : null}
                 onOpenReach={() => showReach({})}

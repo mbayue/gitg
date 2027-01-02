@@ -642,6 +642,62 @@ describe('createOctokitGitHubClient findSplit', () => {
   });
 });
 
+describe('createOctokitGitHubClient getPullRequest', () => {
+  const HEAD = 'f'.repeat(40);
+  const answer = (change: Record<string, unknown> = {}) => ({
+    number: 7,
+    title: 'Open the door',
+    state: 'open',
+    draft: false,
+    merged: false,
+    base: { ref: 'main', label: 'octo:main', sha: SHA, repo: { id: 1 } },
+    head: { ref: 'door', label: 'octo:door', sha: HEAD, repo: { id: 1 } },
+    ...change,
+  });
+  const read = (change?: Record<string, unknown>) =>
+    createClient(() => jsonResponse(answer(change))).getPullRequest('octo', 'hello', 7);
+
+  it('reads the two commits and the branches', async () => {
+    let requested = '';
+    const client = createClient((url) => {
+      requested = url;
+      return jsonResponse(answer());
+    });
+    expect(await client.getPullRequest('octo', 'hello', 7)).toEqual({
+      number: 7,
+      title: 'Open the door',
+      state: 'open',
+      base: { ref: 'main', sha: SHA },
+      head: { ref: 'door', sha: HEAD },
+    });
+    expect(new URL(requested).pathname).toBe('/repos/octo/hello/pulls/7');
+  });
+
+  it('tells a draft, a merged and a closed one apart', async () => {
+    expect((await read({ draft: true })).state).toBe('draft');
+    expect((await read({ state: 'closed', merged: true })).state).toBe('merged');
+    expect((await read({ state: 'closed', draft: true })).state).toBe('closed');
+  });
+
+  it('names the owner of a fork, also when the fork is gone', async () => {
+    for (const repo of [{ id: 2 }, null]) {
+      const head = { ref: 'door', label: 'someone:door', sha: HEAD, repo };
+      expect((await read({ head })).head).toEqual({ ref: 'someone:door', sha: HEAD });
+    }
+  });
+
+  it('says that there is none, and does not pass on an answer that it cannot read', async () => {
+    const missing = createClient(() => errorResponse(404, 'Not Found'));
+    expect(await captureProblem(missing.getPullRequest('octo', 'hello', 7))).toMatchObject({
+      status: 404,
+      type: 'https://gitg.xyz/problems/pull-request-not-found',
+    });
+    expect(await captureProblem(read({ head: { sha: '../other' } }))).toMatchObject({
+      status: 502,
+    });
+  });
+});
+
 describe('createOctokitGitHubClient listFiles', () => {
   const entry = (path: string, mode: string, type = 'blob') => ({ path, mode, type, sha: SHA });
 

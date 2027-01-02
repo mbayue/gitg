@@ -59,6 +59,7 @@ Each milestone becomes one canonical **GitHub Spec issue** (`/to-spec`) sliced i
 - Branches, tags and commits (`GET .../revisions` in `server/modules/repositories/`, #109).
 - What is different between two commits (`GET .../changes` in `server/modules/repositories/`, #110): new, edited and moved petals light up, removed files lie below the flower.
 - Reading a changed file (#111): new lines are marked and old lines are above them, a removed file opens as it last was, and the blast radius can start from everything that changed.
+- A pull request opens by its address (`GET .../pulls/:number` in `server/modules/repositories/`, #112), from a fork too, compared from where it left its base branch.
 - `server/modules/git/` & `server/modules/health/`: 90-day churn & multi-author ownership, contributor analytics & timeline (`GET .../contributors`), and dependency health (`GET .../metrics`).
 - Frontend: revision switcher, churn, complexity, and blast-radius overlays drawn in Bloom, Recharts contributor/timeline views, and Dependency Health panel.
 

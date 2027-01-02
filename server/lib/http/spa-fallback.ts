@@ -10,6 +10,7 @@ import { isApiPath } from './api-paths';
 
 const REPO_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
 const COMMIT_SHA_RE = /^[0-9a-fA-F]{7,40}$/;
+const PULL_NUMBER_RE = /^[1-9]\d{0,8}$/;
 
 export interface DocumentSeo {
   readonly title: string;
@@ -93,6 +94,10 @@ function parseRepositoryRoute(cleanPath: string): ParsedRepositoryRoute | null {
     (segments.length === 4 || (segments.length === 5 && fifth === 'graph'))
   ) {
     return { owner, repo, isGraph: segments.length === 5, isCommit: true };
+  }
+  // A pull request opens as one commit compared with another.
+  if (third === 'pull' && fourth !== undefined && PULL_NUMBER_RE.test(fourth)) {
+    return { owner, repo, isGraph: true, isCommit: true };
   }
   return null;
 }

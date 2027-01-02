@@ -2,8 +2,8 @@
  * The entry screen's one rule for what a repository input means.
  *
  * Accepted: `owner/repo`, an `https://github.com/owner/repo` link (optional
- * trailing slash, optional `.git`), and a `/tree/<ref>` link, which also fills
- * the Revision. Everything else is rejected with a sentence that says what to
+ * trailing slash, optional `.git`), a `/tree/<ref>` link, which also fills the
+ * Revision, and the link of a pull request. Everything else is rejected with a sentence that says what to
  * fix. This module is pure: no DOM, no fetch, no storage.
  */
 
@@ -16,6 +16,8 @@ export type ParsedRepositoryInput =
       readonly repo: string;
       /** Revision from a `/tree/<ref>` link, or `null` for the default branch. */
       readonly ref: string | null;
+      /** The number from a `/pull/<number>` link. */
+      readonly pull?: number;
     };
 
 const MESSAGES = {
@@ -25,7 +27,7 @@ const MESSAGES = {
   credentials:
     'Remove the username and password from the link. Use the token field under "Branch or private access" instead.',
   missingRepo: 'Add the repository name, like github.com/owner/repo.',
-  extraSegments: 'Use the repository root link, or a /tree/<branch> link.',
+  extraSegments: 'Use the link of a repository, a branch or a pull request.',
   missingRef: 'Add the branch, tag or commit after /tree/.',
   badName: 'That does not look like a GitHub repository. Use owner/repo.',
 } as const;
@@ -97,6 +99,10 @@ function parseLink(value: string): ParsedRepositoryInput {
     const ref = rest.join('/');
     if (ref.length === 0) return invalid(MESSAGES.missingRef);
     return valid(owner, repo, ref);
+  }
+  if (third === 'pull' && /^[1-9]\d{0,8}$/.test(rest[0] ?? '')) {
+    const parsed = valid(owner, repo, null);
+    return parsed.kind === 'valid' ? { ...parsed, pull: Number(rest[0]) } : parsed;
   }
   if (third !== undefined) return invalid(MESSAGES.extraSegments);
   return valid(owner, repo, null);

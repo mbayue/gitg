@@ -169,6 +169,15 @@ export function useEntryForm(): EntryForm {
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (parsed.kind !== 'valid' || pending || retryRemaining > 0) return;
+    if (parsed.pull !== undefined) {
+      // What is stored already opens at once, and nothing is analyzed without asking.
+      const { owner, repo, pull } = parsed;
+      await navigate({
+        to: '/$owner/$repo/pull/$number',
+        params: { owner, repo, number: String(pull) },
+      });
+      return;
+    }
 
     setFailure(null);
     setRetryUntil(null);

@@ -71,6 +71,16 @@ describe('workspaceSearchSchema', () => {
     }
   });
 
+  it('keeps the pull request only while something is compared', () => {
+    const compare = '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567';
+    const search = workspaceSearchSchema.parse({ compare, pull: 7 });
+    expect(pictureSearch(search)).toEqual({ compare, pull: 7 });
+    expect(pictureSearch(workspaceSearchSchema.parse({ pull: 7 }))).toEqual({});
+    for (const wrong of ['seven', 0, -1, 1.5, [7]]) {
+      expect(workspaceSearchSchema.parse({ pull: wrong }).pull).toBeUndefined();
+    }
+  });
+
   it('keeps the file list in the address, together with the open file', () => {
     const search = workspaceSearchSchema.parse({ view: 'files', node: 'file:src/a.ts' });
     expect(search.view).toBe('files');

@@ -51,6 +51,14 @@ const graphRoute = createRoute({ getParentRoute: () => repositoryRoute, path: 'g
 const commitRoute = createRoute({ getParentRoute: () => repositoryRoute, path: 'commit/$sha' });
 const commitGraphRoute = createRoute({ getParentRoute: () => commitRoute, path: 'graph' });
 
+// The addresses of a pull request on GitHub: `files`, `commits` and the like open all of it.
+const pullRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/$owner/$repo/pull/$number',
+  component: lazyRouteComponent(() => import('./routes/pull-screen'), 'PullScreen'),
+});
+const pullPartRoute = createRoute({ getParentRoute: () => pullRoute, path: '$' });
+
 const notFoundRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '$',
@@ -61,6 +69,7 @@ const routeTree = rootRoute.addChildren([
   entryRoute,
   analysisRoute,
   repositoryRoute.addChildren([graphRoute, commitRoute.addChildren([commitGraphRoute])]),
+  pullRoute.addChildren([pullPartRoute]),
   notFoundRoute,
 ]);
 

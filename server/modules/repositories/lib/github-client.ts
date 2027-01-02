@@ -90,6 +90,20 @@ export interface CommitSplit {
   readonly committedAt: string | null;
 }
 
+export const PULL_STATES = ['open', 'draft', 'merged', 'closed'] as const;
+export type PullState = (typeof PULL_STATES)[number];
+
+/** A pull request. Its title and branch names were written by strangers. */
+export interface PullRequest {
+  readonly number: number;
+  readonly title: string;
+  readonly state: PullState;
+  /** The branch it is for, and the commit that branch was at. */
+  readonly base: { readonly ref: string; readonly sha: string };
+  /** The branch it comes from, with the owner in front when that is a fork, and its newest commit. */
+  readonly head: { readonly ref: string; readonly sha: string };
+}
+
 /** One file at a commit, without its contents. */
 export interface CommitFile {
   readonly path: string;
@@ -128,6 +142,12 @@ export interface GitHubClient {
     query: RevisionListQuery,
     options?: GitHubRequestOptions,
   ): Promise<RevisionList>;
+  getPullRequest(
+    owner: string,
+    repo: string,
+    number: number,
+    options?: GitHubRequestOptions,
+  ): Promise<PullRequest>;
   /** Both are full commit SHAs. */
   findSplit(
     owner: string,

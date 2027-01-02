@@ -69,6 +69,9 @@ function createFakeRepositoryService(): RepositoryService {
     listRevisions() {
       throw new Error('revisions are not used by limits tests');
     },
+    getPullRequest() {
+      throw new Error('pull requests are not used by limits tests');
+    },
     compareRevisions() {
       throw new Error('changes are not used by limits tests');
     },
