@@ -47,9 +47,10 @@ describe('compareLines', () => {
     };
     expect(compareLines(shuffled(1), shuffled(2))).toBeNull();
   });
-});
-it('falls back for very large additions and deletions within the byte limit', () => {
-  const many = '\n'.repeat(200_000);
-  expect(compareLines(many, '')).toBeNull();
-  expect(compareLines('', many)).toBeNull();
+
+  it('falls back for very large additions and deletions within the byte limit', () => {
+    const many = '\n'.repeat(200_000);
+    expect(compareLines(many, '')).toBeNull();
+    expect(compareLines('', many)).toBeNull();
+  });
 });

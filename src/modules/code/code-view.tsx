@@ -50,6 +50,17 @@ function isInSight(view: EditorView, line: number): boolean {
   return block.top >= scrollTop && block.bottom <= scrollTop + clientHeight;
 }
 
+/** A tall deletion can be taller than the editor, so any visible slice counts as in sight. */
+function isChangeInSight(view: EditorView, change: LineChange): boolean {
+  const line = lineIn(view.state, change.at);
+  if (change.removed.length === 0) return isInSight(view, line);
+  const pos =
+    change.at > view.state.doc.lines ? view.state.doc.length : view.state.doc.line(line).from;
+  const block = view.lineBlockAt(pos);
+  const { scrollTop, clientHeight } = view.scrollDOM;
+  return block.bottom > scrollTop && block.top < scrollTop + clientHeight;
+}
+
 /** The change after the one that was shown, or after what a person scrolled to. */
 function nextChange(
   view: EditorView,
@@ -57,17 +68,15 @@ function nextChange(
   shown: number | null,
 ): number {
   const last = shown === null ? undefined : changes[shown];
-  if (shown !== null && last !== undefined && isInSight(view, lineIn(view.state, last.at))) {
+  if (shown !== null && last !== undefined && isChangeInSight(view, last)) {
     return (shown + 1) % changes.length;
   }
   const { from } = view.lineBlockAtHeight(view.scrollDOM.scrollTop);
   const top = view.state.doc.lineAt(from).number;
-  const next = Math.max(
+  return Math.max(
     0,
     changes.findIndex(({ at }) => at > top),
   );
-  // A tall deletion can fill the viewport and hide its own anchor line below it.
-  return next === shown ? (next + 1) % changes.length : next;
 }
 
 // Include the worker script download, which the diff library cannot time out.
@@ -75,8 +84,13 @@ const WORKER_DEADLINE_MS = 5000;
 
 type Comparison = readonly LineChange[] | null | 'unavailable';
 
-function useLineChanges(before: string | undefined, text: string) {
-  const [result, setResult] = useState<{ before: string; text: string; changes: Comparison }>();
+function useLineChanges(before: string | undefined, text: string, attempt: number) {
+  const [result, setResult] = useState<{
+    before: string;
+    text: string;
+    attempt: number;
+    changes: Comparison;
+  }>();
   useEffect(() => {
     if (before === undefined || before === text) return;
     let worker: Worker | undefined;
@@ -90,7 +104,7 @@ function useLineChanges(before: string | undefined, text: string) {
     function finish(changes: Comparison) {
       if (!active || before === undefined) return;
       stop();
-      setResult({ before, text, changes });
+      setResult({ before, text, attempt, changes });
     }
     try {
       worker = new Worker(new URL('./line-changes.worker.ts', import.meta.url), { type: 'module' });
@@ -102,9 +116,11 @@ function useLineChanges(before: string | undefined, text: string) {
       finish('unavailable');
     }
     return stop;
-  }, [before, text]);
+  }, [before, text, attempt]);
   if (before === undefined || before === text) return undefined;
-  return result?.before === before && result.text === text ? result.changes : 'pending';
+  return result?.before === before && result.text === text && result.attempt === attempt
+    ? result.changes
+    : 'pending';
 }
 
 /** How many lines are different, in words. */
@@ -164,7 +180,8 @@ export default function CodeView({
   const holderRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const lineRef = useRef<HTMLInputElement | null>(null);
-  const comparison = useLineChanges(before, text);
+  const [attempt, setAttempt] = useState(0);
+  const comparison = useLineChanges(before, text, attempt);
   const pending = comparison === 'pending';
   const changes = typeof comparison === 'string' ? undefined : comparison;
   const [shownChange, setShownChange] = useState<number | null>(null);
@@ -284,13 +301,31 @@ export default function CodeView({
     onLine(lineIn(view.state, wanted));
   }
 
-  if (pending) return <p role="status">Comparing lines…</p>;
+  if (pending) {
+    return (
+      <>
+        <div className="code-note">
+          <p role="status">Comparing lines…</p>
+        </div>
+        <div className="code-bar">{children}</div>
+      </>
+    );
+  }
   return (
     <>
       {comparison === 'unavailable' && (
-        <p className="code-changes" role="status">
-          The changes could not be marked.
-        </p>
+        <div className="code-changes">
+          <p role="alert">
+            The changes could not be marked.{' '}
+            <button
+              type="button"
+              className="bloom-inline"
+              onClick={() => setAttempt((count) => count + 1)}
+            >
+              Try again
+            </button>
+          </p>
+        </div>
       )}
       {changes !== undefined && (
         <div className="code-changes">

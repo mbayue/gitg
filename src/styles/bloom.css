@@ -707,9 +707,20 @@
     padding: 0 16px;
     font-size: var(--type-note);
   }
+  .code-changes :focus-visible {
+    outline-offset: -3px;
+  }
+  .code-changes > p {
+    padding-block: 8px;
+  }
   .code-changes > :first-child {
+    min-width: 0;
     flex: 1;
     font-weight: 700;
+  }
+  .code-changes > :not(:first-child) {
+    flex: none;
+    white-space: nowrap;
   }
   .code-bar {
     display: flex;

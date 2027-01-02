@@ -331,7 +331,7 @@ export function ChangesPanel({
       {isRoot && (!changes.isComplete || view.truncated) && (
         <p>There are more files than gitg can compare, so some changes are missing here.</p>
       )}
-      {isRoot && counts.removed > 0 && (
+      {isRoot && reachCount !== null && counts.removed > 0 && (
         <p className="bloom-small">
           The blast radius excludes removed files because they are absent from the open commit.
         </p>

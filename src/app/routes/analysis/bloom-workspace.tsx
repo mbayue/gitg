@@ -1372,13 +1372,14 @@ function Garden({
                 address={address}
                 paint={paint}
                 importTab={line === undefined ? importTab : undefined}
-                isNew={read?.changeOf.get(file) === 'new'}
-                editedSince={
+                compared={
                   isWaiting
-                    ? undefined
-                    : changes !== undefined && read?.changeOf.get(file) === 'edited'
-                      ? changes.from
-                      : null
+                    ? { kind: 'pending' }
+                    : read?.changeOf.get(file) === 'new'
+                      ? { kind: 'new' }
+                      : changes !== undefined && read?.changeOf.get(file) === 'edited'
+                        ? { kind: 'edited', since: changes.from }
+                        : { kind: 'none' }
                 }
                 reach={reachPanel}
                 reachCount={reach?.count ?? 0}

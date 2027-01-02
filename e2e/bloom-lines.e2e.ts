@@ -171,11 +171,18 @@ test('new files show added lines without asking for an older file', async ({ pag
 
 test('Next passes a tall deletion and preserves a deleted blank row', async ({ page, request }) => {
   await analyzeMockRepository(request);
-  const prefix = 'keep\n'.repeat(12);
+  const prefix = 'keep\n'.repeat(60);
   const middle = 'middle\n'.repeat(20);
   await stubFile(page, 'before', { content: `${prefix}${'old\n'.repeat(100)}${middle}\nend\n` });
   await stubFile(page, 'open', { content: `${prefix}${middle}end\n` });
   await page.goto(EDITED);
+  await expect(about(page).getByRole('status')).toHaveText(/1 of 2$/);
+  await page.locator('.cm-scroller').evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(oldLines(page).first()).not.toBeInViewport();
+  await about(page).getByRole('button', { name: 'Next change' }).click();
+  await expect(oldLines(page).first()).toBeInViewport();
   await expect(about(page).getByRole('status')).toHaveText(/1 of 2$/);
   await about(page).getByRole('button', { name: 'Next change' }).click();
   await expect(about(page).getByRole('status')).toHaveText(/2 of 2$/);
@@ -188,10 +195,17 @@ test('the current file remains readable when the comparison worker cannot load',
   request,
 }) => {
   await analyzeMockRepository(request);
-  await page.route('**/assets/line-changes.worker-*.js', (route) => route.abort());
+  let isDown = true;
+  await page.route('**/assets/line-changes.worker-*.js', (route) =>
+    isDown ? route.abort() : route.continue(),
+  );
   await page.goto(`${EDITED}&line=5`);
   await expect(about(page)).toContainText('The changes could not be marked.');
   await expect(page.locator('.cm-line.code-linked')).toContainText('return <Button');
   await expect(page.getByLabel('Line', { exact: true })).toHaveValue('5');
   await expect(code(page)).toContainText('export function App()');
+  isDown = false;
+  await about(page).getByRole('button', { name: 'Try again' }).click();
+  await expect(newLines(page)).toHaveCount(4);
+  await expect(page.locator('.cm-line.code-linked')).toContainText('return <Button');
 });

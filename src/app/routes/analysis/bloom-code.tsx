@@ -54,6 +54,23 @@ const OMITTED_REASONS: Record<OmittedReason, (size: number) => string> = {
   too_large: (size) => `This file is ${sizeText(size)}. Files over 500\u00A0KB are not shown here.`,
 };
 
+const OPEN_OMITTED_COMPARE: Record<OmittedReason, string> = {
+  binary: 'it has no lines to compare.',
+  too_large: 'its lines are not compared either.',
+};
+
+const OLD_OMITTED_COMPARE: Record<OmittedReason, string> = {
+  binary: 'a binary file',
+  too_large: 'over 500\u00A0KB',
+};
+
+/** How the open file stands to the compared commit, if any. */
+export type FileComparison =
+  | { readonly kind: 'pending' }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'new' }
+  | { readonly kind: 'edited'; readonly since: string };
+
 /** Why there is no code to read, or `null` when there is. */
 function whyNoCode({ omittedReason, size, content }: AnalysisFile['file']): string | null {
   if (omittedReason !== undefined) return OMITTED_REASONS[omittedReason](size);
@@ -101,12 +118,8 @@ export function FileSheet({
   readonly onReach: (isOpen: boolean) => void;
   /** The file whose petal is under the pointer in the picture. */
   readonly pointed: number | null;
-  readonly isNew: boolean;
-  /**
-   * The commit this file was edited since; `null` when there is nothing to mark in it, and
-   * `undefined` until that is known.
-   */
-  readonly editedSince: string | null | undefined;
+  /** How this file stands to the compared commit, if any. */
+  readonly compared: FileComparison;
   readonly actions: BloomActions;
 }): ReactNode {
   const { importedBy, imports } = useMemo(() => linksOf(bloom, file), [bloom, file]);
@@ -196,8 +209,7 @@ function Code({
   bloom,
   paint,
   file,
-  isNew,
-  editedSince,
+  compared,
   view,
   address,
   actions,
@@ -210,8 +222,7 @@ function Code({
   readonly view: AnalysisView;
   readonly address: RepositoryAddress | undefined;
   readonly pointed: number | null;
-  readonly isNew: boolean;
-  readonly editedSince: string | null | undefined;
+  readonly compared: FileComparison;
   readonly actions: BloomActions;
 }): ReactNode {
   const path = bloom.files[file]?.path ?? '';
@@ -223,7 +234,8 @@ function Code({
     // A file at one commit never changes.
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const old = useOldFile(view, editedSince ?? null, path);
+  const editedSince = compared.kind === 'edited' ? compared.since : null;
+  const old = useOldFile(view, editedSince, path);
   const before = old.data?.data.file;
 
   const router = useRouter();
@@ -258,7 +270,7 @@ function Code({
   const opened = query.data?.data.file;
   // The old lines would push the code away when they came later, so it waits for both.
   const isWaiting =
-    editedSince === undefined ||
+    compared.kind === 'pending' ||
     (editedSince !== null && old.isPending && opened?.omittedReason === undefined);
   return (
     <CodeBox
@@ -270,27 +282,29 @@ function Code({
       opened={isWaiting ? undefined : opened}
       error={query.error}
       onRetry={() => void query.refetch()}
-      before={isNew ? '' : (before?.content ?? undefined)}
+      before={compared.kind === 'new' ? '' : (before?.content ?? undefined)}
       note={
-        editedSince == null || opened === undefined ? null : opened.omittedReason !== undefined ? (
+        editedSince === null || opened === undefined ? null : opened.omittedReason !== undefined ? (
           <p>
-            It differs from commit {shortSha(editedSince)}, but{' '}
-            {opened.omittedReason === 'binary'
-              ? 'it has no lines to compare.'
-              : 'its lines are not compared either.'}
+            It differs from commit <span translate="no">{shortSha(editedSince)}</span>, but{' '}
+            {OPEN_OMITTED_COMPARE[opened.omittedReason]}
           </p>
-        ) : old.isError ? (
-          <p>
+        ) : old.isError && before === undefined ? (
+          <p role="alert">
             The old lines could not be loaded.{' '}
-            <button type="button" className="bloom-inline" onClick={() => void old.refetch()}>
+            <button
+              type="button"
+              className="bloom-inline"
+              disabled={old.isFetching}
+              onClick={() => void old.refetch()}
+            >
               {old.isFetching ? 'Trying again…' : 'Try again'}
             </button>
           </p>
         ) : before?.omittedReason !== undefined ? (
           <p>
-            At commit {shortSha(editedSince)} it was{' '}
-            {before.omittedReason === 'binary' ? 'a binary file' : 'over 500\u00A0KB'}, so its
-            changed lines are not marked.
+            At commit <span translate="no">{shortSha(editedSince)}</span> it was{' '}
+            {OLD_OMITTED_COMPARE[before.omittedReason]}, so its changed lines are not marked.
           </p>
         ) : null
       }
