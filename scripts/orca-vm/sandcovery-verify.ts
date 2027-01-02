@@ -24,7 +24,13 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Sandcovery } from '@sandcovery/sdk';
-import { countTestsRun, projectSummary, readOldRun, readVerifyArgs } from './sandcovery-args.ts';
+import {
+  countTestsRun,
+  failedTests,
+  projectSummary,
+  readOldRun,
+  readVerifyArgs,
+} from './sandcovery-args.ts';
 import {
   buildSandboxEnv,
   bundleCurrentBranch,
@@ -242,6 +248,7 @@ tar -czf /tmp/sandcovery-out.tgz -C /tmp/out .`,
 }
 
 for (const result of browserResults) logSandcovery(result);
+for (const title of failedTests(testOutput)) logSandcovery(`Failed: ${title}`);
 if (oldCommit !== null) {
   const result = readOldRun(testOutput, Object.values(exits));
   logSandcovery(`On the old code ${oldCommit.slice(0, 7)}: ${result} ${JSON.stringify(exits)}`);

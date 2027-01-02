@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   countTestsRun,
+  failedTests,
   projectSummary,
   readOldRun,
   readShotArgs,
@@ -138,5 +139,37 @@ describe('readShotArgs', () => {
     ]) {
       expect(() => readShotArgs(args)).toThrow();
     }
+  });
+});
+
+describe('failedTests', () => {
+  it('names the failed tests of a Playwright run with their project', () => {
+    const output = [
+      '  1) [desktop] › e2e/a.e2e.ts:1:1 › opens a menu ───────',
+      '  1 failed',
+      '    [desktop] › e2e/a.e2e.ts:1:1 › opens a menu ───────',
+      '  1 skipped',
+      '  175 passed (4.2m)',
+      '  1 failed',
+      '    [mobile] › e2e/a.e2e.ts:1:1 › opens a menu ',
+      '  174 passed (4.1m)',
+    ].join('\r\n');
+    expect(failedTests(output)).toEqual([
+      '[desktop] › e2e/a.e2e.ts:1:1 › opens a menu',
+      '[mobile] › e2e/a.e2e.ts:1:1 › opens a menu',
+    ]);
+  });
+
+  it('names each failed test of `bun test` once, without colours and timings', () => {
+    const line = '\u001b[31m(fail)\u001b[0m math > adds [16.46ms]';
+    const output = `${line}\n(pass) math > subtracts [1.00ms]\n1 tests failed:\n${line}\n`;
+    expect(failedTests(output)).toEqual(['math > adds']);
+  });
+
+  it('caps the list and says how many more there are', () => {
+    const output = ['a', 'b', 'c'].map((name) => `(fail) ${name}`).join('\n');
+    expect(failedTests(output, 2)).toEqual(['a', 'b', 'and 1 more']);
+    expect(failedTests(output, 3)).toEqual(['a', 'b', 'c']);
+    expect(failedTests(' 3 pass\n 0 fail\n')).toEqual([]);
   });
 });

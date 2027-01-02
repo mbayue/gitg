@@ -143,3 +143,21 @@ export function readOldRun(
   if (!isFinished || !isLoaded || countTestsRun(output) === 0) return 'did not run';
   return /^\s*[1-9]\d* (?:fail|failed)\b/m.test(output) ? 'failed as expected' : 'passed';
 }
+
+/**
+ * The titles of the failed tests, from Playwright's closing list and the `(fail)` lines of
+ * `bun test`, each once. Beyond `limit`, a last line says how many more there are.
+ */
+export function failedTests(output: string, limit = 20): string[] {
+  const text = Bun.stripANSI(output).replaceAll('\r', '');
+  const titles = new Set<string>();
+  for (const [, list = ''] of text.matchAll(/^ +\d+ failed\n((?: {4}\[.*(?:\n|$))+)/gm)) {
+    for (const line of list.trimEnd().split('\n')) titles.add(line.replace(/[\s─]+$/, '').trim());
+  }
+  for (const [, title = ''] of text.matchAll(/^\(fail\) (.+?)(?: \[[\d.]+m?s\])?$/gm)) {
+    titles.add(title);
+  }
+  const more = titles.size - limit;
+  const shown = [...titles].slice(0, limit);
+  return more > 0 ? [...shown, `and ${more} more`] : shown;
+}
