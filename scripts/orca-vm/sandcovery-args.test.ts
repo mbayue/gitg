@@ -134,6 +134,7 @@ describe('readShotArgs', () => {
       ['--route', '/a', '--wait', ''],
       ['--route', '/a', '--out', ''],
       ['--route', '/a', 'extra-positional'],
+      Array.from({ length: 13 }, (_, index) => ['--route', `r${index + 1}=/p${index + 1}`]).flat(),
     ]) {
       expect(() => readShotArgs(args)).toThrow();
     }

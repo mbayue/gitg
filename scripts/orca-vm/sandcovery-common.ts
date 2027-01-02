@@ -80,6 +80,55 @@ export function createSandcoveryClient(): Sandcovery {
   return new Sandcovery({ apiKey });
 }
 
+export function runGit(args: readonly string[]): string {
+  const res = Bun.spawnSync(['git', ...args], { stdout: 'pipe', stderr: 'pipe' });
+  if (res.exitCode !== 0) {
+    throw new Error(`git ${args.join(' ')} failed: ${new TextDecoder().decode(res.stderr)}`);
+  }
+  return new TextDecoder().decode(res.stdout).trim();
+}
+
+export function buildSandboxEnv(projectRoot: string, extraLines: readonly string[] = []): string {
+  return [
+    'export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"',
+    'export DATABASE_URL="postgres://gitg:gitg@localhost:5432/gitg"',
+    'export TEST_DATABASE_URL="postgresql://gitg:gitg@localhost:5432/gitg_test"',
+    'export POSTGRES_PORT="5432"',
+    ...extraLines,
+    `cd ${quoteBashSingle(projectRoot)}`,
+  ].join('\n');
+}
+
+export function bundleCurrentBranch(bundlePath: string): { readonly branch: string } {
+  const branch = runGit(['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (runGit(['status', '--porcelain']).length > 0) {
+    logSandcovery(
+      'Warning: uncommitted changes are not sent to the sandbox; only the committed branch is.',
+    );
+  }
+  runGit(['bundle', 'create', bundlePath, branch]);
+  logSandcovery(`Bundled ${branch} at ${runGit(['rev-parse', '--short', 'HEAD'])}`);
+  return { branch };
+}
+
+export async function destroySandboxWithCost(
+  client: Sandcovery,
+  sandboxId: string,
+  fallbackSlug: string,
+): Promise<void> {
+  try {
+    const latest = await client.sandboxes.get(sandboxId);
+    const usd = (latest.cost.estimated_micro_usd / 1_000_000).toFixed(4);
+    logSandcovery(`Estimated cost: $${usd} (${latest.slug ?? fallbackSlug})`);
+  } catch {
+    // Cost lookup is best effort.
+  }
+  logSandcovery(`Destroying sandbox ${sandboxId}...`);
+  await client.sandboxes.destroy(sandboxId).catch((err: unknown) => {
+    logSandcovery(`Warning: failed to destroy ${sandboxId}: ${(err as Error).message}`);
+  });
+}
+
 export async function execInSandbox(
   client: Sandcovery,
   sandboxId: string,
