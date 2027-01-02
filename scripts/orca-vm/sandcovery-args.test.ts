@@ -166,6 +166,14 @@ describe('failedTests', () => {
     expect(failedTests(output)).toEqual(['math > adds']);
   });
 
+  it('lists the `bun test` failures first, so the cap does not hide them', () => {
+    const output = '(fail) math > adds\n  1 failed\n    [desktop] › e2e/a.e2e.ts:1:1 › opens\n';
+    const reversed = '  1 failed\n    [desktop] › e2e/a.e2e.ts:1:1 › opens\n(fail) math > adds\n';
+    for (const mixed of [output, reversed]) {
+      expect(failedTests(mixed, 1)).toEqual(['math > adds', '1 more not listed']);
+    }
+  });
+
   it('caps the list and says how many more there are', () => {
     const output = ['a', 'b', 'c'].map((name) => `(fail) ${name}`).join('\n');
     expect(failedTests(output, 2)).toEqual(['a', 'b', '1 more not listed']);
