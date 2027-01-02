@@ -22,7 +22,8 @@ const DEEPER = [1, 10, 100, 1_000].map((commits) => `--deepen=${commits}`);
  * How many commits back are downloaded when those days are too much at once. The steps are
  * small, because where much is merged, a hundred commits back can be a hundred thousand.
  */
-const CUT_DEPTHS = [5, 20, 100, 1_000].map((commits) => `--depth=${commits}`);
+const FIRST_CUT_DEPTH = '--depth=20';
+const CUT_DEPTHS = ['--depth=100', '--depth=1000'] as const;
 
 export interface GitLimits {
   /** How long the whole download may take, and how long the shorter one after that. */
@@ -405,7 +406,7 @@ async function download(
     await rm(folder, { recursive: true, maxRetries: 3 });
     await mkdir(folder, { mode: 0o700 });
     await prepare();
-    await fetch('--depth=1');
+    await fetch(FIRST_CUT_DEPTH);
     return { since, until, isWhole: await fetchUntilWhole(CUT_DEPTHS) };
   }
   return { since, until, isWhole: await fetchUntilWhole(DEEPER) };
