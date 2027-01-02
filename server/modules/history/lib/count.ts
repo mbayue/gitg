@@ -48,11 +48,15 @@ export interface HistoryCounts {
   readonly latest: readonly CommitSummary[];
 }
 
-/** One line without control characters, and not longer than anybody reads. */
+/** Not `react@19.2.0` or `@types/node`, which titles are full of. */
+const EMAIL_ADDRESS = /[^\s<>()[\]"'`,;:@]+@[^\s<>()[\]"'`,;:@/]+\.\p{L}{2,}(?![\p{L}\p{N}-])/gu;
+
+/** One line without control characters and addresses, and not longer than anybody reads. */
 function oneLine(text: string, maxLength: number): string {
   const clean = text
     .slice(0, maxLength * 4)
     .replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\s]+/gu, ' ')
+    .replace(EMAIL_ADDRESS, '[email]')
     .trim();
   const letters = [...clean];
   return letters.length <= maxLength ? clean : `${letters.slice(0, maxLength - 1).join('')}…`;

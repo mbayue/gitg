@@ -281,6 +281,31 @@ describe('signal handling', () => {
     }
   }, 30_000);
 
+  it('ends the download of a history before it waits for open requests', async () => {
+    const steps: string[] = [];
+    let lifecycle: ServerLifecycle | undefined;
+    lifecycle = await startServer({
+      env: parseEnv(BASE_ENV),
+      logger,
+      staticDir: join(tmpdir(), `gitg-history-shutdown-${Date.now()}`),
+      port: 0,
+      registerSignalHandlers: false,
+      historyService: {
+        getHistory: () => Promise.reject(new Error('not used by this test')),
+        stop: async () => {
+          steps.push(`history, app ${lifecycle?.app.server === null ? 'stopped' : 'running'}`);
+        },
+      },
+      shutdownTargets: { closeDatabase: () => void steps.push('database') },
+    });
+    try {
+      await lifecycle.shutdown();
+      expect(steps).toEqual(['history, app running', 'database']);
+    } finally {
+      await lifecycle.database.close();
+    }
+  });
+
   it('removes both signal listeners when shutdown() is called directly', async () => {
     const signals = new EventEmitter();
     const env = parseEnv(BASE_ENV);

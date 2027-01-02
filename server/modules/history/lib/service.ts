@@ -5,7 +5,10 @@
  */
 
 import { ApiProblemError } from '@server/lib/http/problem';
+import { redactSecrets } from '@server/lib/logger';
 import {
+  cacheKey,
+  cacheScope,
   PRIVATE_SNAPSHOT_TTL_MS,
   PUBLIC_SNAPSHOT_TTL_MS,
   type RepositoryService,
@@ -27,6 +30,8 @@ import { readMockHistory } from './mock';
 const MAX_DOWNLOADS = 3;
 const MAX_KEPT_HISTORIES = 200;
 const MAX_KEPT_BYTES = 64 * 1024 * 1024;
+/** Every file that gitg shows fits with its commits, unless the paths are endless. */
+const MAX_HISTORY_BYTES = 16 * 1024 * 1024;
 const RETRY_AFTER_SECONDS = 5;
 
 export interface RepositoryHistoryQuery {
@@ -95,7 +100,7 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
     isPrivate: boolean,
   ): Promise<GitHistory> {
     const startedAt = performance.now();
-    // A private repository is never named in the log.
+    // What is logged here never names a private repository.
     const about = isPrivate ? { private: true } : { owner, repo, head };
     try {
       const remote = remoteOf(owner, repo);
@@ -109,6 +114,9 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
           signal: stopping.signal,
         }),
       );
+      if (sizeOf(history) > MAX_HISTORY_BYTES) {
+        throw new HistoryTooLargeError('The answer would be over the limit.');
+      }
       logger?.info(
         {
           ...about,
@@ -130,7 +138,7 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
       }
       if (!(error instanceof GitFailedError)) throw error;
       // What Git says can name the repository.
-      const reason = isPrivate ? undefined : error.message;
+      const reason = isPrivate ? undefined : redactSecrets(error.message);
       logger?.error({ ...about, reason }, 'repository history could not be read');
       throw new ApiProblemError(502, 'The history could not be downloaded from GitHub.');
     }
@@ -151,10 +159,7 @@ export function createHistoryService(options: HistoryServiceOptions): HistorySer
 
       // Everybody reads the same public history, so a token is only used when it is needed.
       const token = repository.private ? query.token?.trim() : undefined;
-      const scope = repository.private
-        ? new Bun.CryptoHasher('sha256', hmacSecret).update(token ?? '').digest('hex')
-        : 'public';
-      const key = `${owner.toLowerCase()}/${repo.toLowerCase()}@${head}:${scope}`;
+      const key = cacheKey(owner, repo, head, cacheScope(repository, token ?? null, hmacSecret));
       const known = kept.get(key);
       if (known !== undefined && known.expiresAt > now()) return { ...about, ...known.history };
 

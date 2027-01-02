@@ -47,14 +47,17 @@ const COMPLEX = 16;
 
 /**
  * Files of this place that are complex and change often, the most of both first. Mistakes
- * are likely there. Tests are left out: they change along with what they test.
+ * are likely there. Tests are left out: they change along with what they test. So is what
+ * is not lit up, when `only` says what is.
  */
 export function findHotspots(
   bloom: Bloom,
   history: BloomHistory,
   files: readonly number[],
+  only: ReadonlySet<number> | null,
 ): readonly number[] {
   return files
+    .filter((file) => only === null || only.has(file))
     .flatMap((file) => {
       const { complexity = 0, fileClass } = bloom.files[file] ?? {};
       const commits = history.countOf(file);

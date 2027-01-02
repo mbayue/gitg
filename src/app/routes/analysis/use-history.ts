@@ -26,10 +26,16 @@ export function useHistory(view: AnalysisView, isShown: boolean) {
     retryDelay: WAIT_MS,
     // What came before a commit never changes.
     staleTime: Number.POSITIVE_INFINITY,
+    // One that failed would be downloaded again each time somebody comes back to the page.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 
 /** Why there is no history, in words. */
 export function historyFailure(error: unknown): string {
+  if (error instanceof ApiError && error.status === 404) {
+    return 'GitHub no longer has this commit, or the repository is private now.';
+  }
   return error instanceof ApiError ? error.message : 'Try again in a moment.';
 }

@@ -109,8 +109,11 @@ describe('complex files that change often', () => {
       changed('unmeasured.ts', 30),
     ]),
   );
-  const names = (files: readonly number[]): (string | undefined)[] =>
-    findHotspots(bloom, read, files).map((file) => bloom.files[file]?.path);
+  const names = (
+    files: readonly number[],
+    only: ReadonlySet<number> | null = null,
+  ): (string | undefined)[] =>
+    findHotspots(bloom, read, files, only).map((file) => bloom.files[file]?.path);
 
   it('needs both, and lists the most of both first', () => {
     expect(names(bloom.root.files)).toEqual(['both.ts', 'often.ts']);
@@ -120,5 +123,11 @@ describe('complex files that change often', () => {
     const often = bloom.fileByKey('file:often.ts') ?? -1;
     expect(names([often])).toEqual(['often.ts']);
     expect(names([])).toEqual([]);
+  });
+
+  it('stays with the files that are lit up', () => {
+    const both = bloom.fileByKey('file:both.ts') ?? -1;
+    expect(names(bloom.root.files, new Set([both]))).toEqual(['both.ts']);
+    expect(names(bloom.root.files, new Set())).toEqual([]);
   });
 });

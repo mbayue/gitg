@@ -19,11 +19,12 @@ export const HISTORY_DAYS = 90;
  */
 const DEEPER = [1, 10, 100, 1_000].map((commits) => `--deepen=${commits}`);
 /**
- * How many commits back are downloaded when those days are too much at once. The steps are
- * small, because where much is merged, a hundred commits back can be a hundred thousand.
+ * How many commits back are downloaded when those days are too much at once. Where much is
+ * merged, a few commits back can be thousands, so the first step has to stay small.
  */
 const FIRST_CUT_DEPTH = '--depth=20';
-const CUT_DEPTHS = ['--depth=100', '--depth=1000'] as const;
+/** What is tried after that. A step that is too much loses nothing of the one before. */
+const LATER_CUT_DEPTHS = ['--depth=100', '--depth=1000'] as const;
 
 export interface GitLimits {
   /** How long the whole download may take, and how long the shorter one after that. */
@@ -335,7 +336,7 @@ async function download(
   environment: Record<string, string>,
   query: GitHistoryQuery,
   limits: GitLimits,
-): Promise<{ since: number; until: number; isWhole: boolean }> {
+): Promise<{ since: number; until: number; hasEveryCommit: boolean }> {
   const { head, remote, signal } = query;
   const { maxBytes } = limits;
   let deadline = performance.now() + limits.downloadMs;
@@ -369,29 +370,29 @@ async function download(
   const until = secondInRange(Number(committed));
   const since = Math.max(1, until - HISTORY_DAYS * 24 * 60 * 60);
   /** Whether every commit of the counted days is there with its parents. */
-  const isWhole = async (): Promise<boolean> => {
+  const hasEveryCommit = async (): Promise<boolean> => {
     const cut = await cutCommits(folder);
-    let isWhole = true;
+    let hasParents = true;
     await runGit(
       folder,
       environment,
       ['log', '-z', '--format=%H', sinceArgument('since', since), head],
       { deadline, signal },
       async (stdout, stop) => {
-        isWhole = await readParts(stdout, limits.maxPrintedBytes, (sha) => !cut.has(sha));
-        if (!isWhole) stop();
+        hasParents = await readParts(stdout, limits.maxPrintedBytes, (sha) => !cut.has(sha));
+        if (!hasParents) stop();
       },
     );
-    return isWhole;
+    return hasParents;
   };
   /** When a step is too much, everything from before it is still there to be counted. */
-  const fetchUntilWhole = async (steps: readonly string[]): Promise<boolean> => {
+  const fetchTheRest = async (steps: readonly string[]): Promise<boolean> => {
     try {
       for (const step of steps) {
-        if (await isWhole()) return true;
+        if (await hasEveryCommit()) return true;
         await fetch(step);
       }
-      return await isWhole();
+      return await hasEveryCommit();
     } catch (error) {
       if (error instanceof HistoryTooLargeError) return false;
       throw error;
@@ -407,10 +408,13 @@ async function download(
     await mkdir(folder, { mode: 0o700 });
     await prepare();
     await fetch(FIRST_CUT_DEPTH);
-    return { since, until, isWhole: await fetchUntilWhole(CUT_DEPTHS) };
+    return { since, until, hasEveryCommit: await fetchTheRest(LATER_CUT_DEPTHS) };
   }
-  return { since, until, isWhole: await fetchUntilWhole(DEEPER) };
+  return { since, until, hasEveryCommit: await fetchTheRest(DEEPER) };
 }
+
+/** A file in a list of Git. Links and submodules have other modes, and gitg shows neither. */
+const LISTED_FILE = /^100(?:644|755) [^\t]*\t/;
 
 /** Commits whose parents are not there, so what they changed is not known. */
 async function cutCommits(folder: string): Promise<ReadonlySet<string>> {
@@ -434,25 +438,27 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
     };
     const counting = { deadline: performance.now() + limits.countMs, signal: query.signal };
     const paths: string[] = [];
+    let listed = 0;
     let hasAllPaths = false;
     await runGit(
       folder,
       offline,
-      ['ls-tree', '-r', '-z', '--name-only', query.head],
+      ['ls-tree', '-r', '-z', query.head],
       counting,
       async (stdout, stop) => {
-        hasAllPaths = await readParts(
-          stdout,
-          limits.maxPrintedBytes,
-          (path) => paths.push(path) < limits.maxPaths,
-        );
+        hasAllPaths = await readParts(stdout, limits.maxPrintedBytes, (entry) => {
+          const about = LISTED_FILE.exec(entry)?.[0];
+          if (about !== undefined) paths.push(entry.slice(about.length));
+          listed += 1;
+          return listed < limits.maxPaths;
+        });
         if (!hasAllPaths) stop();
       },
     );
     const shown = query.shownFiles(paths);
     const cut = await cutCommits(folder);
     const counter = createHistoryCounter((path) => shown.has(path));
-    let isWhole = false;
+    let hasReadAll = false;
     let seen = 0;
     const commits = commitReader((commit) => {
       seen += 1;
@@ -476,21 +482,21 @@ export async function readGitHistory(query: GitHistoryQuery): Promise<GitHistory
       ],
       counting,
       async (stdout, stop) => {
-        isWhole = await readParts(stdout, limits.maxPrintedBytes, (part) => {
+        hasReadAll = await readParts(stdout, limits.maxPrintedBytes, (part) => {
           if (commits.read(part)) changes += 1;
           return changes < limits.maxChanges && seen < limits.maxCommits;
         });
-        if (!isWhole) stop();
+        if (!hasReadAll) stop();
       },
     );
     await log.catch((error: unknown) => {
       if (!(error instanceof HistoryTooLargeError)) throw error;
-      isWhole = false;
+      hasReadAll = false;
     });
     // When it ended early, the last commit can be missing some of its files.
-    if (isWhole) commits.finish();
+    if (hasReadAll) commits.finish();
     const counts = counter.finish();
-    const isComplete = downloaded.isWhole && isWhole && hasAllPaths;
+    const isComplete = downloaded.hasEveryCommit && hasReadAll && hasAllPaths;
     // Otherwise it would look as if nothing had changed.
     if (!isComplete && counts.commits === 0) {
       throw new HistoryTooLargeError('No commit could be counted within the limits.');

@@ -120,6 +120,7 @@ gitg/
 │   └── modules/                  # Deep modules (import via root index.ts only)
 │       ├── analyses/             # Job orchestration, SSE progress, cached graphs, public SEO queries
 │       ├── ask/                  # Quota/cached OpenUI Gateway Ask service & digest builder
+│       ├── history/              # Commits per file in 90 days, counted with Git and never analyzed
 │       ├── health/               # /api/v1/health PostgreSQL + pgvector probe
 │       └── repositories/         # Octokit ingestion, mock/gitg fixture, tarball caps, file tree
 ├── src/

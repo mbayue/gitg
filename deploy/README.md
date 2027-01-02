@@ -7,6 +7,8 @@
 - `api` (non-root `bun`, serves `/api/v1/*`, `/sitemap.xml`, SSR SEO HTML, and `dist/` on port `3000`)
 - `worker` (optional `split-worker` profile running `bun server/worker.ts`)
 
+Counting the commits of a repository runs Git inside `api`. Up to three downloads of 100 MB each are in its temporary folder at the same time, and each Git process may use 1 GB of memory, so leave room for both.
+
 This works on any Docker host — plain `docker compose`, Dokploy, Coolify, or a VM behind Caddy, Nginx, or Traefik.
 
 ## 1. Quick start

@@ -6,7 +6,7 @@ import { createDatabase, createDatabaseHealthCheck, type Database } from '@serve
 import { createLogger, serializeErrorForLog } from '@server/lib/logger';
 import { type AnalysisService, createAnalysisService } from '@server/modules/analyses';
 import { ASK_MODEL_ID } from '@server/modules/ask';
-import { createHistoryService } from '@server/modules/history';
+import { createHistoryService, type HistoryService } from '@server/modules/history';
 import { createRepositoryService } from '@server/modules/repositories';
 import type { Logger } from 'pino';
 
@@ -66,6 +66,8 @@ export interface StartServerOptions {
   readonly shutdownTargets?: Partial<GracefulShutdownTargets>;
   /** Override the analysis service (tests). It is still started and stopped by the lifecycle. */
   readonly analysisService?: AnalysisService;
+  /** Override the history service (tests). It is still stopped by the lifecycle. */
+  readonly historyService?: HistoryService;
 }
 
 interface SignalWiringOptions {
@@ -170,11 +172,13 @@ export async function startServer(options: StartServerOptions): Promise<ServerLi
             apiKey: options.env.THESYS_API_KEY,
           }).chat(ASK_MODEL_ID);
 
-    const historyService = createHistoryService({
-      repositoryService,
-      hmacSecret: options.env.TOKEN_HMAC_SECRET,
-      logger,
-    });
+    const historyService =
+      options.historyService ??
+      createHistoryService({
+        repositoryService,
+        hmacSecret: options.env.TOKEN_HMAC_SECRET,
+        logger,
+      });
     const app = createApp({
       env: options.env,
       logger,

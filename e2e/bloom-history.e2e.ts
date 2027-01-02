@@ -33,6 +33,9 @@ test('petals show how often a file changed, and the address keeps it', async ({
   expect(new URL(page.url()).searchParams.get('colorBy')).toBe('commits');
   const legend = page.getByRole('region', { name: 'Commits in 90 days' });
   await expect(legend).toContainText('6 to 11');
+  // A phone says it too: without the days, "0" would mean that a file never changed.
+  await expect(legend.getByText('in 90 days')).toBeVisible();
+  await expect(panel(page).getByRole('heading', { name: 'Files', exact: true })).toBeVisible();
   // The same is said in words, the file that changed most first.
   await expect(panel(page).getByRole('button', { name: /^App\.tsx 7 commits/ })).toHaveCount(1);
   await expect(
@@ -113,7 +116,7 @@ test('a history that was cut short says so, and shows no low number for a file',
   await expect(panel(page)).not.toContainText('No commit changed this file');
 });
 
-test('every tab of an open file is in sight on a phone', async ({ page, request }) => {
+test('every tab of an open file is in sight', async ({ page, request }) => {
   await analyzeMockRepository(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${GARDEN}?node=src/lib/api.ts`);
@@ -134,6 +137,67 @@ test('every tab of an open file is in sight on a phone', async ({ page, request 
   await expect.poll(measure).toEqual({ tabs: 5, cut: 0, lines: 1 });
   await page.setViewportSize({ width: 320, height: 640 });
   await expect.poll(measure).toMatchObject({ tabs: 5, cut: 0 });
+
+  // A file that many others import has longer numbers.
+  const numbers = list.locator('[role="tab"] span:not([aria-hidden])');
+  await expect(numbers).toHaveCount(4);
+  for (const [at, text] of ['12', '10', '150', '14'].entries()) {
+    await numbers.nth(at).evaluate((number, words) => {
+      number.textContent = words;
+    }, text);
+  }
+  for (const width of [1000, 1180, 1280, 1366, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(measure, `${width} px`).toMatchObject({ tabs: 5, cut: 0 });
+  }
+});
+
+test('the link to GitHub keeps the focus while the commits are counted', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  let answer = (): void => {};
+  const isAsked = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await page.route(HISTORY, async (route) => {
+    await isAsked;
+    await route.continue();
+  });
+  await page.goto(`${GARDEN}?node=src/lib/api.ts`);
+  await commitsTab(page).click();
+  await expect(panel(page)).toContainText('Counting the commits of the 90 days up to this one');
+  const link = panel(page).getByRole('link', { name: 'All commits on GitHub' });
+  await link.focus();
+  answer();
+  await expect(panel(page)).toContainText('3 commits by 2 people');
+  await expect(link).toBeFocused();
+});
+
+test('a history without commits says so, and so does one that is gone', async ({
+  page,
+  request,
+}) => {
+  await analyzeMockRepository(request);
+  await stubHistory(page, { commits: 0, people: 0, files: [], latest: [] });
+  await page.goto(`${GARDEN}?colorBy=commits`);
+  await expect(panel(page)).toContainText('No commit changed a file in the 90 days up to');
+  await page.goto(`${GARDEN}?node=src/lib/api.ts`);
+  await commitsTab(page).click();
+  await expect(panel(page)).toContainText('No commit changed this file in the 90 days up to');
+
+  await page.route(HISTORY, (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: 'application/problem+json',
+      json: { type: 'about:blank', title: 'Not Found', status: 404 },
+    }),
+  );
+  await page.goto(`${GARDEN}?colorBy=commits`);
+  await expect(panel(page).getByRole('alert').filter({ hasText: 'commits' })).toContainText(
+    'GitHub no longer has this commit, or the repository is private now.',
+  );
 });
 
 test('the list of files says how many commits a colour stands for', async ({ page, request }) => {
@@ -151,7 +215,9 @@ test('petals stay grey without a history, which can be asked for again', async (
 }) => {
   await analyzeMockRepository(request);
   let isBroken = true;
+  let asked = 0;
   await page.route(HISTORY, async (route) => {
+    asked += 1;
     if (!isBroken) return route.continue();
     await route.fulfill({
       status: 504,
@@ -165,13 +231,18 @@ test('petals stay grey without a history, which can be asked for again', async (
   });
   await page.goto(`${GARDEN}?colorBy=commits`);
   const alert = panel(page).getByRole('alert').filter({ hasText: 'commits' });
-  await expect(alert).toContainText('This repository has too many commits.');
+  await expect(alert).toContainText('They are too many, or GitHub took too long');
   await expect(page.getByRole('region', { name: 'Commits in 90 days' })).toContainText(
     'Not counted',
   );
+  // Coming back to the page does not start another download.
+  expect(asked).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(500);
+  expect(asked).toBe(1);
   // The list of files has the same colours, and says the same.
   await page.goto(`${GARDEN}?view=files&colorBy=commits`);
-  await expect(alert).toContainText('This repository has too many commits.');
+  await expect(alert).toContainText('They are too many, or GitHub took too long');
   await page.goto(`${GARDEN}?colorBy=commits`);
   await expect(alert).toBeVisible();
   isBroken = false;

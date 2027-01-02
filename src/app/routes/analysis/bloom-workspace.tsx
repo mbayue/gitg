@@ -498,11 +498,9 @@ function Garden({
   );
   // Counting commits takes the server a download, so it waits until somebody wants to see them.
   const [wantsHistory, setWantsHistory] = useState(false);
-  const historyQuery = useHistory(
-    view,
-    // A comparison has colours of its own, unless there is none to show.
-    wantsHistory || (coloring === 'commits' && !isWaiting && read === null),
-  );
+  // A comparison has colours of its own, unless there is none to show.
+  const showsCommits = coloring === 'commits' && !isWaiting && read === null;
+  const historyQuery = useHistory(view, wantsHistory || showsCommits);
   const history = historyQuery.data;
   const readCommits = useMemo(
     () => (history === undefined ? null : readHistory(bloom, history)),
@@ -520,8 +518,6 @@ function Garden({
   const spot = useSpot(bloom, address ? nodeKey(node) : node, trail, read);
   const { place, file, gone } = spot;
   const fileCommits = file === null ? undefined : wholeCommits?.countOf(file);
-  // While two commits are compared, the colours are about that.
-  const showsCommits = coloring === 'commits' && !isWaiting && read === null;
   const commitsOf = useMemo(
     () => (showsCommits ? commitWords(history, readCommits) : null),
     [showsCommits, history, readCommits],
@@ -1508,6 +1504,7 @@ function Garden({
                       place={place}
                       history={history}
                       read={readCommits}
+                      only={ofTypes}
                     />
                   )
                 }

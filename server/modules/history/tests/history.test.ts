@@ -21,6 +21,9 @@ interface Made {
   readonly title?: string;
   readonly from?: readonly number[];
   readonly write?: readonly string[];
+  /** Symbolic links and submodules, which have no contents that gitg shows. */
+  readonly link?: readonly string[];
+  readonly submodule?: readonly string[];
   readonly remove?: readonly string[];
   /** From one path to another. */
   readonly move?: readonly [string, string];
@@ -98,6 +101,8 @@ async function makeRepository(
         title = `Commit ${mark}`,
         from = [],
         write = [],
+        link = [],
+        submodule = [],
         remove = [],
         move,
       }) => {
@@ -115,6 +120,12 @@ async function makeRepository(
             `data ${size(`${mark} ${path}`)}`,
             `${mark} ${path}`,
           ]),
+          ...link.flatMap((path) => [
+            `M 120000 inline ${JSON.stringify(path)}`,
+            `data ${size(`${mark}`)}`,
+            `${mark}`,
+          ]),
+          ...submodule.map((path) => `M 160000 ${String(mark).repeat(40).slice(0, 40)} ${path}`),
           ...remove.map((path) => `D ${path}`),
           ...(move === undefined ? [] : [`R ${move[0]} ${move[1]}`]),
           '',
@@ -271,6 +282,62 @@ describe('getHistory', () => {
     expect(JSON.stringify(history)).not.toContain('noreply');
     expect(JSON.stringify(logs.entries())).not.toContain('example.com');
   });
+
+  it('leaves email addresses out of titles, and nothing else', async () => {
+    const titles = [
+      'Replace bob@corp.example.com as contact',
+      'Thanks <ann.o+x@mail.example>, and (eve@example.co.uk)',
+      'Bump react@19.2.0-rc.1 and @types/node@22.1.0',
+    ];
+    const { service } = await serviceOf(
+      inARow(titles.map((title, at) => ({ before: 3 - at, title, write: ['a.ts'] }))),
+    );
+    const { latest } = await service.getHistory(service.newest);
+    expect(latest.map(({ title }) => title)).toEqual([
+      'Bump react@19.2.0-rc.1 and @types/node@22.1.0',
+      'Thanks <[email]>, and ([email])',
+      'Replace [email] as contact',
+    ]);
+  });
+
+  it('counts no links and no submodules, which gitg does not show', async () => {
+    const { service } = await serviceOf(
+      inARow([
+        { before: 2, write: ['a.ts'], link: ['link.ts'], submodule: ['vendor-kit'] },
+        { before: 1, write: ['a.ts'], link: ['link.ts'], submodule: ['vendor-kit'] },
+      ]),
+    );
+    const history = await service.getHistory(service.newest);
+    expect(history).toMatchObject({ commits: 2, isComplete: true });
+    expect(countsOf(history.files)).toEqual({ 'a.ts': [2, 1] });
+  });
+
+  it('says that nothing changed when only old commits were merged', async () => {
+    const { service } = await serviceOf([
+      { mark: 1, before: 200, write: ['a.ts'] },
+      { mark: 2, before: 150, from: [1], write: ['b.ts'] },
+      { mark: 3, before: 140, from: [1], write: ['c.ts'] },
+      { mark: 4, before: 0, from: [2, 3], write: ['c.ts'] },
+    ]);
+    expect(await service.getHistory(service.newest)).toMatchObject({
+      commits: 0,
+      people: 0,
+      files: [],
+      isComplete: true,
+    });
+  });
+
+  it('answers 504 when very long paths would make the answer endless', async () => {
+    const folders = `${'d'.repeat(200)}/`.repeat(19);
+    const { service } = await serviceOf([
+      {
+        mark: 1,
+        before: 0,
+        write: Array.from({ length: 2_400 }, (_, at) => `${folders}${at}.ts`),
+      },
+    ]);
+    await expect(service.getHistory(service.newest)).rejects.toMatchObject({ status: 504 });
+  }, 30_000);
 
   it('names the newest commits of a file first, as plain text', async () => {
     const { service } = createService();

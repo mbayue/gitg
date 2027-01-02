@@ -38,6 +38,8 @@ export {
   safeRelativePathSchema,
 } from './lib/schemas';
 export {
+  cacheKey,
+  cacheScope,
   createRepositoryService,
   PRIVATE_SNAPSHOT_TTL_MS,
   PUBLIC_SNAPSHOT_TTL_MS,

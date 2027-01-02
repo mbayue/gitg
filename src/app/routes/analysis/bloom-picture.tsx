@@ -35,6 +35,8 @@ const LEGEND_HEADINGS: Readonly<
       readonly label: string;
       readonly title: string;
       readonly scale?: string;
+      /** Without it the numbers would be wrong, so a phone shows it too. */
+      readonly needsScale?: boolean;
       readonly showCounts: boolean;
     }
   >
@@ -50,6 +52,7 @@ const LEGEND_HEADINGS: Readonly<
     label: 'Commits in 90 days',
     title: 'Commits',
     scale: ', in 90 days',
+    needsScale: true,
     showCounts: false,
   },
   newest: { label: 'Newest commits', title: 'Newest commits', showCounts: false },
@@ -266,7 +269,11 @@ export function PictureLegend({
     <section aria-label={heading.label} className="bloom-legend">
       <h2>
         {heading.title}
-        {heading.scale !== undefined && <span className="bloom-legend-scale">{heading.scale}</span>}
+        {heading.scale !== undefined && (
+          <span className={heading.needsScale ? undefined : 'bloom-legend-scale'}>
+            {heading.scale}
+          </span>
+        )}
       </h2>
       <ul>
         {[...entries, ...(fallen > 0 ? [gone(fallen)] : [])].map(

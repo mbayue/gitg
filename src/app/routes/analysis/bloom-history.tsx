@@ -45,7 +45,9 @@ export function HistoryWait({
   /** The button goes away when it is used, and would take the focus of a keyboard along. */
   readonly onLeave: () => void;
 }): ReactNode {
-  if (error === null) return <p role="status">Counting the commits of the last 90 days…</p>;
+  if (error === null) {
+    return <p role="status">Counting the commits of the 90 days up to this one…</p>;
+  }
   function tryAgain(event: MouseEvent): void {
     if (event.detail === 0) onLeave();
     void refetch();
@@ -70,15 +72,18 @@ export function HistoryPanel({
   place,
   history,
   read,
+  only,
 }: PanelProps & {
   readonly place: Place;
+  /** The files that are lit up; `null` when all of them are. */
+  readonly only: ReadonlySet<number> | null;
   readonly history: RepositoryHistory;
   readonly read: BloomHistory;
 }): ReactNode {
   const headingId = useId();
   const hotspots = useMemo(
-    () => findHotspots(bloom, read, place.files),
-    [bloom, read, place.files],
+    () => findHotspots(bloom, read, place.files, only),
+    [bloom, read, place.files, only],
   );
   const wordsOf = commitWords(history, read);
   const rowOf = (file: number): Row => {
@@ -87,7 +92,7 @@ export function HistoryPanel({
       key: entry?.key ?? String(file),
       name: entry?.label ?? '',
       path: entry?.path ?? '',
-      under: `complexity ${entry?.complexity} of 100`,
+      note: `complexity ${entry?.complexity} of 100`,
       value: wordsOf?.(file) ?? '',
       color: paint.ofFile(file),
       isSeed: linkCount(bloom, file) === 0,
@@ -107,8 +112,8 @@ export function HistoryPanel({
       {!history.isComplete && (
         <p className="font-bold">
           These are only the newest commits of{' '}
-          {place.parent === null ? 'that time' : daysUpTo(history)}. There are too many to count
-          them all.
+          {place.parent === null ? 'that time' : daysUpTo(history)}. The older ones could not be
+          counted.
         </p>
       )}
       <section aria-labelledby={headingId}>
@@ -156,6 +161,8 @@ export function FileHistory({
   const [now] = useState(() => Date.now());
   const onGitHub = (
     <a
+      // The same link before and after counting, so that it keeps the focus.
+      key="github"
       href={githubCommitsUrl(view.repository, view.commitSha, path)}
       target="_blank"
       rel="noopener noreferrer"
@@ -182,7 +189,8 @@ export function FileHistory({
           : history.isComplete
             ? `No commit changed this file in ${daysUpTo(history)}.`
             : `None of the newest commits in ${daysUpTo(history)} changed this file.`}
-        {!history.isComplete && ' Only the newest commits of that time could be counted.'}
+        {!history.isComplete && ' Only the newest commits of that time could be counted.'} When a
+        file is moved, its count starts again.
       </p>
       {latest.length > 0 && (
         <ol aria-label="Newest commits" className="commits">

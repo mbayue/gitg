@@ -50,6 +50,8 @@ export interface Row {
   readonly path?: string;
   /** A second line under the name. */
   readonly under?: string;
+  /** The same place for words, which a browser may translate. */
+  readonly note?: string;
   readonly value?: string;
   /** How long the bar under the row is, in percent; without this there is none. */
   readonly share?: number | undefined;
@@ -80,6 +82,11 @@ function RowWords({ row }: { readonly row: Row }): ReactNode {
         {row.under !== undefined && (
           <span className="bloom-row-under">
             <PathText text={row.under} />
+          </span>
+        )}
+        {row.note !== undefined && (
+          <span translate="yes" className="bloom-row-under">
+            {row.note}
           </span>
         )}
       </span>
@@ -537,6 +544,10 @@ export function PlacePanel({
         </p>
       )}
       <section aria-label={place.garden === null ? 'Files' : 'Flowers'}>
+        {/* Otherwise it would seem to belong to the complex files above. */}
+        {commitsOf !== null && (
+          <h2 className="bloom-heading">{place.garden === null ? 'Files' : 'Flowers'}</h2>
+        )}
         {place.garden === null ? (
           <FileRows
             {...{ bloom, paint, actions }}
